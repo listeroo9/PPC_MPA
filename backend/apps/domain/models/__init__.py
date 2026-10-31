@@ -1,0 +1,51 @@
+from .effectiveness import EffectivenessAssessment, MeatAssessmentResponse, MeatItem
+from .ecosystem import EcosystemRecord
+from .identity import Role, User
+from .incidents import FieldIncident, FieldIncidentAnalysis
+from .mpa import Mpa, MpaComponentBoundaryVersion, MpaGeometry, MpaSpatialComponent
+from .ordinance import (
+    Ordinance,
+    OrdinanceDate,
+    OrdinanceDeclaredArea,
+    OrdinanceMapReference,
+    OrdinanceMpa,
+    OrdinanceRelationship,
+    OrdinanceRule,
+    OrdinanceSection,
+    OrdinanceSpatialPoint,
+    OrdinanceSpatialSource,
+    SourceDocument,
+)
+from .workflow import ApprovalRequest, AuditLog, Notification, SystemSetting
+
+MAPPED_MODELS = (
+    Role,
+    User,
+    Mpa,
+    Ordinance,
+    MpaGeometry,
+    MpaSpatialComponent,
+    OrdinanceMpa,
+    SourceDocument,
+    OrdinanceDate,
+    OrdinanceSection,
+    OrdinanceRule,
+    OrdinanceRelationship,
+    OrdinanceDeclaredArea,
+    OrdinanceMapReference,
+    OrdinanceSpatialSource,
+    OrdinanceSpatialPoint,
+    EffectivenessAssessment,
+    MeatItem,
+    MeatAssessmentResponse,
+    EcosystemRecord,
+    FieldIncident,
+    FieldIncidentAnalysis,
+    ApprovalRequest,
+    Notification,
+    AuditLog,
+    SystemSetting,
+    MpaComponentBoundaryVersion,
+)
+
+__all__ = [model.__name__ for model in MAPPED_MODELS] + ["MAPPED_MODELS"]

@@ -1,0 +1,239 @@
+# PPC MPA API foundation
+
+This directory contains the Django/DRF API foundation. React remains the active
+frontend and continues using its existing persistence. The API includes the
+limited approval workflows documented below; frontend integration and general
+domain CRUD endpoints remain deferred.
+
+## Runtime
+
+The project is configured for Python 3.13 and Django 5.2, with Django REST
+Framework, `django-cors-headers`, `psycopg` 3, and built-in GeoDjango/PostGIS
+support. On Windows, create the local environment from the repository root:
+
+```powershell
+py -3.13 -m venv backend\.venv
+backend\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+Copy-Item backend\.env.example backend\.env
+```
+
+For local development, set `DJANGO_SECRET_KEY` to a locally generated secret in
+`backend\.env`; settings load that file only when `DJANGO_DEBUG=true`. In
+production, provide `DJANGO_SECRET_KEY` through protected environment
+configuration and set `DJANGO_DEBUG=false` (or leave it unset); a local `.env`
+file is not loaded in that mode. `DJANGO_DEBUG` defaults to false. Set
+`DB_NAME`, `DB_USER`, and `DB_PASSWORD` only for a safe development database
+whose credentials are known. Set explicit `DJANGO_ALLOWED_HOSTS` and
+`CORS_ALLOWED_ORIGINS` for each environment.
+
+On Windows, GeoDjango may need native GIS DLLs discoverable. If automatic
+discovery fails, set `POSTGRES_GIS_BIN_DIR` to the installed PostgreSQL/PostGIS
+`bin` directory; settings will add it to this process's DLL search path and
+select its `libgdal-*.dll` / `libgeos_c.dll` when present. Explicit
+`GDAL_LIBRARY_PATH` and `GEOS_LIBRARY_PATH` values override discovery. No
+developer-specific library path is committed.
+
+Start the API from `backend\`:
+
+```powershell
+python manage.py check
+python manage.py runserver
+```
+
+`GET /api/v1/health/` is a liveness endpoint and returns only a stable service
+status. It intentionally does not probe or expose database details.
+
+To explicitly run read-only database checks against a configured development
+database:
+
+```powershell
+python manage.py check_database
+$env:RUN_DATABASE_TESTS = "true"
+python manage.py test apps.core
+```
+
+These checks query `PostGIS_Version()`, verify `public.mpas`, and count its
+rows. They do not write domain records. Do not point them at an unknown or
+production database.
+
+## Schema and migration ownership
+
+`database/ppc_mpa_schema.sql` and its ordered SQL migrations remain authoritative
+for all existing domain tables. `apps.domain` maps those tables to Django ORM
+models with `managed = False`; explicit model table names, primary keys, column
+names, relationships, and field types describe the existing schema without
+making Django responsible for creating or altering it. PostgreSQL native enum
+types are represented by Django text choices; no enum migrations are generated.
+The existing `users` and `roles` tables remain the only application identity
+schema. This project intentionally omits Django auth, admin, and session apps.
+Do not run `migrate` against the domain database as part of this phase.
+
+`mpa_component_boundary_versions.geometry` is the authoritative source
+for component geometry. `mpa_spatial_components.boundary` and `mpa_geometries`
+are retained legacy compatibility/history mappings, not new geometry write
+targets. SQL remains the storage authority, these models are ORM mappings, and
+domain services validate business rules. Only the approval transitions in
+Phase 10C-6 currently persist workflow-driven domain changes.
+
+## Phase 10C-5 domain services
+
+`apps.domain.services` provides reusable, non-persisting validation and
+calculation helpers for geometry, component/boundary lifecycle, public-boundary
+selection, scope, and legal relationships. PostGIS calculates hectare area
+from geography and unions current active top-level component boundaries for
+MPA extent; incomplete geometry inputs do not produce a partial total.
+Calculated area remains separate from declared area. The public-boundary
+resolver also preserves the frontend's legacy compatibility behavior when no
+boundary-version rows exist, and labels that result as `legacy`. It does not
+make legacy geometry authoritative for future writes. See
+`apps/domain/README.md` for tolerances, eligibility rules, and validation
+details. These validation/calculation services do not persist changes; the
+separate Phase 10C-6 approval service uses them before committing supported
+approval transitions.
+
+## Phase 10C-6 approval workflows
+
+The authenticated approval API is mounted at `/api/v1/approvals/`:
+
+| Route | Purpose | Access |
+| --- | --- | --- |
+| `GET /api/v1/approvals/` | Paginated queue; Admin sees all, Staff sees own requests | Admin, Staff |
+| `POST /api/v1/approvals/` | Submit a typed request | Admin, Staff |
+| `GET /api/v1/approvals/{id}/` | Read request details (boundary geometry is included here) | Admin, owner Staff |
+| `POST /api/v1/approvals/{id}/approve/` | Approve a pending request | Admin |
+| `POST /api/v1/approvals/{id}/reject/` | Reject a pending request with a reason | Admin |
+
+Supported submissions are `mpa_boundary/update`, `mpa/archive`,
+`mpa/reactivate`, `mpa_component/retire`, and `mpa_component/reactivate`.
+Boundary geometry is submitted and validated through the existing pending
+boundary-version record; approval payloads do not perform arbitrary field
+updates. MPA/component creation or general updates, ordinance actions, rule
+changes, and deletes are explicitly unsupported and fail rather than being
+marked approved without applying a domain change.
+
+Decisions run in a database transaction. The service reloads the active Admin,
+locks the pending request and typed targets, revalidates current state, and
+prevents self-review. Successful changes, typed result references, snapshots,
+request status, audit event, and requester notification commit together; a
+failure rolls them all back. Rejections preserve the request and proposed
+boundary version, leave the current boundary unchanged, and require a reason.
+Finalized requests cannot be decided again, and the SQL schema prevents their
+hard deletion. Admins see a pending-first queue; Staff can only read their own
+requests.
+
+This backend workflow is not yet connected to React. Existing frontend
+request tracking continues to use its current persistence and does not
+automatically create or read these SQL approval requests.
+
+No SQLite fallback is configured. Django is API-only; React assets/templates
+are not served here. Source-document upload and storage will later need an
+external-storage implementation consistent with the schema's `storage_key`.
+
+## API and security direction
+
+All current API routes are under `/api/v1/`. `/api/v1/research/` is reserved for
+a future read-only research API; this phase creates no such endpoint, API key,
+or token. Future research access must include Admin-issued credentials,
+revocation, expiration, scopes, rate limits, downloadable datasets, and
+exclusion of drafts/private workflow data.
+
+CORS is restricted to configured origins (the local Vite origin defaults apply
+only in debug mode). CORS credentials are disabled. CSRF middleware remains
+enabled; cookie/session authentication and the cross-origin CSRF strategy are
+deferred. Authentication uses the existing SQL `users` and `roles` records
+through a custom DRF bearer-token authenticator. See
+`apps/identity/README.md` for token, password, role, throttling, and deployment
+requirements.
+
+## Phase 10C-4 operational read API
+
+The authenticated operational read API is mounted under `/api/v1/`. Every
+domain read requires an active Admin or Staff bearer token. Responses are
+purpose-specific projections over unmanaged SQL models; no domain write
+methods are exposed. List endpoints use page-number pagination and return
+`count`, `next`, `previous`, and `results`; `page_size` defaults to 25 and is
+capped at 100.
+
+| Route | Purpose | Filters |
+| --- | --- | --- |
+| `GET /api/v1/mpas/` | MPA summary list; geometry is omitted | `status`, `lifecycle_status` (`active`/`archived`), `barangay`, `mpa_type`, `search`, `ordering` (`name`/`-name`) |
+| `POST /api/v1/mpas/{id}/components/` | Admin creates a spatial component's metadata/hierarchy under an active MPA; no geometry | — |
+| `GET /api/v1/mpas/{id}/` | MPA metadata and total component count | — |
+| `GET /api/v1/mpas/{id}/components/` | Flat component summaries, including retired components by default | `lifecycle_status` (`active`/`retired`) |
+| `PATCH /api/v1/components/{id}/` | Admin updates active component metadata/hierarchy; component and MPA IDs/lifecycle are immutable | — |
+| `GET /api/v1/components/{id}/` | Component identity and lifecycle | — |
+| `GET /api/v1/components/{id}/boundaries/` | Boundary-version history metadata, without geometry | — |
+| `GET /api/v1/components/{id}/current-boundary/` | The exact `status=current` operational version | — |
+| `GET /api/v1/boundaries/{id}/` | One boundary version, including geometry | — |
+| `GET /api/v1/ordinances/` | Ordinance summaries | `legal_status`, `lifecycle_status`, `search`, `mpa_id` |
+| `GET /api/v1/ordinances/{id}/` | Ordinance metadata, linked MPAs, relationship counts, and per-MPA legal resolution | — |
+| `GET /api/v1/ordinances/{id}/relationships/` | Incoming and outgoing relationships with explicit direction | — |
+| `GET /api/v1/ordinances/{id}/rules/` | This ordinance's rules and their exact scope | `spatial_component_id` returns MPA-wide plus exact-component rules |
+
+Structured enum and UUID filters return HTTP 400 when invalid. Missing
+resources, including a component with no `status=current` boundary version,
+return HTTP 404. Operational-current is a database lifecycle state, not public
+publication: this API does not fall back to a historical boundary, require
+verification, or expose a public boundary projection. Geometry is GeoJSON
+longitude/latitude in SRID 4326, sourced only from
+`mpa_component_boundary_versions.geometry`; unexpected SRID is an integrity
+error. Boundary-history list rows omit geometry. Declared area remains separate
+from geometry-derived area; this phase does not implement MPA union-area
+calculation.
+
+Component create/update accepts name, component type, same-MPA parent,
+non-negative display order, zone/site labels, and boundary description. Only
+Admins can write; archived MPAs and retired components are read-only for these
+commands. Parent assignment rejects missing, inactive, cross-MPA, self, and
+cycle-forming parents. A component may exist without a current boundary; these
+commands never write geometry or boundary-version rows. Lifecycle transitions
+remain separate approval-backed operations.
+
+Ordinance `legal_status` and administrative `lifecycle_status` remain separate.
+Per-MPA legal resolution treats an amendment as context for its base ordinance,
+follows replacement chains to the latest successor, reports repeal without a
+successor, and marks unrelated active chains ambiguous rather than selecting
+one. Rules are never merged across ordinances: a NULL component scope is
+`entire_mpa`, while a non-NULL scope applies only to that exact component.
+
+The operational API uses bounded selectors and explicit serializers. MPA
+component lists and boundary-history lists defer large legacy/geometry columns;
+related component, ordinance, relationship, and rule summaries use eager
+loading. MPA search uses name/barangay and ordinance search uses number/title/
+issuing body; no arbitrary ordering or database query expressions are accepted.
+`/api/v1/public/` and `/api/v1/research/` remain reserved and have no endpoints.
+
+Production deployment should use `DEBUG=false`, a secret from the environment,
+explicit hosts and CORS origins, HTTPS, and a Linux WSGI/ASGI server such as
+Gunicorn behind a reverse proxy. No server, proxy, or frontend deployment
+configuration is added in this phase.
+
+## Phase boundaries
+
+- **10C-2:** unmanaged domain-model mappings and relationships. Model mapping
+  does not implement parent-cycle prevention, geometric containment/validity,
+  publication or legal resolution, scoped-rule same-MPA validation, lifecycle
+  transitions, overlap warnings, or calculated union area. Later phases add
+  selected validations and workflow behavior without replacing SQL ownership.
+- **10C-3:** Admin/Staff authentication and role foundation are implemented.
+  Frontend token storage and integration remain deferred. Django auth/contenttypes
+  apps are installed for the JWT library's framework type imports, but their
+  migrations are intentionally not applied; there is no `auth_user`,
+  group/permission, session, or admin table.
+- **10C-4:** authenticated, read-only core domain projections are implemented.
+  The SQL-owned domain schema remains unchanged, and no frontend integration,
+  public/research endpoint, or domain write is introduced.
+- **10C-5:** reusable PostGIS business validation and calculated MPA
+  extent/area are implemented. General domain CRUD remains deferred.
+- **10C-6:** selected approval transaction services and atomic boundary/MPA/
+  component lifecycle transitions are implemented.
+- **12A:** Admin-only MPA metadata create/update commands and the authenticated
+  metadata editor are implemented.
+- **12B:** Admin-only spatial-component metadata/hierarchy create/update
+  commands and the authenticated component editor are implemented. Boundary
+  geometry/version writes and ordinance writes remain deferred.
+- General ordinance CRUD, public publication endpoints, researcher access, and
+  user/OTP management remain later work.
+- **Later research phase:** scoped, rate-limited, read-only dataset access and
+  downloadable research exports.

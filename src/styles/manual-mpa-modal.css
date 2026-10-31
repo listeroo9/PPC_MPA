@@ -1,0 +1,74 @@
+.manual-mpa-modal {
+  color-scheme: light;
+}
+
+.manual-mpa-modal input:not([type="checkbox"]),
+.manual-mpa-modal select,
+.manual-mpa-modal textarea,
+.manual-mpa-modal [role="combobox"] {
+  color: #0f172a !important;
+  background-color: #fff !important;
+  border-color: #64748b !important;
+  opacity: 1 !important;
+}
+
+.manual-mpa-modal input::placeholder,
+.manual-mpa-modal textarea::placeholder {
+  color: #64748b !important;
+  opacity: 1 !important;
+}
+
+.manual-mpa-modal option {
+  color: #0f172a !important;
+  background-color: #fff !important;
+}
+
+.manual-mpa-modal input:disabled,
+.manual-mpa-modal input[readonly],
+.manual-mpa-modal textarea:disabled,
+.manual-mpa-modal textarea[readonly],
+.manual-mpa-modal [role="combobox"][data-disabled] {
+  color: #334155 !important;
+  background-color: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+  opacity: 1 !important;
+}
+
+.manual-mpa-modal input:focus-visible,
+.manual-mpa-modal textarea:focus-visible,
+.manual-mpa-modal [role="combobox"]:focus-visible {
+  border-color: #1d4ed8 !important;
+  outline: 2px solid rgb(29 78 216 / 25%) !important;
+  outline-offset: 1px;
+}
+
+.manual-mpa-modal input:-webkit-autofill,
+.manual-mpa-modal input:-webkit-autofill:hover,
+.manual-mpa-modal input:-webkit-autofill:focus,
+.manual-mpa-modal input:-webkit-autofill:active {
+  -webkit-text-fill-color: #0f172a !important;
+  box-shadow: 0 0 0 1000px #fff inset !important;
+  caret-color: #0f172a !important;
+}
+
+.manual-mpa-select-content {
+  z-index: 2100 !important;
+  color: #0f172a !important;
+  background-color: #fff !important;
+  border-color: #64748b !important;
+}
+
+.manual-mpa-select-content [data-slot="select-item"] {
+  color: #0f172a !important;
+}
+
+.manual-mpa-select-content [data-slot="select-item"]:focus,
+.manual-mpa-select-content [data-slot="select-item"][data-highlighted] {
+  color: #0f172a !important;
+  background-color: #e2e8f0 !important;
+}
+
+.manual-mpa-select-content [data-slot="select-item"][data-disabled] {
+  color: #475569 !important;
+  opacity: 1 !important;
+}

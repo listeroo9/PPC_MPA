@@ -1,0 +1,575 @@
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import { pointOnFeature } from "@turf/turf";
+import type { Feature, MultiPolygon } from "geojson";
+import "leaflet/dist/leaflet.css";
+import "../../styles/leaflet.css";
+import type { MPA, MpaSpatialComponent } from "../data/mockData";
+import { buildMpaPopupHtml } from "../lib/mpaPopupHtml";
+import { getPublicMpaProjections, hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
+import { loadMeatAssessments, type MeatAssessment } from "../lib/meatAssessment";
+import { getPublicMeatEffectiveness, getPublicMeatLevelColor } from "../lib/publicMeatEffectiveness";
+import { componentLabelFromDisplayOrder } from "../lib/mpaSpatialComponents";
+import { componentFocusPositions, getExplicitMpaSpatialComponent, getMpaComponentMapFeatures } from "../lib/mpaComponentMap";
+import { Button } from "./ui/button";
+import { useMpa } from "../contexts/MpaContext";
+import { useSystemSettings } from "../lib/systemSettings";
+import { NorthArrow } from "./NorthArrow";
+
+delete (L.Icon.Default.prototype as any)._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+});
+
+function isAuthenticatedGeometryEligible(mpa: MPA): boolean {
+  return mpa.status === "active" && hasValidPublishedPolygon(mpa);
+}
+
+interface SimpleMapViewProps {
+  mpas?: MPA[];
+  onCoordinateClick?: (lat: number, lng: number) => void;
+  onMpaSelect?: (mpa: MPA) => void;
+  onComponentSelect?: (mpa: MPA, componentId: string) => void;
+  selectedMpaId?: string | null;
+  selectedComponentId?: string | null;
+  selectionPulseToken?: number;
+  focusMpaId?: string | null;
+  focusComponentRequest?: { mpaId: string; componentId: string; nonce: number } | null;
+  fitAllRequest?: number;
+  hideLegend?: boolean;
+  hideBaseMapControls?: boolean;
+  showEffectivenessOverlay?: boolean;
+  usePublicGeometryEligibility?: boolean;
+  darkControls?: boolean;
+  interactive?: boolean;
+}
+
+interface ComponentLayerOptions extends L.PolylineOptions {
+  mpaId: string;
+  componentId?: string;
+  displayOrder?: number;
+  parentComponentId?: string;
+}
+
+interface ComponentLayerRecord {
+  mpaId: string;
+  componentId?: string;
+  color: string;
+  layers: L.Polygon[];
+}
+
+function componentLabelAnchor(component: MpaSpatialComponent): L.LatLng | undefined {
+  if (component.geometry.polygons.length === 0
+    || component.geometry.polygons.some((polygon) => polygon.exterior.length < 3)) {
+    return undefined;
+  }
+  const geometry: Feature<MultiPolygon> = {
+    type: "Feature",
+    properties: {},
+    geometry: {
+      type: "MultiPolygon",
+      coordinates: component.geometry.polygons.map((polygon) => [
+        polygon.exterior,
+        ...(polygon.holes || []),
+      ]),
+    },
+  };
+  const [longitude, latitude] = pointOnFeature(geometry).geometry.coordinates;
+  return L.latLng(latitude, longitude);
+}
+
+function mpaMapPositions(mpa: MPA): Array<[number, number]> {
+  return getMpaComponentMapFeatures(mpa).flatMap(({ polygon }) =>
+    polygon.exterior.map(([longitude, latitude]) => [latitude, longitude] as [number, number]),
+  );
+}
+
+function SimpleMapViewComponent({
+  mpas,
+  onCoordinateClick,
+  onMpaSelect,
+  onComponentSelect,
+  selectedMpaId,
+  selectedComponentId,
+  selectionPulseToken = 0,
+  focusMpaId,
+  focusComponentRequest,
+  fitAllRequest,
+  hideLegend = false,
+  hideBaseMapControls = false,
+  showEffectivenessOverlay = false,
+  usePublicGeometryEligibility = true,
+  darkControls = false,
+  interactive = true,
+}: SimpleMapViewProps = {}) {
+  const { activeMpas, publicMpas } = useMpa();
+  const mapMpas = mpas ?? publicMpas;
+  const mapDisplayMpas = useMemo(() => {
+    if (!mpas && usePublicGeometryEligibility) return getPublicMpaProjections(mapMpas);
+    return mapMpas.filter((mpa) => (mpas
+      ? hasValidPublishedPolygon(mpa)
+      : isAuthenticatedGeometryEligible(mpa)));
+  }, [mapMpas, mpas, usePublicGeometryEligibility]);
+  const settings = useSystemSettings();
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const polygonLayerRef = useRef<L.LayerGroup | null>(null);
+  const componentLabelLayerRef = useRef<L.LayerGroup | null>(null);
+  const componentLayersRef = useRef<Map<string, ComponentLayerRecord>>(new Map());
+  const effectivenessLayerRef = useRef<L.LayerGroup | null>(null);
+  const streetRef = useRef<L.TileLayer | null>(null);
+  const satelliteRef = useRef<L.TileLayer | null>(null);
+  const onCoordinateClickRef = useRef(onCoordinateClick);
+  const onMpaSelectRef = useRef(onMpaSelect);
+  const onComponentSelectRef = useRef(onComponentSelect);
+  const selectedMpaIdRef = useRef(selectedMpaId);
+  const selectedComponentIdRef = useRef(selectedComponentId);
+  const hoveredMpaIdRef = useRef<string | null>(null);
+  const hoveredComponentIdRef = useRef<string | null>(null);
+  const previousPulseTokenRef = useRef(selectionPulseToken);
+  const previousViewportRef = useRef<{ center: L.LatLng; zoom: number } | null>(null);
+  const previousFocusIdRef = useRef<string | null>(null);
+  const [baseMap, setBaseMap] = useState<"street" | "satellite">(() => mpas ? "street" : settings.publicMap.defaultBasemap);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [meatAssessments, setMeatAssessments] = useState<MeatAssessment[]>([]);
+
+  useEffect(() => {
+    const reload = () => setMeatAssessments(loadMeatAssessments());
+    if (showEffectivenessOverlay) reload();
+    window.addEventListener("meat-assessments-updated", reload);
+    window.addEventListener("storage", reload);
+    return () => {
+      window.removeEventListener("meat-assessments-updated", reload);
+      window.removeEventListener("storage", reload);
+    };
+  }, [showEffectivenessOverlay]);
+
+  const getMpaColor = (type: MPA["type"]): string => {
+    switch (type) {
+      case "core":
+        return "#0ea5e9";
+      case "buffer":
+        return "#14b8a6";
+      case "multiple-use":
+        return "#22c55e";
+      case "fishery-reserve":
+        return "#eab308";
+      default:
+        return "#6b7280";
+    }
+  };
+
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
+
+    const map = L.map(mapContainerRef.current, {
+      dragging: interactive,
+      scrollWheelZoom: interactive,
+      doubleClickZoom: interactive,
+      boxZoom: interactive,
+      keyboard: interactive,
+      touchZoom: interactive,
+      zoomControl: interactive,
+      wheelPxPerZoomLevel: 100,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
+      wheelDebounceTime: 45,
+      worldCopyJump: false,
+      minZoom: 3,
+    }).setView([settings.map.defaultCenter.lat, settings.map.defaultCenter.lng], settings.map.defaultZoom);
+
+    const street = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      noWrap: true,
+    });
+    const satellite = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { attribution: "Tiles &copy; Esri", noWrap: true },
+    );
+
+    street.addTo(map);
+    streetRef.current = street;
+    satelliteRef.current = satellite;
+
+    polygonLayerRef.current = L.layerGroup().addTo(map);
+    componentLabelLayerRef.current = L.layerGroup().addTo(map);
+    map.createPane("effectiveness-overlay");
+    map.getPane("effectiveness-overlay")!.style.zIndex = "405";
+    effectivenessLayerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    // Add click handler for coordinate capture
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      const callback = onCoordinateClickRef.current;
+      if (callback) {
+        const { lat, lng } = e.latlng;
+        callback(lat, lng);
+      }
+    });
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      streetRef.current = null;
+      satelliteRef.current = null;
+      polygonLayerRef.current = null;
+      componentLabelLayerRef.current = null;
+      componentLayersRef.current.clear();
+      effectivenessLayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    const map = mapRef.current;
+    if (!container || !map) return;
+    const observer = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    onCoordinateClickRef.current = onCoordinateClick;
+  }, [onCoordinateClick]);
+
+  useEffect(() => {
+    const layerGroup = polygonLayerRef.current;
+    if (!layerGroup) return;
+
+    layerGroup.clearLayers();
+    componentLabelLayerRef.current?.clearLayers();
+    componentLayersRef.current.clear();
+    effectivenessLayerRef.current?.clearLayers();
+
+    mapDisplayMpas.forEach((mpa) => {
+      const effectiveness = showEffectivenessOverlay ? getPublicMeatEffectiveness(meatAssessments, mpa) : null;
+      const color = effectiveness ? getPublicMeatLevelColor(effectiveness.available ? effectiveness.mpaLevelAchieved : effectiveness.label) : getMpaColor(mpa.type);
+      const labeledComponents = new Set<string>();
+      const features = getMpaComponentMapFeatures(mpa);
+      features.forEach((feature) => {
+        const ring = feature.polygon.exterior;
+        if (ring.length < 3) return;
+        const identityKey = feature.componentId
+          ? `${feature.mpaId}:${feature.componentId}`
+          : `${feature.mpaId}:legacy`;
+        let record = componentLayersRef.current.get(identityKey);
+        if (!record) {
+          record = {
+            mpaId: feature.mpaId,
+            componentId: feature.componentId,
+            color,
+            layers: [],
+          };
+          componentLayersRef.current.set(identityKey, record);
+        }
+        const layerOptions: ComponentLayerOptions = {
+          color,
+          fillColor: color,
+          fillOpacity: 0.4,
+          weight: 2,
+          interactive,
+          mpaId: feature.mpaId,
+          componentId: feature.componentId,
+          displayOrder: feature.displayOrder,
+          parentComponentId: feature.parentComponentId,
+        };
+        const polygon = L.polygon(
+          [feature.polygon.exterior, ...(feature.polygon.holes || [])]
+            .map((coordinates) => coordinates.map(([longitude, latitude]) => [latitude, longitude] as [number, number])),
+          layerOptions,
+        );
+        if (feature.componentId && onComponentSelectRef.current) {
+          polygon.on("click", () => onComponentSelectRef.current?.(mpa, feature.componentId!));
+          polygon.on("mouseover", () => {
+            hoveredMpaIdRef.current = feature.mpaId;
+            hoveredComponentIdRef.current = feature.componentId || null;
+            applyComponentStyles();
+          });
+          polygon.on("mouseout", () => {
+            hoveredMpaIdRef.current = null;
+            hoveredComponentIdRef.current = null;
+            applyComponentStyles();
+          });
+        } else {
+          polygon.on("click", () => onMpaSelectRef.current?.(mpa));
+        }
+        if (settings.publicMap.showMpaInformation && !onMpaSelect && !onComponentSelect) {
+          polygon.bindPopup(buildMpaPopupHtml(mpa, settings.publicMap), { maxWidth: 320 });
+        }
+        polygon.addTo(layerGroup);
+        record.layers.push(polygon);
+        if (feature.componentId && feature.component && feature.displayOrder !== undefined && !labeledComponents.has(feature.componentId)) {
+          labeledComponents.add(feature.componentId);
+          const label = componentLabelFromDisplayOrder(feature.displayOrder);
+          const anchor = label ? componentLabelAnchor(feature.component) : undefined;
+          if (label && anchor) {
+            L.marker(anchor, {
+              interactive: false,
+              keyboard: false,
+              icon: L.divIcon({
+                className: "spatial-component-map-label",
+                html: `<span>${label}</span>`,
+                iconSize: [28, 24],
+                iconAnchor: [14, 12],
+              }),
+            }).addTo(componentLabelLayerRef.current!);
+          }
+        }
+      });
+      if (showEffectivenessOverlay) {
+        features.forEach(({ polygon }) => {
+          if (polygon.exterior.length < 3) return;
+          L.polygon(
+            [polygon.exterior, ...(polygon.holes || [])]
+              .map((coordinates) => coordinates.map(([longitude, latitude]) => [latitude, longitude] as [number, number])),
+            { pane: "effectiveness-overlay", color, fillColor: color, fillOpacity: effectiveness?.available ? 0.18 : 0.08, weight: 4, opacity: 0.9, interactive: false, className: "effectiveness-pulse" },
+          ).addTo(effectivenessLayerRef.current!);
+        });
+      }
+    });
+    updateComponentLabelVisibility();
+    applyComponentStyles();
+  }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, showEffectivenessOverlay, meatAssessments, usePublicGeometryEligibility]);
+
+  const applyComponentStyles = () => {
+    const selectedMpa = selectedMpaIdRef.current;
+    const selectedComponent = selectedComponentIdRef.current;
+    const hoveredMpa = hoveredMpaIdRef.current;
+    const hoveredComponent = hoveredComponentIdRef.current;
+    componentLayersRef.current.forEach((record) => {
+      const selectedGroup = selectedMpa === record.mpaId;
+      const hoveredGroup = hoveredMpa === record.mpaId;
+      const emphasized = selectedGroup || hoveredGroup;
+      const selectedPart = selectedGroup && selectedComponent === record.componentId;
+      const hoveredPart = hoveredGroup && hoveredComponent === record.componentId;
+      record.layers.forEach((layer) => {
+        layer.setStyle({
+          color: selectedPart ? "#0f172a" : record.color,
+          fillColor: record.color,
+          fillOpacity: selectedPart ? 0.58 : emphasized ? 0.48 : 0.4,
+          opacity: emphasized ? 1 : 0.85,
+          weight: selectedPart ? 5 : hoveredPart ? 4 : emphasized ? 3 : 2,
+        });
+        if (selectedPart || hoveredPart) layer.bringToFront();
+      });
+    });
+  };
+
+  const updateComponentLabelVisibility = () => {
+    const map = mapRef.current;
+    const labels = componentLabelLayerRef.current;
+    if (!map || !labels) return;
+    if (map.getZoom() >= 10) {
+      if (!map.hasLayer(labels)) labels.addTo(map);
+    } else if (map.hasLayer(labels)) {
+      map.removeLayer(labels);
+    }
+  };
+
+  useEffect(() => {
+    setBaseMap(mpas ? "street" : settings.publicMap.defaultBasemap);
+  }, [mpas, settings.publicMap.defaultBasemap]);
+
+  useEffect(() => {
+    onMpaSelectRef.current = onMpaSelect;
+  }, [onMpaSelect]);
+
+  useEffect(() => {
+    onComponentSelectRef.current = onComponentSelect;
+  }, [onComponentSelect]);
+
+  useEffect(() => {
+    selectedMpaIdRef.current = selectedMpaId;
+    selectedComponentIdRef.current = selectedComponentId;
+    applyComponentStyles();
+    if (previousPulseTokenRef.current !== selectionPulseToken && selectedMpaId) {
+      previousPulseTokenRef.current = selectionPulseToken;
+      componentLayersRef.current.forEach((record) => {
+        if (record.mpaId !== selectedMpaId) return;
+        if (selectedComponentId && record.componentId !== selectedComponentId) return;
+        record.layers.forEach((layer) => {
+          const element = layer.getElement();
+          if (!element) return;
+          element.classList.remove("spatial-component-selection-pulse");
+          void element.getBoundingClientRect();
+          element.classList.add("spatial-component-selection-pulse");
+        });
+      });
+    }
+  }, [selectedMpaId, selectedComponentId, selectionPulseToken]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    updateComponentLabelVisibility();
+    map.on("zoomend", updateComponentLabelVisibility);
+    return () => { map.off("zoomend", updateComponentLabelVisibility); };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const street = streetRef.current;
+    const satellite = satelliteRef.current;
+    if (!map || !street || !satellite) return;
+
+    const nextLayer = baseMap === "satellite" ? satellite : street;
+    const otherLayer = baseMap === "satellite" ? street : satellite;
+    if (map.hasLayer(otherLayer)) map.removeLayer(otherLayer);
+    if (!map.hasLayer(nextLayer)) nextLayer.addTo(map);
+  }, [baseMap, interactive]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.dragging.enable();
+    if (!interactive) {
+      map.dragging.disable();
+      map.scrollWheelZoom.disable();
+      map.doubleClickZoom.disable();
+      map.boxZoom.disable();
+      map.keyboard.disable();
+      map.touchZoom.disable();
+      if (map.zoomControl) map.zoomControl.remove();
+    }
+  }, [interactive]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const mpa = mapDisplayMpas.find((candidate) => candidate.id === focusMpaId);
+    if (!map) return;
+
+    if (!focusMpaId) {
+      if (previousViewportRef.current) {
+        const previousViewport = previousViewportRef.current;
+        map.flyTo(previousViewport.center, previousViewport.zoom, { duration: 0.35 });
+        previousViewportRef.current = null;
+      }
+      previousFocusIdRef.current = null;
+      return;
+    }
+
+    if (!mpa) return;
+    if (previousFocusIdRef.current === null) {
+      previousViewportRef.current = { center: map.getCenter(), zoom: map.getZoom() };
+    }
+    previousFocusIdRef.current = focusMpaId;
+    const bounds = L.latLngBounds(mpaMapPositions(mpa));
+    if (bounds.isValid()) {
+      const isMobile = map.getSize().x < 768;
+      map.fitBounds(bounds, mpas
+        ? { padding: [32, 32], maxZoom: 15, animate: true }
+        : {
+          paddingTopLeft: isMobile ? [40, 72] : [40, 40],
+          paddingBottomRight: isMobile ? [40, 190] : [40, 40],
+          maxZoom: 13,
+          animate: true,
+        });
+    }
+  }, [mapDisplayMpas, mpas, focusMpaId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!focusComponentRequest) {
+      if (focusMpaId) return;
+      if (previousViewportRef.current) {
+        const previousViewport = previousViewportRef.current;
+        map.flyTo(previousViewport.center, previousViewport.zoom, { duration: 0.35 });
+        previousViewportRef.current = null;
+      }
+      previousFocusIdRef.current = null;
+      return;
+    }
+    const mpa = mapDisplayMpas.find((candidate) => candidate.id === focusComponentRequest.mpaId);
+    const component = mpa && getExplicitMpaSpatialComponent(mpa, focusComponentRequest.componentId);
+    if (!component) return;
+    if (previousFocusIdRef.current === null) {
+      previousViewportRef.current = { center: map.getCenter(), zoom: map.getZoom() };
+    }
+    previousFocusIdRef.current = focusComponentRequest.mpaId;
+    const positions = componentFocusPositions(component);
+    const bounds = L.latLngBounds(positions);
+    if (bounds.isValid()) {
+      const isMobile = map.getSize().x < 768;
+      map.fitBounds(bounds, {
+        paddingTopLeft: isMobile ? [40, 72] : [40, 40],
+        paddingBottomRight: isMobile ? [40, 190] : [40, 40],
+        maxZoom: 15,
+        animate: true,
+      });
+    }
+  }, [mapDisplayMpas, focusMpaId, focusComponentRequest]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || fitAllRequest === undefined || mapDisplayMpas.length === 0) return;
+    const points = mapDisplayMpas.flatMap(mpaMapPositions);
+    const bounds = L.latLngBounds(points);
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+  }, [mapDisplayMpas, fitAllRequest]);
+
+  useEffect(() => {
+    onCoordinateClickRef.current = onCoordinateClick;
+  }, [onCoordinateClick]);
+
+  return (
+    <div className="absolute inset-0">
+      <div ref={mapContainerRef} className="h-full w-full" />
+      {interactive && <NorthArrow className="absolute right-3 top-16 z-[1000] md:right-4 md:top-20" />}
+
+      {!hideBaseMapControls && interactive && <div className="guest-map-basemap-controls absolute top-32 right-3 z-[1000] flex gap-2 md:top-4 md:right-4">
+        <Button
+          type="button"
+          size="sm"
+          variant={baseMap === "street" ? "default" : "outline"}
+          aria-pressed={baseMap === "street"}
+          className={darkControls ? `map-ui-control shadow-md ${baseMap === "street" ? "bg-blue-700 text-white hover:bg-blue-800" : ""}` : baseMap === "street" ? "bg-blue-600 hover:bg-blue-700 shadow-md" : "bg-white/95 shadow-md"}
+          onClick={() => setBaseMap("street")}
+        >
+          Street
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={baseMap === "satellite" ? "default" : "outline"}
+          aria-pressed={baseMap === "satellite"}
+          className={darkControls ? `map-ui-control shadow-md ${baseMap === "satellite" ? "bg-blue-700 text-white hover:bg-blue-800" : ""}` : baseMap === "satellite" ? "bg-blue-600 hover:bg-blue-700 shadow-md" : "bg-white/95 shadow-md"}
+          onClick={() => setBaseMap("satellite")}
+        >
+          Satellite
+        </Button>
+      </div>}
+
+      {!hideLegend && interactive && <div className={`guest-map-legend absolute bottom-4 left-3 z-[1000] max-w-[220px] rounded-lg p-3 shadow-lg md:bottom-6 md:left-6 md:p-4 ${darkControls ? "map-ui-panel" : "bg-white text-black"}`}>
+        <button type="button" className="flex w-full items-center justify-between gap-6 text-left text-sm font-semibold" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
+          MPA Types
+          <span className="text-xs text-slate-500">{legendOpen ? "Hide" : "Show"}</span>
+        </button>
+        {legendOpen && <div className="mt-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#0ea5e9" }} />
+            <span className="text-xs">Core Protection</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#14b8a6" }} />
+            <span className="text-xs">Buffer Zone</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#22c55e" }} />
+            <span className="text-xs">Multiple Use</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#eab308" }} />
+            <span className="text-xs">Fishery Reserve</span>
+          </div>
+        </div>}
+        {legendOpen && <p className="mt-3 text-[10px] leading-snug text-gray-500">Tap an MPA area for public information.</p>}
+      </div>}
+    </div>
+  );
+}
+
+export const SimpleMapView = memo(SimpleMapViewComponent);

@@ -1,0 +1,345 @@
+import os
+import unittest
+import uuid
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+from django.core.cache import cache
+from rest_framework.test import APIClient, APIRequestFactory
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import AccessToken
+
+from apps.domain.models import Role, User
+
+from .authentication import DomainUserJWTAuthentication
+from .models import RefreshTokenSession
+from .passwords import hash_password, verify_password
+from .permissions import IsAdmin, IsAdminOrStaff, IsStaff
+from .views import LoginView
+
+TEST_REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.identity.authentication.DomainUserJWTAuthentication"
+    ],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "UNAUTHENTICATED_USER": None,
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_login": "100/min",
+        "auth_refresh": "100/min",
+    },
+}
+
+
+class AdminPermissionProbe(APIView):
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        return Response(status=200)
+
+
+class StaffPermissionProbe(APIView):
+    permission_classes = [IsStaff]
+
+    def get(self, request):
+        return Response(status=200)
+
+
+class OperationalPermissionProbe(APIView):
+    permission_classes = [IsAdminOrStaff]
+
+    def get(self, request):
+        return Response(status=200)
+
+
+class PasswordServiceTests(SimpleTestCase):
+    def test_password_hash_is_not_plaintext_and_verifies(self):
+        encoded = hash_password("example-secret")
+
+        self.assertNotEqual(encoded, "example-secret")
+        self.assertTrue(verify_password("example-secret", encoded))
+        self.assertFalse(verify_password("wrong-secret", encoded))
+
+
+@unittest.skipUnless(
+    os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
+    "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
+)
+class AuthenticationIntegrationTests(unittest.TestCase):
+    password = "integration-test-only-password"
+
+    def setUp(self):
+        from django.db import transaction
+
+        cache.clear()
+        self.settings_override = override_settings(
+            REST_FRAMEWORK=TEST_REST_FRAMEWORK
+        )
+        self.settings_override.enable()
+        self.transaction = transaction.atomic()
+        self.transaction.__enter__()
+        self.admin_role = Role.objects.get(role_code="admin")
+        self.staff_role = Role.objects.get(role_code="staff")
+        self.admin = self._create_user(self.admin_role, "admin")
+        self.staff = self._create_user(self.staff_role, "staff")
+        self.inactive = self._create_user(
+            self.staff_role,
+            "inactive",
+            status="inactive",
+        )
+        self.client = APIClient()
+
+    def tearDown(self):
+        from django.db import transaction
+
+        transaction.set_rollback(True)
+        self.transaction.__exit__(None, None, None)
+        self.settings_override.disable()
+
+    def _create_user(self, role, name, status="active"):
+        from django.utils import timezone
+
+        return User.objects.create(
+            user_id=uuid.uuid4(),
+            role=role,
+            email=f"{name}-{uuid.uuid4().hex[:8]}@example.invalid",
+            display_name=name.title(),
+            password_hash=hash_password(self.password),
+            status=status,
+            created_at=timezone.now(),
+            updated_at=timezone.now(),
+        )
+
+    def _login(self, user, password=None):
+        return self.client.post(
+            reverse("auth-login"),
+            {
+                "email": user.email,
+                "password": self.password if password is None else password,
+            },
+            format="json",
+        )
+
+    def _login_email(self, email, password):
+        return self.client.post(
+            reverse("auth-login"),
+            {"email": email, "password": password},
+            format="json",
+        )
+
+    def _authenticate_client(self, access_token):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+
+    def test_admin_and_staff_login_issue_safe_tokens_and_update_last_login(self):
+        for user, expected_role in (
+            (self.admin, "Admin"),
+            (self.staff, "Staff"),
+        ):
+            response = self._login_email(user.email.upper(), self.password)
+            self.assertEqual(response.status_code, 200)
+            body = response.json()
+            self.assertEqual(body["user"]["role"], expected_role)
+            self.assertEqual(body["user"]["id"], str(user.pk))
+            self.assertIn("access", body)
+            self.assertIn("refresh", body)
+            self.assertNotIn("password_hash", body)
+            self.assertNotIn(self.password, response.content.decode())
+            access_token = AccessToken(body["access"])
+            self.assertEqual(access_token["user_id"], str(user.pk))
+            self.assertNotIn("email", access_token)
+            self.assertNotIn("role", access_token)
+            self.assertNotIn("password_hash", access_token)
+
+            user.refresh_from_db()
+            self.assertIsNotNone(user.last_login_at)
+            self.assertNotEqual(user.password_hash, self.password)
+            self.assertTrue(verify_password(self.password, user.password_hash))
+
+    def test_wrong_unknown_inactive_and_ambiguous_email_are_denied_generically(self):
+        wrong_password = self._login(self.staff, password="wrong-password")
+        unknown = self.client.post(
+            reverse("auth-login"),
+            {"email": "unknown@example.invalid", "password": "wrong-password"},
+            format="json",
+        )
+        inactive = self._login(self.inactive)
+        self.assertEqual(wrong_password.status_code, 401)
+        self.assertEqual(unknown.status_code, 401)
+        self.assertEqual(inactive.status_code, 401)
+        self.assertEqual(wrong_password.json(), unknown.json())
+        self.assertEqual(wrong_password.json(), inactive.json())
+
+        duplicate = self._create_user(
+            self.staff_role,
+            "case-duplicate",
+        )
+        duplicate.email = self.staff.email.swapcase()
+        duplicate.save(update_fields=["email"])
+        ambiguous = self.client.post(
+            reverse("auth-login"),
+            {"email": self.staff.email.upper(), "password": self.password},
+            format="json",
+        )
+        self.assertEqual(ambiguous.status_code, 401)
+        self.assertEqual(ambiguous.json(), unknown.json())
+
+    def test_me_requires_authentication_and_returns_only_safe_current_identity(self):
+        anonymous = self.client.get(reverse("auth-me"))
+        self.assertEqual(anonymous.status_code, 401)
+
+        for user, expected_role in ((self.admin, "Admin"), (self.staff, "Staff")):
+            login = self._login(user)
+            self._authenticate_client(login.json()["access"])
+            response = self.client.get(reverse("auth-me"))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["role"], expected_role)
+            self.assertEqual(response.json()["status"], "active")
+            self.assertNotIn("password_hash", response.json())
+            self.assertNotIn(self.password, response.content.decode())
+
+    def test_role_permissions_have_exact_admin_staff_and_operational_semantics(self):
+        factory = APIRequestFactory()
+
+        def request(view, user=None):
+            current = factory.get("/test-only-permission-probe/")
+            if user is not None:
+                from rest_framework.test import force_authenticate
+
+                force_authenticate(current, user=user)
+            return view.as_view()(current)
+
+        self.assertEqual(request(AdminPermissionProbe, self.admin).status_code, 200)
+        self.assertEqual(request(AdminPermissionProbe, self.staff).status_code, 403)
+        self.assertEqual(request(AdminPermissionProbe).status_code, 401)
+        self.assertEqual(request(StaffPermissionProbe, self.staff).status_code, 200)
+        self.assertEqual(request(StaffPermissionProbe, self.admin).status_code, 403)
+        self.assertEqual(request(StaffPermissionProbe).status_code, 401)
+        self.assertEqual(request(OperationalPermissionProbe, self.admin).status_code, 200)
+        self.assertEqual(request(OperationalPermissionProbe, self.staff).status_code, 200)
+        self.assertEqual(request(OperationalPermissionProbe).status_code, 401)
+
+    def test_login_is_throttled(self):
+        self.assertEqual(LoginView.throttle_scope, "auth_login")
+        self.assertIn(ScopedRateThrottle, LoginView.throttle_classes)
+        cache.clear()
+        with patch.object(
+            ScopedRateThrottle,
+            "THROTTLE_RATES",
+            {"auth_login": "2/min", "auth_refresh": "20/min"},
+        ):
+            first = self.client.post(
+                reverse("auth-login"),
+                {"email": "missing-one@example.invalid", "password": "nope"},
+                format="json",
+            )
+            second = self.client.post(
+                reverse("auth-login"),
+                {"email": "missing-two@example.invalid", "password": "nope"},
+                format="json",
+            )
+            third = self.client.post(
+                reverse("auth-login"),
+                {"email": "missing-three@example.invalid", "password": "nope"},
+                format="json",
+            )
+        self.assertEqual(first.status_code, 401)
+        self.assertEqual(second.status_code, 401)
+        self.assertEqual(third.status_code, 429)
+
+    def test_existing_access_token_observes_account_disable_and_role_change(self):
+        login = self._login(self.staff)
+        access = login.json()["access"]
+        self._authenticate_client(access)
+
+        self.staff.status = "inactive"
+        self.staff.save(update_fields=["status"])
+        disabled = self.client.get(reverse("auth-me"))
+        self.assertEqual(disabled.status_code, 401)
+
+        self.staff.status = "active"
+        self.staff.role = self.admin_role
+        self.staff.save(update_fields=["status", "role"])
+        changed_role = self.client.get(reverse("auth-me"))
+        self.assertEqual(changed_role.status_code, 200)
+        self.assertEqual(changed_role.json()["role"], "Admin")
+
+        request = APIRequestFactory().get(
+            "/protected/",
+            HTTP_AUTHORIZATION=f"Bearer {access}",
+        )
+        user, _token = DomainUserJWTAuthentication().authenticate(request)
+        self.assertTrue(IsAdmin().has_permission(SimpleNamespace(user=user), None))
+        self.assertFalse(IsStaff().has_permission(SimpleNamespace(user=user), None))
+
+    def test_expired_access_token_is_rejected(self):
+        token = AccessToken()
+        token["user_id"] = str(self.staff.pk)
+        token["token_type"] = "access"
+        token["exp"] = int((timezone.now() - timedelta(seconds=1)).timestamp())
+        self._authenticate_client(str(token))
+
+        response = self.client.get(reverse("auth-me"))
+        self.assertEqual(response.status_code, 401)
+
+    def test_refresh_rotates_once_and_logout_revokes_the_refresh_token(self):
+        login = self._login(self.staff)
+        original_refresh = login.json()["refresh"]
+
+        refreshed = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": original_refresh},
+            format="json",
+        )
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertNotEqual(refreshed.json()["refresh"], original_refresh)
+
+        reused = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": original_refresh},
+            format="json",
+        )
+        self.assertEqual(reused.status_code, 401)
+
+        new_refresh = refreshed.json()["refresh"]
+        self._authenticate_client(refreshed.json()["access"])
+        logged_out = self.client.post(
+            reverse("auth-logout"),
+            {"refresh": new_refresh},
+            format="json",
+        )
+        self.assertEqual(logged_out.status_code, 205)
+
+        revoked = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": new_refresh},
+            format="json",
+        )
+        self.assertEqual(revoked.status_code, 401)
+        self.assertGreaterEqual(
+            RefreshTokenSession.objects.filter(revoked_at__isnull=False).count(),
+            2,
+        )
+
+    def test_refresh_rejects_malformed_and_disabled_user_tokens(self):
+        malformed = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": "not-a-token"},
+            format="json",
+        )
+        self.assertEqual(malformed.status_code, 401)
+
+        login = self._login(self.staff)
+        self.staff.status = "suspended"
+        self.staff.save(update_fields=["status"])
+        response = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": login.json()["refresh"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 401)

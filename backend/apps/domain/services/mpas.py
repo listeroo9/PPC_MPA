@@ -1,0 +1,143 @@
+import uuid
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.domain.models import AuditLog, Mpa
+from apps.domain.services.errors import DomainValidationError, ValidationResult
+
+SUPPORTED_MPA_TYPES = frozenset({
+    "locally-managed",
+    "nipas-seascape",
+    "marine sanctuary",
+    "marine reserve",
+})
+
+WRITABLE_MPA_FIELDS = frozenset({
+    "name",
+    "mpa_type",
+    "barangay",
+    "location_description",
+    "date_established",
+    "public_description",
+    "public_history",
+})
+
+
+class ArchivedMpaMetadataConflict(Exception):
+    pass
+
+
+def _validate_metadata(values, *, current_mpa=None):
+    result = ValidationResult()
+
+    unsupported_fields = sorted(set(values) - WRITABLE_MPA_FIELDS)
+    if unsupported_fields:
+        result.add_error(
+            "mpa_metadata_fields_unsupported",
+            "Only MPA metadata fields can be changed.",
+            unsupported_fields=unsupported_fields,
+        )
+
+    name = values.get("name", getattr(current_mpa, "name", None))
+    if not isinstance(name, str) or not name.strip():
+        result.add_error("mpa_name_required", "MPA name is required.", field="name")
+    elif len(name) > 255:
+        result.add_error("mpa_name_too_long", "MPA name must be 255 characters or fewer.", field="name")
+
+    mpa_type = values.get("mpa_type", getattr(current_mpa, "mpa_type", None))
+    current_type = getattr(current_mpa, "mpa_type", None)
+    if not isinstance(mpa_type, str) or not mpa_type.strip():
+        result.add_error("mpa_type_required", "MPA type is required.", field="mpa_type")
+    elif len(mpa_type) > 64:
+        result.add_error("mpa_type_too_long", "MPA type must be 64 characters or fewer.", field="mpa_type")
+    elif mpa_type not in SUPPORTED_MPA_TYPES and mpa_type != current_type:
+        result.add_error(
+            "mpa_type_unsupported",
+            "Choose a supported MPA type.",
+            field="mpa_type",
+            supported_values=sorted(SUPPORTED_MPA_TYPES),
+        )
+
+    return result
+
+
+def _record_mpa_audit(*, actor, mpa, action, changed_fields):
+    AuditLog.objects.create(
+        audit_log_id=uuid.uuid4(),
+        actor_user=actor,
+        action=action,
+        entity_type="mpa",
+        entity_id=mpa.mpa_id,
+        mpa=mpa,
+        status="Success",
+        module="MPA System",
+        target_label=mpa.name,
+        details=f"{action.replace('_', ' ').capitalize()} for {mpa.name}.",
+        metadata={"changed_fields": sorted(changed_fields)},
+        created_at=timezone.now(),
+    )
+
+
+@transaction.atomic
+def create_mpa(*, actor, **values):
+    _validate_metadata(values).raise_if_invalid()
+    now = timezone.now()
+    mpa = Mpa.objects.create(
+        mpa_id=uuid.uuid4(),
+        name=values["name"],
+        mpa_type=values["mpa_type"],
+        barangay=values.get("barangay"),
+        location_description=values.get("location_description"),
+        status="active",
+        date_established=values.get("date_established"),
+        public_description=values.get("public_description"),
+        public_history=values.get("public_history"),
+        created_by=actor,
+        archived_at=None,
+        archived_by=None,
+        archive_reason=None,
+        created_at=now,
+        updated_at=now,
+        deleted_at=None,
+    )
+    _record_mpa_audit(
+        actor=actor,
+        mpa=mpa,
+        action="mpa_created",
+        changed_fields=values,
+    )
+    return mpa
+
+
+@transaction.atomic
+def update_mpa(*, mpa_id, actor, **values):
+    if not values:
+        result = ValidationResult()
+        result.add_error("mpa_update_empty", "Provide at least one metadata field to update.")
+        result.raise_if_invalid()
+
+    mpa = Mpa.objects.select_for_update().filter(
+        mpa_id=mpa_id,
+        deleted_at__isnull=True,
+    ).first()
+    if mpa is None:
+        return None
+    if mpa.status == "archived" or mpa.archived_at is not None:
+        raise ArchivedMpaMetadataConflict(
+            "Archived MPA metadata cannot be edited. Reactivate it through the lifecycle workflow first."
+        )
+
+    _validate_metadata(values, current_mpa=mpa).raise_if_invalid()
+    for field, value in values.items():
+        if field in WRITABLE_MPA_FIELDS:
+            setattr(mpa, field, value)
+    mpa.updated_at = timezone.now()
+    mpa.save(update_fields=[*values.keys(), "updated_at"])
+    _record_mpa_audit(
+        actor=actor,
+        mpa=mpa,
+        action="mpa_metadata_updated",
+        changed_fields=values,
+    )
+    return mpa

@@ -1,0 +1,179 @@
+import os
+from datetime import timedelta
+from pathlib import Path
+
+from dotenv import dotenv_values, load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+LOCAL_ENV_FILE = BASE_DIR / ".env"
+configured_debug = os.getenv("DJANGO_DEBUG")
+if configured_debug is None:
+    configured_debug = dotenv_values(LOCAL_ENV_FILE).get("DJANGO_DEBUG")
+if (configured_debug or "").strip().lower() in {"1", "true", "yes", "on"}:
+    load_dotenv(LOCAL_ENV_FILE)
+
+_native_gis_dll_directory = None
+GDAL_LIBRARY_PATH = os.getenv("GDAL_LIBRARY_PATH") or None
+GEOS_LIBRARY_PATH = os.getenv("GEOS_LIBRARY_PATH") or None
+if os.name == "nt":
+    native_gis_bin = os.getenv("POSTGRES_GIS_BIN_DIR", "").strip()
+    if native_gis_bin:
+        native_gis_path = Path(native_gis_bin)
+        if not native_gis_path.is_dir():
+            raise RuntimeError("POSTGRES_GIS_BIN_DIR must point to an existing directory.")
+        _native_gis_dll_directory = os.add_dll_directory(str(native_gis_path))
+
+        if not os.getenv("GDAL_LIBRARY_PATH"):
+            gdal_libraries = sorted(native_gis_path.glob("libgdal-*.dll"))
+            if gdal_libraries:
+                GDAL_LIBRARY_PATH = str(gdal_libraries[0])
+
+        if not os.getenv("GEOS_LIBRARY_PATH"):
+            geos_library = native_gis_path / "libgeos_c.dll"
+            if geos_library.is_file():
+                GEOS_LIBRARY_PATH = str(geos_library)
+
+
+def env_list(name, default=""):
+    return [value.strip() for value in os.getenv(name, default).split(",") if value.strip()]
+
+
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+DEBUG = os.getenv("DJANGO_DEBUG", "false").strip().lower() in {"1", "true", "yes", "on"}
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
+
+if not SECRET_KEY:
+    raise RuntimeError(
+        "DJANGO_SECRET_KEY must be configured in the environment. "
+        "backend/.env is loaded only when DJANGO_DEBUG=true."
+    )
+if not DEBUG and not ALLOWED_HOSTS:
+    raise RuntimeError("DJANGO_ALLOWED_HOSTS must be configured when DJANGO_DEBUG is false.")
+
+INSTALLED_APPS = [
+    "django.contrib.contenttypes",
+    "django.contrib.auth",
+    "django.contrib.gis",
+    "corsheaders",
+    "rest_framework",
+    "apps.core",
+    "apps.domain",
+    "apps.identity",
+    "apps.api",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+
+TEMPLATES = []
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.contrib.gis.db.backends.postgis",
+        "NAME": os.getenv("DB_NAME", ""),
+        "USER": os.getenv("DB_USER", ""),
+        "PASSWORD": os.getenv("DB_PASSWORD", ""),
+        "HOST": os.getenv("DB_HOST", "127.0.0.1"),
+        "PORT": os.getenv("DB_PORT", "5432"),
+        "CONN_MAX_AGE": 60,
+    }
+}
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "Asia/Manila"
+USE_I18N = True
+USE_TZ = True
+
+CORS_ALLOWED_ORIGINS = env_list(
+    "CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173" if DEBUG else "",
+)
+CORS_ALLOW_ALL_ORIGINS = False
+CORS_ALLOW_CREDENTIALS = False
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.identity.authentication.DomainUserJWTAuthentication"
+    ],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "UNAUTHENTICATED_USER": None,
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_login": os.getenv("LOGIN_THROTTLE_RATE", "5/min"),
+        "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
+    },
+}
+
+
+def positive_int_setting(name, default):
+    value = os.getenv(name, str(default))
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a positive integer.") from exc
+    if parsed < 1:
+        raise RuntimeError(f"{name} must be a positive integer.")
+    return parsed
+
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(
+        minutes=positive_int_setting("ACCESS_TOKEN_MINUTES", 10)
+    ),
+    "REFRESH_TOKEN_LIFETIME": timedelta(
+        days=positive_int_setting("REFRESH_TOKEN_DAYS", 1)
+    ),
+    "SIGNING_KEY": os.getenv("JWT_SIGNING_KEY") or SECRET_KEY,
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+if not DEBUG:
+    SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "true").lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+        },
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "apps": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+}

@@ -1,0 +1,268 @@
+import { api, apiBaseUrl } from "./client.ts";
+import { ApiError } from "./errors.ts";
+import type { MPA } from "../data/mockData.ts";
+
+export interface BackendMpaDto {
+  id: string;
+  name: string;
+  mpa_type: string;
+  barangay: string | null;
+  status: "active" | "pending" | "review" | "archived";
+  date_established: string | null;
+  archived: boolean;
+  archived_at: string | null;
+  component_count: number;
+  location_description?: string | null;
+  public_description?: string | null;
+  public_history?: string | null;
+  archive_reason?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PaginatedMpaResponse {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: BackendMpaDto[];
+}
+
+export interface MpaListFilters {
+  status?: BackendMpaDto["status"];
+  lifecycle_status?: "active" | "archived";
+  mpa_type?: string;
+  barangay?: string;
+  search?: string;
+  ordering?: "name" | "-name";
+}
+
+export interface MpaListOptions extends MpaListFilters {
+  page?: number;
+  page_size?: number;
+  signal?: AbortSignal;
+}
+
+export const SUPPORTED_MPA_TYPES = [
+  "locally-managed",
+  "nipas-seascape",
+  "marine sanctuary",
+  "marine reserve",
+] as const;
+
+export interface MpaMetadataInput {
+  name: string;
+  mpaType: string;
+  barangay?: string | null;
+  locationDescription?: string | null;
+  dateEstablished?: string | null;
+  publicDescription?: string | null;
+  publicHistory?: string | null;
+}
+
+function isOptionalNullableString(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === "string";
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function assertBackendMpaDto(dto: unknown): asserts dto is BackendMpaDto {
+  if (
+    !dto ||
+    typeof dto !== "object" ||
+    !("id" in dto) ||
+    typeof dto.id !== "string" ||
+    !("name" in dto) ||
+    typeof dto.name !== "string" ||
+    !("mpa_type" in dto) ||
+    typeof dto.mpa_type !== "string" ||
+    !("status" in dto) ||
+    typeof dto.status !== "string" ||
+    !["active", "pending", "review", "archived"].includes(dto.status) ||
+    !("archived" in dto) ||
+    typeof dto.archived !== "boolean" ||
+    !("component_count" in dto) ||
+    typeof dto.component_count !== "number" ||
+    !Number.isInteger(dto.component_count) ||
+    dto.component_count < 0 ||
+    !("barangay" in dto) ||
+    !isNullableString(dto.barangay) ||
+    !("date_established" in dto) ||
+    !isNullableString(dto.date_established) ||
+    !("archived_at" in dto) ||
+    !isNullableString(dto.archived_at) ||
+    ("archive_reason" in dto && !isOptionalNullableString(dto.archive_reason)) ||
+    ("location_description" in dto && !isOptionalNullableString(dto.location_description)) ||
+    ("public_description" in dto && !isOptionalNullableString(dto.public_description)) ||
+    ("public_history" in dto && !isOptionalNullableString(dto.public_history)) ||
+    ("created_at" in dto && !isOptionalString(dto.created_at)) ||
+    ("updated_at" in dto && !isOptionalString(dto.updated_at))
+  ) {
+    throw new ApiError("The server returned an invalid MPA response.", {
+      code: "INVALID_MPA_RESPONSE",
+    });
+  }
+}
+
+export function mapBackendMpa(dto: BackendMpaDto): MPA {
+  assertBackendMpaDto(dto);
+
+  return {
+    id: dto.id,
+    name: dto.name,
+    type: dto.mpa_type,
+    ordinanceNumber: "",
+    dateEstablished: dto.date_established ?? "",
+    area: Number.NaN,
+    coordinates: [],
+    barangay: dto.barangay ?? "",
+    status: dto.status,
+    archived: dto.archived,
+    archivedAt: dto.archived_at ?? undefined,
+    archiveReason: dto.archive_reason ?? undefined,
+    componentCount: dto.component_count,
+    locationDescription: dto.location_description ?? undefined,
+    publicDescription: dto.public_description ?? undefined,
+    publicHistory: dto.public_history ?? undefined,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+    ecosystems: {
+      mangrove: Number.NaN,
+      seagrass: Number.NaN,
+      coralReef: Number.NaN,
+    },
+  };
+}
+
+export async function listMpas(options: MpaListOptions = {}): Promise<PaginatedMpaResponse> {
+  const { signal, page = 1, page_size = 100, ...filters } = options;
+  const query = new URLSearchParams();
+  query.set("page", String(page));
+  query.set("page_size", String(Math.min(Math.max(1, page_size), 100)));
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value.trim() !== "") query.set(key, value.trim());
+  });
+  const response = await api.get<unknown>(`/mpas/?${query.toString()}`, { signal });
+  if (
+    !response ||
+    typeof response !== "object" ||
+    !("count" in response) ||
+    typeof response.count !== "number" ||
+    !Number.isInteger(response.count) ||
+    response.count < 0 ||
+    !("results" in response) ||
+    !Array.isArray(response.results) ||
+    !("next" in response) ||
+    !isNullableString(response.next) ||
+    !("previous" in response) ||
+    !isNullableString(response.previous)
+  ) {
+    throw new ApiError("The server returned invalid MPA pagination data.", {
+      code: "INVALID_MPA_PAGINATION",
+    });
+  }
+  const results: BackendMpaDto[] = response.results.map((result: unknown) => {
+    assertBackendMpaDto(result);
+    return result;
+  });
+  return {
+    count: response.count,
+    next: response.next,
+    previous: response.previous,
+    results,
+  };
+}
+
+export async function listAllMpas(
+  options: MpaListFilters & { signal?: AbortSignal } = {},
+): Promise<{ count: number; results: BackendMpaDto[] }> {
+  const { signal, ...filters } = options;
+  const firstPage = await listMpas({ ...filters, page: 1, page_size: 100, signal });
+  const results = [...firstPage.results];
+  let next = firstPage.next;
+  let expectedPage = 2;
+  const seenIds = new Set(results.map((result) => result.id));
+  while (next) {
+    if (signal?.aborted) throw new DOMException("The request was aborted.", "AbortError");
+    const pageUrl = new URL(next, apiBaseUrl);
+    const page = Number(pageUrl.searchParams.get("page"));
+    if (!Number.isInteger(page) || page !== expectedPage) {
+      throw new ApiError("The server returned invalid MPA pagination data.", {
+        code: "INVALID_MPA_PAGINATION",
+      });
+    }
+    expectedPage += 1;
+    const response = await listMpas({ ...filters, page, page_size: 100, signal });
+    if (response.count !== firstPage.count) {
+      throw new ApiError("MPA data changed while loading pages. Please retry.", {
+        code: "MPA_PAGINATION_CHANGED",
+      });
+    }
+    for (const result of response.results) {
+      if (seenIds.has(result.id)) {
+        throw new ApiError("MPA data changed while loading pages. Please retry.", {
+          code: "MPA_PAGINATION_CHANGED",
+        });
+      }
+      seenIds.add(result.id);
+      results.push(result);
+    }
+    next = response.next;
+  }
+  if (results.length !== firstPage.count) {
+    throw new ApiError("The server returned an incomplete MPA list. Please retry.", {
+      code: "INCOMPLETE_MPA_LIST",
+    });
+  }
+  return { count: firstPage.count, results };
+}
+
+export async function getMpa(id: string, signal?: AbortSignal): Promise<BackendMpaDto> {
+  if (!id.trim()) {
+    throw new ApiError("An MPA ID is required.", { code: "INVALID_MPA_ID" });
+  }
+  const dto = await api.get<unknown>(`/mpas/${encodeURIComponent(id)}/`, { signal });
+  assertBackendMpaDto(dto);
+  mapBackendMpa(dto);
+  return dto;
+}
+
+function mapMpaMetadataInput(input: MpaMetadataInput): Record<string, unknown> {
+  return {
+    name: input.name,
+    mpa_type: input.mpaType,
+    barangay: input.barangay ?? null,
+    location_description: input.locationDescription ?? null,
+    date_established: input.dateEstablished ?? null,
+    public_description: input.publicDescription ?? null,
+    public_history: input.publicHistory ?? null,
+  };
+}
+
+export async function createMpa(input: MpaMetadataInput): Promise<BackendMpaDto> {
+  const dto = await api.post<unknown>("/mpas/", mapMpaMetadataInput(input));
+  assertBackendMpaDto(dto);
+  mapBackendMpa(dto);
+  return dto;
+}
+
+export async function updateMpa(
+  id: string,
+  input: MpaMetadataInput,
+): Promise<BackendMpaDto> {
+  if (!id.trim()) {
+    throw new ApiError("An MPA ID is required.", { code: "INVALID_MPA_ID" });
+  }
+  const dto = await api.patch<unknown>(
+    `/mpas/${encodeURIComponent(id)}/`,
+    mapMpaMetadataInput(input),
+  );
+  assertBackendMpaDto(dto);
+  mapBackendMpa(dto);
+  return dto;
+}

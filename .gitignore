@@ -1,0 +1,35 @@
+# Environment / secrets
+.env
+backend/.env
+
+# Python / Django
+backend/.venv/
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.log
+
+# Node / package managers
+node_modules/
+
+# Vite / build output
+dist/
+build/
+
+# Temporary / debug files
+build-log.txt
+temp_*
+*.tmp
+
+# Local verification / scratch scripts
+.verify_meat.mjs
+testAI.js
+testNorm.js
+testNorm2.js
+testNorm3.js
+testPunc.js
+testRegex.js
+
+# OS files
+.DS_Store
+Thumbs.db

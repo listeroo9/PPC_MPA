@@ -1,0 +1,266 @@
+import assert from "node:assert/strict";
+import test, { afterEach } from "node:test";
+import { ApiClient } from "./client.ts";
+import { getCurrentUser, loginWithPassword, logoutFromServer, refreshAuthSession } from "./auth.ts";
+import { ApiError } from "./errors.ts";
+import { AuthTokenStore, authTokenStore, REFRESH_TOKEN_STORAGE_KEY } from "./tokenStore.ts";
+
+const storageValues = new Map<string, string>();
+const storage = {
+  getItem: (key: string) => storageValues.get(key) ?? null,
+  setItem: (key: string, value: string) => { storageValues.set(key, value); },
+  removeItem: (key: string) => { storageValues.delete(key); },
+};
+
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: { sessionStorage: storage },
+});
+
+const defaultFetch = globalThis.fetch;
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function emptyResponse(status: number): Response {
+  return new Response(null, { status });
+}
+
+function userResponse(role: "Admin" | "Staff", status = "active") {
+  return {
+    id: role === "Admin" ? "admin-id" : "staff-id",
+    email: role === "Admin" ? "admin@example.invalid" : "staff@example.invalid",
+    name: role === "Admin" ? "Backend Admin" : "Backend Staff",
+    role,
+    status,
+  };
+}
+
+afterEach(() => {
+  authTokenStore.clearTokens();
+  storageValues.clear();
+  globalThis.fetch = defaultFetch;
+});
+
+test("token store keeps access in memory and refresh in tab-scoped storage", () => {
+  const firstTabStore = new AuthTokenStore(storage);
+  firstTabStore.setTokens("access-one", "refresh-one");
+
+  assert.equal(firstTabStore.getAccessToken(), "access-one");
+  assert.equal(storage.getItem(REFRESH_TOKEN_STORAGE_KEY), "refresh-one");
+  assert.equal(new AuthTokenStore(storage).getAccessToken(), null);
+  assert.equal(new AuthTokenStore(storage).getRefreshToken(), "refresh-one");
+
+  firstTabStore.clearTokens();
+  assert.equal(firstTabStore.getAccessToken(), null);
+  assert.equal(storage.getItem(REFRESH_TOKEN_STORAGE_KEY), null);
+});
+
+test("login obtains backend identity through /me and maps Admin role", async () => {
+  const calls: Array<{ url: string; method: string; authorization: string | null; body?: unknown }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({
+      url,
+      method: init?.method || "GET",
+      authorization: new Headers(init?.headers).get("Authorization"),
+      body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined,
+    });
+    if (url.endsWith("/auth/login/")) return jsonResponse({ access: "access-admin", refresh: "refresh-admin", user: userResponse("Admin") });
+    if (url.endsWith("/auth/me/")) return jsonResponse(userResponse("Admin"));
+    throw new Error("Unexpected request");
+  }) as typeof fetch;
+
+  const user = await loginWithPassword("admin@example.invalid", "plain-password");
+
+  assert.deepEqual(calls.map(({ url }) => new URL(url).pathname), ["/api/v1/auth/login/", "/api/v1/auth/me/"]);
+  assert.deepEqual(calls[0], {
+    url: calls[0].url,
+    method: "POST",
+    authorization: null,
+    body: { email: "admin@example.invalid", password: "plain-password" },
+  });
+  assert.equal(calls[1].authorization, "Bearer access-admin");
+  assert.equal(user.role, "admin");
+  assert.equal(user.name, "Backend Admin");
+  assert.equal(authTokenStore.getAccessToken(), "access-admin");
+  assert.equal(authTokenStore.getRefreshToken(), "refresh-admin");
+});
+
+test("login obtains backend Staff role and rejects invalid credentials generically", async (t) => {
+  await t.test("Staff identity", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).endsWith("/auth/login/")
+        ? jsonResponse({ access: "staff-access", refresh: "staff-refresh", user: userResponse("Staff") })
+        : jsonResponse(userResponse("Staff"))) as typeof fetch;
+    assert.equal((await loginWithPassword("staff@example.invalid", "secret")).role, "staff");
+  });
+
+  await t.test("invalid credentials", async () => {
+    globalThis.fetch = (async () => jsonResponse({ detail: "Invalid credentials." }, 401)) as typeof fetch;
+    await assert.rejects(loginWithPassword("unknown@example.invalid", "secret"), (error: unknown) =>
+      error instanceof ApiError && error.status === 401 && error.message === "Invalid credentials.",
+    );
+    assert.equal(authTokenStore.getAccessToken(), null);
+    assert.equal(authTokenStore.getRefreshToken(), null);
+  });
+});
+
+test("/me bootstrap refreshes tokens and restores current backend role", async () => {
+  storage.setItem(REFRESH_TOKEN_STORAGE_KEY, "refresh-old");
+  let refreshPayload: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/auth/refresh/")) {
+      refreshPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return jsonResponse({ access: "access-fresh", refresh: "refresh-fresh" });
+    }
+    if (url.endsWith("/auth/me/")) {
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer access-fresh");
+      return jsonResponse(userResponse("Staff"));
+    }
+    throw new Error("Unexpected request");
+  }) as typeof fetch;
+
+  const user = await refreshAuthSession();
+  assert.deepEqual(refreshPayload, { refresh: "refresh-old" });
+  assert.equal(user.role, "staff");
+  assert.equal(authTokenStore.getAccessToken(), "access-fresh");
+  assert.equal(authTokenStore.getRefreshToken(), "refresh-fresh");
+});
+
+test("current-user endpoint rejects inactive or unsupported backend identity state", async (t) => {
+  await t.test("inactive account", async () => {
+    authTokenStore.setTokens("access", "refresh");
+    globalThis.fetch = (async () => jsonResponse(userResponse("Admin", "inactive"))) as typeof fetch;
+    await assert.rejects(getCurrentUser(), /account is not active/i);
+  });
+
+  await t.test("unknown role", async () => {
+    authTokenStore.setTokens("access", "refresh");
+    globalThis.fetch = (async () => jsonResponse({ ...userResponse("Admin"), role: "Auditor" })) as typeof fetch;
+    await assert.rejects(getCurrentUser(), /unsupported account role/i);
+  });
+
+  await t.test("malformed identity payload", async () => {
+    authTokenStore.setTokens("access", "refresh");
+    globalThis.fetch = (async () => jsonResponse(null)) as typeof fetch;
+    await assert.rejects(getCurrentUser(), /invalid account response/i);
+  });
+});
+
+test("logout rotates then revokes refresh token with bearer authentication", async () => {
+  authTokenStore.setTokens("access-old", "refresh-old");
+  const logoutRequest: { authorization: string | null; refresh: string } = {
+    authorization: null,
+    refresh: "",
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/auth/refresh/")) return jsonResponse({ access: "access-new", refresh: "refresh-new" });
+    if (url.endsWith("/auth/logout/")) {
+      logoutRequest.authorization = new Headers(init?.headers).get("Authorization");
+      logoutRequest.refresh = (JSON.parse(String(init?.body)) as { refresh: string }).refresh;
+      return emptyResponse(205);
+    }
+    throw new Error("Unexpected request");
+  }) as typeof fetch;
+
+  await logoutFromServer();
+  assert.deepEqual(logoutRequest, { authorization: "Bearer access-new", refresh: "refresh-new" });
+});
+
+test("expired access retries once after a coordinated refresh", async () => {
+  const tokenStore = new AuthTokenStore(storage);
+  tokenStore.setTokens("expired-access", "refresh-one");
+  const requests: Array<{ url: string; authorization: string | null }> = [];
+  const client = new ApiClient("http://api.test/api/v1", async (input, init) => {
+    const url = String(input);
+    const authorization = new Headers(init?.headers).get("Authorization");
+    requests.push({ url, authorization });
+    if (url.endsWith("/auth/refresh/")) return jsonResponse({ access: "access-two", refresh: "refresh-two" });
+    if (authorization === "Bearer expired-access") return jsonResponse({ detail: "expired" }, 401);
+    return jsonResponse({ ok: true });
+  }, tokenStore);
+
+  assert.deepEqual(await client.get("/private/"), { ok: true });
+  assert.equal(requests.filter((request) => request.url.endsWith("/private/")).length, 2);
+  assert.deepEqual(requests.map((request) => request.authorization), [
+    "Bearer expired-access",
+    null,
+    "Bearer access-two",
+  ]);
+  assert.equal(tokenStore.getRefreshToken(), "refresh-two");
+});
+
+test("parallel expired requests share one refresh operation", async () => {
+  const tokenStore = new AuthTokenStore(storage);
+  tokenStore.setTokens("expired-access", "refresh-one");
+  let refreshCalls = 0;
+  const client = new ApiClient("http://api.test/api/v1", async (input, init) => {
+    const url = String(input);
+    const authorization = new Headers(init?.headers).get("Authorization");
+    if (url.endsWith("/auth/refresh/")) {
+      refreshCalls += 1;
+      return jsonResponse({ access: "access-two", refresh: "refresh-two" });
+    }
+    if (authorization === "Bearer expired-access") return jsonResponse({ detail: "expired" }, 401);
+    return jsonResponse({ ok: true });
+  }, tokenStore);
+
+  const results = await Promise.all([client.get("/first/"), client.get("/second/")]);
+  assert.deepEqual(results, [{ ok: true }, { ok: true }]);
+  assert.equal(refreshCalls, 1);
+});
+
+test("failed refresh clears the session and calls expiry handler once", async () => {
+  const tokenStore = new AuthTokenStore(storage);
+  tokenStore.setTokens("expired-access", "expired-refresh");
+  let expirations = 0;
+  let refreshCalls = 0;
+  const client = new ApiClient("http://api.test/api/v1", async (input) => {
+    if (String(input).endsWith("/auth/refresh/")) {
+      refreshCalls += 1;
+      return jsonResponse({ detail: "Invalid refresh token." }, 401);
+    }
+    return jsonResponse({ detail: "Expired access." }, 401);
+  }, tokenStore);
+  client.setSessionExpiredHandler(() => { expirations += 1; });
+
+  await assert.rejects(client.get("/private/"), (error: unknown) =>
+    error instanceof ApiError && error.code === "SESSION_EXPIRED",
+  );
+  assert.equal(refreshCalls, 1);
+  assert.equal(expirations, 1);
+  assert.equal(tokenStore.getAccessToken(), null);
+  assert.equal(tokenStore.getRefreshToken(), null);
+});
+
+test("403 is not treated as an expired token and does not refresh", async () => {
+  const tokenStore = new AuthTokenStore(storage);
+  tokenStore.setTokens("valid-access", "valid-refresh");
+  let calls = 0;
+  const client = new ApiClient("http://api.test/api/v1", async () => {
+    calls += 1;
+    return jsonResponse({ detail: "Forbidden." }, 403);
+  }, tokenStore);
+
+  await assert.rejects(client.get("/admin-only/"), (error: unknown) =>
+    error instanceof ApiError && error.status === 403,
+  );
+  assert.equal(calls, 1);
+  assert.equal(tokenStore.getRefreshToken(), "valid-refresh");
+});
+
+test("non-JSON server responses surface a typed API error", async () => {
+  const client = new ApiClient("http://api.test/api/v1", async () =>
+    new Response("not-json", { status: 200 }),
+  );
+  await assert.rejects(client.get("/health/"), (error: unknown) =>
+    error instanceof ApiError && error.code === "INVALID_RESPONSE",
+  );
+});

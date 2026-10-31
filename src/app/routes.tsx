@@ -1,0 +1,149 @@
+import { createBrowserRouter, Navigate } from "react-router";
+import { RootLayout } from "./layouts/RootLayout";
+import { Dashboard } from "./pages/Dashboard";
+import { MapEditor } from "./pages/MapEditor";
+import { AuthenticatedMap } from "./pages/AuthenticatedMap";
+import { EcosystemInventory } from "./pages/EcosystemInventory";
+import { ManagementEffectiveness } from "./pages/ManagementEffectiveness";
+import { Reports } from "./pages/Reports";
+import { BackendOrdinances } from "./pages/BackendOrdinances";
+import { Login } from "./pages/Login";
+import { Profile } from "./pages/Profile";
+import { AccessDenied } from "./pages/AccessDenied";
+import { ProtectedRoute } from "./components/ProtectedRoute";
+import AdminApprovals from "./pages/AdminApprovals";
+import FieldIncidentLog from "./pages/FieldIncidentLog";
+import FieldIncidentManagement from "./pages/FieldIncidentManagement";
+import UserManagement from "./pages/UserManagement";
+import SystemSettings from "./pages/SystemSettings";
+import AuditLogs from "./pages/AuditLogs";
+import Landing from "./pages/Landing";
+import PublicMapViewer from "./pages/PublicMapViewer";
+import StaffNotifications from "./pages/StaffNotifications";
+import NotFound from "./pages/NotFound";
+
+export const router = createBrowserRouter([
+  {
+    path: "/",
+    Component: Landing,
+  },
+  {
+    path: "/view-map",
+    Component: PublicMapViewer,
+  },
+  {
+    path: "/login",
+    Component: Login,
+  },
+  {
+    path: "/access-denied",
+    Component: AccessDenied,
+  },
+  {
+    path: "/field-incidents",
+    element: <Navigate to="/dashboard/field-incidents" replace />,
+  },
+  {
+    path: "/dashboard",
+    element: (
+      <ProtectedRoute>
+        <RootLayout />
+      </ProtectedRoute>
+    ),
+    children: [
+      { index: true, Component: Dashboard },
+      {
+        path: "map",
+        element: (
+          <ProtectedRoute requiredRole="staff">
+            <AuthenticatedMap />
+          </ProtectedRoute>
+        )
+      },
+      { path: "map/edit", element: <ProtectedRoute requiredRole="staff"><MapEditor /></ProtectedRoute> },
+      { path: "ecosystem", Component: EcosystemInventory },
+      { path: "effectiveness", Component: ManagementEffectiveness },
+      {
+        path: "reports",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <Reports />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "ordinances",
+        element: (
+          <ProtectedRoute>
+            <BackendOrdinances />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "admin-approvals",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <AdminApprovals />
+          </ProtectedRoute>
+        )
+      },
+      { path: "public-data", element: <Navigate to="/dashboard" replace /> },
+      { path: "management-effectiveness", element: <Navigate to="/dashboard/effectiveness" replace /> },
+      { path: "ecosystem-inventory", element: <Navigate to="/dashboard/ecosystem" replace /> },
+      { path: "map-viewer", element: <Navigate to="/dashboard/map" replace /> },
+      {
+        path: "field-incident-log",
+        element: (
+          <ProtectedRoute requiredRole="staff">
+            <FieldIncidentLog />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "field-incidents",
+        element: (
+          <ProtectedRoute requiredRole="staff">
+            <FieldIncidentManagement />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "staff-notifications",
+        element: (
+          <ProtectedRoute requiredRole="staff">
+            <StaffNotifications />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "user-management",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <UserManagement />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "system-settings",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <SystemSettings />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "audit-logs",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <AuditLogs />
+          </ProtectedRoute>
+        )
+      },
+      { path: "profile", Component: Profile },
+    ],
+  },
+  {
+    path: "*",
+    element: <NotFound />,
+  },
+]);
