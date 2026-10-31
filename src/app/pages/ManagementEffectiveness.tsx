@@ -16,6 +16,19 @@ import { Textarea } from '../components/ui/textarea';
 import { useAuth } from '../contexts/AuthContext';
 import { useMpa } from '../contexts/MpaContext';
 import { useSystemSettings } from '../lib/systemSettings';
+import { getApiErrorMessage } from '../api/errors';
+import {
+  createMeatDraft,
+  getMeatAssessment,
+  listMeatAssessments,
+  listMeatItems,
+  returnMeatAssessment as returnMeatAssessmentApi,
+  reviewMeatAssessment as reviewMeatAssessmentApi,
+  saveMeatResponses,
+  submitMeatAssessment,
+  updateMeatDraft,
+  type MeatAssessmentWriteInput,
+} from '../api/meat';
 import {
   calculateOverallScore,
   calculateIndicatorScores,
@@ -33,7 +46,7 @@ import {
 } from '../lib/effectivenessStorage';
 import { MeatAssessmentForm } from '../components/MeatAssessmentForm';
 import { MeatAssessmentResults } from '../components/MeatAssessmentResults';
-import { countAnsweredMeatItems, evaluateMeatAssessment, loadMeatAssessments, markMeatAssessmentReviewed, markMeatAssessmentReturned, saveMeatAssessments, type MeatAssessment } from '../lib/meatAssessment';
+import { countAnsweredMeatItems, evaluateMeatAssessment, type MeatAssessment, type MeatItemDefinition } from '../lib/meatAssessment';
 
 const frequencies = ['Monthly', 'Quarterly', 'Semi-Annual', 'Annual'] as const;
 type Frequency = typeof frequencies[number];
@@ -108,6 +121,7 @@ export function ManagementEffectiveness() {
   const [returningId, setReturningId] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState('');
   const [meatAssessments, setMeatAssessments] = useState<MeatAssessment[]>([]);
+  const [meatCatalog, setMeatCatalog] = useState<MeatItemDefinition[]>([]);
   const [meatFormOpen, setMeatFormOpen] = useState(false);
   const [meatEditing, setMeatEditing] = useState<MeatAssessment | null>(null);
   const [meatReadOnly, setMeatReadOnly] = useState(false);
@@ -116,11 +130,34 @@ export function ManagementEffectiveness() {
   const [meatReturnReason, setMeatReturnReason] = useState('');
 
   useEffect(() => {
-    const reload = () => { setAssessments(loadEffectivenessAssessments()); setMeatAssessments(loadMeatAssessments()); };
+    const reload = () => setAssessments(loadEffectivenessAssessments());
     reload();
     window.addEventListener('effectiveness-assessments-updated', reload);
-    window.addEventListener('meat-assessments-updated', reload);
-    return () => { window.removeEventListener('effectiveness-assessments-updated', reload); window.removeEventListener('meat-assessments-updated', reload); };
+    return () => window.removeEventListener('effectiveness-assessments-updated', reload);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    const loadMeat = async () => {
+      try {
+        const catalog = await listMeatItems(controller.signal);
+        const records = await listMeatAssessments(catalog, controller.signal);
+        if (active) {
+          setMeatCatalog(catalog);
+          setMeatAssessments(records);
+        }
+      } catch (error) {
+        if (active && !controller.signal.aborted) {
+          toast.error(`Unable to load MEAT assessments: ${getApiErrorMessage(error)}`);
+        }
+      }
+    };
+    void loadMeat();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -136,14 +173,14 @@ export function ManagementEffectiveness() {
   }, [availableFrequencies, frequencyFilter]);
 
   useEffect(() => {
-    if (isStaff && searchParams.get('new') === '1' && mpas.length) {
+    if (isStaff && searchParams.get('new') === '1' && mpas.length && meatCatalog.length > 0) {
       setMeatEditing(null);
       setMeatReadOnly(false);
       setMeatViewTab('details');
       setMeatFormOpen(true);
       setSearchParams({}, { replace: true });
     }
-  }, [isStaff, mpas, searchParams, setSearchParams]);
+  }, [isStaff, mpas, meatCatalog.length, searchParams, setSearchParams]);
 
   const filtered = useMemo(() => assessments.filter((assessment) => (
     (!selectedMpa || assessment.mpaId === selectedMpa) &&
@@ -165,7 +202,7 @@ export function ManagementEffectiveness() {
   const previous = latest ? getComparableAssessments(officialAssessments, latest)[0] : undefined;
   const changes = latest ? getScoreChanges(latest, previous) : null;
   const selectedMpaData = mpas.find((mpa) => mpa.id === selectedMpa);
-  const reviewerName = meatEditing?.reviewedBy ? managedUsers.find((candidate) => candidate.id === meatEditing.reviewedBy)?.name : undefined;
+  const reviewerName = meatEditing?.reviewedByName || (meatEditing?.reviewedBy ? managedUsers.find((candidate) => candidate.id === meatEditing.reviewedBy)?.name : undefined);
   const editingAssessment = form.id ? assessments.find((assessment) => assessment.id === form.id) : undefined;
   const lowestIndicator = latest ? Object.entries(latest.scores).sort(([, first], [, second]) => first - second)[0] : undefined;
 
@@ -248,17 +285,37 @@ export function ManagementEffectiveness() {
     toast.success(submit ? 'Assessment submitted for Admin review.' : 'Assessment saved as Draft.');
   };
 
-  const saveMeatAssessment = (record: MeatAssessment) => {
-    const next = meatAssessments.some((assessment) => assessment.id === record.id)
-      ? meatAssessments.map((assessment) => (assessment.id === record.id ? record : assessment))
-      : [...meatAssessments, record];
-    const saved = saveMeatAssessments(next);
-    setMeatAssessments(saved);
+  const refreshMeatAssessments = async () => {
+    const records = await listMeatAssessments(meatCatalog);
+    setMeatAssessments(records);
+    return records;
+  };
+
+  const saveMeatAssessment = async (
+    record: MeatAssessment,
+    submit: boolean,
+    onDraftCreated: (assessment: MeatAssessment) => void,
+  ) => {
+    const input: MeatAssessmentWriteInput = {
+      mpaId: record.mpaId,
+      assessmentDate: record.assessmentDate,
+      evaluatorName: record.evaluatorName,
+      evaluatorOrganization: record.evaluatorOrganization,
+      evaluatorRole: record.evaluatorRole,
+      notes: record.remarks,
+    };
+    const metadata = record.id
+      ? await updateMeatDraft(record.id, input, meatCatalog)
+      : await createMeatDraft(input, meatCatalog);
+    onDraftCreated(metadata);
+    await saveMeatResponses(metadata.id, record.answers, meatCatalog);
+    if (submit) await submitMeatAssessment(metadata.id, meatCatalog);
+    await refreshMeatAssessments();
     setMeatFormOpen(false);
     setMeatEditing(null);
     setMeatReadOnly(false);
     setMeatViewTab('results');
-    toast.success(record.status === 'Submitted' ? 'MEAT assessment submitted for Admin review.' : 'MEAT assessment saved as Draft.');
+    toast.success(submit ? 'MEAT assessment submitted for Admin review.' : 'MEAT assessment saved as Draft.');
   };
 
   const closeMeatForm = () => {
@@ -267,26 +324,41 @@ export function ManagementEffectiveness() {
     setMeatReadOnly(false);
   };
 
-  const reviewMeatAssessment = (assessment: MeatAssessment) => {
+  const reviewMeatAssessment = async (assessment: MeatAssessment) => {
     if (!isAdmin || !user || assessment.status !== 'Submitted') return;
-    const reviewedAt = new Date().toISOString();
-    const next = meatAssessments.map((item) => item.id === assessment.id ? markMeatAssessmentReviewed(item, user.id, reviewedAt) : item);
-    const saved = saveMeatAssessments(next, true);
-    setMeatAssessments(saved);
-    toast.success('MEAT assessment marked as Reviewed.');
+    try {
+      await reviewMeatAssessmentApi(assessment.id, meatCatalog);
+      await refreshMeatAssessments();
+      toast.success('MEAT assessment marked as Reviewed.');
+    } catch (error) {
+      toast.error(`Unable to review the MEAT assessment: ${getApiErrorMessage(error)}`);
+    }
   };
 
-  const returnMeatAssessment = () => {
+  const returnMeatAssessment = async () => {
     if (!isAdmin || !user || !meatReturningId || !meatReturnReason.trim()) {
       return toast.error('A return reason is required for the MEAT assessment.');
     }
-    const returnedAt = new Date().toISOString();
-    const next = meatAssessments.map((item) => item.id === meatReturningId ? markMeatAssessmentReturned(item, user.id, meatReturnReason.trim(), returnedAt) : item);
-    const saved = saveMeatAssessments(next, true);
-    setMeatAssessments(saved);
-    setMeatReturningId(null);
-    setMeatReturnReason('');
-    toast.success('MEAT assessment returned to Staff.');
+    try {
+      await returnMeatAssessmentApi(meatReturningId, meatReturnReason.trim(), meatCatalog);
+      await refreshMeatAssessments();
+      setMeatReturningId(null);
+      setMeatReturnReason('');
+      toast.success('MEAT assessment returned to Staff.');
+    } catch (error) {
+      toast.error(`Unable to return the MEAT assessment: ${getApiErrorMessage(error)}`);
+    }
+  };
+
+  const openMeatAssessment = async (assessment: MeatAssessment, readOnly: boolean) => {
+    try {
+      const detailed = await getMeatAssessment(assessment.id, meatCatalog);
+      setMeatEditing(detailed);
+      setMeatReadOnly(readOnly);
+      setMeatFormOpen(true);
+    } catch (error) {
+      toast.error(`Unable to load the MEAT assessment: ${getApiErrorMessage(error)}`);
+    }
   };
 
   const requestFormClose = () => {
@@ -389,7 +461,7 @@ export function ManagementEffectiveness() {
           <h2 className="text-3xl font-bold text-gray-900">Management Effectiveness Tracking</h2>
           <p className="mt-1 text-gray-600">Periodic MPA assessments, review, and performance trends</p>
         </div>
-        {isStaff && <Button onClick={() => { setMeatEditing(null); setMeatReadOnly(false); setMeatViewTab('details'); setMeatFormOpen(true); }} className="bg-gradient-to-r from-blue-600 to-teal-600"><Plus className="mr-2 h-4 w-4" />New Assessment</Button>}
+        {isStaff && <Button disabled={!meatCatalog.length} onClick={() => { setMeatEditing(null); setMeatReadOnly(false); setMeatViewTab('details'); setMeatFormOpen(true); }} className="bg-gradient-to-r from-blue-600 to-teal-600"><Plus className="mr-2 h-4 w-4" />New Assessment</Button>}
       </div>
 
       <section aria-labelledby="periodic-effectiveness-heading">
@@ -402,7 +474,7 @@ export function ManagementEffectiveness() {
         </div>
       </section>
 
-      <Card><CardHeader><CardTitle>MPA MEAT Assessments (2011 Tool)</CardTitle><CardDescription>{meatAssessments.length === 0 ? 'Official 48-item Management Effectiveness Assessment Tool. No MEAT assessments yet — Staff can start one with New Assessment.' : `${meatAssessments.length} MEAT record(s).`}</CardDescription></CardHeader>{meatAssessments.length > 0 && <CardContent><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="px-3 py-3">MPA</th><th className="px-3 py-3">Evaluation Date</th><th className="px-3 py-3">Evaluator</th><th className="px-3 py-3">Progress</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Actions</th></tr></thead><tbody>{meatAssessments.map((assessment) => { const progress = countAnsweredMeatItems(assessment); return <tr key={assessment.id} className="border-b align-top"><td className="px-3 py-3 font-medium">{assessment.mpaName}</td><td className="px-3 py-3 whitespace-nowrap">{assessment.assessmentDate}</td><td className="px-3 py-3">{assessment.evaluatorName || assessment.submittedByName}</td><td className="px-3 py-3">{progress.answered} / {progress.total} items</td><td className="px-3 py-3">{statusBadge(assessment.status)}{assessment.adminFeedback && <p className="mt-1 max-w-[220px] text-xs text-amber-800">{assessment.adminFeedback}</p>}</td><td className="px-3 py-3"><div className="flex flex-wrap gap-1">{isStaff && (assessment.status === 'Draft' || assessment.status === 'Returned') && <Button size="sm" variant="outline" onClick={() => { setMeatEditing(assessment); setMeatReadOnly(false); setMeatFormOpen(true); }}>Continue</Button>}{isAdmin && assessment.status === 'Submitted' && <Button size="sm" variant="outline" onClick={() => reviewMeatAssessment(assessment)}>Review</Button>}{isAdmin && assessment.status === 'Submitted' && <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(assessment.id); setMeatReturnReason(''); }}>Return</Button>}<Button size="sm" variant="ghost" onClick={() => { setMeatEditing(assessment); setMeatReadOnly(true); setMeatFormOpen(true); }}><Eye className="mr-1 h-3 w-3" />View</Button></div></td></tr>; })}</tbody></table></div>{meatReturningId && <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4"><p className="text-sm font-semibold text-amber-900">Return MEAT assessment to Staff</p><Textarea value={meatReturnReason} onChange={(event) => setMeatReturnReason(event.target.value)} placeholder="Add a reason for the return so staff can revise the assessment." rows={3} className="mt-3" /><div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={returnMeatAssessment}>Return Assessment</Button><Button size="sm" variant="outline" onClick={() => { setMeatReturningId(null); setMeatReturnReason(''); }}>Cancel</Button></div></div>}</CardContent>}</Card>
+      <Card><CardHeader><CardTitle>MPA MEAT Assessments (2011 Tool)</CardTitle><CardDescription>{meatAssessments.length === 0 ? 'Official MEAT assessment catalog. No MEAT assessments yet — Staff can start one with New Assessment.' : `${meatAssessments.length} MEAT record(s).`}</CardDescription></CardHeader>{meatAssessments.length > 0 && <CardContent><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="px-3 py-3">MPA</th><th className="px-3 py-3">Evaluation Date</th><th className="px-3 py-3">Evaluator</th><th className="px-3 py-3">Progress</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Actions</th></tr></thead><tbody>{meatAssessments.map((assessment) => { const progress = countAnsweredMeatItems(assessment, meatCatalog); return <tr key={assessment.id} className="border-b align-top"><td className="px-3 py-3 font-medium">{assessment.mpaName}</td><td className="px-3 py-3 whitespace-nowrap">{assessment.assessmentDate}</td><td className="px-3 py-3">{assessment.evaluatorName || assessment.submittedByName}</td><td className="px-3 py-3">{progress.answered} / {progress.total} items</td><td className="px-3 py-3">{statusBadge(assessment.status)}{assessment.adminFeedback && <p className="mt-1 max-w-[220px] text-xs text-amber-800">{assessment.adminFeedback}</p>}</td><td className="px-3 py-3"><div className="flex flex-wrap gap-1">{isStaff && (assessment.status === 'Draft' || assessment.status === 'Returned') && <Button size="sm" variant="outline" onClick={() => { void openMeatAssessment(assessment, false); }}>Continue</Button>}{isAdmin && assessment.status === 'Submitted' && <Button size="sm" variant="outline" onClick={() => { void reviewMeatAssessment(assessment); }}>Review</Button>}{isAdmin && assessment.status === 'Submitted' && <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(assessment.id); setMeatReturnReason(''); }}>Return</Button>}<Button size="sm" variant="ghost" onClick={() => { void openMeatAssessment(assessment, true); }}><Eye className="mr-1 h-3 w-3" />View</Button></div></td></tr>; })}</tbody></table></div>{meatReturningId && <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4"><p className="text-sm font-semibold text-amber-900">Return MEAT assessment to Staff</p><Textarea value={meatReturnReason} onChange={(event) => setMeatReturnReason(event.target.value)} placeholder="Add a reason for the return so staff can revise the assessment." rows={3} className="mt-3" /><div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => { void returnMeatAssessment(); }}>Return Assessment</Button><Button size="sm" variant="outline" onClick={() => { setMeatReturningId(null); setMeatReturnReason(''); }}>Cancel</Button></div></div>}</CardContent>}</Card>
 
       <Dialog open={meatFormOpen} onOpenChange={(open) => { if (!open) closeMeatForm(); }}>
         <DialogContent className="manual-mpa-modal manual-mpa-dark flex h-[96vh] max-h-[96vh] w-[calc(100%-1rem)] !max-w-[96vw] flex-col gap-0 overflow-hidden p-0 sm:w-[96vw]">
@@ -411,17 +483,17 @@ export function ManagementEffectiveness() {
               <DialogHeader className="shrink-0 border-b border-slate-700 bg-slate-900 px-5 py-4 pr-14 text-left sm:px-7">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div><DialogTitle className="text-xl font-semibold text-slate-100">MPA MEAT Assessment</DialogTitle><DialogDescription className="mt-1 text-sm text-slate-300">Calculated result summary and read-only assessment details.</DialogDescription></div>
-                  {isAdmin && meatEditing.status === 'Submitted' && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { reviewMeatAssessment(meatEditing); closeMeatForm(); }}>Review</Button><Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(meatEditing.id); setMeatReturnReason(''); closeMeatForm(); }}>Return</Button></div>}
+                  {isAdmin && meatEditing.status === 'Submitted' && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { void reviewMeatAssessment(meatEditing); closeMeatForm(); }}>Review</Button><Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(meatEditing.id); setMeatReturnReason(''); closeMeatForm(); }}>Return</Button></div>}
                 </div>
               </DialogHeader>
               <Tabs value={meatViewTab} onValueChange={(value) => setMeatViewTab(value as 'results' | 'details')} className="flex min-h-0 flex-1 flex-col space-y-3">
                 <TabsList className="mx-4 mt-3 grid w-[calc(100%-2rem)] grid-cols-2 border border-slate-700 bg-slate-900 text-slate-300 sm:mx-6 sm:w-[calc(100%-3rem)]"><TabsTrigger className="text-slate-300 hover:bg-slate-800 hover:text-white data-[state=active]:bg-sky-800 data-[state=active]:text-white focus-visible:ring-sky-400" value="results">Results Summary</TabsTrigger><TabsTrigger className="text-slate-300 hover:bg-slate-800 hover:text-white data-[state=active]:bg-sky-800 data-[state=active]:text-white focus-visible:ring-sky-400" value="details">Assessment Details</TabsTrigger></TabsList>
-                <TabsContent value="results" className="min-h-0 flex-1 overflow-hidden"><MeatAssessmentResults assessment={meatEditing} reviewerName={reviewerName} mpa={mpas.find((mpa) => mpa.id === meatEditing.mpaId)} result={evaluateMeatAssessment(meatEditing.answers, meatEditing.assessmentDate, mpas.find((mpa) => mpa.id === meatEditing.mpaId)?.dateEstablished)} /></TabsContent>
-                <TabsContent value="details" className="min-h-0 flex-1 overflow-hidden"><div className="flex h-full min-h-0 flex-col"><MeatAssessmentForm initial={meatEditing} mpas={mpas} readOnly userId={user?.id || ''} userName={user?.name || ''} onSave={saveMeatAssessment} onCancel={closeMeatForm} /></div></TabsContent>
+                <TabsContent value="results" className="min-h-0 flex-1 overflow-hidden"><MeatAssessmentResults assessment={meatEditing} reviewerName={reviewerName} mpa={mpas.find((mpa) => mpa.id === meatEditing.mpaId)} result={evaluateMeatAssessment(meatEditing.answers, meatEditing.assessmentDate, mpas.find((mpa) => mpa.id === meatEditing.mpaId)?.dateEstablished, meatCatalog)} catalog={meatCatalog} /></TabsContent>
+                <TabsContent value="details" className="min-h-0 flex-1 overflow-hidden"><div className="flex h-full min-h-0 flex-col"><MeatAssessmentForm initial={meatEditing} mpas={mpas} catalog={meatCatalog} readOnly userId={user?.id || ''} userName={user?.name || ''} onSave={saveMeatAssessment} onCancel={closeMeatForm} /></div></TabsContent>
               </Tabs>
             </>
           ) : (
-            <MeatAssessmentForm initial={meatEditing} mpas={mpas} readOnly={meatReadOnly || !isStaff} userId={user?.id || ''} userName={user?.name || ''} onSave={saveMeatAssessment} onCancel={closeMeatForm} />
+            <MeatAssessmentForm initial={meatEditing} mpas={mpas} catalog={meatCatalog} readOnly={meatReadOnly || !isStaff} userId={user?.id || ''} userName={user?.name || ''} onSave={saveMeatAssessment} onCancel={closeMeatForm} />
           )}
         </DialogContent>
       </Dialog>

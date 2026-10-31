@@ -7,14 +7,15 @@ import "../../styles/leaflet.css";
 import type { MPA, MpaSpatialComponent } from "../data/mockData";
 import { buildMpaPopupHtml } from "../lib/mpaPopupHtml";
 import { getPublicMpaProjections, hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
-import { loadMeatAssessments, type MeatAssessment } from "../lib/meatAssessment";
-import { getPublicMeatEffectiveness, getPublicMeatLevelColor } from "../lib/publicMeatEffectiveness";
+import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from "../api/meat";
+import { getPublicMeatEffectivenessFromProjections, getPublicMeatLevelColor } from "../lib/publicMeatEffectiveness";
 import { componentLabelFromDisplayOrder } from "../lib/mpaSpatialComponents";
 import { componentFocusPositions, getExplicitMpaSpatialComponent, getMpaComponentMapFeatures } from "../lib/mpaComponentMap";
 import { Button } from "./ui/button";
 import { useMpa } from "../contexts/MpaContext";
 import { useSystemSettings } from "../lib/systemSettings";
 import { NorthArrow } from "./NorthArrow";
+import { toast } from "sonner";
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -133,16 +134,27 @@ function SimpleMapViewComponent({
   const previousFocusIdRef = useRef<string | null>(null);
   const [baseMap, setBaseMap] = useState<"street" | "satellite">(() => mpas ? "street" : settings.publicMap.defaultBasemap);
   const [legendOpen, setLegendOpen] = useState(false);
-  const [meatAssessments, setMeatAssessments] = useState<MeatAssessment[]>([]);
+  const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
 
   useEffect(() => {
-    const reload = () => setMeatAssessments(loadMeatAssessments());
-    if (showEffectivenessOverlay) reload();
-    window.addEventListener("meat-assessments-updated", reload);
-    window.addEventListener("storage", reload);
+    if (!showEffectivenessOverlay) {
+      setMeatAssessments([]);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    listPublicLatestMeatAssessments(controller.signal)
+      .then((assessments) => {
+        if (active) setMeatAssessments(assessments);
+      })
+      .catch((error: unknown) => {
+        if (active && !controller.signal.aborted) {
+          toast.error(`Unable to load public MEAT results: ${error instanceof Error ? error.message : "Unknown error"}`);
+        }
+      });
     return () => {
-      window.removeEventListener("meat-assessments-updated", reload);
-      window.removeEventListener("storage", reload);
+      active = false;
+      controller.abort();
     };
   }, [showEffectivenessOverlay]);
 
@@ -245,7 +257,7 @@ function SimpleMapViewComponent({
     effectivenessLayerRef.current?.clearLayers();
 
     mapDisplayMpas.forEach((mpa) => {
-      const effectiveness = showEffectivenessOverlay ? getPublicMeatEffectiveness(meatAssessments, mpa) : null;
+      const effectiveness = showEffectivenessOverlay ? getPublicMeatEffectivenessFromProjections(meatAssessments, mpa.id) : null;
       const color = effectiveness ? getPublicMeatLevelColor(effectiveness.available ? effectiveness.mpaLevelAchieved : effectiveness.label) : getMpaColor(mpa.type);
       const labeledComponents = new Set<string>();
       const features = getMpaComponentMapFeatures(mpa);

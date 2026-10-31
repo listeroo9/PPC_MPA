@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '../api/errors';
 import { Star } from 'lucide-react';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -17,7 +18,6 @@ import {
   createEmptyMeatAnswers,
   evaluateMeatAssessment,
   getMeatSubmissionValidation,
-  MEAT_ITEMS,
   MEAT_LEVELS,
   type MeatAssessment,
   type MeatItemAnswer,
@@ -35,8 +35,13 @@ interface MeatAssessmentFormProps {
   readOnly?: boolean;
   userId: string;
   userName: string;
-  onSave: (assessment: MeatAssessment) => void;
+  onSave: (
+    assessment: MeatAssessment,
+    submit: boolean,
+    onDraftCreated: (assessment: MeatAssessment) => void,
+  ) => Promise<void>;
   onCancel: () => void;
+  catalog: MeatItemDefinition[];
 }
 
 function MeatItemCard({
@@ -118,37 +123,42 @@ function MeatItemCard({
   );
 }
 
-export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, userName, onSave, onCancel }: MeatAssessmentFormProps) {
+export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, userName, onSave, onCancel, catalog }: MeatAssessmentFormProps) {
+  const [assessmentId, setAssessmentId] = useState(initial?.id || '');
   const [mpaId, setMpaId] = useState(initial?.mpaId || mpas[0]?.id || '');
   const [assessmentDate, setAssessmentDate] = useState(initial?.assessmentDate || today());
   const [evaluatorName, setEvaluatorName] = useState(initial?.evaluatorName || userName);
   const [evaluatorOrganization, setEvaluatorOrganization] = useState(initial?.evaluatorOrganization || '');
   const [evaluatorRole, setEvaluatorRole] = useState(initial?.evaluatorRole || 'Staff');
   const [remarks, setRemarks] = useState(initial?.remarks || '');
-  const [answers, setAnswers] = useState<Record<string, MeatItemAnswer>>(() => initial?.answers ? { ...createEmptyMeatAnswers(), ...initial.answers } : createEmptyMeatAnswers());
+  const [answers, setAnswers] = useState<Record<string, MeatItemAnswer>>(() => initial?.answers ? { ...createEmptyMeatAnswers(catalog), ...initial.answers } : createEmptyMeatAnswers(catalog));
   const [reviewResult, setReviewResult] = useState<MeatScoringResult | null>(null);
   const [submissionIssues, setSubmissionIssues] = useState<{ message: string; missingItems: string[]; invalidItemIds: string[] } | null>(null);
 
   const selectedMpa = useMemo(() => mpas.find((mpa) => mpa.id === mpaId), [mpas, mpaId]);
-  const progress = useMemo(() => countAnsweredMeatItems({ answers }), [answers]);
+  const progress = useMemo(() => countAnsweredMeatItems({ answers }, catalog), [answers, catalog]);
+  const totalAvailablePoints = useMemo(() => catalog.reduce((sum, item) => sum + item.allowablePoints, 0), [catalog]);
+  const maxPointsForLevel = (level: number) => catalog
+    .filter((item) => item.level === level)
+    .reduce((sum, item) => sum + item.allowablePoints, 0);
   const levelProgress = useMemo(
     () => MEAT_LEVELS.map((level) => {
-      const items = MEAT_ITEMS.filter((item) => item.level === level.level);
+      const items = catalog.filter((item) => item.level === level.level);
       return { level: level.level, answered: items.filter((item) => answers[item.id]?.points !== null && answers[item.id]?.points !== undefined).length, total: items.length };
     }),
-    [answers],
+    [answers, catalog],
   );
 
   const setAnswer = (itemId: string, answer: MeatItemAnswer) => setAnswers((current) => ({ ...current, [itemId]: answer }));
 
-  const save = (submit: boolean, confirmed = false) => {
+  const save = async (submit: boolean, confirmed = false) => {
     if (!submit && (!mpaId || !assessmentDate)) {
       toast.error('Select an MPA and evaluation date before saving.');
       return;
     }
     const establishmentDate = selectedMpa?.dateEstablished || '';
     if (submit) {
-      const validation = getMeatSubmissionValidation(answers, assessmentDate, establishmentDate, mpaId);
+      const validation = getMeatSubmissionValidation(answers, assessmentDate, establishmentDate, mpaId, catalog);
       if (!validation.valid) {
         const message = validation.missingItems.length
           ? `Submission blocked: ${validation.missingItems.length} MEAT item${validation.missingItems.length === 1 ? '' : 's'} are unanswered.`
@@ -161,7 +171,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, us
         return;
       }
       setSubmissionIssues(null);
-      const result = evaluateMeatAssessment(answers, assessmentDate, establishmentDate);
+      const result = evaluateMeatAssessment(answers, assessmentDate, establishmentDate, catalog);
       if (!confirmed) {
         setReviewResult(result);
         return;
@@ -169,7 +179,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, us
     }
     const now = new Date().toISOString();
     const record: MeatAssessment = {
-      id: initial?.id || `meat-${Date.now()}`,
+      id: assessmentId,
       schema: 'mpa-meat-2011',
       mpaId,
       mpaName: selectedMpa?.name || initial?.mpaName || 'Unknown MPA',
@@ -179,7 +189,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, us
       evaluatorRole: evaluatorRole.trim(),
       remarks: remarks.trim(),
       answers,
-      status: submit ? 'Submitted' : 'Draft',
+      status: submit ? 'Submitted' : initial?.status === 'Returned' ? 'Returned' : 'Draft',
       submittedBy: initial?.submittedBy || userId,
       submittedByName: initial?.submittedByName || userName,
       createdAt: initial?.createdAt || now,
@@ -190,8 +200,12 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, us
       returnedBy: initial?.returnedBy,
       returnedAt: initial?.returnedAt,
     };
-    onSave(record);
-    setReviewResult(null);
+    try {
+      await onSave(record, submit, (created) => setAssessmentId(created.id));
+      setReviewResult(null);
+    } catch (error) {
+      toast.error(`Unable to save the MEAT assessment: ${getApiErrorMessage(error)}`);
+    }
   };
 
   return (
@@ -288,13 +302,13 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, us
           </TabsContent>
 
           {MEAT_LEVELS.map((level) => {
-            const levelItems = MEAT_ITEMS.filter((item) => item.level === level.level);
+            const levelItems = catalog.filter((item) => item.level === level.level);
             const sections = Array.from(new Map(levelItems.map((item) => [item.section, item.sectionTitle])).entries());
             return (
               <TabsContent key={level.level} value={`level-${level.level}`} className="space-y-5">
                 <div className="rounded-md border border-slate-700 bg-slate-900 p-4">
                   <p className="text-sm font-semibold text-slate-100">{level.name}</p>
-                  <p className="mt-1 text-xs text-slate-300">{level.itemCount} items · Maximum available points: {level.maxPoints}</p>
+                  <p className="mt-1 text-xs text-slate-300">{levelItems.length} items · Maximum available points: {levelItems.reduce((sum, item) => sum + item.allowablePoints, 0)}</p>
                 </div>
                 {sections.map(([sectionNumber, sectionTitle]) => (
                   <div key={sectionNumber} className="space-y-3">
@@ -326,11 +340,11 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, userId, us
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             {[
-              ['Level 1', `${reviewResult.level1Score} / 27`],
-              ['Level 2', `${reviewResult.level2Score} / 15`],
-              ['Level 3', `${reviewResult.level3Score} / 21`],
-              ['Level 4', `${reviewResult.level4Score} / 21`],
-              ['Total Cumulative Score', `${reviewResult.totalCumulativeScore} / 84`],
+              ['Level 1', `${reviewResult.level1Score} / ${maxPointsForLevel(1)}`],
+              ['Level 2', `${reviewResult.level2Score} / ${maxPointsForLevel(2)}`],
+              ['Level 3', `${reviewResult.level3Score} / ${maxPointsForLevel(3)}`],
+              ['Level 4', `${reviewResult.level4Score} / ${maxPointsForLevel(4)}`],
+              ['Total Cumulative Score', `${reviewResult.totalCumulativeScore} / ${totalAvailablePoints}`],
             ].map(([label, value]) => (
               <div key={label} className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2">
                 <p className="text-[11px] text-slate-400">{label}</p>

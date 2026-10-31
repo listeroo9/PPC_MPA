@@ -13,6 +13,11 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.domain.selectors.legal import resolve_legal_state
 from apps.api.approval_serializers import ApprovalRequestSerializer
+from apps.api.meat_serializers import (
+    MeatAssessmentCreateSerializer,
+    MeatAssessmentUpdateSerializer,
+    MeatResponsesWriteSerializer,
+)
 from apps.api.serializers import (
     EcosystemRecordCreateSerializer,
     EcosystemRecordUpdateSerializer,
@@ -258,6 +263,219 @@ class ApprovalRequestSerializerTests(SimpleTestCase):
         self.assertEqual(data["proposed_payload"], {"reason": "Archive request"})
         self.assertEqual(data["previous_snapshot"], {"status": "active"})
         self.assertIsNone(data["approved_snapshot"])
+
+
+class MeatAssessmentSerializerTests(SimpleTestCase):
+    def test_create_and_update_reject_client_owned_lifecycle_and_actor_fields(self):
+        create_data = {
+            "mpa_id": str(uuid.uuid4()),
+            "assessment_date": "2026-01-01",
+            "evaluator_name": "Staff",
+            "status": "reviewed",
+            "submitted_by": str(uuid.uuid4()),
+            "reviewed_by": str(uuid.uuid4()),
+        }
+        create_serializer = MeatAssessmentCreateSerializer(data=create_data)
+        self.assertFalse(create_serializer.is_valid())
+        self.assertIn("unsupported_fields", create_serializer.errors)
+
+        update_serializer = MeatAssessmentUpdateSerializer(
+            data={"status": "reviewed", "reviewed_by": str(uuid.uuid4())}
+        )
+        self.assertFalse(update_serializer.is_valid())
+        self.assertIn("unsupported_fields", update_serializer.errors)
+
+    def test_response_write_rejects_actor_and_status_fields(self):
+        serializer = MeatResponsesWriteSerializer(
+            data={
+                "responses": [{"item_code": "1.1.1", "actual_points": 1}],
+                "submitted_by": str(uuid.uuid4()),
+                "status": "reviewed",
+            }
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("unsupported_fields", serializer.errors)
+
+
+@unittest.skipUnless(
+    os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
+    "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
+)
+class MeatAssessmentWorkflowIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        from apps.domain.models import Mpa, Role, User
+
+        self.atomic = transaction.atomic()
+        self.atomic.__enter__()
+        self.client = APIClient()
+        now = timezone.now()
+        self.admin = self._create_user(Role.objects.get(role_code="admin"), "admin", now)
+        self.staff = self._create_user(Role.objects.get(role_code="staff"), "staff", now)
+        self.other_staff = self._create_user(
+            Role.objects.get(role_code="staff"), "other-staff", now
+        )
+        self.mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="MEAT Integration MPA",
+            mpa_type="marine sanctuary",
+            barangay="Poblacion",
+            status="active",
+            date_established=date(2010, 1, 1),
+            created_at=now,
+            updated_at=now,
+        )
+
+    def tearDown(self):
+        transaction.set_rollback(True)
+        self.atomic.__exit__(None, None, None)
+
+    @staticmethod
+    def _create_user(role, label, now):
+        from apps.domain.models import User
+
+        return User.objects.create(
+            user_id=uuid.uuid4(),
+            role=role,
+            email=f"{label}-{uuid.uuid4().hex}@example.invalid",
+            display_name=label,
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+
+    def _authenticate(self, user):
+        token = AccessToken()
+        token["user_id"] = str(user.user_id)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_staff_owned_lifecycle_and_public_projection(self):
+        from apps.domain.models import MeatItem
+
+        catalog = list(MeatItem.objects.order_by("sequence_number", "meat_item_id"))
+        self.assertEqual(len(catalog), 48, "The authoritative MEAT catalog must be seeded.")
+        payload = {
+            "mpa_id": str(self.mpa.mpa_id),
+            "assessment_date": "2026-01-01",
+            "evaluator_name": "Integration Staff",
+        }
+
+        self._authenticate(self.staff)
+        self.assertEqual(self.client.get("/api/v1/meat-items/").status_code, 200)
+        spoofed = self.client.post(
+            "/api/v1/meat-assessments/",
+            {**payload, "status": "reviewed", "submitted_by": str(self.admin.user_id)},
+            format="json",
+        )
+        self.assertEqual(spoofed.status_code, 400)
+        created = self.client.post(
+            "/api/v1/meat-assessments/", payload, format="json"
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        assessment_id = created.json()["assessment_id"]
+        self.assertEqual(created.json()["status"], "draft")
+        self.assertEqual(created.json()["submitted_by_id"], str(self.staff.user_id))
+
+        self._authenticate(self.other_staff)
+        self.assertEqual(self.client.get("/api/v1/meat-assessments/").json(), [])
+        self.assertEqual(
+            self.client.get(f"/api/v1/meat-assessments/{assessment_id}/").status_code,
+            404,
+        )
+
+        self._authenticate(self.staff)
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/meat-assessments/{assessment_id}/submit/", {}, format="json"
+            ).status_code,
+            400,
+        )
+        invalid_response = self.client.put(
+            f"/api/v1/meat-assessments/{assessment_id}/responses/",
+            {"responses": [{"item_code": catalog[0].item_code, "actual_points": 2}]},
+            format="json",
+        )
+        self.assertEqual(invalid_response.status_code, 400)
+        responses = [
+            {
+                "item_code": item.item_code,
+                "actual_points": item.max_points,
+                "remarks": "verified",
+            }
+            for item in catalog
+        ]
+        saved = self.client.put(
+            f"/api/v1/meat-assessments/{assessment_id}/responses/",
+            {"responses": responses},
+            format="json",
+        )
+        self.assertEqual(saved.status_code, 200, saved.content)
+        self.assertEqual(saved.json()["result"]["total_cumulative_score"], 84)
+        submitted = self.client.post(
+            f"/api/v1/meat-assessments/{assessment_id}/submit/", {}, format="json"
+        )
+        self.assertEqual(submitted.status_code, 200, submitted.content)
+        self.assertEqual(submitted.json()["status"], "submitted")
+
+        self._authenticate(self.admin)
+        returned = self.client.post(
+            f"/api/v1/meat-assessments/{assessment_id}/return/",
+            {"reason": "Add supporting evidence."},
+            format="json",
+        )
+        self.assertEqual(returned.status_code, 200, returned.content)
+        self.assertEqual(returned.json()["status"], "returned")
+
+        self._authenticate(self.staff)
+        updated = self.client.patch(
+            f"/api/v1/meat-assessments/{assessment_id}/",
+            {"notes": "Revised context."},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["admin_feedback"], "Add supporting evidence.")
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/meat-assessments/{assessment_id}/submit/", {}, format="json"
+            ).json()["status"],
+            "submitted",
+        )
+
+        self._authenticate(self.admin)
+        reviewed = self.client.post(
+            f"/api/v1/meat-assessments/{assessment_id}/review/", {}, format="json"
+        )
+        self.assertEqual(reviewed.status_code, 200, reviewed.content)
+        self.assertEqual(reviewed.json()["status"], "reviewed")
+
+        public = self.client.get("/api/v1/public/meat-effectiveness/")
+        self.assertEqual(public.status_code, 200, public.content)
+        projection = next(
+            item for item in public.json() if item["mpa_id"] == str(self.mpa.mpa_id)
+        )
+        self.assertEqual(
+            projection["result"]["management_level_achieved"], "Institutionalized"
+        )
+        self.assertEqual(len(projection["result"]["management_focus_scores"]), 9)
+        self.assertEqual(
+            {
+                focus: score["max"]
+                for focus, score in projection["result"]["management_focus_scores"].items()
+            },
+            {
+                "management-plan": 9,
+                "management-body": 11,
+                "legal-instrument": 5,
+                "community-participation": 2,
+                "financing": 12,
+                "iec": 7,
+                "enforcement": 20,
+                "monitoring-evaluation": 16,
+                "site-development": 2,
+            },
+        )
+        self.assertNotIn("responses", projection)
+        self.assertNotIn("submitted_by_id", projection)
+        self.assertNotIn("reviewed_by_id", projection)
 
 
 @unittest.skipUnless(

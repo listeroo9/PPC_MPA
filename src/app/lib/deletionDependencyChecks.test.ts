@@ -112,9 +112,8 @@ test("blocks MPA permanent deletion while linked ordinance history remains", () 
   assert.ok(result.dependencies.length > 0);
 });
 
-test("stored MEAT, effectiveness, incidents, citizen reports, and approval history block MPA deletion", () => {
+test("backend assessment, incident, citizen report, and approval history records block MPA deletion", () => {
   const scenarios = [
-    ["mpa_meat_assessments", [{ id: "meat-1", mpaId: "mpa-1" }], "meat-assessment"],
     ["mpa_effectiveness_assessments", [{ id: "effect-1", mpaId: "mpa-1" }], "effectiveness-assessment"],
     ["field_incidents", [{ id: "incident-1", mpaId: "mpa-1" }], "field-incident"],
     ["citizen_reports", [{ id: "report-1", mpaId: "mpa-1" }], "citizen-report"],
@@ -132,9 +131,16 @@ test("stored MEAT, effectiveness, incidents, citizen reports, and approval histo
     assert.equal(result.canDeletePermanently, false, `${storageKey} must block`);
     assert.ok(result.dependencies.some((dependency) => dependency.type === dependencyType), storageKey);
   }
+
+  const meatResult = checkMpaDeletionDependencies({
+    mpaId: "mpa-1",
+    mpas: [emptyMpa()],
+    meatAssessments: [{ id: "meat-1", mpaId: "mpa-1" }],
+  });
+  assert.ok(meatResult.dependencies.some((dependency) => dependency.type === "meat-assessment"));
 });
 
-test("stored lifecycle dependencies produce user-facing aggregate labels", () => {
+test("local lifecycle dependencies produce user-facing aggregate labels without MEAT browser storage", () => {
   const mpa = emptyMpa();
   mpa.spatialComponents = [{
     id: "component-1",
@@ -144,7 +150,6 @@ test("stored lifecycle dependencies produce user-facing aggregate labels", () =>
     geometry: { type: "MultiPolygon", polygons: [{ exterior: [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]] }] },
   }];
   const values = new Map<string, string>([
-    ["mpa_meat_assessments", JSON.stringify([{ id: "meat-1", mpaId: mpa.id }, { id: "meat-2", mpaId: mpa.id }])],
     ["field_incidents", JSON.stringify([{ id: "incident-1", mpaId: mpa.id }])],
   ]);
   const result = checkMpaDeletionFromStorage(mpa.id, {
@@ -155,7 +160,6 @@ test("stored lifecycle dependencies produce user-facing aggregate labels", () =>
   }, (key) => values.get(key) ?? null);
   assert.deepEqual(formatDeletionDependencyCounts(result.dependencies), [
     "1 spatial component",
-    "2 MEAT assessments",
     "1 field incident",
   ]);
 });

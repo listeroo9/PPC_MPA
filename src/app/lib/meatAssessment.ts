@@ -1,10 +1,8 @@
 /**
  * MPA Management Effectiveness Assessment Tool (MPA MEAT, 2011)
  *
- * Fixed official reference data. The 48 assessment items below are reference
- * definitions, not user-created criteria. Staff answer the official items;
- * they never create, rename, or delete them. Stable item IDs (e.g. "1.1.1",
- * "2.1.3", "4.1.11") are the identifiers Phase 2 scoring will consume.
+ * The static definitions below are scoring-test fixtures and presentation
+ * metadata only. Live assessment items are loaded from the backend catalog.
  */
 
 export type MeatManagementFocus =
@@ -117,9 +115,6 @@ export function getMeatItem(id: string): MeatItemDefinition | undefined {
 export const MEAT_TOTAL_ITEMS = MEAT_ITEMS.length;
 export const MEAT_TOTAL_MAX_POINTS = MEAT_ITEMS.reduce((sum, item) => sum + item.allowablePoints, 0);
 
-export const MEAT_STORAGE_KEY = 'mpa_meat_assessments';
-export const MEAT_UPDATED_EVENT = 'meat-assessments-updated';
-
 export interface MeatItemAnswer {
   points: 0 | 1 | 3 | null;
   remarks: string;
@@ -145,6 +140,7 @@ export interface MeatAssessment {
   updatedAt: string;
   adminFeedback?: string;
   reviewedBy?: string;
+  reviewedByName?: string;
   reviewedAt?: string;
   returnedBy?: string;
   returnedAt?: string;
@@ -180,6 +176,7 @@ export function getMeatSubmissionValidation(
   assessmentDate: string | null | undefined,
   establishmentDate: string | null | undefined,
   mpaId: string | null | undefined,
+  items: MeatItemDefinition[] = MEAT_ITEMS,
 ): MeatSubmissionValidation {
   if (!mpaId) {
     return { valid: false, message: 'MPA selection is required before submitting the MEAT assessment.', missingItems: [], invalidItemIds: [], unansweredCount: 0 };
@@ -193,7 +190,7 @@ export function getMeatSubmissionValidation(
   }
   const missingItems: string[] = [];
   const invalidItemIds: string[] = [];
-  for (const item of MEAT_ITEMS) {
+  for (const item of items) {
     const value = answers[item.id]?.points;
     if (value === null || value === undefined) missingItems.push(item.id);
     else if (!(item.allowablePoints === 3 ? [0, 3] : [0, 1]).includes(value)) invalidItemIds.push(item.id);
@@ -213,50 +210,11 @@ export function getMeatSubmissionValidation(
   return { valid: true, message: 'Assessment ready for submission.', missingItems: [], invalidItemIds: [], unansweredCount: 0 };
 }
 
-export function createEmptyMeatAnswers(): Record<string, MeatItemAnswer> {
-  return MEAT_ITEMS.reduce((answers, item) => {
+export function createEmptyMeatAnswers(items: MeatItemDefinition[] = MEAT_ITEMS): Record<string, MeatItemAnswer> {
+  return items.reduce((answers, item) => {
     answers[item.id] = { points: null, remarks: '' };
     return answers;
   }, {} as Record<string, MeatItemAnswer>);
-}
-
-export function mergeMeatAssessmentsForPersistence(
-  persisted: MeatAssessment[],
-  incoming: MeatAssessment[],
-  allowProtectedStatusTransition = false,
-): MeatAssessment[] {
-  const incomingById = new Map(incoming.map((assessment) => [assessment.id, assessment]));
-  return persisted.map((current) => {
-    const candidate = incomingById.get(current.id);
-    if (!candidate) return current;
-    if (!allowProtectedStatusTransition && (current.status === 'Submitted' || current.status === 'Reviewed')) {
-      incomingById.delete(current.id);
-      return current;
-    }
-    incomingById.delete(current.id);
-    return candidate;
-  }).concat(incoming.filter((assessment) => incomingById.has(assessment.id)));
-}
-
-export function markMeatAssessmentReviewed(assessment: MeatAssessment, adminId: string, reviewedAt: string): MeatAssessment {
-  return {
-    ...assessment,
-    status: 'Reviewed',
-    reviewedBy: adminId,
-    reviewedAt,
-    updatedAt: reviewedAt,
-  };
-}
-
-export function markMeatAssessmentReturned(assessment: MeatAssessment, adminId: string, reason: string, returnedAt: string): MeatAssessment {
-  return {
-    ...assessment,
-    status: 'Returned',
-    adminFeedback: reason,
-    returnedBy: adminId,
-    returnedAt,
-    updatedAt: returnedAt,
-  };
 }
 
 /* The following displaced fragment is retained only as a deletion marker. */
@@ -476,73 +434,13 @@ export function getMeatSubmissionValidation(
 }
 */
 
-export function countAnsweredMeatItems(assessment: Pick<MeatAssessment, 'answers'>): { answered: number; total: number } {
-  const total = MEAT_ITEMS.length;
-  const answered = MEAT_ITEMS.filter((item) => assessment.answers[item.id]?.points !== null && assessment.answers[item.id]?.points !== undefined).length;
+export function countAnsweredMeatItems(
+  assessment: Pick<MeatAssessment, 'answers'>,
+  items: MeatItemDefinition[] = MEAT_ITEMS,
+): { answered: number; total: number } {
+  const total = items.length;
+  const answered = items.filter((item) => assessment.answers[item.id]?.points !== null && assessment.answers[item.id]?.points !== undefined).length;
   return { answered, total };
-}
-
-function normalizeMeatAssessment(raw: unknown): MeatAssessment | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const value = raw as Partial<MeatAssessment>;
-  if (!value.id || !value.mpaId || typeof value.answers !== 'object' || !value.answers) return null;
-  const empty = createEmptyMeatAnswers();
-  const answers: Record<string, MeatItemAnswer> = { ...empty };
-  for (const item of MEAT_ITEMS) {
-    const saved = (value.answers as Record<string, Partial<MeatItemAnswer> | undefined>)[item.id];
-    if (!saved) continue;
-    const points = saved.points;
-    answers[item.id] = {
-      points: points === 0 || points === 1 || points === 3 ? points : null,
-      remarks: typeof saved.remarks === 'string' ? saved.remarks : '',
-    };
-  }
-  return {
-    id: value.id,
-    schema: 'mpa-meat-2011',
-    mpaId: value.mpaId,
-    mpaName: typeof value.mpaName === 'string' ? value.mpaName : '',
-    assessmentDate: typeof value.assessmentDate === 'string' ? value.assessmentDate : '',
-    evaluatorName: typeof value.evaluatorName === 'string' ? value.evaluatorName : '',
-    evaluatorOrganization: typeof value.evaluatorOrganization === 'string' ? value.evaluatorOrganization : '',
-    evaluatorRole: typeof value.evaluatorRole === 'string' ? value.evaluatorRole : '',
-    remarks: typeof value.remarks === 'string' ? value.remarks : '',
-    answers,
-    status: value.status === 'Submitted' || value.status === 'Reviewed' || value.status === 'Returned' ? value.status : 'Draft',
-    submittedBy: typeof value.submittedBy === 'string' ? value.submittedBy : '',
-    submittedByName: typeof value.submittedByName === 'string' ? value.submittedByName : '',
-    createdAt: typeof value.createdAt === 'string' ? value.createdAt : new Date().toISOString(),
-    updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : new Date().toISOString(),
-    adminFeedback: typeof value.adminFeedback === 'string' ? value.adminFeedback : undefined,
-    reviewedBy: typeof value.reviewedBy === 'string' ? value.reviewedBy : undefined,
-    reviewedAt: typeof value.reviewedAt === 'string' ? value.reviewedAt : undefined,
-    returnedBy: typeof value.returnedBy === 'string' ? value.returnedBy : undefined,
-    returnedAt: typeof value.returnedAt === 'string' ? value.returnedAt : undefined,
-  };
-}
-
-export function loadMeatAssessments(): MeatAssessment[] {
-  try {
-    const stored = localStorage.getItem(MEAT_STORAGE_KEY);
-    if (!stored) return [];
-    const parsed = JSON.parse(stored);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeMeatAssessment).filter((assessment): assessment is MeatAssessment => Boolean(assessment));
-  } catch {
-    return [];
-  }
-}
-
-export function saveMeatAssessments(assessments: MeatAssessment[], allowProtectedStatusTransition = false): MeatAssessment[] {
-  const persisted = loadMeatAssessments();
-  const saved = mergeMeatAssessmentsForPersistence(persisted, assessments, allowProtectedStatusTransition);
-  localStorage.setItem(MEAT_STORAGE_KEY, JSON.stringify(saved));
-  try {
-    window.dispatchEvent(new Event(MEAT_UPDATED_EVENT));
-  } catch {
-    // Ignore event dispatch errors in non-browser test environments.
-  }
-  return saved;
 }
 
 export const MEAT_LEVEL_REQUIREMENTS = {
@@ -618,19 +516,30 @@ export function getMeatItemPoints(answers: Record<string, MeatItemAnswer>, itemI
   return value === null || value === undefined ? 0 : value;
 }
 
-export function getUnansweredMeatItemIds(answers: Record<string, MeatItemAnswer>): string[] {
-  return MEAT_ITEMS.filter((item) => answers[item.id]?.points === null || answers[item.id]?.points === undefined).map((item) => item.id);
+export function getUnansweredMeatItemIds(
+  answers: Record<string, MeatItemAnswer>,
+  items: MeatItemDefinition[] = MEAT_ITEMS,
+): string[] {
+  return items.filter((item) => answers[item.id]?.points === null || answers[item.id]?.points === undefined).map((item) => item.id);
 }
 
-export function getMeatLevelRawScore(level: 1 | 2 | 3 | 4, answers: Record<string, MeatItemAnswer>): number {
-  return MEAT_ITEMS
+export function getMeatLevelRawScore(
+  level: 1 | 2 | 3 | 4,
+  answers: Record<string, MeatItemAnswer>,
+  items: MeatItemDefinition[] = MEAT_ITEMS,
+): number {
+  return items
     .filter((item) => item.level === level)
     .reduce((sum, item) => sum + getMeatItemPoints(answers, item.id), 0);
 }
 
-export function getMeatThresholdSummary(level: 1 | 2 | 3 | 4, answers: Record<string, MeatItemAnswer>): MeatThresholdSummary {
-  const items = MEAT_ITEMS.filter((item) => item.level === level && item.threshold);
-  const unmetItemIds = items.filter((item) => getMeatItemPoints(answers, item.id) !== 3).map((item) => item.id);
+export function getMeatThresholdSummary(
+  level: 1 | 2 | 3 | 4,
+  answers: Record<string, MeatItemAnswer>,
+  catalog: MeatItemDefinition[] = MEAT_ITEMS,
+): MeatThresholdSummary {
+  const items = catalog.filter((item) => item.level === level && item.threshold);
+  const unmetItemIds = items.filter((item) => getMeatItemPoints(answers, item.id) !== item.allowablePoints).map((item) => item.id);
   return {
     requiredCount: items.length,
     satisfiedCount: items.length - unmetItemIds.length,
@@ -639,12 +548,15 @@ export function getMeatThresholdSummary(level: 1 | 2 | 3 | 4, answers: Record<st
   };
 }
 
-export function getMeatThresholdStatus(answers: Record<string, MeatItemAnswer>): Record<'1' | '2' | '3' | '4', MeatThresholdSummary> {
+export function getMeatThresholdStatus(
+  answers: Record<string, MeatItemAnswer>,
+  items: MeatItemDefinition[] = MEAT_ITEMS,
+): Record<'1' | '2' | '3' | '4', MeatThresholdSummary> {
   return {
-    '1': getMeatThresholdSummary(1, answers),
-    '2': getMeatThresholdSummary(2, answers),
-    '3': getMeatThresholdSummary(3, answers),
-    '4': getMeatThresholdSummary(4, answers),
+    '1': getMeatThresholdSummary(1, answers, items),
+    '2': getMeatThresholdSummary(2, answers, items),
+    '3': getMeatThresholdSummary(3, answers, items),
+    '4': getMeatThresholdSummary(4, answers, items),
   };
 }
 
@@ -713,26 +625,37 @@ export function getMeatAgeEligibility(assessmentDate: string | null | undefined,
   };
 }
 
-export function calculateMeatManagementFocusScores(answers: Record<string, MeatItemAnswer>): Record<string, { actual: number; max: number; percentage: number; itemIds: string[] }> {
-  const entries = Object.fromEntries(Object.entries(MEAT_FOCUS_ITEM_GROUPS).map(([focus, group]) => {
-    const actual = group.itemIds.reduce((sum, itemId) => sum + getMeatItemPoints(answers, itemId), 0);
-    const percentage = group.maxPoints === 0 ? 0 : (actual / group.maxPoints) * 100;
-    return [focus, { actual, max: group.maxPoints, percentage, itemIds: group.itemIds }];
-  }));
+export function calculateMeatManagementFocusScores(
+  answers: Record<string, MeatItemAnswer>,
+  items: MeatItemDefinition[] = MEAT_ITEMS,
+): Record<string, { actual: number; max: number; percentage: number; itemIds: string[] }> {
+  const itemsById = new Map(items.map((item) => [item.id, item]));
+  const entries = Object.entries(MEAT_FOCUS_ITEM_GROUPS).map(([focus, group]) => {
+    const focusItems = group.itemIds.flatMap((itemId) => {
+      const item = itemsById.get(itemId);
+      return item ? [item] : [];
+    });
+    const itemIds = focusItems.map((item) => item.id);
+    const actual = itemIds.reduce((sum, itemId) => sum + getMeatItemPoints(answers, itemId), 0);
+    const max = focusItems.reduce((sum, item) => sum + item.allowablePoints, 0);
+    const percentage = max === 0 ? 0 : (actual / max) * 100;
+    return [focus, { actual, max, percentage, itemIds }];
+  });
 
-  return entries;
+  return Object.fromEntries(entries);
 }
 
 export function evaluateMeatAssessment(
   answers: Record<string, MeatItemAnswer>,
   assessmentDate: string | null | undefined,
   establishmentDate: string | null | undefined,
+  items: MeatItemDefinition[] = MEAT_ITEMS,
 ): MeatScoringResult {
-  const thresholdStatus = getMeatThresholdStatus(answers);
-  const level1Score = getMeatLevelRawScore(1, answers);
-  const level2Score = getMeatLevelRawScore(2, answers);
-  const level3Score = getMeatLevelRawScore(3, answers);
-  const level4Score = getMeatLevelRawScore(4, answers);
+  const thresholdStatus = getMeatThresholdStatus(answers, items);
+  const level1Score = getMeatLevelRawScore(1, answers, items);
+  const level2Score = getMeatLevelRawScore(2, answers, items);
+  const level3Score = getMeatLevelRawScore(3, answers, items);
+  const level4Score = getMeatLevelRawScore(4, answers, items);
   const totalCumulativeScore = level1Score + level2Score + level3Score + level4Score;
   const ageEligibility = getMeatAgeEligibility(assessmentDate, establishmentDate);
 
@@ -748,7 +671,7 @@ export function evaluateMeatAssessment(
   else if (level1Satisfied) managementLevelAchieved = 'Established';
 
   const overallRating = getMeatOverallRating(totalCumulativeScore);
-  const managementFocusScores = calculateMeatManagementFocusScores(answers);
+  const managementFocusScores = calculateMeatManagementFocusScores(answers, items);
 
   return {
     level1Score,
@@ -766,7 +689,7 @@ export function evaluateMeatAssessment(
     managementLevelAchieved,
     ageEligibility,
     managementFocusScores,
-    unansweredItemIds: getUnansweredMeatItemIds(answers),
+    unansweredItemIds: getUnansweredMeatItemIds(answers, items),
   };
 }
 

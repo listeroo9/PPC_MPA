@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MEAT_ITEMS, createEmptyMeatAnswers, type MeatItemAnswer, evaluateMeatAssessment, getMeatOverallRating } from './meatAssessment.ts';
+import { MEAT_ITEMS, createEmptyMeatAnswers, type MeatItemAnswer, evaluateMeatAssessment, getMeatOverallRating, getMeatSubmissionValidation } from './meatAssessment.ts';
 
 const setPoints = (answers: Record<string, MeatItemAnswer>, itemIds: string[], score: 0 | 1 | 3) => {
   for (const itemId of itemIds) {
@@ -153,4 +153,23 @@ test('rating logic returns explicit unresolved state for exact 24', () => {
   assert.equal(getMeatOverallRating(24), 'Unresolved (24)');
   assert.equal(getMeatOverallRating(23), 'Fair');
   assert.equal(getMeatOverallRating(25), 'Good');
+});
+
+test('scoring and validation use the supplied backend catalog', () => {
+  const catalog = [{ ...MEAT_ITEMS[0], id: 'server-item', allowablePoints: 1 as const, threshold: true }];
+  const answers = createEmptyMeatAnswers(catalog);
+  answers['server-item'] = { points: 1, remarks: 'verified' };
+
+  const result = evaluateMeatAssessment(answers, '2026-01-01', '2018-01-01', catalog);
+  const validation = getMeatSubmissionValidation(
+    answers,
+    '2026-01-01',
+    '2018-01-01',
+    'mpa-1',
+    catalog,
+  );
+  assert.equal(result.level1Score, 1);
+  assert.equal(result.thresholdStatus['1'].satisfied, true);
+  assert.deepEqual(result.unansweredItemIds, []);
+  assert.equal(validation.valid, true);
 });

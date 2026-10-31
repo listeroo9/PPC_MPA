@@ -19,8 +19,8 @@ import { MPA, normalizeOrdinance, Ordinance, OrdinanceRelationship } from '../da
 import { getPublicOrdinanceRules } from '../lib/publicOrdinanceRules';
 import { getPublicMpaProjections, toPublicOrdinanceView } from '../lib/publicOrdinanceView';
 import { cleanPenaltyText } from '../lib/ordinanceImport';
-import { loadMeatAssessments, type MeatAssessment } from '../lib/meatAssessment';
-import { getPublicMeatEffectiveness } from '../lib/publicMeatEffectiveness';
+import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from '../api/meat';
+import { getPublicMeatEffectivenessFromProjections } from '../lib/publicMeatEffectiveness';
 import { loadOrdinanceIconLibrary } from '../lib/ordinanceIconLibrary';
 import { formatArea } from '../lib/formatArea';
 import {
@@ -213,15 +213,25 @@ export function PublicMpaDetails({
     ? getPublicOrdinanceRules(mpa.ordinanceNumber)
     : undefined;
   const publicRules = publicOrdinance?.rules || [];
-  const [meatAssessments, setMeatAssessments] = useState<MeatAssessment[]>([]);
+  const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   useEffect(() => {
-    const reload = () => setMeatAssessments(loadMeatAssessments());
-    reload();
-    window.addEventListener('meat-assessments-updated', reload);
-    window.addEventListener('storage', reload);
-    return () => { window.removeEventListener('meat-assessments-updated', reload); window.removeEventListener('storage', reload); };
+    const controller = new AbortController();
+    let active = true;
+    listPublicLatestMeatAssessments(controller.signal)
+      .then((assessments) => {
+        if (active) setMeatAssessments(assessments);
+      })
+      .catch((error: unknown) => {
+        if (active && !controller.signal.aborted) {
+          toast.error(`Unable to load public MEAT results: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        }
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
-  const publicEffectiveness = getPublicMeatEffectiveness(meatAssessments, mpa);
+  const publicEffectiveness = getPublicMeatEffectivenessFromProjections(meatAssessments, mpa.id);
   const [iconUrls, setIconUrls] = useState<Record<string, string>>({});
   useEffect(() => {
     let cancelled = false;

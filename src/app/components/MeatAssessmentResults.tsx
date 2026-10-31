@@ -2,10 +2,10 @@ import { Badge } from './ui/badge';
 import type { MPA } from '../data/mockData';
 import {
   MEAT_LEVEL_REQUIREMENTS,
-  MEAT_LEVELS,
   MEAT_FOCUS_ITEM_GROUPS,
   MEAT_RATING_BOUNDARY_NOTE,
   type MeatAssessment,
+  type MeatItemDefinition,
   type MeatScoringResult,
 } from '../lib/meatAssessment';
 
@@ -14,6 +14,7 @@ interface MeatAssessmentResultsProps {
   mpa?: MPA;
   result: MeatScoringResult;
   reviewerName?: string;
+  catalog: MeatItemDefinition[];
 }
 
 const displayValue = (value: string | undefined) => value?.trim() || 'Not available';
@@ -26,10 +27,11 @@ const levelRows = [
   { level: 4 as const, label: 'Level 4 - Institutionalized', scoreKey: 'level4Score' as const, ageKey: 'level4Satisfied' as const, cumulative: 63 },
 ];
 
-export function MeatAssessmentResults({ assessment, mpa, result, reviewerName }: MeatAssessmentResultsProps) {
+export function MeatAssessmentResults({ assessment, mpa, result, reviewerName, catalog }: MeatAssessmentResultsProps) {
   const location = mpa?.barangay ? `${mpa.barangay}, Puerto Princesa City` : 'Not available';
   const reviewed = assessment.status === 'Reviewed';
   const remarks = assessment.adminFeedback || 'No remarks recorded';
+  const totalMaxPoints = catalog.reduce((sum, item) => sum + item.allowablePoints, 0);
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50 px-4 py-5 sm:px-8 sm:py-7">
@@ -48,7 +50,7 @@ export function MeatAssessmentResults({ assessment, mpa, result, reviewerName }:
           <div className="bg-white p-4 sm:col-span-2 lg:col-span-3"><p className="text-xs text-slate-500">Location</p><p className="mt-1 font-semibold text-slate-900">{location}</p></div>
           <div className="bg-white p-4 sm:col-span-1 lg:col-span-1"><p className="text-xs text-slate-500">Date Accomplished</p><p className="mt-1 font-semibold text-slate-900">{displayValue(assessment.assessmentDate)}</p></div>
           <div className="bg-white p-4 sm:col-span-1 lg:col-span-2"><p className="text-xs text-slate-500">MPA Level Achieved</p><p className="mt-1 font-semibold text-teal-800">{result.managementLevelAchieved}</p></div>
-          <div className="bg-white p-4 sm:col-span-1 lg:col-span-2"><p className="text-xs text-slate-500">Total Cumulative Score</p><p className="mt-1 font-semibold text-blue-800">{result.totalCumulativeScore} / 84</p></div>
+          <div className="bg-white p-4 sm:col-span-1 lg:col-span-2"><p className="text-xs text-slate-500">Total Cumulative Score</p><p className="mt-1 font-semibold text-blue-800">{result.totalCumulativeScore} / {totalMaxPoints}</p></div>
           <div className="bg-white p-4 sm:col-span-1 lg:col-span-4"><p className="text-xs text-slate-500">Remarks</p><p className="mt-1 font-semibold text-slate-900">{remarks}</p></div>
         </div>
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -73,7 +75,8 @@ export function MeatAssessmentResults({ assessment, mpa, result, reviewerName }:
             const satisfied = result[row.ageKey] && threshold.satisfied && (
               row.level === 1 ? result.level1Satisfied : row.level === 2 ? result.level2Satisfied : row.level === 3 ? result.level3Satisfied : result.level4Satisfied
             );
-            return <tr key={row.level} className="align-top"><td className="border border-slate-200 px-4 py-4 font-semibold text-slate-900">{row.label}<span className="mt-1 block text-xs font-normal text-slate-500">At least {MEAT_LEVEL_REQUIREMENTS[`level${row.level}`].minAgeYears} year(s), {row.cumulative} cumulative points</span></td><td className="border border-slate-200 px-4 py-4">{result.ageEligibility[`level${row.level}Satisfied` as 'level1Satisfied' | 'level2Satisfied' | 'level3Satisfied' | 'level4Satisfied'] ? 'Yes' : 'No'}</td><td className="border border-slate-200 px-4 py-4 font-medium">{score} / {MEAT_LEVELS[row.level - 1].maxPoints}</td><td className="border border-slate-200 px-4 py-4">{threshold.satisfied ? <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Yes</Badge> : <><Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">No</Badge><span className="mt-1 block text-xs text-amber-800">{threshold.satisfiedCount} / {threshold.requiredCount} satisfied</span></>}</td><td className="border border-slate-200 px-4 py-4"><Badge className={satisfied ? 'bg-green-100 text-green-800 hover:bg-green-100' : 'bg-slate-100 text-slate-700 hover:bg-slate-100'}>{satisfied ? 'Satisfied' : 'Not Satisfied'}</Badge>{threshold.unmetItemIds.length > 0 && <span className="mt-1 block text-xs text-amber-800">Unmet: {threshold.unmetItemIds.join(', ')}</span>}</td></tr>;
+            const levelMax = catalog.filter((item) => item.level === row.level).reduce((sum, item) => sum + item.allowablePoints, 0);
+            return <tr key={row.level} className="align-top"><td className="border border-slate-200 px-4 py-4 font-semibold text-slate-900">{row.label}<span className="mt-1 block text-xs font-normal text-slate-500">At least {MEAT_LEVEL_REQUIREMENTS[`level${row.level}`].minAgeYears} year(s), {row.cumulative} cumulative points</span></td><td className="border border-slate-200 px-4 py-4">{result.ageEligibility[`level${row.level}Satisfied` as 'level1Satisfied' | 'level2Satisfied' | 'level3Satisfied' | 'level4Satisfied'] ? 'Yes' : 'No'}</td><td className="border border-slate-200 px-4 py-4 font-medium">{score} / {levelMax}</td><td className="border border-slate-200 px-4 py-4">{threshold.satisfied ? <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Yes</Badge> : <><Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">No</Badge><span className="mt-1 block text-xs text-amber-800">{threshold.satisfiedCount} / {threshold.requiredCount} satisfied</span></>}</td><td className="border border-slate-200 px-4 py-4"><Badge className={satisfied ? 'bg-green-100 text-green-800 hover:bg-green-100' : 'bg-slate-100 text-slate-700 hover:bg-slate-100'}>{satisfied ? 'Satisfied' : 'Not Satisfied'}</Badge>{threshold.unmetItemIds.length > 0 && <span className="mt-1 block text-xs text-amber-800">Unmet: {threshold.unmetItemIds.join(', ')}</span>}</td></tr>;
           })}
         </tbody></table></div>
       </section>

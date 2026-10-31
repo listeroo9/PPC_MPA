@@ -136,13 +136,11 @@ export function Dashboard() {
     window.addEventListener('storage', reload);
     window.addEventListener('effectiveness-assessments-updated', reload);
     window.addEventListener('mpa-updated', reload);
-    window.addEventListener('meat-assessments-updated', reload);
     return () => {
       window.removeEventListener(auditLogUpdatedEvent, reload);
       window.removeEventListener('storage', reload);
       window.removeEventListener('effectiveness-assessments-updated', reload);
       window.removeEventListener('mpa-updated', reload);
-      window.removeEventListener('meat-assessments-updated', reload);
     };
   }, []);
 

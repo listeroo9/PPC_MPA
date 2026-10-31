@@ -62,6 +62,14 @@ export class ApiClient {
     });
   }
 
+  put<T>(path: string, body: unknown, options: ApiRequestOptions = {}): Promise<T> {
+    return this.request<T>(path, {
+      ...options,
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  }
+
   async refreshTokens(): Promise<TokenPairResponse> {
     const refresh = this.tokens.getRefreshToken();
     if (!refresh) {

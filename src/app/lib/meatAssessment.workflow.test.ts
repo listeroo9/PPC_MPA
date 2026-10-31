@@ -6,9 +6,6 @@ import {
   getMeatSubmissionValidation,
   isMeatAssessmentEditable,
   evaluateMeatAssessment,
-  markMeatAssessmentReturned,
-  markMeatAssessmentReviewed,
-  mergeMeatAssessmentsForPersistence,
   MEAT_ITEMS,
   type MeatAssessment,
 } from './meatAssessment.ts';
@@ -98,39 +95,6 @@ test('Returned assessment can be corrected, rescored, and resubmitted', () => {
   assert.equal(validation.valid, true);
   assert.equal(resubmitted.status, 'Submitted');
   assert.equal(result.totalCumulativeScore, 84);
-});
-
-test('Persistence guard protects Submitted and Reviewed but permits Draft and Returned edits', () => {
-  const draft = makeAssessment({ id: 'draft', status: 'Draft' });
-  const returned = makeAssessment({ id: 'returned', status: 'Returned' });
-  const submitted = makeAssessment({ id: 'submitted', status: 'Submitted' });
-  const reviewed = makeAssessment({ id: 'reviewed', status: 'Reviewed' });
-  const incoming = [
-    { ...draft, remarks: 'draft changed' },
-    { ...returned, remarks: 'returned changed' },
-    { ...submitted, remarks: 'illegal change' },
-    { ...reviewed, remarks: 'illegal change' },
-  ];
-  const saved = mergeMeatAssessmentsForPersistence([draft, returned, submitted, reviewed], incoming);
-  assert.equal(saved.find((item) => item.id === 'draft')?.remarks, 'draft changed');
-  assert.equal(saved.find((item) => item.id === 'returned')?.remarks, 'returned changed');
-  assert.equal(saved.find((item) => item.id === 'submitted')?.remarks, submitted.remarks);
-  assert.equal(saved.find((item) => item.id === 'reviewed')?.remarks, reviewed.remarks);
-});
-
-test('Admin review and return transitions populate metadata and preserve answers', () => {
-  const submitted = makeAssessment({ status: 'Submitted' });
-  const reviewed = markMeatAssessmentReviewed(submitted, 'admin-1', '2026-09-06T10:00:00.000Z');
-  const returned = markMeatAssessmentReturned(submitted, 'admin-1', 'Needs more evidence.', '2026-09-06T11:00:00.000Z');
-  assert.equal(reviewed.status, 'Reviewed');
-  assert.equal(reviewed.reviewedBy, 'admin-1');
-  assert.equal(reviewed.reviewedAt, '2026-09-06T10:00:00.000Z');
-  assert.deepEqual(reviewed.answers, submitted.answers);
-  assert.equal(returned.status, 'Returned');
-  assert.equal(returned.returnedBy, 'admin-1');
-  assert.equal(returned.returnedAt, '2026-09-06T11:00:00.000Z');
-  assert.equal(returned.adminFeedback, 'Needs more evidence.');
-  assert.deepEqual(returned.answers, submitted.answers);
 });
 
 test('Latest reviewed helper ignores non-reviewed states and isolates by MPA', () => {

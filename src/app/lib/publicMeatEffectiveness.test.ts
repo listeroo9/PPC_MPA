@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MEAT_ITEMS, createEmptyMeatAnswers, type MeatAssessment } from './meatAssessment.ts';
-import { getPublicMeatEffectiveness } from './publicMeatEffectiveness.ts';
+import { getPublicMeatEffectiveness, getPublicMeatEffectivenessFromProjections } from './publicMeatEffectiveness.ts';
 
 const makeAssessment = (overrides: Partial<MeatAssessment> = {}): MeatAssessment => ({
   id: overrides.id ?? 'meat-1',
@@ -88,4 +88,36 @@ test('Public projection preserves the unresolved exact-24 rating', () => {
   const result = getPublicMeatEffectiveness([makeAssessment({ answers })], { id: 'mpa-1', dateEstablished: '2019-09-06' });
   assert.equal(result.available, true);
   if (result.available) assert.equal(result.overallRating, 'Unresolved (24)');
+});
+
+test('Public map summaries use the backend projection without exposing assessment details', () => {
+  const result = getPublicMeatEffectivenessFromProjections([{
+    mpa_id: 'mpa-1',
+    assessment_date: '2026-09-06',
+    result: {
+      management_level_achieved: 'Sustained',
+      total_cumulative_score: 55,
+      overall_rating: 'Very Good',
+      management_focus_scores: {
+        financing: { actual: 8, max: 12, percentage: 66.7, item_codes: ['1.4.3'] },
+      },
+    },
+  }], 'mpa-1');
+  assert.deepEqual(result, {
+    available: true,
+    mpaId: 'mpa-1',
+    mpaLevelAchieved: 'Sustained',
+    totalCumulativeScore: 55,
+    overallRating: 'Very Good',
+    assessmentDate: '2026-09-06',
+    managementFocus: [{
+      id: 'financing',
+      label: 'Financing',
+      actual: 8,
+      max: 12,
+      percentage: 66.7,
+    }],
+  });
+  assert.equal('responses' in result, false);
+  assert.equal('submittedBy' in result, false);
 });

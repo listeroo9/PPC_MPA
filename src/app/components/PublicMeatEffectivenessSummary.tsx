@@ -9,7 +9,7 @@ interface PublicMeatEffectivenessSummaryProps {
 
 export function PublicMeatEffectivenessSummary({ effectiveness, showFocus = true }: PublicMeatEffectivenessSummaryProps) {
   if (!effectiveness.available) {
-    return <p className="text-sm text-muted-foreground">No reviewed effectiveness assessment available.</p>;
+    return <p className="text-sm text-muted-foreground">{effectiveness.label === 'Result Unavailable' ? 'A reviewed assessment exists, but its result is currently unavailable.' : 'No reviewed effectiveness assessment available.'}</p>;
   }
 
   return (

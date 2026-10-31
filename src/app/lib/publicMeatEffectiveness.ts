@@ -1,4 +1,5 @@
 import type { MPA } from '../data/mockData';
+import type { PublicMeatAssessmentProjection } from '../api/meat';
 import {
   evaluateMeatAssessment,
   getLatestReviewedMeatAssessment,
@@ -30,7 +31,7 @@ export interface PublicMeatEffectivenessResult {
 export interface PublicMeatNoData {
   available: false;
   mpaId: string;
-  label: 'No Reviewed Assessment';
+  label: 'No Reviewed Assessment' | 'Result Unavailable';
 }
 
 export type PublicMeatEffectiveness = PublicMeatEffectivenessResult | PublicMeatNoData;
@@ -72,7 +73,33 @@ export function getPublicMeatEffectiveness(
   };
 }
 
-export function getPublicMeatLevelColor(level: PublicMeatEffectivenessLevel | 'No Reviewed Assessment'): string {
+export function getPublicMeatEffectivenessFromProjections(
+  assessments: PublicMeatAssessmentProjection[],
+  mpaId: string,
+): PublicMeatEffectiveness {
+  const latest = assessments
+    .filter((assessment) => assessment.mpa_id === mpaId)
+    .sort((left, right) => right.assessment_date.localeCompare(left.assessment_date))[0];
+  if (!latest) return { available: false, mpaId, label: 'No Reviewed Assessment' };
+  if (!latest.result) return { available: false, mpaId, label: 'Result Unavailable' };
+  return {
+    available: true,
+    mpaId,
+    mpaLevelAchieved: latest.result.management_level_achieved,
+    totalCumulativeScore: latest.result.total_cumulative_score,
+    overallRating: latest.result.overall_rating,
+    assessmentDate: latest.assessment_date,
+    managementFocus: Object.entries(latest.result.management_focus_scores).map(([id, focus]) => ({
+      id,
+      label: FOCUS_LABELS[id] || id,
+      actual: focus.actual,
+      max: focus.max,
+      percentage: focus.percentage,
+    })),
+  };
+}
+
+export function getPublicMeatLevelColor(level: PublicMeatEffectivenessLevel | 'No Reviewed Assessment' | 'Result Unavailable'): string {
   switch (level) {
     case 'Under Establishment': return '#64748b';
     case 'Established': return '#0ea5e9';

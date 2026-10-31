@@ -31,8 +31,60 @@ from .approval_views import (
     ApprovalRejectionView,
     BoundaryDraftSubmissionView,
 )
+from .meat_views import (
+    MeatAssessmentDetailView,
+    MeatAssessmentListCreateView,
+    MeatAssessmentResponsesView,
+    MeatAssessmentReturnView,
+    MeatAssessmentReviewView,
+    MeatAssessmentSubmitView,
+    MeatItemListView,
+    PublicLatestMeatAssessmentListView,
+    PublicLatestMeatAssessmentView,
+)
 
 urlpatterns = [
+    path("meat-items/", MeatItemListView.as_view(), name="meat-item-list"),
+    path(
+        "meat-assessments/",
+        MeatAssessmentListCreateView.as_view(),
+        name="meat-assessment-list-create",
+    ),
+    path(
+        "meat-assessments/<uuid:assessment_id>/",
+        MeatAssessmentDetailView.as_view(),
+        name="meat-assessment-detail",
+    ),
+    path(
+        "meat-assessments/<uuid:assessment_id>/responses/",
+        MeatAssessmentResponsesView.as_view(),
+        name="meat-assessment-responses",
+    ),
+    path(
+        "meat-assessments/<uuid:assessment_id>/submit/",
+        MeatAssessmentSubmitView.as_view(),
+        name="meat-assessment-submit",
+    ),
+    path(
+        "meat-assessments/<uuid:assessment_id>/return/",
+        MeatAssessmentReturnView.as_view(),
+        name="meat-assessment-return",
+    ),
+    path(
+        "meat-assessments/<uuid:assessment_id>/review/",
+        MeatAssessmentReviewView.as_view(),
+        name="meat-assessment-review",
+    ),
+    path(
+        "public/meat-effectiveness/",
+        PublicLatestMeatAssessmentListView.as_view(),
+        name="public-latest-meat-assessments",
+    ),
+    path(
+        "public/mpas/<uuid:mpa_id>/meat-effectiveness/",
+        PublicLatestMeatAssessmentView.as_view(),
+        name="public-latest-meat-assessment",
+    ),
     path("approvals/", ApprovalListCreateView.as_view(), name="approval-list-create"),
     path(
         "approvals/<uuid:request_id>/",
