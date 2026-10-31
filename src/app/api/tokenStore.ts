@@ -10,8 +10,11 @@ export const REFRESH_TOKEN_STORAGE_KEY = "mpa_auth_refresh";
 
 export class AuthTokenStore {
   private accessToken: string | null = null;
+  private readonly storage?: TokenStorage;
 
-  constructor(private readonly storage?: TokenStorage) {}
+  constructor(storage?: TokenStorage) {
+    this.storage = storage;
+  }
 
   getAccessToken(): string | null {
     return this.accessToken;

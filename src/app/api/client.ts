@@ -28,12 +28,15 @@ async function responseBody(response: Response): Promise<unknown> {
 export class ApiClient {
   private refreshPromise: Promise<string> | null = null;
   private sessionExpiredHandler?: SessionExpiredHandler;
+  private readonly baseUrl: string;
+  private readonly fetcher: typeof fetch;
+  private readonly tokens: AuthTokenStore;
 
-  constructor(
-    private readonly baseUrl: string,
-    private readonly fetcher: typeof fetch = (...args) => fetch(...args),
-    private readonly tokens: AuthTokenStore = authTokenStore,
-  ) {}
+  constructor(baseUrl: string, fetcher: typeof fetch = (...args) => fetch(...args), tokens: AuthTokenStore = authTokenStore) {
+    this.baseUrl = baseUrl;
+    this.fetcher = fetcher;
+    this.tokens = tokens;
+  }
 
   setSessionExpiredHandler(handler?: SessionExpiredHandler): void {
     this.sessionExpiredHandler = handler;
