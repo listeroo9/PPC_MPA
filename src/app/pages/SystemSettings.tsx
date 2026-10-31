@@ -13,7 +13,7 @@ import { DEFAULT_SYSTEM_SETTINGS, REPORTING_FREQUENCIES, loadSystemSettings, res
 import type { SystemSettings } from '../lib/systemSettings';
 import { EFFECTIVENESS_STORAGE_KEY } from '../lib/effectivenessStorage';
 
-const DATA_KEYS = ['mpa_geometry_store', 'mpa_draft_store', 'mpa_boundary_pending', 'mpa_staff_notifications', 'mpa_ordinances', 'mpa_ordinance_requests', 'mpa_effectiveness_assessments', 'citizen_reports', 'mpa_records', 'mpa_pending'];
+const DATA_KEYS = ['mpa_geometry_store', 'mpa_draft_store', 'mpa_boundary_pending', 'mpa_ordinances', 'mpa_ordinance_requests', 'mpa_effectiveness_assessments', 'citizen_reports', 'mpa_records', 'mpa_pending'];
 
 function storedCount(key: string): number {
   try { const value = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(value) ? value.length : 0; } catch { return 0; }

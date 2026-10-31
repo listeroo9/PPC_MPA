@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Eye, Minus, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -350,7 +350,7 @@ export function ManagementEffectiveness() {
     }
   };
 
-  const openMeatAssessment = async (assessment: MeatAssessment, readOnly: boolean) => {
+  const openMeatAssessment = useCallback(async (assessment: MeatAssessment, readOnly: boolean) => {
     try {
       const detailed = await getMeatAssessment(assessment.id, meatCatalog);
       setMeatEditing(detailed);
@@ -359,7 +359,22 @@ export function ManagementEffectiveness() {
     } catch (error) {
       toast.error(`Unable to load the MEAT assessment: ${getApiErrorMessage(error)}`);
     }
-  };
+  }, [meatCatalog]);
+
+  useEffect(() => {
+    const assessmentId = searchParams.get('meatAssessmentId');
+    if (!assessmentId || meatCatalog.length === 0) return;
+    const assessment = meatAssessments.find((item) => item.id === assessmentId);
+    if (!assessment) return;
+    void openMeatAssessment(
+      assessment,
+      searchParams.get('meatAssessmentMode') !== 'edit',
+    );
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('meatAssessmentId');
+    nextParams.delete('meatAssessmentMode');
+    setSearchParams(nextParams, { replace: true });
+  }, [meatAssessments, meatCatalog.length, searchParams, setSearchParams, openMeatAssessment]);
 
   const requestFormClose = () => {
     const hasUnsavedChanges = formBaseline !== JSON.stringify(form);

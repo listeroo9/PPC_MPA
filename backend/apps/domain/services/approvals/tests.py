@@ -173,7 +173,10 @@ class ApprovalWorkflowTests(unittest.TestCase):
         self.assertEqual(notification.recipient_user_id, self.staff_id)
         self.assertEqual(notification.notification_type, "approval_approved")
         self.assertEqual(notification.boundary_version_id, self.proposed_version_id)
-        self.assertEqual(notification.deduplication_key, f"approval:{request.pk}:approved")
+        self.assertEqual(
+            notification.deduplication_key,
+            f"approval:{request.pk}:approved:{self.staff_id}",
+        )
 
     def test_boundary_rejection_preserves_current_and_keeps_proposal(self):
         request = self._boundary_request()
@@ -328,11 +331,28 @@ class ApprovalWorkflowTests(unittest.TestCase):
     def test_late_audit_failure_rolls_back_domain_request_and_notification(self):
         request = self._boundary_request()
         with patch(
-            "apps.domain.services.approvals.records.Notification.objects.create",
+            "apps.domain.services.approvals.records.create_notification",
             side_effect=RuntimeError("simulated audit/notification failure"),
-        ):
+        ) as create_notification:
             with self.assertRaises(RuntimeError):
                 approve_request(request.pk, User.objects.get(pk=self.admin_id))
+
+        create_notification.assert_called_once()
+        notification_fields = create_notification.call_args.kwargs
+        self.assertEqual(notification_fields["recipient_user_id"], self.staff_id)
+        self.assertEqual(notification_fields["request_id"], request.pk)
+        self.assertEqual(notification_fields["mpa_id"], self.mpa_id)
+        self.assertEqual(
+            notification_fields["spatial_component_id"], self.component_id
+        )
+        self.assertEqual(
+            notification_fields["boundary_version_id"], self.proposed_version_id
+        )
+        self.assertEqual(notification_fields["notification_type"], "approval_approved")
+        self.assertEqual(
+            notification_fields["deduplication_key"],
+            f"approval:{request.pk}:approved:{self.staff_id}",
+        )
 
         request.refresh_from_db()
         self.assertEqual(request.status, "pending")
@@ -360,6 +380,19 @@ class ApprovalWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(request.status, "pending")
         self.assertEqual(request.previous_snapshot["boundary_version_id"], str(self.current_version_id))
+        submission_notifications = Notification.objects.filter(
+            request_id=request.pk,
+            notification_type="approval_submitted",
+        )
+        expected_active_admins = set(
+            User.objects.filter(status="active", role__role_code="admin").values_list(
+                "user_id", flat=True
+            )
+        )
+        self.assertSetEqual(
+            set(submission_notifications.values_list("recipient_user_id", flat=True)),
+            expected_active_admins,
+        )
         with self.assertRaises(ApprovalRequestConflict):
             submit_approval_request(
                 requester=requester,
@@ -370,6 +403,7 @@ class ApprovalWorkflowTests(unittest.TestCase):
                 target_boundary_version_id=self.proposed_version_id,
                 reason="Duplicate submission.",
             )
+        self.assertEqual(submission_notifications.count(), len(expected_active_admins))
 
     def test_lifecycle_actions_use_allowlisted_payloads_and_current_state(self):
         requester = User.objects.get(pk=self.staff_id)

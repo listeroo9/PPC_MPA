@@ -43,7 +43,6 @@ export function checkMpaDeletionFromStorage(
     effectivenessAssessments: "mpa_effectiveness_assessments",
     citizenReports: "citizen_reports",
     drafts: "mpa_draft_store",
-    notifications: "mpa_staff_notifications",
     auditRecords: "mpa_audit_logs",
     pending: "mpa_pending",
   } as const;
@@ -67,7 +66,7 @@ export function checkMpaDeletionFromStorage(
     drafts: parsed.drafts.values
       .filter((draft) => typeof draft.id === "string")
       .map((draft) => ({ id: String(draft.id), mpaId: String(draft.id), mpaName: typeof draft.name === "string" ? draft.name : undefined })),
-    notifications: parsed.notifications.values as MpaDeletionCollections["notifications"],
+    notifications: [],
     auditRecords: parsed.auditRecords.values as MpaDeletionCollections["auditRecords"],
     approvalHistory: [
       ...parsed.pending.values

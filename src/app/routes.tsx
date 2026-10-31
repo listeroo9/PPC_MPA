@@ -102,19 +102,20 @@ export const router = createBrowserRouter([
       {
         path: "field-incidents",
         element: (
-          <ProtectedRoute requiredRole="staff">
+          <ProtectedRoute>
             <FieldIncidentManagement />
           </ProtectedRoute>
-        )
+        ),
       },
       {
-        path: "staff-notifications",
+        path: "notifications",
         element: (
-          <ProtectedRoute requiredRole="staff">
+          <ProtectedRoute>
             <StaffNotifications />
           </ProtectedRoute>
-        )
+        ),
       },
+      { path: "staff-notifications", element: <Navigate to="/dashboard/notifications" replace /> },
       {
         path: "user-management",
         element: (

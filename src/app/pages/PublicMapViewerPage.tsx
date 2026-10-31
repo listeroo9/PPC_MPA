@@ -2,10 +2,9 @@ import { SimpleMapView } from '../components/SimpleMapView';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
-import { AlertCircle, MapPin, Info, Bell } from 'lucide-react';
+import { AlertCircle, MapPin, Info } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useMpa } from '../contexts/MpaContext';
-import { useAuth } from '../contexts/AuthContext';
 import { useSystemSettings } from '../lib/systemSettings';
 import { formatArea } from '../lib/formatArea';
 import { useMemo } from "react";
@@ -13,15 +12,9 @@ import { getPublicMpaProjections } from "../lib/publicOrdinanceView";
 
 export default function PublicMapViewerPage() {
   const navigate = useNavigate();
-  const { publicMpas, getNotificationsForUser, markNotificationsRead } =
-    useMpa();
+  const { publicMpas } = useMpa();
   const publishedMpas = useMemo(() => getPublicMpaProjections(publicMpas), [publicMpas]);
-  const { user, isStaff } = useAuth();
   const settings = useSystemSettings();
-  
-
-  const staffNotifs = user ? getNotificationsForUser(user.id) : [];
-  const unread = staffNotifs.filter((n) => !n.read);
 
   const typeLabel = (type: string) =>
     type.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -45,28 +38,6 @@ export default function PublicMapViewerPage() {
         <h2 className="text-3xl font-bold text-gray-900">Map Viewer</h2>
         <p className="text-gray-600 mt-1">Explore marine protected areas and conservation zones</p>
       </div>
-
-      {isStaff && unread.length > 0 && user && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-4 space-y-2">
-          <div className="flex items-center gap-2 text-green-900 font-medium">
-            <Bell className="h-4 w-4" />
-            MPA request updates
-          </div>
-          {unread.map((n) => (
-            <p key={n.id} className="text-sm text-green-800">
-              {n.message}
-            </p>
-          ))}
-          <Button
-            size="sm"
-            variant="outline"
-            className="border-green-300"
-            onClick={() => markNotificationsRead(user.id)}
-          >
-            Mark as read
-          </Button>
-        </div>
-      )}
 
           <Card>
         <CardContent className="p-0">

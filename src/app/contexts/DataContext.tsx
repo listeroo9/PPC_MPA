@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { logAuditEvent } from '../services/auditLogger';
-import { appendStaffNotification } from '../lib/staffNotifications';
 import { normalizeOrdinance, type MPA, type Ordinance, type OrdinanceRelationshipDraft } from '../data/mockData';
 import { clearOrdinanceProjection, updateOrdinanceProjection } from '../lib/ordinanceMpaSync';
 import { hasDuplicateOrdinanceNumber } from '../lib/ordinanceValidation';
@@ -51,30 +50,6 @@ export interface PendingRequest {
   justification?: string;
   approvalNotes?: string;
   ordinanceRelationshipChange?: OrdinanceRelationshipDraft;
-}
-
-function notifyRequestDecision(request: PendingRequest, status: 'approved' | 'rejected', rejectionReason?: string) {
-  const requestData = request.data as Partial<DataRecord> & Record<string, unknown>;
-  const isOrdinance = requestData.category === 'ordinance';
-  const ordinanceNumber = typeof requestData.number === 'string' ? requestData.number : undefined;
-  const mpaId = typeof requestData.mpaId === 'string' ? requestData.mpaId : undefined;
-  const mpaName = typeof requestData.mpaName === 'string' ? requestData.mpaName : undefined;
-  const subject = isOrdinance
-    ? ordinanceNumber || requestData.title || request.recordId || 'ordinance request'
-    : requestData.title || request.recordId || 'data request';
-  const statusLabel = status === 'approved' ? 'approved' : 'rejected';
-
-  appendStaffNotification({
-    userId: request.submittedBy,
-    type: `${isOrdinance ? 'ordinance' : 'data'}-request-${statusLabel}`,
-    title: `${isOrdinance ? 'Ordinance' : 'Data'} request ${statusLabel}`,
-    message: `Your ${isOrdinance ? 'ordinance' : 'data'} request for "${subject}" was ${statusLabel}.${rejectionReason ? ` Reason: ${rejectionReason}` : ''}`,
-    requestId: request.id,
-    mpaId,
-    mpaName,
-    ordinanceNumber,
-    rejectionReason,
-  });
 }
 
 interface DataContextType {
@@ -415,7 +390,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       );
 
       setPendingRequests(updatedRequests);
-      notifyRequestDecision(request, 'approved');
       return;
     }
 
@@ -481,7 +455,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     );
 
     setPendingRequests(updatedRequests);
-    notifyRequestDecision(request, 'approved');
   };
 
   const rejectRequest = (requestId: string, reviewerId: string, reviewerName: string, reason: string) => {
@@ -524,7 +497,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     );
 
     setPendingRequests(updatedRequests);
-    notifyRequestDecision(request, 'rejected', reason);
   };
 
   const getPendingRequestsCount = () => {

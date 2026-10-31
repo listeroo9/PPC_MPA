@@ -9,15 +9,14 @@ import React, {
 import { mockMPAs, type MPA, type Ordinance, normalizeOrdinance } from "../data/mockData";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { getMpa, listAllMpas, mapBackendMpa } from "../api/mpas.ts";
+import {
+  listNotifications,
+  markAllNotificationsRead as markAllNotificationsReadRequest,
+  markNotificationRead as markNotificationReadRequest,
+  type Notification,
+} from "../api/notifications.ts";
 import { useAuth } from "./AuthContext";
 import { logAuditEvent } from "../services/auditLogger";
-import {
-  appendStaffNotification,
-  loadStaffNotifications,
-  saveStaffNotifications,
-  staffNotificationsUpdatedEvent,
-  type StaffNotification,
-} from "../lib/staffNotifications";
 import type { ImportedOrdinanceData } from "../lib/ordinanceImport";
 import {
   clearOrdinanceProjection,
@@ -73,8 +72,6 @@ export interface MpaBoundaryRequest {
   };
 }
 
-export type { StaffNotification } from "../lib/staffNotifications";
-
 const MPA_STORE_KEY = "mpa_geometry_store";
 const MPA_DRAFT_KEY = "mpa_draft_store";
 
@@ -88,7 +85,11 @@ interface MpaContextType {
   mpaCount: number;
   mpaWritesEnabled: boolean;
   boundaryRequests: MpaBoundaryRequest[];
-  staffNotifications: StaffNotification[];
+  notifications: Notification[];
+  unreadNotificationCount: number;
+  notificationLoading: boolean;
+  notificationError: string | null;
+  refreshNotifications: (signal?: AbortSignal) => Promise<boolean>;
   refreshMpas: (signal?: AbortSignal) => Promise<boolean>;
   getMpaById: (id: string, signal?: AbortSignal) => Promise<MPA>;
   searchMpas: (query: string, signal?: AbortSignal) => Promise<MPA[]>;
@@ -130,10 +131,8 @@ interface MpaContextType {
     reason: string,
   ) => void;
   getPendingMpaRequestsCount: () => number;
-  getUnreadNotificationsCount: (userId: string) => number;
-  getNotificationsForUser: (userId: string) => StaffNotification[];
-  markNotificationRead: (userId: string, notificationId: string) => void;
-  markNotificationsRead: (userId: string) => void;
+  markNotificationRead: (notificationId: string) => Promise<boolean>;
+  markNotificationsRead: () => Promise<boolean>;
   saveStaffDraft: (mpa: MPA) => void;
   executeMPADeletion: (mpaId: string) => boolean;
   getMpaDeletionCheck: (mpaId: string) => DeletionCheckResult;
@@ -221,6 +220,7 @@ function reviewedLegalContent(data?: ImportedOrdinanceData): Pick<Ordinance, "se
 
 export function MpaProvider({ children }: { children: React.ReactNode }) {
   const { user, isLoading: isAuthLoading } = useAuth();
+  const notificationUserId = user?.id;
   const [allMpas, setAllMpas] = useState<MPA[]>([]);
   const [publicMpas, setPublicMpas] = useState<MPA[]>(loadStore);
   const [draftMpas, setDraftMpas] = useState<MPA[]>([]);
@@ -228,12 +228,14 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
   const [mpaError, setMpaError] = useState<string | null>(null);
   const [mpaCount, setMpaCount] = useState(0);
   const mpaRequestSequence = useRef(0);
+  const notificationRequestSequence = useRef(0);
   const [boundaryRequests, setBoundaryRequests] = useState<
     MpaBoundaryRequest[]
   >([]);
-  const [staffNotifications, setStaffNotifications] = useState<
-    StaffNotification[]
-  >([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [notificationLoading, setNotificationLoading] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
 
   const refreshMpas = useCallback(async (signal?: AbortSignal) => {
     const requestSequence = ++mpaRequestSequence.current;
@@ -280,11 +282,38 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
     return response.results.map(mapBackendMpa);
   }, []);
 
+  const refreshNotifications = useCallback(async (signal?: AbortSignal) => {
+    const requestSequence = ++notificationRequestSequence.current;
+    if (!notificationUserId) {
+      setNotifications([]);
+      setUnreadNotificationCount(0);
+      setNotificationError(null);
+      setNotificationLoading(false);
+      return false;
+    }
+    setNotificationLoading(true);
+    setNotificationError(null);
+    try {
+      const response = await listNotifications(signal);
+      if (signal?.aborted || requestSequence !== notificationRequestSequence.current) return false;
+      setNotifications(response.notifications);
+      setUnreadNotificationCount(response.unreadCount);
+      return true;
+    } catch (error) {
+      if (signal?.aborted || requestSequence !== notificationRequestSequence.current) return false;
+      setNotificationError(getApiErrorMessage(error));
+      return false;
+    } finally {
+      if (!signal?.aborted && requestSequence === notificationRequestSequence.current) {
+        setNotificationLoading(false);
+      }
+    }
+  }, [notificationUserId]);
+
   const refreshFromStorage = useCallback(() => {
     setPublicMpas(loadStore());
     setDraftMpas(loadDrafts());
     setBoundaryRequests(loadPending());
-    setStaffNotifications(loadStaffNotifications());
   }, []);
 
   useEffect(() => {
@@ -306,14 +335,32 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
   }, [refreshFromStorage]);
 
   useEffect(() => {
-    const refreshNotifications = () => setStaffNotifications(loadStaffNotifications());
-    window.addEventListener(staffNotificationsUpdatedEvent, refreshNotifications);
-    window.addEventListener('storage', refreshNotifications);
-    return () => {
-      window.removeEventListener(staffNotificationsUpdatedEvent, refreshNotifications);
-      window.removeEventListener('storage', refreshNotifications);
+    if (isAuthLoading) return;
+    if (!notificationUserId) {
+      setNotifications([]);
+      setUnreadNotificationCount(0);
+      setNotificationError(null);
+      setNotificationLoading(false);
+      return;
+    }
+    setNotifications([]);
+    setUnreadNotificationCount(0);
+    setNotificationError(null);
+    const controller = new AbortController();
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") void refreshNotifications();
     };
-  }, []);
+    void refreshNotifications(controller.signal);
+    const intervalId = window.setInterval(refreshWhenActive, 30_000);
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      controller.abort();
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, [isAuthLoading, notificationUserId, refreshNotifications]);
 
   useEffect(() => {
     const refreshPublicMpas = () => setPublicMpas(loadStore());
@@ -339,11 +386,6 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
 
   const persistPending = (requests: MpaBoundaryRequest[]) => {
     setBoundaryRequests(requests);
-  };
-
-  const persistNotifications = (notifications: StaffNotification[]) => {
-    setStaffNotifications(notifications);
-    saveStaffNotifications(notifications);
   };
 
   const getEditorMpas = (userId: string, isStaff: boolean): MPA[] => {
@@ -882,15 +924,6 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
         status: "Success",
         module: "MPA System",
       });
-      setStaffNotifications(appendStaffNotification({
-        userId: request.submittedBy,
-        type: "mpa-request-approved",
-        title: "MPA boundary revision verified",
-        message: `Your boundary revision for "${request.mpa.name}" was approved and verified.`,
-        requestId: request.id,
-        mpaName: request.mpa.name,
-        mpaId: request.mpa.id,
-      }));
       return true;
     }
 
@@ -955,16 +988,6 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
       module: 'MPA System',
     });
 
-    const notifications = appendStaffNotification({
-      userId: request.submittedBy,
-      type: "mpa-request-approved",
-      title: "MPA boundary request approved",
-      message: `Your MPA boundary request for "${request.mpa.name}" was approved. It is now visible on all maps.`,
-      requestId: request.id,
-      mpaName: request.mpa.name,
-      mpaId: request.mpa.id,
-    });
-    setStaffNotifications(notifications);
     return true;
   };
 
@@ -1027,17 +1050,6 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
       status: "Success",
       module: "MPA System",
     });
-    const submitterId = readiness.version.createdBy;
-    if (submitterId && submitterId !== reviewerId) {
-      setStaffNotifications(appendStaffNotification({
-        userId: submitterId,
-        type: "mpa-request-approved",
-        title: "MPA boundary verified",
-        message: `Your boundary for "${mpa.name}" was verified by an Admin.`,
-        mpaName: mpa.name,
-        mpaId,
-      }));
-    }
     return true;
   };
 
@@ -1172,42 +1184,29 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
       module: 'MPA System',
     });
 
-    const notifications = appendStaffNotification({
-      userId: request.submittedBy,
-      type: "mpa-request-rejected",
-      title: "MPA boundary request rejected",
-      message: `Your MPA boundary request for "${request.mpa.name}" was rejected. Reason: ${reason}`,
-      requestId: request.id,
-      mpaName: request.mpa.name,
-      mpaId: request.mpa.id,
-      rejectionReason: reason,
-    });
-    setStaffNotifications(notifications);
   };
 
   const getPendingMpaRequestsCount = () =>
     boundaryRequests.filter((r) => r.status === "pending").length;
 
-  const getNotificationsForUser = (userId: string) =>
-    staffNotifications.filter((n) => n.userId === userId);
-
-  const getUnreadNotificationsCount = (userId: string) =>
-    getNotificationsForUser(userId).filter((n) => !n.read).length;
-
-  const markNotificationsRead = (userId: string) => {
-    persistNotifications(
-      staffNotifications.map((n) =>
-        n.userId === userId ? { ...n, read: true } : n,
-      ),
-    );
+  const markNotificationRead = async (notificationId: string) => {
+    try {
+      await markNotificationReadRequest(notificationId);
+      return await refreshNotifications();
+    } catch (error) {
+      setNotificationError(getApiErrorMessage(error));
+      return false;
+    }
   };
 
-  const markNotificationRead = (userId: string, notificationId: string) => {
-    persistNotifications(
-      staffNotifications.map((n) =>
-        n.userId === userId && n.id === notificationId ? { ...n, read: true } : n,
-      ),
-    );
+  const markNotificationsRead = async () => {
+    try {
+      await markAllNotificationsReadRequest();
+      return await refreshNotifications();
+    } catch (error) {
+      setNotificationError(getApiErrorMessage(error));
+      return false;
+    }
   };
 
   return (
@@ -1222,7 +1221,11 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
         mpaCount,
         mpaWritesEnabled: false,
         boundaryRequests,
-        staffNotifications,
+        notifications,
+        unreadNotificationCount,
+        notificationLoading,
+        notificationError,
+        refreshNotifications,
         refreshMpas,
         getMpaById,
         searchMpas,
@@ -1242,8 +1245,6 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
         verifyBoundaryVersion,
         rejectBoundaryRequest,
         getPendingMpaRequestsCount,
-        getUnreadNotificationsCount,
-        getNotificationsForUser,
         markNotificationRead,
         markNotificationsRead,
         saveStaffDraft,

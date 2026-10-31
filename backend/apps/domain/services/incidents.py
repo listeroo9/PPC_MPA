@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from apps.domain.models import AuditLog, FieldIncident, FieldIncidentAnalysis, Mpa
 from apps.domain.services.errors import DomainValidationError, ValidationResult
+from apps.domain.services.notifications import create_notification, notify_active_admins
 
 INCIDENT_EDITABLE_STATES = {"draft", "returned"}
 STAFF_STATUS_TRANSITIONS = {
@@ -323,6 +324,14 @@ def submit_field_incident(*, incident_id, actor):
         incident=incident,
         action="field_incident_resubmitted" if was_returned else "field_incident_submitted",
     )
+    notify_active_admins(
+        event_key="field_incident_submitted",
+        entity_id=incident.incident_id,
+        title="Field incident submitted",
+        message=f"A field incident report for {incident.mpa.name} is ready for review.",
+        mpa_id=incident.mpa_id,
+        created_at=incident.updated_at,
+    )
     return incident
 
 
@@ -372,6 +381,29 @@ def review_field_incident(*, incident_id, actor, approve, feedback=None):
         )
     incident.save(update_fields=update_fields)
     _audit(actor=actor, incident=incident, action=action)
+    if approve:
+        notification_type = "field_incident_approved"
+        title = "Field incident approved"
+        message = f"Your field incident report for {incident.mpa.name} was approved."
+        reason = None
+    else:
+        notification_type = "field_incident_returned"
+        title = "Field incident returned"
+        reason = incident.review_feedback
+        message = f"Your field incident report for {incident.mpa.name} was returned. Feedback: {reason}"
+    create_notification(
+        recipient_user_id=incident.reported_by_id,
+        notification_type=notification_type,
+        title=title,
+        message=message,
+        rejection_reason=reason,
+        mpa_id=incident.mpa_id,
+        deduplication_key=(
+            f"{notification_type}:{incident.incident_id}:"
+            f"{incident.reported_by_id}:{now.isoformat()}"
+        ),
+        created_at=now,
+    )
     return incident
 
 
@@ -406,4 +438,20 @@ def change_field_incident_status(*, incident_id, actor, new_status):
         previous_status=previous_status,
         new_status=new_status,
     )
+    if actor.user_id != incident.reported_by_id:
+        create_notification(
+            recipient_user_id=incident.reported_by_id,
+            notification_type="field_incident_status_changed",
+            title="Field incident status updated",
+            message=(
+                f"The status of your field incident for {incident.mpa.name} "
+                f"changed from {previous_status} to {new_status}."
+            ),
+            mpa_id=incident.mpa_id,
+            deduplication_key=(
+                f"field_incident_status_changed:{incident.incident_id}:"
+                f"{incident.reported_by_id}:{incident.updated_at.isoformat()}"
+            ),
+            created_at=incident.updated_at,
+        )
     return incident

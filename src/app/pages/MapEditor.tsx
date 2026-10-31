@@ -43,7 +43,6 @@ import {
   Maximize2,
   Minimize2,
   Send,
-  Bell,
   Trash2,
   Plus,
 } from "lucide-react";
@@ -198,8 +197,6 @@ export function MapEditor() {
   const {
     getEditorMpas,
     publishMpa,
-    getNotificationsForUser,
-    markNotificationsRead,
     saveStaffDraft,
     allMpas,
     boundaryRequests,
@@ -262,8 +259,6 @@ export function MapEditor() {
     return () => window.removeEventListener("storage", onStorage);
   }, [refreshFromStorage]);
 
-  const staffNotifs = user ? getNotificationsForUser(user.id) : [];
-  const unreadCount = staffNotifs.filter((n) => !n.read).length;
 
   const hasPendingRequest = (mpaId: string) =>
     boundaryRequests.some(
@@ -1199,28 +1194,6 @@ export function MapEditor() {
           )}
         </div>
       </div>
-
-      {isStaffOnly && unreadCount > 0 && user && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
-          <div className="flex items-center gap-2 text-green-800 text-sm">
-            <Bell className="w-4 h-4" />
-            <span>
-              {staffNotifs
-                .filter((n) => !n.read)
-                .map((n) => n.message)
-                .join(" ")}
-            </span>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="border-green-300 text-green-800"
-            onClick={() => markNotificationsRead(user.id)}
-          >
-            Dismiss
-          </Button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Map Area */}

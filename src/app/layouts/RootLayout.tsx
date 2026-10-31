@@ -59,7 +59,8 @@ export function RootLayout() {
   const { user, isAuthenticated, logout } = useAuth();
   const {
     allMpas,
-    getUnreadNotificationsCount,
+    unreadNotificationCount,
+    notificationError,
     isLoadingMpas,
     mpaError,
     mpaCount,
@@ -73,7 +74,7 @@ export function RootLayout() {
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const [activeOrdinanceCount, setActiveOrdinanceCount] = useState<number>();
 
-  const staffNotifCount = user ? getUnreadNotificationsCount(user.id) : 0;
+  const notificationCount = user ? unreadNotificationCount : 0;
   const activeMpas = allMpas.filter((mpa) => mpa.status === "active" && !mpa.archived && !mpa.archivedAt);
   const knownActiveAreas = activeMpas
     .map(currentMpaAreaHa)
@@ -110,12 +111,12 @@ export function RootLayout() {
       title: "Core",
       items: [
         { path: "/dashboard", label: user?.role === 'staff' ? "Staff Overview" : "Management Overview", icon: LayoutDashboard, roles: ['admin', 'staff'] },
+        { path: "/dashboard/notifications", label: "Notifications", icon: Bell, roles: ['admin', 'staff'], notificationBadge: true },
       ],
     },
     {
       title: "Field Staff",
       items: [
-            { path: "/dashboard/staff-notifications", label: "Notifications", icon: Bell, roles: ['staff'], staffNotifBadge: true },
         { path: "/dashboard/field-incident-log", label: "Field Incident Log", icon: Shield, roles: ['staff'] },
         { path: "/dashboard/field-incidents", label: "Field Incident Management", icon: AlertCircle, roles: ['admin', 'staff'] },
           { path: "/dashboard/map", label: "View Map", icon: Map, roles: ['admin', 'staff'] },
@@ -190,7 +191,7 @@ export function RootLayout() {
     icon: typeof LayoutDashboard;
     roles: string[];
     hasBadge?: boolean;
-    staffNotifBadge?: boolean;
+    notificationBadge?: boolean;
   };
 
   // Reusable navigation menu component
@@ -205,8 +206,8 @@ export function RootLayout() {
               const active = isActive(item.path);
               const badgeCount = item.hasBadge
                 ? approvalBadgeCount
-                : item.staffNotifBadge
-                ? staffNotifCount
+                : item.notificationBadge
+                  ? notificationError ? "!" : notificationCount
                 : 0;
               const navigationButton = (
                 <Button
@@ -288,9 +289,13 @@ export function RootLayout() {
                         <p className="text-sm font-medium text-gray-900">{user.name}</p>
                         <div className="flex items-center gap-2">
                           <p className="text-xs text-gray-600">{user.role === "admin" ? "Admin" : "Staff"}</p>
-                          {staffNotifCount > 0 && (
+                          {notificationError ? (
+                            <Badge className="bg-red-500 text-white text-[10px] uppercase px-2 py-1" title={notificationError}>
+                              !
+                            </Badge>
+                          ) : notificationCount > 0 && (
                             <Badge className="bg-green-500 text-white text-[10px] uppercase px-2 py-1">
-                              {staffNotifCount} new
+                              {notificationCount} new
                             </Badge>
                           )}
                         </div>

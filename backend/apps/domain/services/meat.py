@@ -10,6 +10,7 @@ from apps.domain.models import (
     MeatItem,
     Mpa,
 )
+from apps.domain.services.notifications import create_notification, notify_active_admins
 from apps.domain.services.errors import DomainValidationError, ValidationResult
 
 MEAT_ITEM_COUNT = 48
@@ -435,6 +436,14 @@ def submit_meat_assessment(*, assessment_id, actor):
             else "meat_assessment_submitted"
         ),
     )
+    notify_active_admins(
+        event_key="meat_assessment_submitted",
+        entity_id=assessment.assessment_id,
+        title="MEAT assessment submitted",
+        message=f"A MEAT assessment for {assessment.mpa.name} is ready for review.",
+        mpa_id=assessment.mpa_id,
+        created_at=assessment.updated_at,
+    )
     return assessment
 
 
@@ -472,6 +481,19 @@ def return_meat_assessment(*, assessment_id, actor, reason):
         ]
     )
     _audit(actor=actor, assessment=assessment, action="meat_assessment_returned")
+    create_notification(
+        recipient_user_id=assessment.submitted_by_id,
+        notification_type="meat_assessment_returned",
+        title="MEAT assessment returned",
+        message=f"Your MEAT assessment for {assessment.mpa.name} was returned. Reason: {reason}",
+        rejection_reason=reason,
+        mpa_id=assessment.mpa_id,
+        deduplication_key=(
+            f"meat_assessment_returned:{assessment.assessment_id}:"
+            f"{assessment.submitted_by_id}:{assessment.returned_at.isoformat()}"
+        ),
+        created_at=assessment.returned_at,
+    )
     return assessment
 
 
@@ -499,4 +521,16 @@ def review_meat_assessment(*, assessment_id, actor):
         update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"]
     )
     _audit(actor=actor, assessment=assessment, action="meat_assessment_reviewed")
+    create_notification(
+        recipient_user_id=assessment.submitted_by_id,
+        notification_type="meat_assessment_reviewed",
+        title="MEAT assessment reviewed",
+        message=f"Your MEAT assessment for {assessment.mpa.name} has been reviewed.",
+        mpa_id=assessment.mpa_id,
+        deduplication_key=(
+            f"meat_assessment_reviewed:{assessment.assessment_id}:"
+            f"{assessment.submitted_by_id}:{now.isoformat()}"
+        ),
+        created_at=now,
+    )
     return assessment

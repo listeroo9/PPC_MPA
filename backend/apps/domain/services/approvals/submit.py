@@ -20,6 +20,7 @@ from apps.domain.services.spatial import (
     validate_boundary_geometry,
     validate_boundary_revision,
 )
+from apps.domain.services.notifications import notify_active_admins
 
 from .errors import (
     ApprovalPermissionError,
@@ -341,6 +342,23 @@ def submit_approval_request(
                 target_mpa_id=mpa_id,
                 target_spatial_component_id=component_id,
                 target_boundary_version_id=boundary_id,
+            )
+            target_name = (
+                Mpa.objects.filter(pk=mpa_id)
+                .values_list("name", flat=True)
+                .first()
+            )
+            target_label = target_name or request_type.replace("_", " ")
+            notify_active_admins(
+                event_key="approval_submitted",
+                entity_id=request.approval_request_id,
+                title="Approval request submitted",
+                message=f"A {request_type.replace('_', ' ')} request for {target_label} is ready for review.",
+                request_id=request.approval_request_id,
+                mpa_id=mpa_id,
+                spatial_component_id=component_id,
+                boundary_version_id=boundary_id,
+                created_at=now,
             )
             return request
     except IntegrityError as exc:

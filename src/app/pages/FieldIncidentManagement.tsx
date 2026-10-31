@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { CheckCircle2, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
@@ -41,6 +41,7 @@ function transitionOptions(incident: FieldIncident, isAdmin: boolean): IncidentS
 export default function FieldIncidentManagement() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [incidents, setIncidents] = useState<FieldIncident[]>([]);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<FieldIncident | null>(null);
@@ -67,6 +68,16 @@ export default function FieldIncidentManagement() {
     void reload(controller.signal);
     return () => controller.abort();
   }, [reload]);
+
+  useEffect(() => {
+    const incidentId = searchParams.get("incidentId");
+    if (!incidentId) return;
+    const incident = incidents.find((item) => item.id === incidentId);
+    if (!incident) return;
+    setSelected(incident);
+    setFeedback("");
+    setSearchParams({}, { replace: true });
+  }, [incidents, searchParams, setSearchParams]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
