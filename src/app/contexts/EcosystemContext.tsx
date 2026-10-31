@@ -34,6 +34,13 @@ export function EcosystemProvider({ children }: { children: React.ReactNode }) {
 
   const refreshEcosystemRecords = useCallback(async (signal?: AbortSignal) => {
     const sequence = ++requestSequence.current;
+    if (!user || user.mustChangePassword) {
+      setRecords([]);
+      setCount(0);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -50,10 +57,10 @@ export function EcosystemProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (!signal?.aborted && requestSequence.current === sequence) setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       requestSequence.current += 1;
       setRecords([]);
       setCount(0);

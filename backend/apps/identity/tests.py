@@ -15,9 +15,10 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken
 
-from apps.domain.models import Role, User
+from apps.domain.models import AuditLog, Notification, Role, User
 
 from .authentication import DomainUserJWTAuthentication
+from .account_services import IdentityOperationError, update_managed_user
 from .models import RefreshTokenSession
 from .passwords import hash_password, verify_password
 from .permissions import IsAdmin, IsAdminOrStaff, IsStaff
@@ -161,7 +162,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             self.assertNotEqual(user.password_hash, self.password)
             self.assertTrue(verify_password(self.password, user.password_hash))
 
-    def test_wrong_unknown_inactive_and_ambiguous_email_are_denied_generically(self):
+    def test_wrong_unknown_and_inactive_accounts_are_denied_generically(self):
         wrong_password = self._login(self.staff, password="wrong-password")
         unknown = self.client.post(
             reverse("auth-login"),
@@ -174,20 +175,16 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(inactive.status_code, 401)
         self.assertEqual(wrong_password.json(), unknown.json())
         self.assertEqual(wrong_password.json(), inactive.json())
-
-        duplicate = self._create_user(
-            self.staff_role,
-            "case-duplicate",
-        )
-        duplicate.email = self.staff.email.swapcase()
-        duplicate.save(update_fields=["email"])
-        ambiguous = self.client.post(
+        case_insensitive_login = self.client.post(
             reverse("auth-login"),
             {"email": self.staff.email.upper(), "password": self.password},
             format="json",
         )
-        self.assertEqual(ambiguous.status_code, 401)
-        self.assertEqual(ambiguous.json(), unknown.json())
+        self.assertEqual(case_insensitive_login.status_code, 200)
+        self.assertEqual(
+            case_insensitive_login.json()["user"]["id"],
+            str(self.staff.user_id),
+        )
 
     def test_me_requires_authentication_and_returns_only_safe_current_identity(self):
         anonymous = self.client.get(reverse("auth-me"))
@@ -343,3 +340,416 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 401)
+
+    def test_profile_is_authenticated_and_only_display_name_is_editable(self):
+        anonymous = self.client.get(reverse("auth-me"))
+        self.assertEqual(anonymous.status_code, 401)
+
+        login = self._login(self.staff)
+        self._authenticate_client(login.json()["access"])
+        profile = self.client.get(reverse("auth-me"))
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(profile.json()["mustChangePassword"], False)
+        self.assertNotIn("password_hash", profile.json())
+
+        updated = self.client.patch(
+            reverse("auth-me"),
+            {"display_name": "  Updated Staff  "},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["name"], "Updated Staff")
+        for forbidden_field in ("email", "role", "status", "user_id"):
+            response = self.client.patch(
+                reverse("auth-me"),
+                {"display_name": "Another Name", forbidden_field: "modified"},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 400)
+        self.staff.refresh_from_db()
+        self.assertEqual(self.staff.display_name, "Updated Staff")
+        self.assertEqual(
+            AuditLog.objects.filter(
+                entity_id=self.staff.user_id,
+                action="user_profile_updated",
+            ).count(),
+            1,
+        )
+
+    def test_admin_user_listing_creation_and_case_insensitive_email_uniqueness(self):
+        anonymous = self.client.get(reverse("managed-user-list-create"))
+        self.assertEqual(anonymous.status_code, 401)
+        staff_login = self._login(self.staff)
+        self._authenticate_client(staff_login.json()["access"])
+        self.assertEqual(self.client.get(reverse("managed-user-list-create")).status_code, 403)
+
+        admin_login = self._login(self.admin)
+        self._authenticate_client(admin_login.json()["access"])
+        listed = self.client.get(reverse("managed-user-list-create"))
+        self.assertEqual(listed.status_code, 200)
+        self.assertGreaterEqual(len(listed.json()["results"]), 2)
+        self.assertNotIn("password_hash", listed.content.decode())
+
+        for role in ("staff", "admin"):
+            response = self.client.post(
+                reverse("managed-user-list-create"),
+                {
+                    "display_name": f"New {role.title()}",
+                    "email": f"New-{role}@Example.invalid",
+                    "role": role,
+                    "initial_password": "temporary-password",
+                },
+                format="json",
+            )
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.json()["role"], role)
+            self.assertEqual(response.json()["status"], "active")
+            self.assertNotIn("password_hash", response.content.decode())
+            created = User.objects.get(pk=response.json()["userId"])
+            self.assertEqual(created.email, f"new-{role}@example.invalid")
+            self.assertTrue(verify_password("temporary-password", created.password_hash))
+
+        duplicate = self.client.post(
+            reverse("managed-user-list-create"),
+            {
+                "display_name": "Duplicate",
+                "email": "NEW-STAFF@EXAMPLE.INVALID",
+                "role": "staff",
+                "initial_password": "temporary-password",
+            },
+            format="json",
+        )
+        invalid_role = self.client.post(
+            reverse("managed-user-list-create"),
+            {
+                "display_name": "Invalid Role",
+                "email": "invalid-role@example.invalid",
+                "role": "auditor",
+                "initial_password": "temporary-password",
+            },
+            format="json",
+        )
+        invalid_status = self.client.post(
+            reverse("managed-user-list-create"),
+            {
+                "display_name": "Invalid Status",
+                "email": "invalid-status@example.invalid",
+                "role": "staff",
+                "status": "deleted",
+                "initial_password": "temporary-password",
+            },
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertEqual(invalid_role.status_code, 400)
+        self.assertEqual(invalid_status.status_code, 400)
+
+    def test_admin_account_updates_revoke_sessions_and_send_role_notification(self):
+        target = self._create_user(self.staff_role, "managed-target")
+        target_login = self._login(target)
+        admin_login = self._login(self.admin)
+        self._authenticate_client(admin_login.json()["access"])
+        detail_url = reverse("managed-user-detail", kwargs={"user_id": target.user_id})
+
+        self.assertEqual(self.client.get(detail_url).status_code, 200)
+        updated = self.client.patch(
+            detail_url,
+            {"display_name": "Managed Target", "role": "admin"},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200)
+        target.refresh_from_db()
+        self.assertEqual(target.display_name, "Managed Target")
+        self.assertEqual(target.role_code, "admin")
+        session = RefreshTokenSession.objects.filter(user_id=target.user_id).first()
+        self.assertIsNotNone(session.revoked_at)
+        notification = Notification.objects.get(
+            recipient_user_id=target.user_id,
+            notification_type="account_role_changed",
+        )
+        self.assertIn("role", notification.message.lower())
+        audit = AuditLog.objects.get(
+            entity_id=target.user_id,
+            action="user_role_changed",
+        )
+        self.assertEqual(audit.metadata, {"previous_role": "staff", "new_role": "admin"})
+
+        active_login = self._login(target)
+        self.assertEqual(active_login.status_code, 200)
+        status_session = RefreshTokenSession.objects.filter(
+            user_id=target.user_id,
+            revoked_at__isnull=True,
+        ).first()
+        self.assertIsNotNone(status_session)
+        suspended = self.client.patch(
+            detail_url,
+            {"status": "suspended"},
+            format="json",
+        )
+        self.assertEqual(suspended.status_code, 200)
+        self.assertEqual(suspended.json()["status"], "suspended")
+        status_session.refresh_from_db()
+        self.assertIsNotNone(status_session.revoked_at)
+        reactivated = self.client.patch(
+            detail_url,
+            {"status": "active"},
+            format="json",
+        )
+        self.assertEqual(reactivated.status_code, 200)
+        self.assertEqual(reactivated.json()["status"], "active")
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_id=target.user_id,
+                action="user_suspended",
+            ).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_id=target.user_id,
+                action="user_activated",
+            ).exists()
+        )
+        deactivated = self.client.patch(
+            detail_url,
+            {"status": "inactive"},
+            format="json",
+        )
+        self.assertEqual(deactivated.status_code, 200)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_id=target.user_id,
+                action="user_deactivated",
+            ).exists()
+        )
+
+    def test_last_active_admin_and_self_administration_safeguards(self):
+        with patch(
+            "apps.identity.account_services._lock_active_admin_ids",
+            return_value=[self.admin.user_id],
+        ):
+            with self.assertRaises(IdentityOperationError):
+                update_managed_user(
+                    actor=self.staff,
+                    user_id=self.admin.user_id,
+                    role_code="staff",
+                )
+            for status in ("inactive", "suspended"):
+                with self.assertRaises(IdentityOperationError):
+                    update_managed_user(
+                        actor=self.staff,
+                        user_id=self.admin.user_id,
+                        status=status,
+                    )
+
+        other_admin = self._create_user(self.admin_role, "second-admin")
+        demoted = update_managed_user(
+            actor=self.admin,
+            user_id=other_admin.user_id,
+            role_code="staff",
+        )
+        self.assertEqual(demoted.role_code, "staff")
+        self.assertGreaterEqual(
+            User.objects.filter(status="active", role__role_code="admin").count(),
+            1,
+        )
+        other_admin_for_status = self._create_user(self.admin_role, "third-admin")
+        suspended_admin = update_managed_user(
+            actor=self.admin,
+            user_id=other_admin_for_status.user_id,
+            status="suspended",
+        )
+        self.assertEqual(suspended_admin.status, "suspended")
+
+        admin_login = self._login(self.admin)
+        self._authenticate_client(admin_login.json()["access"])
+        url = reverse("managed-user-detail", kwargs={"user_id": self.admin.user_id})
+        self.assertEqual(
+            self.client.patch(url, {"role": "staff"}, format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.patch(url, {"status": "inactive"}, format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse(
+                    "managed-user-password-reset",
+                    kwargs={"user_id": self.admin.user_id},
+                ),
+                {
+                    "temporary_password": "reset-password",
+                    "confirm_temporary_password": "reset-password",
+                },
+                format="json",
+            ).status_code,
+            400,
+        )
+
+    def test_self_password_change_hashes_password_revokes_sessions_and_audits_safely(self):
+        login = self._login(self.staff)
+        self._authenticate_client(login.json()["access"])
+        wrong_password = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": "wrong-password",
+                "new_password": "new-password-value",
+                "confirm_new_password": "new-password-value",
+            },
+            format="json",
+        )
+        mismatch = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": self.password,
+                "new_password": "new-password-value",
+                "confirm_new_password": "other-password-value",
+            },
+            format="json",
+        )
+        self.assertEqual(wrong_password.status_code, 400)
+        self.assertEqual(mismatch.status_code, 400)
+
+        changed = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": self.password,
+                "new_password": "new-password-value",
+                "confirm_new_password": "new-password-value",
+            },
+            format="json",
+        )
+        self.assertEqual(changed.status_code, 200)
+        self.assertFalse(changed.json()["mustChangePassword"])
+        self.staff.refresh_from_db()
+        self.assertTrue(verify_password("new-password-value", self.staff.password_hash))
+        self.assertFalse(verify_password(self.password, self.staff.password_hash))
+        self.assertFalse(
+            RefreshTokenSession.objects.filter(
+                user_id=self.staff.user_id,
+                revoked_at__isnull=True,
+            ).exists()
+        )
+        audit = AuditLog.objects.get(
+            entity_id=self.staff.user_id,
+            action="password_changed",
+        )
+        self.assertNotIn("new-password-value", str(audit.metadata))
+        self.assertNotIn(self.password, str(audit.metadata))
+        self.assertEqual(self._login(self.staff, password="new-password-value").status_code, 200)
+
+    def test_admin_password_reset_forces_change_revokes_sessions_and_notifies_target(self):
+        self._login(self.staff)
+        self._login(self.staff)
+        admin_login = self._login(self.admin)
+        self._authenticate_client(admin_login.json()["access"])
+        reset_url = reverse(
+            "managed-user-password-reset",
+            kwargs={"user_id": self.staff.user_id},
+        )
+        temporary_password = "temporary-new-password"
+        response = self.client.post(
+            reset_url,
+            {
+                "temporary_password": temporary_password,
+                "confirm_temporary_password": temporary_password,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(temporary_password, response.content.decode())
+        self.staff.refresh_from_db()
+        self.assertTrue(self.staff.must_change_password)
+        self.assertTrue(verify_password(temporary_password, self.staff.password_hash))
+        self.assertFalse(
+            RefreshTokenSession.objects.filter(
+                user_id=self.staff.user_id,
+                revoked_at__isnull=True,
+            ).exists()
+        )
+        notification = Notification.objects.get(
+            recipient_user_id=self.staff.user_id,
+            notification_type="password_reset_by_admin",
+        )
+        self.assertIn("must change", notification.message.lower())
+        self.assertNotIn(temporary_password, notification.message)
+        audit = AuditLog.objects.get(
+            entity_id=self.staff.user_id,
+            action="password_reset_by_admin",
+        )
+        self.assertEqual(audit.metadata, {"temporary_password_required": True})
+        self.assertNotIn(temporary_password, str(audit.metadata))
+
+        staff_login = self._login(self.staff, password=temporary_password)
+        self._authenticate_client(staff_login.json()["access"])
+        self.assertEqual(self.client.get(reverse("operational-mpa-list")).status_code, 401)
+        self.assertTrue(self.client.get(reverse("auth-me")).json()["mustChangePassword"])
+        forced_change = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": temporary_password,
+                "new_password": "permanent-new-password",
+                "confirm_new_password": "permanent-new-password",
+            },
+            format="json",
+        )
+        self.assertEqual(forced_change.status_code, 200)
+        self.assertFalse(forced_change.json()["mustChangePassword"])
+        self.assertFalse(
+            RefreshTokenSession.objects.filter(
+                user_id=self.staff.user_id,
+                revoked_at__isnull=True,
+            ).exists()
+        )
+        self.assertEqual(
+            self._login(self.staff, password="permanent-new-password").status_code,
+            200,
+        )
+
+    def test_admin_to_admin_password_reset_requires_no_valid_refresh_session(self):
+        target = self._create_user(self.admin_role, "recovery-admin")
+        target_login = self._login(target)
+        admin_login = self._login(self.admin)
+        self._authenticate_client(admin_login.json()["access"])
+        reset_url = reverse(
+            "managed-user-password-reset",
+            kwargs={"user_id": target.user_id},
+        )
+        payload = {
+            "temporary_password": "recovery-password",
+            "confirm_temporary_password": "recovery-password",
+        }
+        blocked = self.client.post(reset_url, payload, format="json")
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("active authenticated session", blocked.content.decode())
+
+        target_session = RefreshTokenSession.objects.get(
+            user_id=target.user_id,
+            revoked_at__isnull=True,
+        )
+        target_session.expires_at = timezone.now() - timedelta(seconds=1)
+        target_session.save(update_fields=["expires_at"])
+        allowed = self.client.post(reset_url, payload, format="json")
+        self.assertEqual(allowed.status_code, 200)
+        target.refresh_from_db()
+        self.assertTrue(target.must_change_password)
+        self.assertTrue(verify_password("recovery-password", target.password_hash))
+        self.assertTrue(target_login.json()["refresh"])
+
+        target_login_after_expiry = self._login(target, password="recovery-password")
+        self.assertEqual(target_login_after_expiry.status_code, 200)
+        active_session = RefreshTokenSession.objects.get(
+            user_id=target.user_id,
+            revoked_at__isnull=True,
+        )
+        active_session.revoked_at = timezone.now()
+        active_session.save(update_fields=["revoked_at"])
+        allowed_revoked = self.client.post(
+            reset_url,
+            {
+                "temporary_password": "another-recovery-password",
+                "confirm_temporary_password": "another-recovery-password",
+            },
+            format="json",
+        )
+        self.assertEqual(allowed_revoked.status_code, 200)

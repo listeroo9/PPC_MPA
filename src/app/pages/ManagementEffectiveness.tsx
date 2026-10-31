@@ -102,7 +102,7 @@ function statusBadge(status: EffectivenessAssessment['status']) {
 }
 
 export function ManagementEffectiveness() {
-  const { user, isStaff, isAdmin, managedUsers } = useAuth();
+  const { user, isStaff, isAdmin } = useAuth();
   const { activeMpas } = useMpa();
   const settings = useSystemSettings();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -202,7 +202,7 @@ export function ManagementEffectiveness() {
   const previous = latest ? getComparableAssessments(officialAssessments, latest)[0] : undefined;
   const changes = latest ? getScoreChanges(latest, previous) : null;
   const selectedMpaData = mpas.find((mpa) => mpa.id === selectedMpa);
-  const reviewerName = meatEditing?.reviewedByName || (meatEditing?.reviewedBy ? managedUsers.find((candidate) => candidate.id === meatEditing.reviewedBy)?.name : undefined);
+  const reviewerName = meatEditing?.reviewedByName;
   const editingAssessment = form.id ? assessments.find((assessment) => assessment.id === form.id) : undefined;
   const lowestIndicator = latest ? Object.entries(latest.scores).sort(([, first], [, second]) => first - second)[0] : undefined;
 

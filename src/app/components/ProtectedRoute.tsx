@@ -5,9 +5,14 @@ import { useAuth, type UserRole } from '../contexts/AuthContext';
 interface ProtectedRouteProps {
   children: ReactNode;
   requiredRole?: UserRole;
+  allowMustChangePassword?: boolean;
 }
 
-export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
+export function ProtectedRoute({
+  children,
+  requiredRole,
+  allowMustChangePassword = false,
+}: ProtectedRouteProps) {
   const { isAuthenticated, isLoading, user, hasPermission, sessionExpired } = useAuth();
 
   if (isLoading) {
@@ -20,6 +25,14 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace state={{ sessionExpired }} />;
+  }
+
+  if (user?.mustChangePassword && !allowMustChangePassword) {
+    return <Navigate to="/password-change" replace />;
+  }
+
+  if (!user?.mustChangePassword && allowMustChangePassword) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   if (requiredRole && !hasPermission(requiredRole)) {

@@ -94,8 +94,8 @@ def rotate_refresh_token(raw_token):
     with transaction.atomic():
         token, user_id, jti = _decode_refresh_token(raw_token)
         try:
+            user = User.objects.select_for_update().select_related("role").get(pk=user_id)
             session = RefreshTokenSession.objects.select_for_update().get(jti=jti)
-            user = User.objects.select_related("role").get(pk=user_id)
         except (RefreshTokenSession.DoesNotExist, User.DoesNotExist) as exc:
             raise InvalidRefreshToken from exc
 

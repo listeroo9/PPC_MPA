@@ -1,9 +1,11 @@
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from .account_serializers import MyProfileUpdateSerializer
+from .account_services import IdentityOperationError, update_my_profile
 from .serializers import CurrentUserSerializer, LoginSerializer, RefreshSerializer
 from .services import (
     InvalidCredentials,
@@ -46,6 +48,18 @@ class CurrentUserView(APIView):
 
     def get(self, request):
         return Response(CurrentUserSerializer(request.user).data)
+
+    def patch(self, request):
+        serializer = MyProfileUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user = update_my_profile(
+                user_id=request.user.user_id,
+                display_name=serializer.validated_data["display_name"],
+            )
+        except IdentityOperationError as error:
+            raise serializers.ValidationError({"detail": str(error)}) from error
+        return Response(CurrentUserSerializer(user).data)
 
 
 class RefreshView(APIView):

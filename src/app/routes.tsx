@@ -21,6 +21,7 @@ import Landing from "./pages/Landing";
 import PublicMapViewer from "./pages/PublicMapViewer";
 import StaffNotifications from "./pages/StaffNotifications";
 import NotFound from "./pages/NotFound";
+import { RequiredPasswordChange } from "./pages/RequiredPasswordChange";
 
 export const router = createBrowserRouter([
   {
@@ -38,6 +39,14 @@ export const router = createBrowserRouter([
   {
     path: "/access-denied",
     Component: AccessDenied,
+  },
+  {
+    path: "/password-change",
+    element: (
+      <ProtectedRoute allowMustChangePassword>
+        <RequiredPasswordChange />
+      </ProtectedRoute>
+    ),
   },
   {
     path: "/field-incidents",

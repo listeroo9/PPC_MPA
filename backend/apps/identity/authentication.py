@@ -10,6 +10,11 @@ from apps.domain.models import User
 
 class DomainUserJWTAuthentication(BaseAuthentication):
     keyword = b"bearer"
+    password_change_url_names = {
+        "auth-me",
+        "auth-change-password",
+        "auth-logout",
+    }
 
     def authenticate(self, request):
         parts = get_authorization_header(request).split()
@@ -31,6 +36,15 @@ class DomainUserJWTAuthentication(BaseAuthentication):
 
         if user.status != "active":
             raise AuthenticationFailed("Invalid access token.")
+        if user.must_change_password:
+            resolver_match = getattr(request, "resolver_match", None)
+            if (
+                resolver_match is None
+                or resolver_match.url_name not in self.password_change_url_names
+            ):
+                raise AuthenticationFailed(
+                    "Change your temporary password before continuing."
+                )
         return user, token
 
     def authenticate_header(self, request):

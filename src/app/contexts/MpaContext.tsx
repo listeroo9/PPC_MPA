@@ -220,7 +220,7 @@ function reviewedLegalContent(data?: ImportedOrdinanceData): Pick<Ordinance, "se
 
 export function MpaProvider({ children }: { children: React.ReactNode }) {
   const { user, isLoading: isAuthLoading } = useAuth();
-  const notificationUserId = user?.id;
+  const notificationUserId = user?.mustChangePassword ? undefined : user?.id;
   const [allMpas, setAllMpas] = useState<MPA[]>([]);
   const [publicMpas, setPublicMpas] = useState<MPA[]>(loadStore);
   const [draftMpas, setDraftMpas] = useState<MPA[]>([]);
@@ -239,7 +239,7 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
 
   const refreshMpas = useCallback(async (signal?: AbortSignal) => {
     const requestSequence = ++mpaRequestSequence.current;
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       setAllMpas([]);
       setMpaCount(0);
       setMpaError(null);
@@ -318,7 +318,7 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isAuthLoading) return;
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       setAllMpas([]);
       setMpaCount(0);
       setMpaError(null);

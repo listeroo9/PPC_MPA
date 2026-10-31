@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Pencil, Search, ShieldCheck, UserPlus, UserRound, UserX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Pencil, Search, UserPlus, UserRound, KeyRound } from "lucide-react";
 import { toast } from "sonner";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../components/ui/alert-dialog";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
@@ -9,89 +8,322 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
-import { useAuth, type User, type UserRole, type UserStatus } from "../contexts/AuthContext";
-import { auditLogUpdatedEvent, loadAuditLogs } from "../services/auditLogger";
+import { getApiErrorMessage } from "../api/errors";
+import {
+  createUser,
+  listUsers,
+  resetUserPassword,
+  updateUser,
+  type AccountRole,
+  type AccountStatus,
+  type ManagedUser,
+} from "../api/identity";
+import { useAuth } from "../contexts/AuthContext";
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const displayRole = (role: UserRole) => role === "admin" ? "Admin" : "Staff";
-const displayStatus = (status?: UserStatus) => status ?? "Active";
+type UserForm = {
+  displayName: string;
+  email: string;
+  role: AccountRole;
+  status: AccountStatus;
+  initialPassword: string;
+};
+
+const roleLabel = (role: AccountRole) => role === "admin" ? "Admin" : "Staff";
+const formatDate = (date: string | null) => date ? new Date(date).toLocaleString() : "Never";
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((part) => part[0]).join("").toUpperCase().slice(0, 2);
 
 export default function UserManagement() {
-  const { user: currentUser, managedUsers, createManagedUser, updateManagedUser, setManagedUserStatus } = useAuth();
+  const { user: currentUser } = useAuth();
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"all" | UserRole>("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | UserStatus>("all");
-  const [selected, setSelected] = useState<User | null>(null);
-  const [editOpen, setEditOpen] = useState(false);
+  const [roleFilter, setRoleFilter] = useState<"all" | AccountRole>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | AccountStatus>("all");
+  const [selected, setSelected] = useState<ManagedUser | null>(null);
+  const [editUser, setEditUser] = useState<ManagedUser | null>(null);
+  const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [statusTarget, setStatusTarget] = useState<User | null>(null);
-  const [activity, setActivity] = useState<{ user: string; action: string; timestamp: string }[]>([]);
-  const [form, setForm] = useState({ name: "", email: "", role: "staff" as UserRole });
+  const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [newUser, setNewUser] = useState<UserForm>({
+    displayName: "",
+    email: "",
+    role: "staff",
+    status: "active",
+    initialPassword: "",
+  });
+  const [editForm, setEditForm] = useState({
+    displayName: "",
+    role: "staff" as AccountRole,
+    status: "active" as AccountStatus,
+  });
+  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [confirmTemporaryPassword, setConfirmTemporaryPassword] = useState("");
 
-  useEffect(() => {
-    const loadActivity = () => setActivity(loadAuditLogs().filter((entry) => ["User Created", "User Updated", "User Disabled", "User Enabled", "User Role Changed"].includes(entry.action)).slice(0, 8));
-    loadActivity();
-    window.addEventListener(auditLogUpdatedEvent, loadActivity);
-    window.addEventListener("storage", loadActivity);
-    return () => { window.removeEventListener(auditLogUpdatedEvent, loadActivity); window.removeEventListener("storage", loadActivity); };
+  const reloadUsers = useCallback(async () => {
+    setError("");
+    try {
+      const currentUsers = await listUsers();
+      setUsers(currentUsers);
+      setSelected((previous) => previous
+        ? currentUsers.find((candidate) => candidate.userId === previous.userId) ?? null
+        : null);
+    } catch (loadError) {
+      setError(getApiErrorMessage(loadError));
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
-  const visibleUsers = useMemo(() => managedUsers.filter((candidate) => {
-    const matchesSearch = `${candidate.name} ${candidate.email}`.toLowerCase().includes(search.toLowerCase());
-    return matchesSearch && (roleFilter === "all" || candidate.role === roleFilter) && (statusFilter === "all" || displayStatus(candidate.status) === statusFilter);
-  }), [managedUsers, search, roleFilter, statusFilter]);
-  const activeAdmins = managedUsers.filter((candidate) => candidate.role === "admin" && displayStatus(candidate.status) === "Active").length;
-  const openAdd = () => { setForm({ name: "", email: "", role: "staff" }); setFormError(""); setAddOpen(true); };
-  const openEdit = (candidate: User) => { setSelected(candidate); setForm({ name: candidate.name, email: candidate.email, role: candidate.role }); setFormError(""); setEditOpen(true); };
-  const validate = () => {
-    const name = form.name.trim();
-    const email = form.email.trim().toLowerCase();
-    if (!name) return "Full name is required.";
-    if (!emailPattern.test(email)) return "Enter a valid email address.";
-    if (form.role !== "admin" && form.role !== "staff") return "Select Admin or Staff.";
-    return "";
-  };
-  const saveNew = () => {
-    const error = validate();
-    if (error) { setFormError(error); return; }
-    const email = form.email.trim().toLowerCase();
-    if (managedUsers.some((candidate) => candidate.email.toLowerCase() === email)) { setFormError("An account with this email already exists."); return; }
-    const newUser: User = { id: `user-${Date.now()}`, name: form.name.trim(), email, role: form.role, status: "Active" };
-    createManagedUser(newUser);
-    setAddOpen(false);
-    toast.success("User account added to the prototype directory. No production credential was created.");
-    setSelected(newUser);
-  };
-  const saveEdit = () => {
-    if (!selected) return;
-    const error = validate();
-    if (error) { setFormError(error); return; }
-    const email = selected.email.toLowerCase();
-    if (form.role !== selected.role && form.role !== "admin" && managedUsers.filter((candidate) => candidate.role === "admin" && displayStatus(candidate.status) === "Active").length <= 1) { setFormError("The last active Admin role cannot be removed."); return; }
-    updateManagedUser(selected.id, { name: form.name.trim(), role: form.role });
-    setSelected({ ...selected, name: form.name.trim(), role: form.role });
-    setEditOpen(false);
-    toast.success("User account updated.");
-  };
-  const toggleStatus = () => {
-    if (!statusTarget) return;
-    const targetStatus = displayStatus(statusTarget.status);
-    if (statusTarget.id === currentUser?.id) { toast.error("Your own account cannot be disabled."); setStatusTarget(null); return; }
-    if (targetStatus === "Active" && statusTarget.role === "admin" && activeAdmins <= 1) { toast.error("The last active Admin cannot be disabled."); setStatusTarget(null); return; }
-    const nextStatus: UserStatus = targetStatus === "Active" ? "Inactive" : "Active";
-    setManagedUserStatus(statusTarget.id, nextStatus);
-    toast.success(`${displayRole(statusTarget.role)} account ${nextStatus === "Active" ? "enabled" : "disabled"}.`);
-    setStatusTarget(null);
+  useEffect(() => {
+    void reloadUsers();
+  }, [reloadUsers]);
+
+  const visibleUsers = useMemo(() => users.filter((candidate) => {
+    const matchesSearch = `${candidate.displayName} ${candidate.email}`.toLowerCase().includes(search.toLowerCase());
+    return matchesSearch
+      && (roleFilter === "all" || candidate.role === roleFilter)
+      && (statusFilter === "all" || candidate.status === statusFilter);
+  }), [users, search, roleFilter, statusFilter]);
+  const activeAdmins = users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length;
+
+  const saveNewUser = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError("");
+    if (!newUser.displayName.trim() || !newUser.email.trim() || !newUser.initialPassword) {
+      setFormError("Name, email, and initial password are required.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const created = await createUser({
+        ...newUser,
+        displayName: newUser.displayName.trim(),
+        email: newUser.email.trim(),
+      });
+      setAddOpen(false);
+      setNewUser({ displayName: "", email: "", role: "staff", status: "active", initialPassword: "" });
+      await reloadUsers();
+      setSelected(created);
+      toast.success("Account created.");
+    } catch (saveError) {
+      const message = getApiErrorMessage(saveError);
+      setFormError(message);
+      toast.error(message);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  return <div className="mx-auto w-full max-w-7xl space-y-6"><header className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">Administration</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">User Management</h1><p className="mt-2 text-sm text-slate-600">Manage internal Admin and Staff accounts.</p></div><Button onClick={openAdd}><UserPlus className="mr-2 h-4 w-4" />Add User</Button></header><Card className="border-amber-200 bg-amber-50/60"><CardContent className="p-4 text-sm text-amber-950">This is a local prototype directory. Authentication is controlled by backend accounts; creating a directory entry does not create backend credentials.</CardContent></Card><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Total users</p><p className="mt-2 text-3xl font-semibold">{managedUsers.length}</p></CardContent></Card><Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Admins</p><p className="mt-2 text-3xl font-semibold">{managedUsers.filter((candidate) => candidate.role === "admin").length}</p></CardContent></Card><Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Staff</p><p className="mt-2 text-3xl font-semibold">{managedUsers.filter((candidate) => candidate.role === "staff").length}</p></CardContent></Card><Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active users</p><p className="mt-2 text-3xl font-semibold">{managedUsers.filter((candidate) => displayStatus(candidate.status) === "Active").length}</p></CardContent></Card></div><Card><CardContent className="grid gap-3 p-4 md:grid-cols-[1fr_180px_180px]"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name or email" aria-label="Search users" /><Select value={roleFilter} onValueChange={(value) => setRoleFilter(value as "all" | UserRole)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All roles</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select><Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as "all" | UserStatus)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="Active">Active</SelectItem><SelectItem value="Inactive">Inactive</SelectItem></SelectContent></Select></CardContent></Card><div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]"><Card><CardHeader><CardTitle>Internal accounts</CardTitle><CardDescription>{visibleUsers.length} account{visibleUsers.length === 1 ? "" : "s"} shown.</CardDescription></CardHeader><CardContent>{visibleUsers.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{managedUsers.length ? "No users match the selected filters." : "No users are available."}</p> : <div className="space-y-3">{visibleUsers.map((candidate) => <div key={candidate.id} className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 p-4"><Avatar name={candidate.name} avatar={candidate.avatar} /><div className="min-w-0 flex-1"><p className="truncate font-medium text-slate-950">{candidate.name}</p><p className="truncate text-sm text-slate-500">{candidate.email}</p></div><Badge variant={candidate.role === "admin" ? "default" : "secondary"}>{displayRole(candidate.role)}</Badge><Badge variant={displayStatus(candidate.status) === "Active" ? "outline" : "destructive"}>{displayStatus(candidate.status)}</Badge><div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.name}`}>View</Button><Button size="sm" variant="outline" onClick={() => openEdit(candidate)} aria-label={`Edit ${candidate.name}`}><Pencil className="h-4 w-4" /></Button><Button size="sm" variant="outline" disabled={candidate.id === currentUser?.id || (candidate.role === "admin" && displayStatus(candidate.status) === "Active" && activeAdmins <= 1)} onClick={() => setStatusTarget(candidate)} aria-label={`${displayStatus(candidate.status) === "Active" ? "Disable" : "Enable"} ${candidate.name}`}><UserX className="h-4 w-4" /></Button></div></div>)}</div>}</CardContent></Card><div className="space-y-6"><Card><CardHeader><CardTitle>{selected ? "User details" : "User details"}</CardTitle><CardDescription>{selected ? "Stored directory information." : "Select an account to inspect it."}</CardDescription></CardHeader><CardContent>{selected ? <div className="space-y-4"><Avatar name={selected.name} avatar={selected.avatar} large /><div><p className="text-xs uppercase tracking-wide text-slate-500">Name</p><p className="font-medium">{selected.name}</p></div><div><p className="text-xs uppercase tracking-wide text-slate-500">Email</p><p className="break-words font-medium">{selected.email}</p></div><div className="flex gap-2"><Badge>{displayRole(selected.role)}</Badge><Badge variant={displayStatus(selected.status) === "Active" ? "outline" : "destructive"}>{displayStatus(selected.status)}</Badge></div><p className="text-xs text-slate-500">Directory ID: {selected.id}</p></div> : <p className="py-8 text-sm text-slate-500">No account selected.</p>}</CardContent></Card><Card><CardHeader><CardTitle>Recent management activity</CardTitle><CardDescription>Actual User Management audit events.</CardDescription></CardHeader><CardContent>{activity.length ? <div className="space-y-3">{activity.map((entry, index) => <div className="border-l-2 border-teal-600 pl-3" key={`${entry.timestamp}-${index}`}><p className="text-sm font-medium">{entry.action}</p><p className="text-xs text-slate-500">{entry.timestamp} • {entry.user}</p></div>)}</div> : <p className="text-sm text-slate-500">No user-management activity is available.</p>}</CardContent></Card></div></div><Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent className="w-[calc(100%-2rem)] sm:max-w-md"><DialogHeader><DialogTitle>Add internal account</DialogTitle><DialogDescription>Add a persisted prototype directory record. No password or production credential is created.</DialogDescription></DialogHeader><UserForm form={form} setForm={setForm} error={formError} /><DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button onClick={saveNew}>Add User</Button></DialogFooter></DialogContent></Dialog><Dialog open={editOpen} onOpenChange={setEditOpen}><DialogContent className="w-[calc(100%-2rem)] sm:max-w-md"><DialogHeader><DialogTitle>Edit user account</DialogTitle><DialogDescription>Email remains read-only because it is the login identifier in this prototype.</DialogDescription></DialogHeader><UserForm form={form} setForm={setForm} error={formError} emailReadOnly /><DialogFooter><Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button><Button onClick={saveEdit}>Save Changes</Button></DialogFooter></DialogContent></Dialog><AlertDialog open={Boolean(statusTarget)} onOpenChange={(open) => !open && setStatusTarget(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{statusTarget && displayStatus(statusTarget.status) === "Active" ? "Disable account?" : "Enable account?"}</AlertDialogTitle><AlertDialogDescription>{statusTarget && displayStatus(statusTarget.status) === "Active" ? `${statusTarget.name} will no longer be able to access the authenticated demo system.` : `${statusTarget?.name} will be allowed to access the authenticated demo system again.`}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={toggleStatus}>{statusTarget && displayStatus(statusTarget.status) === "Active" ? "Disable Account" : "Enable Account"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>;
-}
-function Avatar({ name, avatar, large = false }: { name: string; avatar?: string; large?: boolean }) {
-  return <div className={`${large ? "h-16 w-16 text-xl" : "h-10 w-10 text-sm"} flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-teal-700 font-semibold text-white`}>{avatar ? <img src={avatar} alt={name} className="h-full w-full object-cover" /> : initials(name)}</div>;
-}
+  const openEdit = (candidate: ManagedUser) => {
+    setEditUser(candidate);
+    setEditForm({
+      displayName: candidate.displayName,
+      role: candidate.role,
+      status: candidate.status,
+    });
+    setFormError("");
+  };
 
-function UserForm({ form, setForm, error, emailReadOnly = false }: { form: { name: string; email: string; role: UserRole }; setForm: (value: { name: string; email: string; role: UserRole }) => void; error: string; emailReadOnly?: boolean }) {
-  return <div className="space-y-4"><div className="space-y-2"><Label htmlFor="user-name">Full name</Label><Input id="user-name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></div><div className="space-y-2"><Label htmlFor="user-email">Email address</Label><Input id="user-email" type="email" value={form.email} disabled={emailReadOnly} onChange={(event) => setForm({ ...form, email: event.target.value })} /><p className="text-xs text-slate-500">{emailReadOnly ? "Login identity cannot be changed here." : "New entries are directory-only until backend credentials exist."}</p></div><div className="space-y-2"><Label>Role</Label><Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value as UserRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>{error && <p className="text-sm text-red-600" role="alert">{error}</p>}</div>;
+  const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editUser) return;
+    setFormError("");
+    setIsSaving(true);
+    try {
+      const updated = await updateUser(editUser.userId, {
+        displayName: editForm.displayName.trim(),
+        role: editForm.role,
+        status: editForm.status,
+      });
+      setEditUser(null);
+      setSelected(updated);
+      await reloadUsers();
+      toast.success("Account updated.");
+    } catch (saveError) {
+      const message = getApiErrorMessage(saveError);
+      setFormError(message);
+      toast.error(message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const savePasswordReset = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!resetTarget) return;
+    setFormError("");
+    if (temporaryPassword.length < 8) {
+      setFormError("Temporary password must be at least 8 characters long.");
+      return;
+    }
+    if (temporaryPassword !== confirmTemporaryPassword) {
+      setFormError("Temporary password confirmation does not match.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const updated = await resetUserPassword(resetTarget.userId, {
+        temporaryPassword,
+        confirmTemporaryPassword,
+      });
+      setResetTarget(null);
+      setTemporaryPassword("");
+      setConfirmTemporaryPassword("");
+      setSelected(updated);
+      await reloadUsers();
+      toast.success("Temporary password assigned. The account holder must change it after signing in.");
+    } catch (resetError) {
+      const message = getApiErrorMessage(resetError);
+      setFormError(message);
+      toast.error(message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">Administration</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">User Management</h1>
+          <p className="mt-2 text-sm text-slate-600">Manage backend Admin and Staff accounts.</p>
+        </div>
+        <Button onClick={() => { setFormError(""); setAddOpen(true); }}>
+          <UserPlus className="mr-2 h-4 w-4" />Add User
+        </Button>
+      </header>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Total users</p><p className="mt-2 text-3xl font-semibold">{users.length}</p></CardContent></Card>
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active Admins</p><p className="mt-2 text-3xl font-semibold">{activeAdmins}</p></CardContent></Card>
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Staff</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.role === "staff").length}</p></CardContent></Card>
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active users</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.status === "active").length}</p></CardContent></Card>
+      </div>
+
+      <Card>
+        <CardContent className="grid gap-3 p-4 md:grid-cols-[1fr_180px_180px]">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input className="pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name or email" aria-label="Search users" />
+          </div>
+          <Select value={roleFilter} onValueChange={(value) => setRoleFilter(value as "all" | AccountRole)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All roles</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent>
+          </Select>
+          <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as "all" | AccountStatus)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="inactive">Inactive</SelectItem>
+              <SelectItem value="suspended">Suspended</SelectItem>
+            </SelectContent>
+          </Select>
+        </CardContent>
+      </Card>
+
+      {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+      <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
+        <Card>
+          <CardHeader>
+            <CardTitle>Internal accounts</CardTitle>
+            <CardDescription>{visibleUsers.length} account{visibleUsers.length === 1 ? "" : "s"} shown.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? <p className="py-10 text-center text-sm text-slate-500">Loading accounts...</p>
+              : visibleUsers.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{users.length ? "No users match the selected filters." : "No backend accounts are available."}</p>
+                : <div className="space-y-3">
+                  {visibleUsers.map((candidate) => (
+                    <div key={candidate.userId} className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 p-4">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-700 text-sm font-semibold text-white">{initials(candidate.displayName)}</div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-slate-950">{candidate.displayName}</p>
+                        <p className="truncate text-sm text-slate-500">{candidate.email}</p>
+                      </div>
+                      <Badge variant={candidate.role === "admin" ? "default" : "secondary"}>{roleLabel(candidate.role)}</Badge>
+                      <Badge variant={candidate.status === "active" ? "outline" : "destructive"}>{candidate.status}</Badge>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}><UserRound className="h-4 w-4" /></Button>
+                        <Button size="sm" variant="outline" onClick={() => openEdit(candidate)} aria-label={`Edit ${candidate.displayName}`}><Pencil className="h-4 w-4" /></Button>
+                        <Button size="sm" variant="outline" disabled={candidate.userId === currentUser?.id} onClick={() => { setFormError(""); setResetTarget(candidate); }} aria-label={`Reset password for ${candidate.displayName}`}><KeyRound className="h-4 w-4" /></Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>User details</CardTitle>
+            <CardDescription>{selected ? "Account data from the backend." : "Select an account to inspect it."}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {selected ? <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-teal-700 font-semibold text-white">{initials(selected.displayName)}</div>
+                <div><p className="font-semibold">{selected.displayName}</p><p className="text-sm text-slate-500">{selected.email}</p></div>
+              </div>
+              <div className="space-y-2 text-sm">
+                <p><span className="text-slate-500">Role:</span> {roleLabel(selected.role)}</p>
+                <p><span className="text-slate-500">Status:</span> {selected.status}</p>
+                <p><span className="text-slate-500">Last login:</span> {formatDate(selected.lastLoginAt)}</p>
+                <p><span className="text-slate-500">Created:</span> {formatDate(selected.createdAt)}</p>
+                <p className="break-all text-xs text-slate-400">ID: {selected.userId}</p>
+              </div>
+              <div className="rounded-md border border-slate-200 p-3 text-xs text-slate-600">
+                Role changes revoke sessions. Inactive and suspended accounts cannot sign in. The backend protects the last active Admin.
+              </div>
+            </div> : <p className="text-sm text-slate-500">Select an account from the list.</p>}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Create account</DialogTitle><DialogDescription>Create a real backend login for an Admin or Staff member.</DialogDescription></DialogHeader>
+          <form onSubmit={saveNewUser} className="space-y-4">
+            <div className="space-y-2"><Label htmlFor="new-display-name">Display name</Label><Input id="new-display-name" value={newUser.displayName} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} maxLength={200} required /></div>
+            <div className="space-y-2"><Label htmlFor="new-email">Email</Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
+            <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
+            <div className="space-y-2"><Label htmlFor="initial-password">Initial password</Label><Input id="initial-password" type="password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-slate-500">At least 8 characters.</p></div>
+            {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
+            <DialogFooter><Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editUser)} onOpenChange={(open) => { if (!open) setEditUser(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Edit account</DialogTitle><DialogDescription>Update display name, role, or status. Changes are checked by the backend.</DialogDescription></DialogHeader>
+          {editUser && <form onSubmit={saveEdit} className="space-y-4">
+            <div className="space-y-2"><Label htmlFor="edit-display-name">Display name</Label><Input id="edit-display-name" value={editForm.displayName} onChange={(event) => setEditForm({ ...editForm, displayName: event.target.value })} maxLength={200} required /></div>
+            <div className="space-y-2"><Label>Role</Label><Select value={editForm.role} disabled={editUser.userId === currentUser?.id} onValueChange={(role) => setEditForm({ ...editForm, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
+            <div className="space-y-2"><Label>Status</Label><Select value={editForm.status} disabled={editUser.userId === currentUser?.id} onValueChange={(status) => setEditForm({ ...editForm, status: status as AccountStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="suspended">Suspended</SelectItem></SelectContent></Select></div>
+            {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
+            <DialogFooter><Button type="button" variant="outline" onClick={() => setEditUser(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Saving..." : "Save changes"}</Button></DialogFooter>
+          </form>}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(resetTarget)} onOpenChange={(open) => { if (!open) setResetTarget(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Reset account password</DialogTitle><DialogDescription>
+            {resetTarget?.role === "admin"
+              ? "Admin recovery is allowed only when the target has no valid active session."
+              : `Set a temporary password for ${resetTarget?.displayName}. They must change it after signing in.`}
+          </DialogDescription></DialogHeader>
+          <form onSubmit={savePasswordReset} className="space-y-4">
+            <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password</Label><Input id="temporary-password" type="password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password</Label><Input id="confirm-temporary-password" type="password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
+            <DialogFooter><Button type="button" variant="outline" onClick={() => setResetTarget(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
 }

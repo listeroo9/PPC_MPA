@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import test, { afterEach } from "node:test";
+import {
+  changeMyPassword,
+  changeUserRole,
+  changeUserStatus,
+  createUser,
+  getMyProfile,
+  getUser,
+  listUsers,
+  resetUserPassword,
+  updateMyProfile,
+  updateUser,
+} from "./identity.ts";
+import { authTokenStore } from "./tokenStore.ts";
+
+const storageValues = new Map<string, string>();
+const storage = {
+  getItem: (key: string) => storageValues.get(key) ?? null,
+  setItem: (key: string, value: string) => { storageValues.set(key, value); },
+  removeItem: (key: string) => { storageValues.delete(key); },
+};
+
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: { sessionStorage: storage },
+});
+
+const defaultFetch = globalThis.fetch;
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+afterEach(() => {
+  authTokenStore.clearTokens();
+  storageValues.clear();
+  globalThis.fetch = defaultFetch;
+});
+
+test("identity API uses the shared client with typed account and password operations", async () => {
+  authTokenStore.setTokens("access-token", "refresh-token");
+  const calls: Array<{ path: string; method: string; body?: unknown }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    calls.push({
+      path: url.pathname,
+      method: init?.method || "GET",
+      body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined,
+    });
+    if (url.pathname.endsWith("/auth/me/")) {
+      return jsonResponse({
+        id: "staff-id",
+        email: "staff@example.invalid",
+        name: "Backend Staff",
+        role: "Staff",
+        status: "active",
+        mustChangePassword: false,
+      });
+    }
+    if (url.pathname.endsWith("/auth/users/")) {
+      return jsonResponse({ results: [] });
+    }
+    if (url.pathname.endsWith("/auth/change-password/")) {
+      return jsonResponse({
+        id: "staff-id",
+        email: "staff@example.invalid",
+        name: "Backend Staff",
+        role: "Staff",
+        status: "active",
+        mustChangePassword: false,
+      });
+    }
+    return jsonResponse({
+      userId: "user-id",
+      email: "user@example.invalid",
+      displayName: "Example User",
+      role: "staff",
+      status: "active",
+      lastLoginAt: null,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    });
+  }) as typeof fetch;
+
+  await getMyProfile();
+  await updateMyProfile("Changed Name");
+  await changeMyPassword({
+    currentPassword: "old-password",
+    newPassword: "new-password",
+    confirmNewPassword: "new-password",
+  });
+  await listUsers();
+  await getUser("user-id");
+  await createUser({
+    displayName: "Example User",
+    email: "user@example.invalid",
+    role: "staff",
+    initialPassword: "initial-password",
+  });
+  await updateUser("user-id", { displayName: "Updated User" });
+  await changeUserRole("user-id", "admin");
+  await changeUserStatus("user-id", "suspended");
+  await resetUserPassword("user-id", {
+    temporaryPassword: "temporary-password",
+    confirmTemporaryPassword: "temporary-password",
+  });
+
+  assert.deepEqual(calls.map(({ path, method }) => [path, method]), [
+    ["/api/v1/auth/me/", "GET"],
+    ["/api/v1/auth/me/", "PATCH"],
+    ["/api/v1/auth/change-password/", "POST"],
+    ["/api/v1/auth/users/", "GET"],
+    ["/api/v1/auth/users/user-id/", "GET"],
+    ["/api/v1/auth/users/", "POST"],
+    ["/api/v1/auth/users/user-id/", "PATCH"],
+    ["/api/v1/auth/users/user-id/", "PATCH"],
+    ["/api/v1/auth/users/user-id/", "PATCH"],
+    ["/api/v1/auth/users/user-id/reset-password/", "POST"],
+  ]);
+  assert.deepEqual(calls[1].body, { display_name: "Changed Name" });
+  assert.deepEqual(calls[2].body, {
+    current_password: "old-password",
+    new_password: "new-password",
+    confirm_new_password: "new-password",
+  });
+  assert.deepEqual(calls[5].body, {
+    display_name: "Example User",
+    email: "user@example.invalid",
+    role: "staff",
+    initial_password: "initial-password",
+  });
+  assert.deepEqual(calls[9].body, {
+    temporary_password: "temporary-password",
+    confirm_temporary_password: "temporary-password",
+  });
+});

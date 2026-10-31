@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS users (
   email varchar(320) NOT NULL UNIQUE,
   display_name varchar(200) NOT NULL,
   password_hash text,
+  must_change_password boolean NOT NULL DEFAULT false,
   status user_status NOT NULL DEFAULT 'active',
   last_login_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -459,6 +460,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
 
 CREATE INDEX IF NOT EXISTS idx_users_role_id ON users(role_id);
 CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower_unique ON users (LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_mpas_name ON mpas(name);
 CREATE INDEX IF NOT EXISTS idx_mpas_mpa_type ON mpas(mpa_type);
 CREATE INDEX IF NOT EXISTS idx_mpas_status ON mpas(status);

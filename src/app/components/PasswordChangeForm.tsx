@@ -1,0 +1,114 @@
+import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router";
+import { changeMyPassword } from "../api/identity";
+import { getApiErrorMessage } from "../api/errors";
+import { useAuth } from "../contexts/AuthContext";
+import { Button } from "./ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { toast } from "sonner";
+
+interface PasswordChangeFormProps {
+  required?: boolean;
+}
+
+export function PasswordChangeForm({ required = false }: PasswordChangeFormProps) {
+  const { clearLocalSession } = useAuth();
+  const navigate = useNavigate();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    if (newPassword.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError("New password confirmation does not match.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await changeMyPassword({
+        currentPassword,
+        newPassword,
+        confirmNewPassword,
+      });
+      clearLocalSession();
+      toast.success("Password changed. Sign in again with your new password.");
+      navigate("/login", { replace: true });
+    } catch (requestError) {
+      const message = getApiErrorMessage(requestError);
+      setError(message);
+      toast.error(message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{required ? "Change temporary password" : "Change password"}</CardTitle>
+        <CardDescription>
+          {required
+            ? "An administrator assigned a temporary password. Change it to continue."
+            : "Enter your current password and choose a new password."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="space-y-4" onSubmit={submit}>
+          <div className="space-y-2">
+            <Label htmlFor="current-password">Current password</Label>
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-password">New password</Label>
+            <Input
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              minLength={8}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="confirm-new-password">Confirm new password</Label>
+            <Input
+              id="confirm-new-password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmNewPassword}
+              onChange={(event) => setConfirmNewPassword(event.target.value)}
+              minLength={8}
+              required
+            />
+          </div>
+          {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+          <Button type="submit" disabled={isSaving}>
+            {isSaving ? "Saving..." : "Change password"}
+          </Button>
+          <p className="text-xs text-slate-500">
+            Changing your password signs out all active sessions. Sign in again when complete.
+          </p>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

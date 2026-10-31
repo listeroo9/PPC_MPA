@@ -10,14 +10,14 @@ credentials are a separate future, read-only, scoped, revocable, expiring, and
 rate-limited credential model—not an operational dashboard role.
 
 The backend, not React route hiding, is the authorization authority. A
-Staff caller that manually requests a future Admin-only route must receive 403.
+Staff caller that manually requests an Admin-only route must receive 403.
 `IsAdmin` means only `admin`; `IsStaff` means only `staff`; `IsAdminOrStaff`
 means either operational role.
 
 | Capability | Public | Staff | Admin |
 |---|---:|---:|---:|
 | Health endpoint | Yes | Yes | Yes |
-| Future approved/public read endpoints | Yes | Yes | Yes |
+| Approved/public read endpoints | Yes | Yes | Yes |
 | Authenticated operational APIs | No | Yes | Yes |
 | Submit operational changes | No | Yes | Yes |
 | Approve/reject requests | No | No | Yes |
@@ -26,37 +26,44 @@ means either operational role.
 | System settings | No | No | Yes |
 | Audit review | No | No | Yes |
 
-This table documents intended role semantics; domain endpoints and business
-authorization are not implemented in this phase. In particular, future
-approval services must enforce that requester and reviewer differ, alongside
-the database constraint.
+These role checks are enforced by the backend. Approval services additionally
+enforce that requester and reviewer differ, alongside the database constraint.
 
 ## Passwords and login
 
 Login uses email because `users.email` is the authoritative unique identifier.
-Its SQL unique constraint is case-sensitive, so the API performs a
-case-insensitive lookup and fails closed if case variants create multiple
-matches. Login does not reveal whether the account exists, the password is
-wrong, or the account is inactive/suspended.
+New account emails are trimmed and stored lowercase. The Phase 12I SQL
+migration adds a unique index on `LOWER(email)` after checking for existing
+case-insensitive duplicates; existing account values are not rewritten.
+Authentication accepts email in any capitalization. Login does not reveal
+whether the account exists, the password is wrong, or the account is
+inactive/suspended.
 
 New and changed passwords must use Django's configured `make_password` and
-`check_password` hashers; plaintext and reversible storage are not supported.
-The SQL field is nullable `text` named `password_hash` and does not declare its
-encoding. The shared database was not available for a safe password-format
-inventory. Existing hashes therefore must be confirmed as Django-compatible
-before deployment. If existing hashes use another scheme, add and test a
-deliberate legacy hasher/upgrade path or arrange a controlled password reset
-before enabling login; do not silently overwrite or assume compatibility.
-No existing database credentials are included in tests or source.
+`check_password` hashers; passwords must be at least eight characters.
+Plaintext and reversible storage are not supported. The SQL field is nullable
+`text` named `password_hash` and does not declare its encoding. No existing
+database credentials are included in tests or source.
 
 ## Tokens and endpoints
 
 - `POST /api/v1/auth/login/` accepts `{ "email": "...", "password": "..." }`.
 - `GET /api/v1/auth/me/` requires a bearer access token and returns a safe
   identity projection.
+- `PATCH /api/v1/auth/me/` updates only the caller's display name.
+- `POST /api/v1/auth/change-password/` verifies the current password, changes
+  the password, clears any temporary-password requirement, and revokes all of
+  the caller's refresh sessions.
 - `POST /api/v1/auth/refresh/` consumes and rotates a refresh token.
 - `POST /api/v1/auth/logout/` requires authentication and revokes that refresh
   token.
+- `GET|POST /api/v1/auth/users/` lists or creates accounts for Admins.
+- `GET|PATCH /api/v1/auth/users/{id}/` reads or updates display name, role, or
+  status for Admins.
+- `POST /api/v1/auth/users/{id}/reset-password/` resets another account's
+  password for Admins. The target must change the temporary password before
+  accessing other authenticated APIs. Admin-to-Admin recovery is allowed only
+  when the target has no unrevoked, unexpired refresh session.
 - `GET /api/v1/health/` remains explicitly public.
 
 Clients send access tokens in the `Authorization: Bearer <access-token>`
@@ -69,10 +76,13 @@ committed.
 The custom DRF authenticator uses SimpleJWT token validation but resolves the
 domain user, current status, and current role from PostgreSQL on each protected
 request. Old tokens therefore do not preserve permissions after account
-suspension or role changes. Refresh rotation/revocation state is stored in the
-Django-owned `identity_refresh_token_sessions` infrastructure table. Logout
-revokes the refresh token, not already issued access tokens; an access token
-can remain usable until its short expiry, unless the account is disabled.
+suspension, role changes, or a required temporary-password change.
+Refresh rotation/revocation state is stored in the Django-owned
+`identity_refresh_token_sessions` infrastructure table. Password changes,
+Admin password resets, role changes, and inactive/suspended status transitions
+revoke all target refresh sessions. Logout revokes the refresh token, not
+already issued access tokens; an access token can remain usable until its short
+expiry, unless the account is disabled.
 Expired/revoked refresh-session rows are retained for auditability in this
 foundation; production operations should add a bounded retention/cleanup policy
 before sustained use.
@@ -95,7 +105,9 @@ The only Django-owned application data table introduced here is
 `identity_refresh_token_sessions`, required for refresh rotation and logout
 revocation. Django's `django_migrations` metadata table is also created when
 that migration is applied. The SQL schema continues to own `users`, `roles`,
-and every domain table. Django auth and contenttypes apps are installed because
+and every domain table. The Phase 12I SQL migration adds the
+`users.must_change_password` field and case-insensitive email index without
+rewriting account rows. Django auth and contenttypes apps are installed because
 SimpleJWT imports framework auth model types; their migrations are deliberately
 not applied. There is no `auth_user`, Django Group/Permission, session, or admin
 table, and Admin and Staff are not duplicated in Django Groups. Applying all
@@ -103,12 +115,14 @@ Django migrations without selecting apps would create unrelated framework
 tables and is outside this phase; apply only the `identity` infrastructure
 migration when preparing this backend.
 
-This phase adds no user-management, password-reset, MFA, approval, CRUD, public
-data, or Researcher endpoints. Object-level authorization, Staff ownership
-rules, approval authorization and atomicity, and audit orchestration belong to
-future services. Authentication logs are intentionally omitted rather than
-recording credentials or tokens.
+Account/profile operations write backend audit events without passwords,
+hashes, or token values. Account deletion, email changes, profile images,
+per-user theme preferences, email/SMS delivery, OTP/MFA, and forgot-password
+email recovery are intentionally out of scope. Accounts are deactivated or
+suspended rather than hard-deleted. A temporary Admin-reset notification is
+stored through the existing in-app notification service.
 
-For development, create users only in an isolated database through explicit
-test fixtures or a future guarded bootstrap command. There is no default
-credential or automatic Admin account.
+Admins create accounts through the protected account API. There is no default
+credential or automatic Admin account. Database-backed integration tests use
+transaction rollback so test accounts, audit rows, notifications, and refresh
+sessions are not retained.

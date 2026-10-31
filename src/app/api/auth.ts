@@ -3,7 +3,7 @@ import { ApiError } from "./errors.ts";
 import { authTokenStore } from "./tokenStore.ts";
 import type { AuthUser, AuthUserResponse, TokenPairResponse } from "./types.ts";
 
-function mapAuthUser(response: AuthUserResponse): AuthUser {
+export function mapAuthUser(response: AuthUserResponse): AuthUser {
   if (
     !response ||
     typeof response !== "object" ||
@@ -11,7 +11,8 @@ function mapAuthUser(response: AuthUserResponse): AuthUser {
     typeof response.email !== "string" ||
     typeof response.name !== "string" ||
     typeof response.role !== "string" ||
-    typeof response.status !== "string"
+    typeof response.status !== "string" ||
+    typeof response.mustChangePassword !== "boolean"
   ) {
     throw new ApiError("The server returned an invalid account response.", {
       code: "INVALID_AUTH_RESPONSE",
@@ -33,6 +34,7 @@ function mapAuthUser(response: AuthUserResponse): AuthUser {
     name: response.name,
     role: response.role === "Admin" ? "admin" : "staff",
     status: response.status,
+    mustChangePassword: response.mustChangePassword,
   };
 }
 

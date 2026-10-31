@@ -1,0 +1,154 @@
+from rest_framework import serializers
+
+from apps.domain.models import User
+
+
+class StrictSerializer(serializers.Serializer):
+    def to_internal_value(self, data):
+        if hasattr(data, "keys"):
+            unknown = set(data.keys()) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError(
+                    {field: "This field is not allowed." for field in sorted(unknown)}
+                )
+        return super().to_internal_value(data)
+
+
+class MyProfileUpdateSerializer(StrictSerializer):
+    display_name = serializers.CharField(
+        max_length=200,
+        allow_blank=False,
+        trim_whitespace=True,
+    )
+
+
+class PasswordChangeSerializer(StrictSerializer):
+    current_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    new_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    confirm_new_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+
+    def validate_new_password(self, value):
+        if len(value) < 8:
+            raise serializers.ValidationError(
+                "Password must be at least 8 characters long."
+            )
+        return value
+
+    def validate(self, attrs):
+        if attrs["new_password"] != attrs["confirm_new_password"]:
+            raise serializers.ValidationError(
+                {"confirm_new_password": "New password confirmation does not match."}
+            )
+        return attrs
+
+
+class ManagedUserReadSerializer(serializers.ModelSerializer):
+    userId = serializers.UUIDField(source="user_id", read_only=True)
+    displayName = serializers.CharField(source="display_name", read_only=True)
+    role = serializers.CharField(source="role.role_code", read_only=True)
+    lastLoginAt = serializers.DateTimeField(
+        source="last_login_at",
+        read_only=True,
+        allow_null=True,
+    )
+    createdAt = serializers.DateTimeField(source="created_at", read_only=True)
+    updatedAt = serializers.DateTimeField(source="updated_at", read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            "userId",
+            "email",
+            "displayName",
+            "role",
+            "status",
+            "lastLoginAt",
+            "createdAt",
+            "updatedAt",
+        )
+
+
+class ManagedUserCreateSerializer(StrictSerializer):
+    display_name = serializers.CharField(
+        max_length=200,
+        allow_blank=False,
+        trim_whitespace=True,
+    )
+    email = serializers.EmailField(max_length=320, trim_whitespace=True)
+    role = serializers.ChoiceField(choices=(("admin", "Admin"), ("staff", "Staff")))
+    initial_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    status = serializers.ChoiceField(
+        choices=(("active", "Active"), ("inactive", "Inactive"), ("suspended", "Suspended")),
+        required=False,
+        default="active",
+    )
+
+    def validate_initial_password(self, value):
+        if len(value) < 8:
+            raise serializers.ValidationError(
+                "Password must be at least 8 characters long."
+            )
+        return value
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
+class ManagedUserUpdateSerializer(StrictSerializer):
+    display_name = serializers.CharField(
+        max_length=200,
+        allow_blank=False,
+        trim_whitespace=True,
+        required=False,
+    )
+    role = serializers.ChoiceField(
+        choices=(("admin", "Admin"), ("staff", "Staff")),
+        required=False,
+    )
+    status = serializers.ChoiceField(
+        choices=(("active", "Active"), ("inactive", "Inactive"), ("suspended", "Suspended")),
+        required=False,
+    )
+
+
+class AdminPasswordResetSerializer(StrictSerializer):
+    temporary_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    confirm_temporary_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+
+    def validate_temporary_password(self, value):
+        if len(value) < 8:
+            raise serializers.ValidationError(
+                "Password must be at least 8 characters long."
+            )
+        return value
+
+    def validate(self, attrs):
+        if attrs["temporary_password"] != attrs["confirm_temporary_password"]:
+            raise serializers.ValidationError(
+                {"confirm_temporary_password": "Password confirmation does not match."}
+            )
+        return attrs

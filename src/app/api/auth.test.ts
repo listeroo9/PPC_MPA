@@ -37,6 +37,7 @@ function userResponse(role: "Admin" | "Staff", status = "active") {
     name: role === "Admin" ? "Backend Admin" : "Backend Staff",
     role,
     status,
+    mustChangePassword: false,
   };
 }
 
@@ -87,8 +88,18 @@ test("login obtains backend identity through /me and maps Admin role", async () 
   assert.equal(calls[1].authorization, "Bearer access-admin");
   assert.equal(user.role, "admin");
   assert.equal(user.name, "Backend Admin");
+  assert.equal(user.mustChangePassword, false);
   assert.equal(authTokenStore.getAccessToken(), "access-admin");
   assert.equal(authTokenStore.getRefreshToken(), "refresh-admin");
+});
+
+test("current-user mapping preserves the mandatory password-change state", async () => {
+  authTokenStore.setTokens("access", "refresh");
+  globalThis.fetch = (async () => jsonResponse({
+    ...userResponse("Staff"),
+    mustChangePassword: true,
+  })) as typeof fetch;
+  assert.equal((await getCurrentUser()).mustChangePassword, true);
 });
 
 test("login obtains backend Staff role and rejects invalid credentials generically", async (t) => {

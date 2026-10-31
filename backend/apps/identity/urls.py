@@ -1,5 +1,11 @@
 from django.urls import path
 
+from .account_views import (
+    ManagedUserDetailView,
+    ManagedUserListCreateView,
+    ManagedUserPasswordResetView,
+    MyPasswordChangeView,
+)
 from .views import CurrentUserView, LoginView, LogoutView, RefreshView
 
 urlpatterns = [
@@ -7,4 +13,12 @@ urlpatterns = [
     path("me/", CurrentUserView.as_view(), name="auth-me"),
     path("refresh/", RefreshView.as_view(), name="auth-refresh"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),
+    path("change-password/", MyPasswordChangeView.as_view(), name="auth-change-password"),
+    path("users/", ManagedUserListCreateView.as_view(), name="managed-user-list-create"),
+    path("users/<uuid:user_id>/", ManagedUserDetailView.as_view(), name="managed-user-detail"),
+    path(
+        "users/<uuid:user_id>/reset-password/",
+        ManagedUserPasswordResetView.as_view(),
+        name="managed-user-password-reset",
+    ),
 ]

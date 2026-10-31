@@ -28,6 +28,7 @@ class User(models.Model):
     email = models.CharField(max_length=320, unique=True)
     display_name = models.CharField(max_length=200)
     password_hash = models.TextField(null=True, blank=True)
+    must_change_password = models.BooleanField(default=False)
     status = models.CharField(max_length=16, choices=UserStatus.choices)
     last_login_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField()

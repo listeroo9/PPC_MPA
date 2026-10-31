@@ -21,3 +21,6 @@ class CurrentUserSerializer(serializers.Serializer):
     name = serializers.CharField(source="display_name", read_only=True)
     role = serializers.CharField(source="role_label", read_only=True)
     status = serializers.CharField(read_only=True)
+    mustChangePassword = serializers.BooleanField(
+        source="must_change_password", read_only=True
+    )

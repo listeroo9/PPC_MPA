@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import { loginWithPassword, logoutFromServer, refreshAuthSession } from "../api/auth";
+import { getCurrentUser, loginWithPassword, logoutFromServer, refreshAuthSession } from "../api/auth";
 import { ApiError } from "../api/errors";
 import { authTokenStore } from "../api/tokenStore";
 import type { AuthUser } from "../api/types";
@@ -8,7 +8,7 @@ import { logAuditEvent } from "../services/auditLogger";
 import { hasRolePermission } from "../lib/authorization";
 
 export type UserRole = "admin" | "staff";
-export type UserStatus = "Active" | "Inactive";
+export type UserStatus = "active" | "inactive" | "suspended";
 
 export interface User {
   id: string;
@@ -16,7 +16,8 @@ export interface User {
   name: string;
   role: UserRole;
   avatar?: string;
-  status?: UserStatus;
+  status: UserStatus;
+  mustChangePassword: boolean;
 }
 
 interface AuthContextType {
@@ -28,16 +29,14 @@ interface AuthContextType {
   isStaff: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: (reason?: string) => Promise<void>;
-  managedUsers: User[];
-  createManagedUser: (user: User) => void;
-  updateManagedUser: (id: string, updates: Partial<Pick<User, "name" | "role" | "status">>) => void;
-  setManagedUserStatus: (id: string, status: UserStatus) => void;
+  setCurrentUser: (authUser: AuthUser) => void;
+  clearLocalSession: () => void;
   hasPermission: (requiredRole: UserRole) => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-export const USER_DIRECTORY_STORAGE_KEY = "mpa_user_directory";
 const LEGACY_AUTH_USER_KEY = "mpa_user";
+const LEGACY_USER_DIRECTORY_KEY = "mpa_user_directory";
 
 function toUser(authUser: AuthUser): User {
   return {
@@ -45,24 +44,9 @@ function toUser(authUser: AuthUser): User {
     email: authUser.email,
     name: authUser.name,
     role: authUser.role,
-    status: authUser.status === "active" ? "Active" : "Inactive",
+    status: authUser.status,
+    mustChangePassword: authUser.mustChangePassword,
   };
-}
-
-function loadManagedUsers(): User[] {
-  try {
-    const stored = localStorage.getItem(USER_DIRECTORY_STORAGE_KEY);
-    if (!stored) return [];
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? parsed as User[] : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveManagedUsers(users: User[]): void {
-  localStorage.setItem(USER_DIRECTORY_STORAGE_KEY, JSON.stringify(users));
-  window.dispatchEvent(new Event("user-directory-updated"));
 }
 
 function auditAuthentication(user: User, action: "User Login" | "Logout" | "Session Expiration", details: string): void {
@@ -81,7 +65,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
-  const [managedUsers, setManagedUsers] = useState<User[]>(loadManagedUsers);
   const userRef = useRef<User | null>(null);
 
   const commitUser = useCallback((nextUser: User | null) => {
@@ -103,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     localStorage.removeItem(LEGACY_AUTH_USER_KEY);
+    localStorage.removeItem(LEGACY_USER_DIRECTORY_KEY);
     if (!authTokenStore.getRefreshToken()) {
       setIsLoading(false);
       return;
@@ -171,22 +155,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (logoutError) throw logoutError;
   };
 
-  const createManagedUser = (newUser: User): void => {
-    const nextUsers = [...managedUsers, { ...newUser, status: newUser.status ?? "Active" }];
-    setManagedUsers(nextUsers);
-    saveManagedUsers(nextUsers);
-  };
+  const setCurrentUser = useCallback(
+    (authUser: AuthUser) => commitUser(toUser(authUser)),
+    [commitUser],
+  );
 
-  const updateManagedUser = (id: string, updates: Partial<Pick<User, "name" | "role" | "status">>): void => {
-    const nextUsers = managedUsers.map((candidate) =>
-      candidate.id === id ? { ...candidate, ...updates } : candidate,
-    );
-    setManagedUsers(nextUsers);
-    saveManagedUsers(nextUsers);
-  };
-
-  const setManagedUserStatus = (id: string, status: UserStatus): void => {
-    updateManagedUser(id, { status });
+  const clearLocalSession = (): void => {
+    authTokenStore.clearTokens();
+    commitUser(null);
+    setSessionExpired(false);
   };
 
   const hasPermission = (requiredRole: UserRole): boolean => {
@@ -204,10 +181,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isStaff: user?.role === "staff",
         login,
         logout,
-        managedUsers,
-        createManagedUser,
-        updateManagedUser,
-        setManagedUserStatus,
+        setCurrentUser,
+        clearLocalSession,
         hasPermission,
       }}
     >

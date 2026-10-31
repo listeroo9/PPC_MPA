@@ -84,6 +84,13 @@ export function OrdinanceProvider({ children }: { children: React.ReactNode }) {
 
   const refreshOrdinances = useCallback(async (filters: OrdinanceListFilters = {}, signal?: AbortSignal) => {
     const sequence = ++listSequence.current;
+    if (!user || user.mustChangePassword) {
+      setOrdinances([]);
+      setOrdinanceCount(0);
+      setListLoading(false);
+      setListError(null);
+      return;
+    }
     setListLoading(true);
     setListError(null);
     try {
@@ -99,7 +106,7 @@ export function OrdinanceProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (!signal?.aborted && listSequence.current === sequence) setListLoading(false);
     }
-  }, []);
+  }, [user]);
 
   const refreshOrdinance = useCallback(async (id: string, signal?: AbortSignal) => {
     const sequence = (detailSequences.current.get(id) ?? 0) + 1;
@@ -222,7 +229,7 @@ export function OrdinanceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       listSequence.current += 1;
       detailSequences.current.clear();
       relationshipSequences.current.clear();

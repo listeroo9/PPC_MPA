@@ -10,6 +10,7 @@ class _RolePermission(BasePermission):
             user
             and user.is_authenticated
             and user.status == "active"
+            and not user.must_change_password
             and user.role_code == self.required_role_code
         )
 
@@ -31,5 +32,6 @@ class IsAdminOrStaff(BasePermission):
             user
             and user.is_authenticated
             and user.status == "active"
+            and not user.must_change_password
             and user.role_code in self.allowed_role_codes
         )

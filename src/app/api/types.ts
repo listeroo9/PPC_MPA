@@ -3,7 +3,8 @@ export interface AuthUserResponse {
   email: string;
   name: string;
   role: "Admin" | "Staff";
-  status: string;
+  status: "active" | "inactive" | "suspended";
+  mustChangePassword: boolean;
 }
 
 export interface TokenPairResponse {
@@ -21,5 +22,6 @@ export interface AuthUser {
   email: string;
   name: string;
   role: "admin" | "staff";
-  status: string;
+  status: "active" | "inactive" | "suspended";
+  mustChangePassword: boolean;
 }

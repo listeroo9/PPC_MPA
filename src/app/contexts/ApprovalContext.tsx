@@ -53,7 +53,7 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
 
   const refreshRequests = useCallback(async (signal?: AbortSignal) => {
     const sequence = ++listSequence.current;
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       setRequests([]);
       setListLoading(false);
       setListError(null);
@@ -162,7 +162,7 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || user.mustChangePassword) {
       listSequence.current += 1;
       detailSequence.current += 1;
       setRequests([]);
