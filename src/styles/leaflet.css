@@ -164,6 +164,28 @@
   line-height: 1;
 }
 
+.field-incident-map-count {
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.field-incident-map-count span {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid white;
+  border-radius: 9999px;
+  background: #b91c1c;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .spatial-component-selection-pulse {
   animation: spatial-component-selection-pulse 700ms ease-out 1;
 }

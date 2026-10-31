@@ -9,6 +9,7 @@ import { buildMpaPopupHtml } from "../lib/mpaPopupHtml";
 import { getPublicMpaProjections, hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from "../api/meat";
 import { getPublicMeatEffectivenessFromProjections, getPublicMeatLevelColor } from "../lib/publicMeatEffectiveness";
+import { listPublicIncidentSummaries } from "../api/incidents";
 import { componentLabelFromDisplayOrder } from "../lib/mpaSpatialComponents";
 import { componentFocusPositions, getExplicitMpaSpatialComponent, getMpaComponentMapFeatures } from "../lib/mpaComponentMap";
 import { Button } from "./ui/button";
@@ -42,6 +43,7 @@ interface SimpleMapViewProps {
   hideLegend?: boolean;
   hideBaseMapControls?: boolean;
   showEffectivenessOverlay?: boolean;
+  showIncidentOverlay?: boolean;
   usePublicGeometryEligibility?: boolean;
   darkControls?: boolean;
   interactive?: boolean;
@@ -101,6 +103,7 @@ function SimpleMapViewComponent({
   hideLegend = false,
   hideBaseMapControls = false,
   showEffectivenessOverlay = false,
+  showIncidentOverlay = false,
   usePublicGeometryEligibility = true,
   darkControls = false,
   interactive = true,
@@ -120,6 +123,7 @@ function SimpleMapViewComponent({
   const componentLabelLayerRef = useRef<L.LayerGroup | null>(null);
   const componentLayersRef = useRef<Map<string, ComponentLayerRecord>>(new Map());
   const effectivenessLayerRef = useRef<L.LayerGroup | null>(null);
+  const incidentLayerRef = useRef<L.LayerGroup | null>(null);
   const streetRef = useRef<L.TileLayer | null>(null);
   const satelliteRef = useRef<L.TileLayer | null>(null);
   const onCoordinateClickRef = useRef(onCoordinateClick);
@@ -135,6 +139,29 @@ function SimpleMapViewComponent({
   const [baseMap, setBaseMap] = useState<"street" | "satellite">(() => mpas ? "street" : settings.publicMap.defaultBasemap);
   const [legendOpen, setLegendOpen] = useState(false);
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
+  const [incidentSummaries, setIncidentSummaries] = useState<Array<{ mpaId: string; activeCount: number }>>([]);
+
+  useEffect(() => {
+    if (!showIncidentOverlay) {
+      setIncidentSummaries([]);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    listPublicIncidentSummaries(controller.signal)
+      .then((summaries) => {
+        if (active) setIncidentSummaries(summaries);
+      })
+      .catch((error: unknown) => {
+        if (active && !controller.signal.aborted) {
+          toast.error(`Unable to load public incident summaries: ${error instanceof Error ? error.message : "Unknown error"}`);
+        }
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [showIncidentOverlay]);
 
   useEffect(() => {
     if (!showEffectivenessOverlay) {
@@ -211,6 +238,7 @@ function SimpleMapViewComponent({
     map.createPane("effectiveness-overlay");
     map.getPane("effectiveness-overlay")!.style.zIndex = "405";
     effectivenessLayerRef.current = L.layerGroup().addTo(map);
+    incidentLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     // Add click handler for coordinate capture
@@ -231,6 +259,7 @@ function SimpleMapViewComponent({
       componentLabelLayerRef.current = null;
       componentLayersRef.current.clear();
       effectivenessLayerRef.current = null;
+      incidentLayerRef.current = null;
     };
   }, []);
 
@@ -255,12 +284,43 @@ function SimpleMapViewComponent({
     componentLabelLayerRef.current?.clearLayers();
     componentLayersRef.current.clear();
     effectivenessLayerRef.current?.clearLayers();
+    incidentLayerRef.current?.clearLayers();
+    const incidentCounts = new Map(incidentSummaries.map((summary) => [summary.mpaId, summary.activeCount]));
 
     mapDisplayMpas.forEach((mpa) => {
       const effectiveness = showEffectivenessOverlay ? getPublicMeatEffectivenessFromProjections(meatAssessments, mpa.id) : null;
       const color = effectiveness ? getPublicMeatLevelColor(effectiveness.available ? effectiveness.mpaLevelAchieved : effectiveness.label) : getMpaColor(mpa.type);
       const labeledComponents = new Set<string>();
       const features = getMpaComponentMapFeatures(mpa);
+      const activeIncidentCount = incidentCounts.get(mpa.id) ?? 0;
+      if (showIncidentOverlay && activeIncidentCount > 0) {
+        const validPolygons = features.filter(({ polygon }) => polygon.exterior.length >= 3);
+        if (validPolygons.length > 0) {
+          const geometry: Feature<MultiPolygon> = {
+            type: "Feature",
+            properties: {},
+            geometry: {
+              type: "MultiPolygon",
+              coordinates: validPolygons.map(({ polygon }) => [
+                polygon.exterior,
+                ...(polygon.holes || []),
+              ]),
+            },
+          };
+          const [longitude, latitude] = pointOnFeature(geometry).geometry.coordinates;
+          L.marker([latitude, longitude], {
+            interactive: false,
+            keyboard: false,
+            zIndexOffset: 1000,
+            icon: L.divIcon({
+              className: "field-incident-map-count",
+              html: `<span title="${activeIncidentCount} active approved incidents">${activeIncidentCount}</span>`,
+              iconSize: [36, 36],
+              iconAnchor: [18, 18],
+            }),
+          }).addTo(incidentLayerRef.current!);
+        }
+      }
       features.forEach((feature) => {
         const ring = feature.polygon.exterior;
         if (ring.length < 3) return;
@@ -344,7 +404,7 @@ function SimpleMapViewComponent({
     });
     updateComponentLabelVisibility();
     applyComponentStyles();
-  }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, showEffectivenessOverlay, meatAssessments, usePublicGeometryEligibility]);
+  }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, showEffectivenessOverlay, meatAssessments, showIncidentOverlay, incidentSummaries, usePublicGeometryEligibility]);
 
   const applyComponentStyles = () => {
     const selectedMpa = selectedMpaIdRef.current;

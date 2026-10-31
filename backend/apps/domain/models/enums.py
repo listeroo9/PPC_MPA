@@ -100,6 +100,52 @@ class AssessmentStatus(models.TextChoices):
     RETURNED = "returned", "Returned"
 
 
+class IncidentReviewStatus(models.TextChoices):
+    DRAFT = "draft", "Draft"
+    PENDING_REVIEW = "pending_review", "Pending review"
+    APPROVED = "approved", "Approved"
+    RETURNED = "returned", "Returned"
+
+
+class IncidentOperationalStatus(models.TextChoices):
+    OPEN = "Open", "Open"
+    INVESTIGATING = "Investigating", "Investigating"
+    RESOLVED = "Resolved", "Resolved"
+    ARCHIVED = "Archived", "Archived"
+
+
+class IncidentSeverity(models.TextChoices):
+    LOW = "Low", "Low"
+    MEDIUM = "Medium", "Medium"
+    HIGH = "High", "High"
+    CRITICAL = "Critical", "Critical"
+
+
+class IncidentPriority(models.TextChoices):
+    LOW = "LOW", "Low"
+    MEDIUM = "MEDIUM", "Medium"
+    HIGH = "HIGH", "High"
+    CRITICAL = "CRITICAL", "Critical"
+
+
+class IncidentReportSource(models.TextChoices):
+    STAFF_OBSERVATION = "staff_observation", "Staff observation"
+    WITNESS_REPORT = "witness_report", "Witness report"
+    PATROL_REPORT = "patrol_report", "Patrol report"
+    PHONE_RADIO = "phone_radio", "Phone or radio"
+    BARANGAY_AGENCY_REFERRAL = (
+        "barangay_agency_referral",
+        "Barangay or agency referral",
+    )
+    OTHER = "other", "Other"
+
+
+class IncidentLocationCertainty(models.TextChoices):
+    EXACT = "exact", "Exact"
+    APPROXIMATE = "approximate", "Approximate"
+    UNKNOWN = "unknown", "Unknown"
+
+
 class EcosystemRecordKind(models.TextChoices):
     BASELINE = "baseline", "Baseline coverage"
     MONITORING = "monitoring", "Monitoring observation"

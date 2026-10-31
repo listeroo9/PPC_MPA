@@ -117,12 +117,13 @@ test("effectiveness and incident aggregates respond to current persisted inputs"
   const after = getDashboardAggregates([mpa()], [assessment("a", 70), assessment("b", 90, "Submitted")], [
     { status: "Open", priority: "LOW" },
     { status: "Investigating", priority: "HIGH" },
+    { status: "Open", priority: null },
   ]);
   assert.equal(before.effectivenessAverage, 70);
   assert.equal(after.effectivenessAverage, 70);
   assert.equal(after.reviewedAssessments.length, 1);
   assert.equal(before.openIncidents.length, 1);
-  assert.equal(after.openIncidents.length, 2);
+  assert.equal(after.openIncidents.length, 3);
   assert.equal(after.highPriorityIncidents.length, 1);
 });
 

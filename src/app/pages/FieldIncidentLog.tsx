@@ -1,491 +1,332 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { useAuth } from '../contexts/AuthContext';
-import { useMpa } from '../contexts/MpaContext';
-import { logAuditEvent } from '../services/auditLogger';
-import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
-import { Textarea } from '../components/ui/textarea';
-import { Label } from '../components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
-import { Badge } from '../components/ui/badge';
-import { Shield, Camera, MapPin, Save, ArrowLeft, Zap, AlertTriangle } from 'lucide-react';
-import { toast } from 'sonner';
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { AlertTriangle, ArrowLeft, MapPin, Save, Send } from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "../contexts/AuthContext";
+import { useMpa } from "../contexts/MpaContext";
+import { createFieldIncidentDraft, getFieldIncident, submitFieldIncident, updateFieldIncidentDraft, type FieldIncident, type IncidentLocationCertainty, type IncidentPriority, type IncidentReportSource, type IncidentSeverity, type IncidentWriteInput } from "../api/incidents";
+import { getApiErrorMessage } from "../api/errors.ts";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Textarea } from "../components/ui/textarea";
+import { SimpleMapView } from "../components/SimpleMapView";
 
-const FIELD_INCIDENTS_KEY = 'field_incidents';
-
-type PriorityLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-
-export interface FieldIncident {
-  id: string;
+type IncidentFormValues = {
+  mpaId: string;
   violationType: string;
   severity: string;
+  priority: string;
+  reportSource: string;
+  sourceDescription: string;
+  locationCertainty: IncidentLocationCertainty;
+  locationDescription: string;
+  rawLocationText: string;
+  latitude: string;
+  longitude: string;
+  occurredAt: string;
+  incidentNarrative: string;
+  immediateAction: string;
+  immediateResponseRequired: boolean;
   suspects: string;
-  evidence: string;
-  location: string;
-  latitude?: number;
-  longitude?: number;
+  evidenceDescription: string;
   notes: string;
-  createdAt: string;
-  createdBy: string;
-  createdByEmail?: string;
-  status: string;
-  priority: PriorityLevel;
-  mpaId?: string;
-  mpaName?: string;
-  ruleBasedAnalysis: RuleBasedAnalysis;
-}
-
-export interface RuleBasedAnalysis {
-  summary: string;
-  detectedRiskFactors: string[];
-  recommendedAction: string;
-  priorityLevel: PriorityLevel;
-  suggestedSeverity: string;
-}
-
-const normalizeText = (value: string) =>
-  value
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-const extractKeywords = (value: string) =>
-  Array.from(new Set(normalizeText(value).split(' ').filter((word) => word.length > 3)));
-
-const scoreTextOverlap = (textA: string, textB: string) => {
-  const a = new Set(extractKeywords(textA));
-  const b = new Set(extractKeywords(textB));
-  if (!a.size || !b.size) return 0;
-  const intersection = Array.from(a).filter((word) => b.has(word));
-  const union = new Set([...a, ...b]);
-  return intersection.length / union.size;
 };
 
-const mapViolationToCategory = (violationType?: string) => {
-  const normalized = (violationType || '').toLowerCase();
-  if (normalized.includes('illegal fishing')) return 'Illegal Fishing';
-  if (normalized.includes('coral')) return 'Coral Damage';
-  if (normalized.includes('pollution')) return 'Marine Pollution';
-  if (normalized.includes('poaching') || normalized.includes('wildlife')) return 'Wildlife Disturbance';
-  return 'Other Environmental Issue';
+const initialForm: IncidentFormValues = {
+  mpaId: "",
+  violationType: "",
+  severity: "",
+  priority: "",
+  reportSource: "",
+  sourceDescription: "",
+  locationCertainty: "unknown",
+  locationDescription: "",
+  rawLocationText: "",
+  latitude: "",
+  longitude: "",
+  occurredAt: "",
+  incidentNarrative: "",
+  immediateAction: "",
+  immediateResponseRequired: false,
+  suspects: "",
+  evidenceDescription: "",
+  notes: "",
 };
 
-const getDaysDifference = (value: string) => {
+const reportSources: Array<{ value: IncidentReportSource; label: string }> = [
+  { value: "staff_observation", label: "Staff observation" },
+  { value: "witness_report", label: "Witness report" },
+  { value: "patrol_report", label: "Patrol report" },
+  { value: "phone_radio", label: "Phone or radio" },
+  { value: "barangay_agency_referral", label: "Barangay or agency referral" },
+  { value: "other", label: "Other" },
+];
+
+const severityValues: IncidentSeverity[] = ["Low", "Medium", "High", "Critical"];
+const priorityValues: IncidentPriority[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+
+function nullableText(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function toDateTimeInput(value: string | null): string {
+  if (!value) return "";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return Infinity;
-  return Math.abs(Math.floor((Date.now() - date.getTime()) / (1000 * 60 * 60 * 24)));
-};
+  if (Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
 
-const calculateRuleBasedAnalysis = (formData: typeof initialFormData): RuleBasedAnalysis => {
-  const normalizedText = normalizeText(
-    [formData.violationType, formData.suspects, formData.evidence, formData.location, formData.notes]
-      .join(' ')
-      .trim()
-  );
-
-  const riskKeywords = [
-    { phrase: 'cyanide', label: 'Poisonous fishing method detected' },
-    { phrase: 'dynamite', label: 'Explosive fishing detected' },
-    { phrase: 'trawling', label: 'Destructive trawling detected' },
-    { phrase: 'oil spill', label: 'Oil spill pollution detected' },
-    { phrase: 'coral', label: 'Coral reef sensitivity increased' },
-    { phrase: 'poaching', label: 'Wildlife poaching behavior detected' },
-    { phrase: 'illegal nets', label: 'Illegal net fishing detected' },
-    { phrase: 'multiple boats', label: 'Multiple vessel activity present' },
-    { phrase: 'night operation', label: 'Night operation carries enforcement risk' },
-    { phrase: 'illegal fishing', label: 'Illegal fishing risk observed' },
-  ];
-
-  const detectedRiskFactors = riskKeywords
-    .filter((item) => normalizedText.includes(item.phrase))
-    .map((item) => item.label);
-
-  if (formData.suspects.toLowerCase().includes('boat') || formData.suspects.toLowerCase().includes('vessel')) {
-    if (!detectedRiskFactors.includes('Multiple vessel activity present')) {
-      detectedRiskFactors.push('Multiple vessel activity present');
-    }
-  }
-
-  const hasRiskSignals = detectedRiskFactors.length > 0;
-  const manualSeverityWeight = formData.severity === 'Critical' ? 4 : formData.severity === 'High' ? 3 : formData.severity === 'Medium' ? 2 : formData.severity === 'Low' ? 1 : 0;
-  const naturalSeveritySignals = ['cyanide', 'dynamite', 'oil spill', 'poaching', 'trawling', 'coral', 'illegal nets', 'multiple boats', 'night operation'];
-  const signalCount = naturalSeveritySignals.filter((phrase) => normalizedText.includes(phrase)).length;
-  const computedSeverityScore = Math.min(4, manualSeverityWeight + Math.min(signalCount, 3));
-
-  const suggestedSeverity = computedSeverityScore >= 4 ? 'Critical' : computedSeverityScore === 3 ? 'High' : computedSeverityScore === 2 ? 'Medium' : 'Low';
-
-  let priorityLevel: PriorityLevel = 'LOW';
-  let priorityScore = computedSeverityScore * 20 + detectedRiskFactors.length * 8 + (formData.suspects ? 6 : 0);
-  if (priorityScore >= 80 || computedSeverityScore >= 4 || normalizedText.includes('dynamite') || normalizedText.includes('cyanide')) {
-    priorityLevel = 'CRITICAL';
-  } else if (priorityScore >= 60 || computedSeverityScore === 3) {
-    priorityLevel = 'HIGH';
-  } else if (priorityScore >= 35 || computedSeverityScore === 2) {
-    priorityLevel = 'MEDIUM';
-  }
-
-  const recommendedAction = detectedRiskFactors.some((factor) => factor.includes('Explosive') || factor.includes('Poisonous'))
-    ? 'Immediate patrol coordination recommended.'
-    : detectedRiskFactors.some((factor) => factor.includes('Oil spill'))
-    ? 'Dispatch a pollution response team and monitor water quality.'
-    : detectedRiskFactors.some((factor) => factor.includes('Coral reef'))
-    ? 'Coordinate reef protection and compliance patrols.'
-    : detectedRiskFactors.some((factor) => factor.includes('Wildlife poaching'))
-    ? 'Notify wildlife enforcement and secure the perimeter.'
-    : 'Review field details and assign a coordinated patrol response.';
-
-  const summaryParts = [];
-  if (formData.violationType) summaryParts.push(formData.violationType);
-  if (detectedRiskFactors.length) summaryParts.push(detectedRiskFactors[0]);
-  const summaryBase = summaryParts.length ? `${summaryParts.join('; ')}.` : 'Field incident recorded.';
-
-  const summary = `${summaryBase} ${hasRiskSignals ? 'High-risk activity flagged for operations.' : 'Incident appears routine but should be monitored.'}`;
-
+function fromIncident(incident: FieldIncident): IncidentFormValues {
   return {
-    summary,
-    detectedRiskFactors,
-    recommendedAction,
-    priorityLevel,
-    suggestedSeverity,
+    mpaId: incident.mpaId || "",
+    violationType: incident.violationType || "",
+    severity: incident.severity || "",
+    priority: incident.priority || "",
+    reportSource: incident.reportSource || "",
+    sourceDescription: incident.sourceDescription || "",
+    locationCertainty: incident.locationCertainty || "unknown",
+    locationDescription: incident.locationDescription || "",
+    rawLocationText: incident.rawLocationText || "",
+    latitude: incident.latitude === null ? "" : String(incident.latitude),
+    longitude: incident.longitude === null ? "" : String(incident.longitude),
+    occurredAt: toDateTimeInput(incident.occurredAt),
+    incidentNarrative: incident.incidentNarrative || "",
+    immediateAction: incident.immediateAction || "",
+    immediateResponseRequired: incident.immediateResponseRequired,
+    suspects: incident.suspects || "",
+    evidenceDescription: incident.evidenceDescription || "",
+    notes: incident.notes || "",
   };
-};
+}
 
-const getPriorityBadgeClass = (level: PriorityLevel) => {
-  switch (level) {
-    case 'CRITICAL':
-      return 'bg-red-100 text-red-800';
-    case 'HIGH':
-      return 'bg-orange-100 text-orange-800';
-    case 'MEDIUM':
-      return 'bg-yellow-100 text-yellow-800';
-    default:
-      return 'bg-green-100 text-green-800';
-  }
-};
-
-const initialFormData = {
-  violationType: undefined as string | undefined,
-  severity: undefined as string | undefined,
-  suspects: '',
-  evidence: '',
-  location: '',
-  latitude: undefined as number | undefined,
-  longitude: undefined as number | undefined,
-  notes: '',
-  mpaId: undefined as string | undefined,
-  mpaName: undefined as string | undefined,
-};
+function toWriteInput(form: IncidentFormValues): IncidentWriteInput {
+  const latitude = form.latitude.trim() ? Number(form.latitude) : null;
+  const longitude = form.longitude.trim() ? Number(form.longitude) : null;
+  return {
+    mpaId: form.mpaId || null,
+    violationType: nullableText(form.violationType),
+    severity: (form.severity || null) as IncidentSeverity | null,
+    priority: (form.priority || null) as IncidentPriority | null,
+    reportSource: (form.reportSource || null) as IncidentReportSource | null,
+    sourceDescription: nullableText(form.sourceDescription),
+    locationCertainty: form.locationCertainty,
+    locationDescription: nullableText(form.locationDescription),
+    rawLocationText: nullableText(form.rawLocationText),
+    latitude,
+    longitude,
+    occurredAt: form.occurredAt ? new Date(form.occurredAt).toISOString() : null,
+    incidentNarrative: nullableText(form.incidentNarrative),
+    immediateAction: nullableText(form.immediateAction),
+    immediateResponseRequired: form.immediateResponseRequired,
+    suspects: nullableText(form.suspects),
+    evidenceDescription: nullableText(form.evidenceDescription),
+    notes: nullableText(form.notes),
+  };
+}
 
 export default function FieldIncidentLog() {
   const { user } = useAuth();
   const { activeMpas } = useMpa();
   const navigate = useNavigate();
-  const [formData, setFormData] = useState(initialFormData);
-  const [existingIncidents, setExistingIncidents] = useState<FieldIncident[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const incidentId = searchParams.get("incidentId");
+  const [form, setForm] = useState(initialForm);
+  const [incident, setIncident] = useState<FieldIncident | null>(null);
+  const [loading, setLoading] = useState(Boolean(incidentId));
+  const [saving, setSaving] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const ruleBasedAnalysis = useMemo(() => calculateRuleBasedAnalysis(formData), [formData]);
+  const isEditable = !incident || incident.reviewStatus === "draft" || incident.reviewStatus === "returned";
+  const mpaName = useMemo(
+    () => activeMpas.find((mpa) => mpa.id === form.mpaId)?.name,
+    [activeMpas, form.mpaId],
+  );
 
   useEffect(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(FIELD_INCIDENTS_KEY) || '[]') as FieldIncident[];
-      setExistingIncidents(stored);
-    } catch {
-      setExistingIncidents([]);
+    if (!incidentId) {
+      setLoading(false);
+      setIncident(null);
+      setForm(initialForm);
+      setLoadError(null);
+      return;
     }
-  }, []);
+    const controller = new AbortController();
+    setLoading(true);
+    getFieldIncident(incidentId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.reportedById !== user?.id || !["draft", "returned"].includes(result.reviewStatus)) {
+          setLoadError("Only your draft or returned incident reports can be edited.");
+          return;
+        }
+        setIncident(result);
+        setForm(fromIncident(result));
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setLoadError(getApiErrorMessage(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [incidentId, user?.id]);
 
-  const duplicateWarning = useMemo(() => {
-    if (!formData.violationType || !formData.location || !formData.notes) return null;
-    const normalizedCurrent = normalizeText([formData.violationType, formData.location, formData.notes].join(' '));
-
-    const match = existingIncidents.find((incident) => {
-      const typeMatch = incident.violationType === formData.violationType;
-      const locationMatch = normalizeText(incident.location) === normalizeText(formData.location);
-      const textOverlap = scoreTextOverlap(normalizedCurrent, normalizeText([incident.notes, incident.evidence, incident.location].join(' ')));
-      const isRecent = getDaysDifference(incident.createdAt) <= 2;
-      return typeMatch && locationMatch && textOverlap >= 0.4 && isRecent;
-    });
-
-    return match ? `A similar field incident was logged recently (ID ${match.id}). Confirm before submitting.` : null;
-  }, [existingIncidents, formData.notes, formData.location, formData.violationType]);
-
-  const severitySuggestionLabel = formData.severity
-    ? formData.severity !== ruleBasedAnalysis.suggestedSeverity
-      ? `Rule-based assessment suggests: ${ruleBasedAnalysis.suggestedSeverity}`
-      : 'Severity aligns with rule-based assessment.'
-    : `Suggested severity: ${ruleBasedAnalysis.suggestedSeverity}`;
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const incidentId = `INC-${Date.now()}`;
-    const createdAt = new Date().toISOString();
-
-    const newIncident: FieldIncident = {
-      id: incidentId,
-      violationType: formData.violationType || 'Unspecified Violation',
-      severity: formData.severity || ruleBasedAnalysis.suggestedSeverity,
-      suspects: formData.suspects,
-      evidence: formData.evidence,
-      location: formData.location,
-      latitude: formData.latitude,
-      longitude: formData.longitude,
-      notes: formData.notes,
-      createdAt,
-      createdBy: user?.name || 'Unknown',
-      createdByEmail: user?.email,
-      status: 'Open',
-      priority: ruleBasedAnalysis.priorityLevel,
-      mpaId: formData.mpaId,
-      mpaName: formData.mpaName,
-      ruleBasedAnalysis,
-    };
-
-    try {
-      const stored = JSON.parse(localStorage.getItem(FIELD_INCIDENTS_KEY) || '[]') as FieldIncident[];
-      const updated = [...stored, newIncident];
-      localStorage.setItem(FIELD_INCIDENTS_KEY, JSON.stringify(updated));
-      setExistingIncidents(updated);
-    } catch {
-      localStorage.setItem(FIELD_INCIDENTS_KEY, JSON.stringify([newIncident]));
-      setExistingIncidents([newIncident]);
-    }
-
-    logAuditEvent({
-      user: user?.email ?? 'unknown',
-      role: user?.role,
-      action: 'Field Incident Logged',
-      target: incidentId,
-      details: `Logged field incident ${incidentId} for ${newIncident.violationType}${newIncident.mpaName ? ` in MPA: ${newIncident.mpaName}` : ''}`,
-      status: 'Success',
-      module: 'Reporting System',
-    });
-
-    toast.success('Incident logged successfully', {
-      description: `Case ID: ${incidentId}`,
-    });
-
-    navigate('/dashboard');
+  const updateForm = <K extends keyof IncidentFormValues>(key: K, value: IncidentFormValues[K]) => {
+    setForm((current) => ({ ...current, [key]: value }));
   };
 
-  const violationTypes = [
-    'Illegal Fishing - Dynamite',
-    'Illegal Fishing - Cyanide',
-    'Illegal Fishing - Trawling',
-    'Unauthorized Entry',
-    'Coral Destruction',
-    'Marine Pollution',
-    'Wildlife Poaching',
-  ];
+  const saveDraft = async (event?: FormEvent): Promise<FieldIncident | null> => {
+    event?.preventDefault();
+    if (user?.role !== "staff") {
+      toast.error("Only Staff can create incident reports.");
+      return null;
+    }
+    if (form.latitude.trim() !== "" && form.longitude.trim() === ""
+      || form.latitude.trim() === "" && form.longitude.trim() !== "") {
+      toast.error("Enter both latitude and longitude, or leave both blank.");
+      return null;
+    }
+    setSaving(true);
+    try {
+      const saved = incident
+        ? await updateFieldIncidentDraft(incident.id, toWriteInput(form))
+        : await createFieldIncidentDraft(toWriteInput(form));
+      setIncident(saved);
+      if (!incidentId) setSearchParams({ incidentId: saved.id }, { replace: true });
+      toast.success("Draft saved.");
+      return saved;
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  const severityLevels = ['Low', 'Medium', 'High', 'Critical'];
+  const submitForReview = async () => {
+    const saved = await saveDraft();
+    if (!saved) return;
+    setSaving(true);
+    try {
+      const submitted = await submitFieldIncident(saved.id);
+      setIncident(submitted);
+      toast.success("Incident report submitted for Admin review.");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (user?.role !== "staff") {
+    return <Card><CardHeader><CardTitle>Staff access required</CardTitle></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
+  }
+
+  if (loading) return <p className="p-6 text-sm text-slate-600" role="status">Loading incident report…</p>;
+  if (loadError) return <Card><CardHeader><CardTitle>Incident report unavailable</CardTitle><CardDescription>{loadError}</CardDescription></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <div className="mb-2 flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate('/dashboard')}
-            className="gap-2"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Dashboard
-          </Button>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-red-100 p-3">
-            <Shield className="h-6 w-6 text-red-600" />
-          </div>
-          <div>
-            <h2 className="text-3xl font-bold text-gray-900">Field Incident Log</h2>
-            <p className="text-gray-600">Staff: {user?.name}</p>
-          </div>
-        </div>
-      </div>
+    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
+      <header className="flex items-start gap-3">
+        <Button type="button" variant="outline" size="icon" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" /></Button>
+        <div><h1 className="text-3xl font-bold text-slate-950">{incident ? "Incident Report Draft" : "New Field Incident"}</h1><p className="mt-1 text-slate-600">Save incomplete reports and submit them when required details are ready.</p></div>
+      </header>
 
+      {incident?.reviewStatus === "returned" && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <strong>Returned for revision.</strong> {incident.reviewFeedback || "Review the report and resubmit when ready."}
+        </div>
+      )}
+      {incident && incident.reviewStatus !== "draft" && incident.reviewStatus !== "returned" && (
+        <div className="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">This report is {incident.reviewStatus.replace("_", " ")} and is read-only.</div>
+      )}
+
+      <form onSubmit={(event) => { void saveDraft(event); }} className="space-y-5">
         <Card>
-          <CardHeader>
-            <CardTitle>Incident Report</CardTitle>
-            <CardDescription>Document enforcement activities and violations</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {duplicateWarning && (
-              <Alert className="border-amber-200 bg-amber-50 mb-4">
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
-                <div className="space-y-1">
-                  <AlertTitle>Possible duplicate</AlertTitle>
-                  <AlertDescription>{duplicateWarning}</AlertDescription>
-                </div>
-              </Alert>
-            )}
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="mpa">Marine Protected Area</Label>
-                <Select
-                  value={formData.mpaId || ''}
-                  onValueChange={(v) => {
-                    const selectedMpa = activeMpas.find(m => m.id === v);
-                    setFormData({ 
-                      ...formData, 
-                      mpaId: v,
-                      mpaName: selectedMpa?.name
-                    });
-                  }}
-                >
-                  <SelectTrigger id="mpa">
-                    <SelectValue placeholder="Select MPA (optional)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {activeMpas.map((mpa) => (
-                      <SelectItem key={mpa.id} value={mpa.id}>
-                        {mpa.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {formData.mpaName && (
-                  <p className="text-xs text-slate-600">Incident will be linked to: <strong>{formData.mpaName}</strong></p>
-                )}
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="violation">Violation Type *</Label>
-                  <Select
-                    value={formData.violationType || undefined}
-                    onValueChange={(v) => setFormData({ ...formData, violationType: v })}
-                  >
-                    <SelectTrigger id="violation">
-                      <SelectValue placeholder="Select violation" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {violationTypes.map((v) => (
-                          <SelectItem key={v || 'unknown'} value={v || 'unknown'}>
-                          {v}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="severity">Severity *</Label>
-                  <Select
-                    value={formData.severity || undefined}
-                    onValueChange={(v) => setFormData({ ...formData, severity: v })}
-                  >
-                    <SelectTrigger id="severity">
-                      <SelectValue placeholder="Select severity" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {severityLevels.map((s) => (
-                          <SelectItem key={s || 'unknown'} value={s || 'unknown'}>
-                          {s}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="suspects">Suspects / Involved Parties</Label>
-                <Input
-                  id="suspects"
-                  value={formData.suspects}
-                  onChange={(e) => setFormData({ ...formData, suspects: e.target.value })}
-                  placeholder="Names, vessel information, etc."
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="location">Location Description *</Label>
-                <Input
-                  id="location"
-                  value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  placeholder="Area name, landmark, or description"
-                />
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="latitude">Latitude</Label>
-                  <Input
-                    id="latitude"
-                    type="number"
-                    step="0.00001"
-                    value={formData.latitude ?? ''}
-                    onChange={(e) => setFormData({ 
-                      ...formData, 
-                      latitude: e.target.value ? parseFloat(e.target.value) : undefined 
-                    })}
-                    placeholder="e.g., 9.7880"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="longitude">Longitude</Label>
-                  <Input
-                    id="longitude"
-                    type="number"
-                    step="0.00001"
-                    value={formData.longitude ?? ''}
-                    onChange={(e) => setFormData({ 
-                      ...formData, 
-                      longitude: e.target.value ? parseFloat(e.target.value) : undefined 
-                    })}
-                    placeholder="e.g., 118.7545"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="evidence">Evidence Collected</Label>
-                <Textarea
-                  id="evidence"
-                  value={formData.evidence}
-                  onChange={(e) => setFormData({ ...formData, evidence: e.target.value })}
-                  placeholder="Description of evidence, items confiscated..."
-                  rows={3}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="notes">Staff Notes *</Label>
-                <Textarea
-                  id="notes"
-                  value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  placeholder="Detailed description of the incident..."
-                  rows={5}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label>Attach Evidence Photos</Label>
-                <Button type="button" variant="outline" className="w-full gap-2">
-                  <Camera className="h-4 w-4" />
-                  Upload Photos / Documents
-                </Button>
-              </div>
-
-              <div className="flex gap-2 pt-4">
-                <Button type="submit" className="flex-1 gap-2">
-                  <Save className="h-4 w-4" />
-                  Save Incident Report
-                </Button>
-                <Button type="button" variant="outline" onClick={() => navigate('/dashboard')}>
-                  Cancel
-                </Button>
-              </div>
-            </form>
+          <CardHeader><CardTitle>Report details</CardTitle><CardDescription>Record known facts. Unknown information can remain blank in a draft.</CardDescription></CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="incident-mpa">Affected MPA</Label>
+              <select id="incident-mpa" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.mpaId} onChange={(event) => updateForm("mpaId", event.target.value)}>
+                <option value="">Not selected</option>
+                {activeMpas.map((mpa) => <option key={mpa.id} value={mpa.id}>{mpa.name}</option>)}
+              </select>
+              {mpaName && <p className="text-xs text-slate-500">Associated MPA: {mpaName}</p>}
+            </div>
+            <div className="space-y-2"><Label htmlFor="incident-type">Violation / incident type</Label><Input id="incident-type" value={form.violationType} disabled={!isEditable} maxLength={150} onChange={(event) => updateForm("violationType", event.target.value)} /></div>
+            <div className="space-y-2">
+              <Label htmlFor="report-source">Report source</Label>
+              <select id="report-source" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.reportSource} onChange={(event) => updateForm("reportSource", event.target.value)}>
+                <option value="">Not selected</option>
+                {reportSources.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2"><Label htmlFor="source-description">Source context (no personal identifiers)</Label><Input id="source-description" value={form.sourceDescription} disabled={!isEditable} onChange={(event) => updateForm("sourceDescription", event.target.value)} /></div>
+            <div className="space-y-2">
+              <Label htmlFor="severity">Severity</Label>
+              <select id="severity" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.severity} onChange={(event) => updateForm("severity", event.target.value)}>
+                <option value="">Not assessed</option>{severityValues.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="priority">Operational priority</Label>
+              <select id="priority" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.priority} onChange={(event) => updateForm("priority", event.target.value)}>
+                <option value="">Not assessed</option>{priorityValues.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2"><Label htmlFor="occurred-at">Occurred at (if known)</Label><Input id="occurred-at" type="datetime-local" value={form.occurredAt} disabled={!isEditable} onChange={(event) => updateForm("occurredAt", event.target.value)} /></div>
+            <div className="space-y-2">
+              <Label htmlFor="location-certainty">Location certainty</Label>
+              <select id="location-certainty" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.locationCertainty} onChange={(event) => updateForm("locationCertainty", event.target.value as IncidentLocationCertainty)}>
+                <option value="exact">Exact</option><option value="approximate">Approximate</option><option value="unknown">Unknown</option>
+              </select>
+            </div>
           </CardContent>
         </Card>
-      </div>
+
+        <Card>
+          <CardHeader><CardTitle>Location</CardTitle><CardDescription>A human-readable location is valid without precise coordinates.</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2"><Label htmlFor="location-description">Location description</Label><Textarea id="location-description" value={form.locationDescription} disabled={!isEditable} onChange={(event) => updateForm("locationDescription", event.target.value)} placeholder="Area, landmark, or approximate location" /></div>
+            <div className="space-y-2"><Label htmlFor="raw-location">Witness/source wording</Label><Textarea id="raw-location" value={form.rawLocationText} disabled={!isEditable} onChange={(event) => updateForm("rawLocationText", event.target.value)} placeholder="Optional original location wording, without identifying witnesses" /></div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-2"><Label htmlFor="latitude">Latitude</Label><Input id="latitude" type="number" step="any" value={form.latitude} disabled={!isEditable} onChange={(event) => updateForm("latitude", event.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="longitude">Longitude</Label><Input id="longitude" type="number" step="any" value={form.longitude} disabled={!isEditable} onChange={(event) => updateForm("longitude", event.target.value)} /></div>
+            </div>
+            <Button type="button" variant="outline" disabled={!isEditable} onClick={() => setMapOpen((open) => !open)}><MapPin className="mr-2 h-4 w-4" />{mapOpen ? "Hide map picker" : "Choose point on map (optional)"}</Button>
+            {mapOpen && <div className="h-[320px] overflow-hidden rounded-md border"><SimpleMapView mpas={activeMpas} onCoordinateClick={(latitude, longitude) => { updateForm("latitude", latitude.toFixed(7)); updateForm("longitude", longitude.toFixed(7)); }} hideLegend hideBaseMapControls /></div>}
+            <p className="text-xs text-slate-500">Point coordinates are stored as WGS84 longitude/latitude. The MPA association and observed location may differ.</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Narrative and response</CardTitle><CardDescription>Separate what happened from actions already taken.</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2"><Label htmlFor="narrative">Incident narrative</Label><Textarea id="narrative" value={form.incidentNarrative} disabled={!isEditable} onChange={(event) => updateForm("incidentNarrative", event.target.value)} rows={5} /></div>
+            <div className="space-y-2"><Label htmlFor="immediate-action">Immediate action already taken</Label><Textarea id="immediate-action" value={form.immediateAction} disabled={!isEditable} onChange={(event) => updateForm("immediateAction", event.target.value)} /></div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.immediateResponseRequired} disabled={!isEditable} onChange={(event) => updateForm("immediateResponseRequired", event.target.checked)} />Immediate response is required</label>
+            <div className="space-y-2"><Label htmlFor="suspects">Suspects / involved parties (internal)</Label><Textarea id="suspects" value={form.suspects} disabled={!isEditable} onChange={(event) => updateForm("suspects", event.target.value)} /></div>
+            <div className="space-y-2"><Label htmlFor="evidence">Evidence description (internal)</Label><Textarea id="evidence" value={form.evidenceDescription} disabled={!isEditable} onChange={(event) => updateForm("evidenceDescription", event.target.value)} /></div>
+            <div className="space-y-2"><Label htmlFor="notes">Internal notes</Label><Textarea id="notes" value={form.notes} disabled={!isEditable} onChange={(event) => updateForm("notes", event.target.value)} /></div>
+          </CardContent>
+        </Card>
+
+        {incident?.analysis && <Card><CardHeader><CardTitle>Rule-based operational assessment</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>{incident.analysis.summary}</p><p><strong>Suggested severity:</strong> {incident.analysis.suggestedSeverity || "Not assessed"}</p><p><strong>Suggested priority:</strong> {incident.analysis.priorityLevel || "Not assessed"}</p><p><strong>Recommended action:</strong> {incident.analysis.recommendedAction}</p><p><strong>Risk factors:</strong> {incident.analysis.detectedRiskFactors?.join(", ") || "None detected"}</p></CardContent></Card>}
+
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button type="button" variant="outline" onClick={() => navigate("/dashboard/field-incidents")}>Cancel</Button>
+          {isEditable && <Button type="submit" disabled={saving}><Save className="mr-2 h-4 w-4" />{saving ? "Saving…" : "Save draft"}</Button>}
+          {isEditable && <Button type="button" disabled={saving} onClick={submitForReview}><Send className="mr-2 h-4 w-4" />{incident?.reviewStatus === "returned" ? "Resubmit for review" : "Submit for review"}</Button>}
+        </div>
+        {form.locationCertainty === "exact" && !(form.latitude && form.longitude) && (
+          <p className="flex items-start gap-2 text-sm text-amber-800"><AlertTriangle className="h-4 w-4 shrink-0" />Exact location requires both coordinates before submission.</p>
+        )}
+      </form>
+    </div>
   );
 }

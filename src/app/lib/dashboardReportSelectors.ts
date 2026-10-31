@@ -95,7 +95,7 @@ export function summarizeMpaSpatialStructure(mpa: MPA): {
 export function getDashboardAggregates(
   mpas: MPA[],
   assessments: EffectivenessAssessment[],
-  incidents: Array<{ status?: string; priority?: string }>,
+  incidents: Array<{ status?: string | null; priority?: string | null }>,
 ) {
   const activeMpas = selectActiveMpas(mpas);
   const archivedMpas = selectArchivedMpas(mpas);

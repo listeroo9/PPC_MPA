@@ -115,7 +115,6 @@ test("blocks MPA permanent deletion while linked ordinance history remains", () 
 test("backend assessment, incident, citizen report, and approval history records block MPA deletion", () => {
   const scenarios = [
     ["mpa_effectiveness_assessments", [{ id: "effect-1", mpaId: "mpa-1" }], "effectiveness-assessment"],
-    ["field_incidents", [{ id: "incident-1", mpaId: "mpa-1" }], "field-incident"],
     ["citizen_reports", [{ id: "report-1", mpaId: "mpa-1" }], "citizen-report"],
     ["mpa_pending", [{ id: "request-1", status: "rejected", data: { mpaId: "mpa-1" } }], "approval-history"],
   ] as const;
@@ -138,6 +137,12 @@ test("backend assessment, incident, citizen report, and approval history records
     meatAssessments: [{ id: "meat-1", mpaId: "mpa-1" }],
   });
   assert.ok(meatResult.dependencies.some((dependency) => dependency.type === "meat-assessment"));
+  const incidentResult = checkMpaDeletionDependencies({
+    mpaId: "mpa-1",
+    mpas: [emptyMpa()],
+    fieldIncidents: [{ id: "incident-1", mpaId: "mpa-1" }],
+  });
+  assert.ok(incidentResult.dependencies.some((dependency) => dependency.type === "field-incident"));
 });
 
 test("local lifecycle dependencies produce user-facing aggregate labels without MEAT browser storage", () => {
@@ -149,18 +154,14 @@ test("local lifecycle dependencies produce user-facing aggregate labels without 
     displayOrder: 1,
     geometry: { type: "MultiPolygon", polygons: [{ exterior: [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]] }] },
   }];
-  const values = new Map<string, string>([
-    ["field_incidents", JSON.stringify([{ id: "incident-1", mpaId: mpa.id }])],
-  ]);
   const result = checkMpaDeletionFromStorage(mpa.id, {
     mpas: [mpa],
     ordinances: [],
     relationships: [],
     boundaryRequests: [],
-  }, (key) => values.get(key) ?? null);
+  }, () => null);
   assert.deepEqual(formatDeletionDependencyCounts(result.dependencies), [
     "1 spatial component",
-    "1 field incident",
   ]);
 });
 
@@ -170,7 +171,7 @@ test("malformed dependency storage fails closed", () => {
     ordinances: [],
     relationships: [],
     boundaryRequests: [],
-  }, (key) => key === "field_incidents" ? "not-json" : null);
+  }, (key) => key === "mpa_effectiveness_assessments" ? "not-json" : null);
   assert.equal(result.canDeletePermanently, false);
   assert.ok(result.dependencies.some((dependency) => dependency.type === "storage-integrity"));
 });

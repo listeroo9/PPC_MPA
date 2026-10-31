@@ -20,6 +20,7 @@ import { getPublicOrdinanceRules } from '../lib/publicOrdinanceRules';
 import { getPublicMpaProjections, toPublicOrdinanceView } from '../lib/publicOrdinanceView';
 import { cleanPenaltyText } from '../lib/ordinanceImport';
 import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from '../api/meat';
+import { getPublicMpaIncidentSummary, type PublicIncidentSummary } from '../api/incidents';
 import { getPublicMeatEffectivenessFromProjections } from '../lib/publicMeatEffectiveness';
 import { loadOrdinanceIconLibrary } from '../lib/ordinanceIconLibrary';
 import { formatArea } from '../lib/formatArea';
@@ -39,7 +40,7 @@ import { MpaBoundaryComponentsSection } from '../components/MpaBoundaryComponent
 import { Input } from '../components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
-import { ArrowLeft, Waves, User as UserIcon, LogOut, LayoutDashboard, Search, LocateFixed, ListFilter, MapPin, X, Activity, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowLeft, Waves, User as UserIcon, LogOut, LayoutDashboard, Search, LocateFixed, ListFilter, MapPin, X, Activity, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
 import { toast } from "sonner";
 
 const threatIconUrls = import.meta.glob('../../assets/threats/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -214,6 +215,8 @@ export function PublicMpaDetails({
     : undefined;
   const publicRules = publicOrdinance?.rules || [];
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
+  const [incidentSummary, setIncidentSummary] = useState<PublicIncidentSummary | null>(null);
+  const [incidentSummaryError, setIncidentSummaryError] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -231,6 +234,28 @@ export function PublicMpaDetails({
       controller.abort();
     };
   }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setIncidentSummary(null);
+    setIncidentSummaryError(null);
+    getPublicMpaIncidentSummary(mpa.id, controller.signal)
+      .then((summary) => {
+        if (active) {
+          setIncidentSummary(summary);
+          setIncidentSummaryError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active && !controller.signal.aborted) {
+          setIncidentSummaryError(error instanceof Error ? error.message : 'Unknown error');
+        }
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [mpa.id]);
   const publicEffectiveness = getPublicMeatEffectivenessFromProjections(meatAssessments, mpa.id);
   const [iconUrls, setIconUrls] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -361,6 +386,30 @@ export function PublicMpaDetails({
               <div className="rounded-md border border-slate-700 bg-slate-900 p-3"><span className="text-slate-400">Status</span><p className="mt-1 font-medium capitalize text-white">{mpa.status}</p></div>
               <div className="col-span-2 rounded-md border border-slate-700 bg-slate-900 p-3"><span className="text-slate-400">Established</span><p className="mt-1 font-medium text-white">{mpa.dateEstablished || "Not recorded"}</p></div>
             </div>
+            <section className="mt-3 rounded-md border border-slate-700 bg-slate-900 p-3" aria-label="Approved field incidents">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-medium text-white">Approved Field Incidents</h3>
+                {incidentSummary && <Badge variant="outline">{incidentSummary.activeCount} active</Badge>}
+              </div>
+              <p className="mt-1 text-xs text-slate-400">Publicly approved reports only; locations are generalized.</p>
+              {incidentSummaryError
+                ? <p className="mt-2 text-sm text-red-300" role="alert">Incident summary unavailable: {incidentSummaryError}</p>
+                : incidentSummary
+                  ? <div className="mt-2 space-y-2">
+                    {incidentSummary.incidents.slice(0, 5).map((incident) => (
+                      <div key={incident.id} className="rounded border border-slate-700 p-2 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-white">{incident.violationType || "Incident report"}</span>
+                          <Badge variant="outline">{incident.status}</Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">{incident.generalLocation} · {incident.occurredOn || incident.reportedOn}</p>
+                      </div>
+                    ))}
+                    {incidentSummary.incidents.length === 0 && <p className="text-sm text-slate-400">No approved field incidents are recorded for this MPA.</p>}
+                    {incidentSummary.incidents.length > 5 && <p className="text-xs text-slate-400">Showing 5 of {incidentSummary.totalApprovedCount} approved reports.</p>}
+                  </div>
+                  : <p className="mt-2 text-sm text-slate-400">Loading incident summary…</p>}
+            </section>
           </AccordionContent>
         </AccordionItem>
         {showEcosystem && <AccordionItem value="ecosystems" className="border-slate-700">
@@ -478,6 +527,7 @@ export default function PublicMapViewer() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [showEffectiveness, setShowEffectiveness] = useState(false);
+  const [showIncidents, setShowIncidents] = useState(false);
   const [detailsScrollRequest, setDetailsScrollRequest] = useState<{ target: 'permitted' | 'prohibited'; nonce: number } | null>(null);
   const [query, setQuery] = useState('');
   const [fitAllRequest, setFitAllRequest] = useState(0);
@@ -673,9 +723,10 @@ export default function PublicMapViewer() {
           focusMpaId={focusMpaId}
           focusComponentRequest={focusComponentRequest}
           fitAllRequest={fitAllRequest}
-          hideLegend={Boolean(selectedMpa) || showEffectiveness}
+          hideLegend={Boolean(selectedMpa) || showEffectiveness || showIncidents}
           hideBaseMapControls={searchOpen}
           showEffectivenessOverlay={showEffectiveness}
+          showIncidentOverlay={showIncidents}
           darkControls
         />
 
@@ -696,6 +747,21 @@ export default function PublicMapViewer() {
             <Activity className="h-4 w-4" />
             <span className="hidden sm:inline">Show MPA Effectiveness</span>
             <span className="sm:hidden">Effectiveness</span>
+          </Button>
+          <Button
+            type="button"
+            variant={showIncidents ? "default" : "outline"}
+            onClick={() => setShowIncidents((value) => !value)}
+            className={`h-11 gap-2 shadow-lg transition-colors ${
+              showIncidents
+                ? "bg-red-700 text-white hover:bg-red-800 font-semibold ring-2 ring-red-400"
+                : "map-ui-control font-medium"
+            }`}
+            aria-pressed={showIncidents}
+          >
+            <ShieldAlert className="h-4 w-4" />
+            <span className="hidden sm:inline">Show Approved Incidents</span>
+            <span className="sm:hidden">Incidents</span>
           </Button>
           <Button type="button" variant="outline" onClick={() => setSearchOpen((value) => !value)} className="guest-map-mpas map-ui-control hidden h-11 gap-2 shadow-lg md:flex"><ListFilter className="h-4 w-4" />MPAs</Button>
         </div>

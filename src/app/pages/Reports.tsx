@@ -9,6 +9,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs"
 import { useMpa } from "../contexts/MpaContext";
 import { useOrdinances } from "../contexts/OrdinanceContext";
 import { useEcosystems } from "../contexts/EcosystemContext";
+import { listFieldIncidents, type FieldIncident } from "../api/incidents";
+import { getApiErrorMessage } from "../api/errors.ts";
 import type { LegalResolution, OrdinanceSummary } from "../api/ordinances.ts";
 import { EffectivenessAssessment, getOfficialAssessments, loadPersistedEffectivenessAssessments } from "../lib/effectivenessStorage";
 import { toast } from "sonner";
@@ -29,7 +31,6 @@ import {
 } from "../lib/ecosystemRecords";
 
 type ReportType = "management" | "effectiveness" | "field" | "ecosystem" | "ordinance" | "comprehensive";
-type Incident = { id: string; violationType: string; status: string; priority: string; createdAt: string; location: string; mpaId?: string };
 const reportLabels: Record<ReportType, string> = {
   management: "MPA Management Summary", effectiveness: "Management Effectiveness Report", field: "Field Operations Report",
   ecosystem: "Ecosystem Inventory Report", ordinance: "Ordinance Summary", comprehensive: "Comprehensive MPA Report",
@@ -118,7 +119,8 @@ export function Reports() {
   const mpaLegalDataRef = useRef(mpaLegalData);
   mpaLegalDataRef.current = mpaLegalData;
   const [assessments, setAssessments] = useState<EffectivenessAssessment[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidents, setIncidents] = useState<FieldIncident[]>([]);
+  const [incidentError, setIncidentError] = useState<string | null>(null);
   const [mpaStatusFilter, setMpaStatusFilter] = useState<MpaStatusFilter>("active");
   const [reportType, setReportType] = useState<ReportType>("comprehensive");
   const [mpaId, setMpaId] = useState("all");
@@ -126,21 +128,29 @@ export function Reports() {
   const [generated, setGenerated] = useState(false);
 
   useEffect(() => {
-    const load = () => {
+    const controller = new AbortController();
+    const loadAssessments = () => {
       setAssessments(getOfficialAssessments(loadPersistedEffectivenessAssessments()));
-      try {
-        const parsed: unknown = JSON.parse(localStorage.getItem("field_incidents") || "[]");
-        setIncidents(Array.isArray(parsed) ? parsed as Incident[] : []);
-      } catch { setIncidents([]); }
     };
-    load();
-    window.addEventListener("effectiveness-assessments-updated", load);
-    window.addEventListener("mpa-updated", load);
-    window.addEventListener("storage", load);
+    loadAssessments();
+    listFieldIncidents(controller.signal)
+      .then((records) => {
+        if (!controller.signal.aborted) {
+          setIncidents(records.filter((incident) => incident.reviewStatus === "approved"));
+          setIncidentError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setIncidentError(getApiErrorMessage(error));
+      });
+    window.addEventListener("effectiveness-assessments-updated", loadAssessments);
+    window.addEventListener("mpa-updated", loadAssessments);
+    window.addEventListener("storage", loadAssessments);
     return () => {
-      window.removeEventListener("effectiveness-assessments-updated", load);
-      window.removeEventListener("mpa-updated", load);
-      window.removeEventListener("storage", load);
+      controller.abort();
+      window.removeEventListener("effectiveness-assessments-updated", loadAssessments);
+      window.removeEventListener("mpa-updated", loadAssessments);
+      window.removeEventListener("storage", loadAssessments);
     };
   }, []);
 
@@ -331,7 +341,7 @@ export function Reports() {
       }
       if (reportType === "field" || reportType === "comprehensive") {
         doc.setFont("helvetica", "bold"); doc.text("Field operations", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["ID", "Violation", "Status", "Priority", "Location"], scopedIncidents.map((incident) => [incident.id, incident.violationType, incident.status, incident.priority, incident.location]));
+        y = addPdfTable(doc, y, ["ID", "Violation", "Status", "Priority", "Location"], scopedIncidents.map((incident) => [incident.id, incident.violationType || "Not recorded", incident.status, incident.priority || "Not assessed", incident.locationDescription || "Not recorded"]));
       }
       if (reportType === "ordinance" || reportType === "comprehensive") {
         doc.setFont("helvetica", "bold"); doc.text("Ordinance summary", 42, y); y += 18;
@@ -347,6 +357,7 @@ export function Reports() {
 
   return <div className="space-y-6 print:bg-white">
     <header className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm md:flex-row md:items-start md:justify-between print:border-0 print:p-0 print:shadow-none"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">Admin workspace</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Analytics &amp; Reports</h1><p className="mt-2 max-w-2xl text-sm text-slate-600">Explore accumulated MPA management data and generate structured, traceable reports.</p></div><div className="flex flex-wrap gap-2 print:hidden"><Button variant="outline" onClick={exportCurrent}><Download className="mr-2 h-4 w-4" />Export CSV</Button><Button variant="outline" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button><Button variant="outline" onClick={downloadPdf} disabled={!generated}><Download className="mr-2 h-4 w-4" />Download PDF</Button></div></header>
+    {incidentError && <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend incident report data unavailable: {incidentError}</div>}
     {ordinanceReadLoading && <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" role="status">Loading backend ordinance associations and legal resolutions for MPAs in scope…</div>}
     {ordinanceReadErrors.length > 0 && <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert"><p className="font-semibold">Backend ordinance data is unavailable for some MPAs.</p><ul className="mt-1 list-inside list-disc">{ordinanceReadErrors.map((mpa) => <li key={mpa.id}>{mpa.name}: {resolutionErrors[mpa.id]}</li>)}</ul></div>}
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"><Metric label="MPAs in scope" value={filteredMpas.length} detail={`${mpaStatusFilter} lifecycle filter`} icon={Waves} tone="bg-cyan-50 text-cyan-700" /><Metric label="Calculated area" value={totalArea === undefined ? "Not available" : `${formatArea(totalArea)} ha`} detail={`Union of active top-level components; overlaps counted once. Known for ${knownAreas.length} of ${filteredMpas.length} MPAs.`} icon={MapPin} tone="bg-emerald-50 text-emerald-700" /><Metric label="Reviewed assessments" value={filteredAssessments.length} detail="Official analytics only" icon={BarChart3} tone="bg-blue-50 text-blue-700" /><Metric label="Open incidents" value={openIncidents.length} detail="Open or investigating" icon={ShieldAlert} tone="bg-amber-50 text-amber-700" /><Metric label="Current legal associations" value={ordinanceMetricValue} detail="Backend current legal resolutions" icon={FileText} tone="bg-violet-50 text-violet-700" /></section>

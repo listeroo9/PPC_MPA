@@ -18,6 +18,9 @@ DO $$ BEGIN CREATE TYPE ordinance_relationship_type AS ENUM ('amends', 'replaces
 DO $$ BEGIN CREATE TYPE coordinate_source_type AS ENUM ('geographic-dms', 'geographic-decimal', 'projected', 'local-grid', 'bearing-distance', 'unknown'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE spatial_point_status AS ENUM ('unresolved', 'unreviewed', 'verified', 'rejected'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE assessment_status AS ENUM ('draft', 'submitted', 'reviewed', 'returned'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE incident_review_status AS ENUM ('draft', 'pending_review', 'approved', 'returned'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE incident_report_source AS ENUM ('staff_observation', 'witness_report', 'patrol_report', 'phone_radio', 'barangay_agency_referral', 'other'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE incident_location_certainty AS ENUM ('exact', 'approximate', 'unknown'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE approval_request_type AS ENUM ('ordinance', 'mpa_boundary'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE approval_action AS ENUM ('create', 'update', 'delete'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE approval_status AS ENUM ('pending', 'approved', 'rejected'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
@@ -347,10 +350,10 @@ CREATE TABLE IF NOT EXISTS field_incidents (
   incident_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   mpa_id uuid REFERENCES mpas(mpa_id) ON DELETE RESTRICT,
   reported_by uuid NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
-  violation_type varchar(150) NOT NULL,
+  violation_type varchar(150),
   severity varchar(32),
-  priority varchar(32) NOT NULL,
-  status varchar(32) NOT NULL,
+  priority varchar(32),
+  status varchar(32) NOT NULL DEFAULT 'Open',
   suspects text,
   evidence_description text,
   location_description text,
@@ -358,9 +361,26 @@ CREATE TABLE IF NOT EXISTS field_incidents (
   location geometry(POINT, 4326),
   notes text,
   occurred_at timestamptz,
+  report_source incident_report_source,
+  source_description text,
+  location_certainty incident_location_certainty,
+  incident_narrative text,
+  immediate_action text,
+  immediate_response_required boolean NOT NULL DEFAULT false,
+  review_status incident_review_status NOT NULL DEFAULT 'draft',
+  reviewed_by uuid REFERENCES users(user_id) ON DELETE SET NULL,
+  reviewed_at timestamptz,
+  review_feedback text,
   reported_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_field_incidents_operational_status
+    CHECK (status IN ('Open', 'Investigating', 'Resolved', 'Archived')),
+  CONSTRAINT ck_field_incidents_location_range
+    CHECK (location IS NULL OR (
+      ST_X(location) BETWEEN -180 AND 180
+      AND ST_Y(location) BETWEEN -90 AND 90
+    ))
 );
 
 CREATE TABLE IF NOT EXISTS field_incident_analysis (
@@ -469,6 +489,8 @@ CREATE INDEX IF NOT EXISTS idx_meat_responses_assessment_id ON meat_assessment_r
 CREATE INDEX IF NOT EXISTS idx_meat_responses_item_id ON meat_assessment_responses(meat_item_id);
 CREATE INDEX IF NOT EXISTS idx_ecosystem_mpa_type ON ecosystem_records(mpa_id, ecosystem_type);
 CREATE INDEX IF NOT EXISTS idx_incidents_mpa_status_date ON field_incidents(mpa_id, status, reported_at);
+CREATE INDEX IF NOT EXISTS idx_incidents_review_status_date ON field_incidents(review_status, reported_at);
+CREATE INDEX IF NOT EXISTS idx_incidents_reporter_review_status ON field_incidents(reported_by, review_status);
 CREATE INDEX IF NOT EXISTS idx_approval_status_type_date ON approval_requests(status, request_type, submitted_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient_read_date ON notifications(recipient_user_id, is_read, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_logs(created_at);

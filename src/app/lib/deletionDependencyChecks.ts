@@ -41,7 +41,6 @@ export function checkMpaDeletionFromStorage(
 ): DeletionCheckResult {
   const keys = {
     effectivenessAssessments: "mpa_effectiveness_assessments",
-    fieldIncidents: "field_incidents",
     citizenReports: "citizen_reports",
     drafts: "mpa_draft_store",
     notifications: "mpa_staff_notifications",
@@ -63,7 +62,7 @@ export function checkMpaDeletionFromStorage(
     ...base,
     meatAssessments: [],
     effectivenessAssessments: parsed.effectivenessAssessments.values as MpaDeletionCollections["effectivenessAssessments"],
-    fieldIncidents: parsed.fieldIncidents.values as MpaDeletionCollections["fieldIncidents"],
+    fieldIncidents: [],
     citizenReports: parsed.citizenReports.values as MpaDeletionCollections["citizenReports"],
     drafts: parsed.drafts.values
       .filter((draft) => typeof draft.id === "string")

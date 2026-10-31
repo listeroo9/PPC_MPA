@@ -1,599 +1,199 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
-import { useMpa } from '../contexts/MpaContext';
-import { logAuditEvent } from '../services/auditLogger';
-import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { Badge } from '../components/ui/badge';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog';
-import { Search, ArrowUpDown, CheckCircle2, ShieldAlert } from 'lucide-react';
-import { FieldIncident } from './FieldIncidentLog';
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
+import { CheckCircle2, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "../contexts/AuthContext";
+import { approveFieldIncident, changeFieldIncidentStatus, listFieldIncidents, returnFieldIncident, type FieldIncident, type IncidentStatus } from "../api/incidents";
+import { getApiErrorMessage } from "../api/errors.ts";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Textarea } from "../components/ui/textarea";
 
-const FIELD_INCIDENTS_KEY = 'field_incidents';
-const PRIORITY_OPTIONS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const;
-const STATUS_OPTIONS = ['Open', 'Investigating', 'Resolved', 'Archived'] as const;
-const SORT_OPTIONS = ['newest', 'oldest', 'priority'] as const;
-
-type PriorityOption = typeof PRIORITY_OPTIONS[number];
-type StatusOption = typeof STATUS_OPTIONS[number];
-type SortOption = typeof SORT_OPTIONS[number];
-
-const getPriorityBadgeClass = (priority: string) => {
-  switch (priority) {
-    case 'CRITICAL':
-      return 'bg-red-100 text-red-800';
-    case 'HIGH':
-      return 'bg-orange-100 text-orange-800';
-    case 'MEDIUM':
-      return 'bg-yellow-100 text-yellow-800';
-    default:
-      return 'bg-green-100 text-green-800';
-  }
+const staffTransitions: Record<Exclude<IncidentStatus, "Archived">, IncidentStatus[]> = {
+  Open: ["Investigating"],
+  Investigating: ["Open", "Resolved"],
+  Resolved: ["Investigating", "Open"],
 };
 
-const getStatusBadgeClass = (status: string) => {
-  switch (status) {
-    case 'Open':
-      return 'bg-blue-100 text-blue-800';
-    case 'Investigating':
-      return 'bg-indigo-100 text-indigo-800';
-    case 'Resolved':
-      return 'bg-emerald-100 text-emerald-800';
-    case 'Archived':
-      return 'bg-slate-100 text-slate-700';
-    default:
-      return 'bg-slate-100 text-slate-700';
-  }
+const statusClass: Record<IncidentStatus, string> = {
+  Open: "bg-blue-100 text-blue-800",
+  Investigating: "bg-indigo-100 text-indigo-800",
+  Resolved: "bg-emerald-100 text-emerald-800",
+  Archived: "bg-slate-200 text-slate-700",
 };
 
-const priorityRank = (priority: PriorityOption) => {
-  switch (priority) {
-    case 'CRITICAL':
-      return 4;
-    case 'HIGH':
-      return 3;
-    case 'MEDIUM':
-      return 2;
-    case 'LOW':
-      return 1;
-    default:
-      return 0;
-  }
-};
+function formatDate(value: string | null): string {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
 
-const formatDateTime = (value: string) => {
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return value;
-  }
-};
+function transitionOptions(incident: FieldIncident, isAdmin: boolean): IncidentStatus[] {
+  if (incident.reviewStatus !== "approved" || incident.status === "Archived") return [];
+  const options = staffTransitions[incident.status as Exclude<IncidentStatus, "Archived">] || [];
+  return isAdmin ? [...options, "Archived"] : options;
+}
 
 export default function FieldIncidentManagement() {
   const { user } = useAuth();
-  const { activeMpas } = useMpa();
+  const navigate = useNavigate();
   const [incidents, setIncidents] = useState<FieldIncident[]>([]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState<'All' | PriorityOption>('All');
-  const [statusFilter, setStatusFilter] = useState<'All' | StatusOption>('All');
-  const [violationFilter, setViolationFilter] = useState<'All' | string>('All');
-  const [mpaFilter, setMpaFilter] = useState<'All' | string>('All');
-  const [sortBy, setSortBy] = useState<SortOption>('newest');
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [selectedIncident, setSelectedIncident] = useState<FieldIncident | null>(null);
-  const [selectedStatus, setSelectedStatus] = useState<StatusOption>('Open');
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<FieldIncident | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
 
-  useEffect(() => {
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
     try {
-      const stored = localStorage.getItem(FIELD_INCIDENTS_KEY);
-      if (!stored) {
-        setIncidents([]);
-        return;
-      }
-      setIncidents(JSON.parse(stored) as FieldIncident[]);
-    } catch {
-      setIncidents([]);
+      const results = await listFieldIncidents(signal);
+      if (!signal?.aborted) setIncidents(results);
+    } catch (loadError) {
+      if (!signal?.aborted) setError(getApiErrorMessage(loadError));
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
-  const violationTypes = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          incidents
-            .map((incident) => incident.violationType)
-            .filter((violation) => violation && violation.trim() !== ''),
-        ),
-      ).sort(),
-    [incidents],
-  );
+  useEffect(() => {
+    const controller = new AbortController();
+    void reload(controller.signal);
+    return () => controller.abort();
+  }, [reload]);
 
-  const filteredIncidents = useMemo(() => {
-    const normalizedSearch = searchTerm.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return incidents;
+    return incidents.filter((incident) => [
+      incident.id,
+      incident.violationType || "",
+      incident.mpaName || "",
+      incident.locationDescription || "",
+      incident.reportedByName,
+      incident.reviewStatus,
+      incident.status,
+    ].some((value) => value.toLowerCase().includes(query)));
+  }, [incidents, search]);
 
-    return incidents
-      .filter((incident) => {
-        const id = incident.id || '';
-        const violationType = incident.violationType || '';
-        const location = incident.location || '';
-        const mpaName = incident.mpaName || '';
-        const createdBy = incident.createdBy || '';
-        const priority = incident.priority || 'LOW';
-        const status = incident.status || 'Open';
-
-        const searchMatches =
-          normalizedSearch.length === 0 ||
-          id.toLowerCase().includes(normalizedSearch) ||
-          violationType.toLowerCase().includes(normalizedSearch) ||
-          location.toLowerCase().includes(normalizedSearch) ||
-          mpaName.toLowerCase().includes(normalizedSearch) ||
-          createdBy.toLowerCase().includes(normalizedSearch);
-
-        const priorityMatches = priorityFilter === 'All' || priority === priorityFilter;
-        const statusMatches = statusFilter === 'All' || status === statusFilter;
-        const violationMatches =
-          violationFilter === 'All' || violationType === violationFilter;
-        const mpaMatches = mpaFilter === 'All' || (mpaFilter === 'UNMAPPED' ? !incident.mpaId : incident.mpaId === mpaFilter);
-
-        return searchMatches && priorityMatches && statusMatches && violationMatches && mpaMatches;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'oldest') {
-          return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
-        }
-
-        if (sortBy === 'priority') {
-          return priorityRank((b.priority || 'LOW') as PriorityOption) - priorityRank((a.priority || 'LOW') as PriorityOption);
-        }
-
-        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-      });
-  }, [incidents, priorityFilter, statusFilter, violationFilter, mpaFilter, searchTerm, sortBy]);
-
-  const summary = useMemo(
-    () => ({
-      total: incidents.length,
-      critical: incidents.filter((incident) => incident.priority === 'CRITICAL').length,
-      open: incidents.filter((incident) => incident.status === 'Open').length,
-      resolved: incidents.filter((incident) => incident.status === 'Resolved').length,
-    }),
-    [incidents],
-  );
-
-  const canEditStatus = user?.role === 'admin';
-  const canUpdateStatus = canEditStatus || user?.role === 'staff';
-  const availableStatuses = canEditStatus
-    ? STATUS_OPTIONS
-    : (['Open', 'Investigating', 'Resolved'] as const);
-
-  const handleOpenDetails = (incident: FieldIncident) => {
-    setSelectedIncident(incident);
-    setSelectedStatus(incident.status as StatusOption);
-    setDetailOpen(true);
+  const updateSelected = (updated: FieldIncident) => {
+    setIncidents((current) => current.map((item) => item.id === updated.id ? updated : item));
+    setSelected(updated);
   };
 
-  const closeDetails = () => {
-    setDetailOpen(false);
-    setSelectedIncident(null);
+  const handleApprove = async () => {
+    if (!selected) return;
+    setWorking(true);
+    try {
+      updateSelected(await approveFieldIncident(selected.id));
+      toast.success("Incident approved and opened for operations.");
+    } catch (actionError) {
+      toast.error(getApiErrorMessage(actionError));
+    } finally {
+      setWorking(false);
+    }
   };
 
-  const saveStatusUpdate = () => {
-    if (!selectedIncident || selectedStatus === selectedIncident.status) {
-      closeDetails();
+  const handleReturn = async () => {
+    if (!selected || !feedback.trim()) {
+      toast.error("Provide feedback before returning the report.");
       return;
     }
+    setWorking(true);
+    try {
+      updateSelected(await returnFieldIncident(selected.id, feedback));
+      setFeedback("");
+      toast.success("Incident report returned to Staff.");
+    } catch (actionError) {
+      toast.error(getApiErrorMessage(actionError));
+    } finally {
+      setWorking(false);
+    }
+  };
 
-    const updatedIncidents = incidents.map((incident) =>
-      incident.id === selectedIncident.id ? { ...incident, status: selectedStatus } : incident,
-    );
-
-    setIncidents(updatedIncidents);
-    localStorage.setItem(FIELD_INCIDENTS_KEY, JSON.stringify(updatedIncidents));
-
-    logAuditEvent({
-      user: user?.email ?? 'unknown',
-      role: user?.role,
-      action: 'Incident Status Updated',
-      target: selectedIncident.id,
-      details: `${selectedIncident.status} -> ${selectedStatus}`,
-      status: 'Success',
-      module: 'Incident Management',
-    });
-
-    setSelectedIncident({ ...selectedIncident, status: selectedStatus });
-    closeDetails();
+  const handleStatusChange = async (status: IncidentStatus) => {
+    if (!selected) return;
+    setWorking(true);
+    try {
+      updateSelected(await changeFieldIncidentStatus(selected.id, status));
+      toast.success(`Operational status changed to ${status}.`);
+    } catch (actionError) {
+      toast.error(getApiErrorMessage(actionError));
+    } finally {
+      setWorking(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-8">
-      <div className="mx-auto max-w-7xl space-y-6">
-        <div className="mb-4 flex min-w-0 flex-col gap-4 rounded-3xl bg-white p-4 shadow-sm sm:p-6 2xl:flex-row 2xl:items-center 2xl:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-3xl font-bold text-slate-950">Field Incident Management</h1>
-            <p className="mt-2 text-sm text-slate-500">
-              Manage all staff-submitted field incidents and track operational response status.
-            </p>
-          </div>
-          <div className="grid w-full min-w-0 grid-cols-2 gap-3 sm:grid-cols-4 2xl:w-auto 2xl:flex-1">
-            <Card className="min-w-0 bg-slate-50 p-3 sm:p-4">
-              <CardTitle className="break-words text-center text-xs font-semibold leading-tight text-slate-900 sm:text-sm">Total Incidents</CardTitle>
-              <CardContent className="p-0 pt-2">
-                <p className="text-center text-2xl font-semibold leading-none tabular-nums text-slate-900 sm:text-3xl">{summary.total}</p>
-              </CardContent>
-            </Card>
-            <Card className="min-w-0 bg-red-50 p-3 sm:p-4">
-              <CardTitle className="break-words text-center text-xs font-semibold leading-tight text-slate-900 sm:text-sm">Critical</CardTitle>
-              <CardContent className="p-0 pt-2">
-                <p className="text-center text-2xl font-semibold leading-none tabular-nums text-red-800 sm:text-3xl">{summary.critical}</p>
-              </CardContent>
-            </Card>
-            <Card className="min-w-0 bg-blue-50 p-3 sm:p-4">
-              <CardTitle className="break-words text-center text-xs font-semibold leading-tight text-slate-900 sm:text-sm">Open Cases</CardTitle>
-              <CardContent className="p-0 pt-2">
-                <p className="text-center text-2xl font-semibold leading-none tabular-nums text-slate-900 sm:text-3xl">{summary.open}</p>
-              </CardContent>
-            </Card>
-            <Card className="min-w-0 bg-emerald-50 p-3 sm:p-4">
-              <CardTitle className="break-words text-center text-xs font-semibold leading-tight text-slate-900 sm:text-sm">Resolved</CardTitle>
-              <CardContent className="p-0 pt-2">
-                <p className="text-center text-2xl font-semibold leading-none tabular-nums text-emerald-800 sm:text-3xl">{summary.resolved}</p>
-              </CardContent>
-            </Card>
-          </div>
+    <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div><h1 className="text-3xl font-bold text-slate-950">Field Incident Management</h1><p className="mt-1 text-slate-600">Review incident reports and track approved operational incidents.</p></div>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
+          {user?.role === "staff" && <Button type="button" onClick={() => navigate("/dashboard/field-incident-log")}><Plus className="mr-2 h-4 w-4" />New report</Button>}
         </div>
+      </header>
 
-        <Card className="shadow-sm">
-          <CardContent className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <Input
-                  value={searchTerm}
-                  onChange={(event) => setSearchTerm(event.target.value)}
-                  placeholder="Search incident ID, violation, location, created by..."
-                  className="pl-10"
-                />
-              </div>
-              <Select value={priorityFilter} onValueChange={(value) => setPriorityFilter(value as 'All' | PriorityOption)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Filter by priority" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Priorities</SelectItem>
-                  {PRIORITY_OPTIONS.map((priority) => (
-                    <SelectItem key={priority || 'unknown'} value={priority || 'unknown'}>
-                      {priority}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as 'All' | StatusOption)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Filter by status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Statuses</SelectItem>
-                  {STATUS_OPTIONS.map((status) => (
-                    <SelectItem key={status || 'unknown'} value={status || 'unknown'}>
-                      {status}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={violationFilter} onValueChange={(value) => setViolationFilter(value as 'All' | string)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Filter by violation" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All Violation Types</SelectItem>
-                  {violationTypes.map((violation) => (
-                    <SelectItem key={violation || 'unknown'} value={violation || 'unknown'}>
-                      {violation}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={mpaFilter} onValueChange={(value) => setMpaFilter(value as 'All' | string)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Filter by MPA" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="All">All MPAs</SelectItem>
-                  <SelectItem value="UNMAPPED">Outside MPA</SelectItem>
-                  {activeMpas.map((mpa) => (
-                    <SelectItem key={mpa.id} value={mpa.id}>
-                      {mpa.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="text-sm text-slate-500">
-                Showing {filteredIncidents.length} of {incidents.length} incidents
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm">
-                <ArrowUpDown className="h-4 w-4" />
-                <span>Sort:</span>
-                <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
-                  <SelectTrigger className="w-40">
-                    <SelectValue placeholder="Sort order" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="newest">Newest First</SelectItem>
-                    <SelectItem value="oldest">Oldest First</SelectItem>
-                    <SelectItem value="priority">Highest Priority</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {incidents.length === 0 ? (
-          <Card className="border-dashed border-slate-300 bg-white p-12 text-center">
-            <div className="mx-auto flex max-w-md flex-col items-center justify-center gap-4 text-slate-600">
-              <ShieldAlert className="h-12 w-12 text-slate-400" />
-              <h2 className="text-2xl font-semibold text-slate-900">No field incidents found</h2>
-              <p className="max-w-sm text-sm leading-6">
-                Field incidents will appear here once staff submit them from the operational incident logging page.
-              </p>
-            </div>
-          </Card>
-        ) : (
-          <Card className="overflow-x-auto bg-white shadow-sm">
-            <table className="min-w-full border-separate border-spacing-y-2">
-              <thead>
-                <tr className="bg-slate-50 text-left text-sm uppercase tracking-wide text-slate-500">
-                  <th className="px-4 py-3">Incident ID</th>
-                  <th className="px-4 py-3">Violation</th>
-                  <th className="px-4 py-3">MPA</th>
-                  <th className="px-4 py-3">Priority</th>
-                  <th className="px-4 py-3">Severity</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Location</th>
-                  <th className="px-4 py-3">Created By</th>
-                  <th className="px-4 py-3">Created Date</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredIncidents.map((incident) => (
-                  <tr
-                    key={incident.id}
-                    className="cursor-pointer rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
-                    onClick={() => handleOpenDetails(incident)}
-                  >
-                    <td className="px-4 py-4 font-mono text-sm text-slate-800">{incident.id}</td>
-                    <td className="px-4 py-4 text-sm text-slate-800">{incident.violationType}</td>
-                    <td className="px-4 py-4 text-sm text-slate-700">{incident.mpaName || <span className="text-slate-400">—</span>}</td>
-                    <td className="px-4 py-4">
-                      <Badge className={getPriorityBadgeClass(incident.priority)}>{incident.priority}</Badge>
-                    </td>
-                    <td className="px-4 py-4 text-sm text-slate-700">{incident.severity}</td>
-                    <td className="px-4 py-4">
-                      <Badge className={getStatusBadgeClass(incident.status)}>{incident.status}</Badge>
-                    </td>
-                    <td className="px-4 py-4 text-sm text-slate-700">{incident.location}</td>
-                    <td className="px-4 py-4 text-sm text-slate-700">{incident.createdBy}</td>
-                    <td className="px-4 py-4 text-sm text-slate-600">{formatDateTime(incident.createdAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
-        )}
-
-        <Dialog open={detailOpen} onOpenChange={(open) => { if (!open) closeDetails(); }}>
-          <DialogContent className="max-w-4xl max-h-[70vh] overflow-hidden">
-            <DialogHeader>
-              <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <DialogTitle>Incident details</DialogTitle>
-                  <DialogDescription>
-                    Review the full field incident report and update status where needed.
-                  </DialogDescription>
-                </div>
-                <DialogClose asChild>
-                  <Button variant="ghost" size="sm">Close</Button>
-                </DialogClose>
-              </div>
-            </DialogHeader>
-
-            {selectedIncident ? (
-              <div className="flex flex-col overflow-hidden">
-                <div className="overflow-y-auto pr-2 pb-4 space-y-6" style={{ maxHeight: 'calc(70vh - 8rem)' }}>
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50 p-4">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Incident ID</p>
-                          <p className="text-sm font-semibold text-slate-900">{selectedIncident.id}</p>
-                        </div>
-                        <Badge className={getStatusBadgeClass(selectedIncident.status)}>{selectedIncident.status}</Badge>
-                      </div>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Violation Type</p>
-                          <p className="text-sm font-medium text-slate-900">{selectedIncident.violationType}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Location</p>
-                          <p className="text-sm font-medium text-slate-900">{selectedIncident.location}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Marine Protected Area</p>
-                          <p className="text-sm font-medium text-slate-900">{selectedIncident.mpaName || <span className="text-slate-400">Not linked</span>}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Priority</p>
-                          <Badge className={getPriorityBadgeClass(selectedIncident.priority)}>{selectedIncident.priority}</Badge>
-                        </div>
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Severity</p>
-                          <p className="text-sm font-medium text-slate-900">{selectedIncident.severity}</p>
-                        </div>
-                        {selectedIncident.latitude && selectedIncident.longitude && (
-                          <div>
-                            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Coordinates</p>
-                            <p className="text-sm font-medium text-slate-900">{selectedIncident.latitude.toFixed(4)}, {selectedIncident.longitude.toFixed(4)}</p>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Created By</p>
-                          <p className="text-sm font-medium text-slate-900">{selectedIncident.createdBy}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Created At</p>
-                          <p className="text-sm font-medium text-slate-900">{formatDateTime(selectedIncident.createdAt)}</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Suspects</p>
-                        <p className="text-sm text-slate-800">{selectedIncident.suspects || 'No details provided'}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Evidence</p>
-                        <p className="text-sm text-slate-800">{selectedIncident.evidence || 'No evidence details provided'}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Staff Notes</p>
-                        <p className="text-sm text-slate-800">{selectedIncident.notes || 'No notes provided'}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <Card className="bg-slate-50">
-                    <CardHeader>
-                      <CardTitle>Rule-Based Assessment</CardTitle>
-                      <CardDescription>Deterministic analysis results and recommended actions for this incident.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      {selectedIncident.ruleBasedAnalysis ? (
-                        <>
-                          <div className="grid gap-4 md:grid-cols-2">
-                            <div className="rounded-2xl bg-white p-4 shadow-sm">
-                              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Assessment Summary</p>
-                              <p className="mt-2 text-sm text-slate-700">{selectedIncident.ruleBasedAnalysis.summary || 'No summary available'}</p>
-                            </div>
-                            <div className="rounded-2xl bg-white p-4 shadow-sm">
-                              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Recommended Action</p>
-                              <p className="mt-2 text-sm text-slate-700">{selectedIncident.ruleBasedAnalysis.recommendedAction || 'No recommended action'}</p>
-                            </div>
-                          </div>
-                          <div className="grid gap-4 md:grid-cols-3">
-                            <div className="rounded-2xl bg-white p-4 shadow-sm">
-                              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Suggested Severity</p>
-                              <p className="mt-2 text-sm text-slate-700">{selectedIncident.ruleBasedAnalysis.suggestedSeverity || selectedIncident.severity || 'Unspecified'}</p>
-                            </div>
-                            <div className="rounded-2xl bg-white p-4 shadow-sm md:col-span-2">
-                              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Detected Factors</p>
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {selectedIncident.ruleBasedAnalysis.detectedRiskFactors && selectedIncident.ruleBasedAnalysis.detectedRiskFactors.length > 0 ? (
-                                  selectedIncident.ruleBasedAnalysis.detectedRiskFactors.map((factor) => (
-                                    <Badge key={factor} className="bg-amber-100 text-amber-800">{factor}</Badge>
-                                  ))
-                                ) : (
-                                  <p className="text-sm text-slate-500">No factors detected.</p>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="rounded-2xl bg-white p-4 text-center shadow-sm">
-                          <p className="text-sm text-slate-500">No analysis available for this incident record.</p>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-
-                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[1fr_240px]">
-                    <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Status management</p>
-                      <p className="mt-1 text-sm text-slate-600">
-                        {canUpdateStatus
-                          ? 'Update the incident response status and record the decision in audit logs.'
-                          : 'Your role can view incident details but cannot change status.'}
-                      </p>
-                      <div className="mt-4 space-y-3">
-                        <Select
-                          value={selectedStatus}
-                          onValueChange={(value) => setSelectedStatus(value as StatusOption)}
-                          disabled={!canUpdateStatus || selectedIncident.status === 'Archived'}
-                        >
-                          <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Select status" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {availableStatuses.map((status) => (
-                              <SelectItem key={status || 'unknown'} value={status || 'unknown'}>
-                                {status}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Button
-                          type="button"
-                          disabled={!canUpdateStatus || selectedIncident.status === 'Archived'}
-                          onClick={saveStatusUpdate}
-                          className="w-full"
-                        >
-                          Save status update
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-                      <div className="flex items-center gap-3 text-slate-700">
-                        <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                        <div>
-                          <p className="text-sm font-semibold">Audit & status tracking</p>
-                          <p className="text-sm text-slate-500">Status changes are persisted immediately and logged under Incident Management.</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <DialogFooter>
-                  <DialogClose asChild>
-                    <Button variant="outline">Close</Button>
-                  </DialogClose>
-                </DialogFooter>
-              </div>
-            ) : (
-              <div className="rounded-3xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-slate-500">
-                <ShieldAlert className="mx-auto mb-3 h-10 w-10" />
-                <p className="text-sm">Select an incident from the table to view full details.</p>
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
+      <div className="grid gap-3 sm:grid-cols-4">
+        {[
+          ["Reports", incidents.length],
+          ["Pending review", incidents.filter((incident) => incident.reviewStatus === "pending_review").length],
+          ["Open / investigating", incidents.filter((incident) => incident.reviewStatus === "approved" && ["Open", "Investigating"].includes(incident.status)).length],
+          ["High priority", incidents.filter((incident) => incident.reviewStatus === "approved" && ["HIGH", "CRITICAL"].includes(incident.priority || "")).length],
+        ].map(([label, value]) => <Card key={String(label)}><CardHeader className="pb-2"><CardDescription>{label}</CardDescription><CardTitle className="text-2xl">{value}</CardTitle></CardHeader></Card>)}
       </div>
+
+      <Card>
+        <CardHeader><CardTitle>Incident reports</CardTitle><CardDescription>{user?.role === "admin" ? "All reports and operational incidents." : "Your reports and approved operational incidents."}</CardDescription></CardHeader>
+        <CardContent>
+          <div className="mb-4 flex gap-2"><Search className="mt-2 h-4 w-4 text-slate-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search reports" aria-label="Search incidents" /></div>
+          {loading && <p className="py-6 text-sm text-slate-500" role="status">Loading incident records…</p>}
+          {error && <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-900" role="alert">Unable to load incidents: {error}</div>}
+          {!loading && !error && filtered.length === 0 && <p className="py-6 text-sm text-slate-500">No incidents match this view.</p>}
+          {!loading && !error && filtered.length > 0 && <div className="overflow-x-auto">
+            <table className="w-full min-w-[880px] text-left text-sm">
+              <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="p-3">Violation</th><th className="p-3">MPA</th><th className="p-3">Reporter</th><th className="p-3">Review</th><th className="p-3">Status</th><th className="p-3">Priority</th><th className="p-3">Reported</th></tr></thead>
+              <tbody>{filtered.map((incident) => <tr key={incident.id} className="cursor-pointer border-b hover:bg-slate-50" onClick={() => { setSelected(incident); setFeedback(""); }}>
+                <td className="p-3 font-medium">{incident.violationType || "Draft report"}</td>
+                <td className="p-3">{incident.mpaName || "Not selected"}</td>
+                <td className="p-3">{incident.reportedByName}</td>
+                <td className="p-3"><Badge variant="outline">{incident.reviewStatus.replace("_", " ")}</Badge></td>
+                <td className="p-3"><Badge className={statusClass[incident.status]}>{incident.status}</Badge></td>
+                <td className="p-3">{incident.priority || "Not assessed"}</td>
+                <td className="p-3">{formatDate(incident.reportedAt)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
+        </CardContent>
+      </Card>
+
+      <Dialog open={selected !== null} onOpenChange={(open) => { if (!open) setSelected(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Field incident report</DialogTitle><DialogDescription>Review status and operational status are managed independently.</DialogDescription></DialogHeader>
+          {selected && <div className="space-y-5">
+            <div className="flex flex-wrap gap-2"><Badge variant="outline">{selected.reviewStatus.replace("_", " ")}</Badge><Badge className={statusClass[selected.status]}>{selected.status}</Badge></div>
+            {selected.reviewFeedback && selected.reviewStatus === "returned" && <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><strong>Admin feedback:</strong> {selected.reviewFeedback}</div>}
+            <div className="grid gap-4 md:grid-cols-2">
+              <section className="space-y-2 rounded-md border p-4"><h3 className="font-semibold">Report details</h3><p><strong>Type:</strong> {selected.violationType || "Not recorded"}</p><p><strong>MPA:</strong> {selected.mpaName || "Not selected"}</p><p><strong>Severity / priority:</strong> {selected.severity || "—"} / {selected.priority || "—"}</p><p><strong>Source:</strong> {selected.reportSource?.replaceAll("_", " ") || "Not selected"}</p><p><strong>Occurred:</strong> {formatDate(selected.occurredAt)}</p><p><strong>Reported:</strong> {formatDate(selected.reportedAt)}</p><p><strong>Location certainty:</strong> {selected.locationCertainty || "Not recorded"}</p><p><strong>Location:</strong> {selected.locationDescription || "Not recorded"}</p><p><strong>Source wording:</strong> {selected.rawLocationText || "Not recorded"}</p>{selected.latitude !== null && selected.longitude !== null && <p><strong>Coordinates:</strong> {selected.latitude.toFixed(6)}, {selected.longitude.toFixed(6)}</p>}</section>
+              <section className="space-y-2 rounded-md border p-4"><h3 className="font-semibold">Narrative and response</h3><p className="whitespace-pre-wrap">{selected.incidentNarrative || "No narrative recorded."}</p><p><strong>Immediate action:</strong> {selected.immediateAction || "None recorded"}</p><p><strong>Immediate response required:</strong> {selected.immediateResponseRequired ? "Yes" : "No"}</p><p><strong>Evidence:</strong> {selected.evidenceDescription || "None recorded"}</p><p><strong>Suspects / involved parties:</strong> {selected.suspects || "None recorded"}</p><p><strong>Internal notes:</strong> {selected.notes || "None recorded"}</p><p><strong>Source context:</strong> {selected.sourceDescription || "None recorded"}</p></section>
+            </div>
+            {selected.analysis && <section className="rounded-md border bg-slate-50 p-4"><h3 className="font-semibold">Rule-based assessment</h3><p className="mt-2">{selected.analysis.summary}</p><p className="mt-1"><strong>Suggested severity / priority:</strong> {selected.analysis.suggestedSeverity} / {selected.analysis.priorityLevel}</p><p className="mt-1"><strong>Recommended action:</strong> {selected.analysis.recommendedAction}</p><p className="mt-1"><strong>Risk factors:</strong> {selected.analysis.detectedRiskFactors?.join(", ") || "None detected"}</p></section>}
+
+            {user?.role === "admin" && selected.reviewStatus === "pending_review" && <section className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4"><h3 className="font-semibold">Admin review</h3><Button disabled={working} onClick={() => void handleApprove()}><CheckCircle2 className="mr-2 h-4 w-4" />Approve report</Button><div className="space-y-2"><Label htmlFor="review-feedback">Feedback required to return report</Label><Textarea id="review-feedback" value={feedback} onChange={(event) => setFeedback(event.target.value)} /><Button type="button" variant="outline" disabled={working || !feedback.trim()} onClick={() => void handleReturn()}><ShieldAlert className="mr-2 h-4 w-4" />Return to Staff</Button></div></section>}
+
+            {selected.reviewStatus === "returned" && user?.role === "staff" && selected.reportedById === user.id && <Button type="button" onClick={() => navigate(`/dashboard/field-incident-log?incidentId=${encodeURIComponent(selected.id)}`)}>Revise returned report</Button>}
+
+            {transitionOptions(selected, user?.role === "admin").length > 0 && <section className="space-y-2 rounded-md border p-4"><h3 className="font-semibold">Operational status</h3><div className="flex flex-wrap gap-2">{transitionOptions(selected, user?.role === "admin").map((status) => <Button key={status} type="button" variant="outline" disabled={working} onClick={() => void handleStatusChange(status)}>Change to {status}</Button>)}</div></section>}
+          </div>}
+          <DialogFooter><DialogClose asChild><Button variant="outline">Close</Button></DialogClose></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

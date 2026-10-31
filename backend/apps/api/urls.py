@@ -42,8 +42,26 @@ from .meat_views import (
     PublicLatestMeatAssessmentListView,
     PublicLatestMeatAssessmentView,
 )
+from .incident_views import (
+    FieldIncidentApproveView,
+    FieldIncidentDetailView,
+    FieldIncidentListCreateView,
+    FieldIncidentReturnView,
+    FieldIncidentStatusView,
+    FieldIncidentSubmitView,
+    PublicFieldIncidentListView,
+    PublicMpaFieldIncidentListView,
+)
 
 urlpatterns = [
+    path("incidents/", FieldIncidentListCreateView.as_view(), name="field-incident-list-create"),
+    path("incidents/<uuid:incident_id>/", FieldIncidentDetailView.as_view(), name="field-incident-detail"),
+    path("incidents/<uuid:incident_id>/submit/", FieldIncidentSubmitView.as_view(), name="field-incident-submit"),
+    path("incidents/<uuid:incident_id>/approve/", FieldIncidentApproveView.as_view(), name="field-incident-approve"),
+    path("incidents/<uuid:incident_id>/return/", FieldIncidentReturnView.as_view(), name="field-incident-return"),
+    path("incidents/<uuid:incident_id>/status/", FieldIncidentStatusView.as_view(), name="field-incident-status"),
+    path("public/incidents/", PublicFieldIncidentListView.as_view(), name="public-field-incidents"),
+    path("public/mpas/<uuid:mpa_id>/incidents/", PublicMpaFieldIncidentListView.as_view(), name="public-mpa-field-incidents"),
     path("meat-items/", MeatItemListView.as_view(), name="meat-item-list"),
     path(
         "meat-assessments/",

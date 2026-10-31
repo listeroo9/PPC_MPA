@@ -13,6 +13,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.domain.selectors.legal import resolve_legal_state
 from apps.api.approval_serializers import ApprovalRequestSerializer
+from apps.api.incident_serializers import IncidentCreateSerializer, IncidentUpdateSerializer
 from apps.api.meat_serializers import (
     MeatAssessmentCreateSerializer,
     MeatAssessmentUpdateSerializer,
@@ -295,6 +296,236 @@ class MeatAssessmentSerializerTests(SimpleTestCase):
         )
         self.assertFalse(serializer.is_valid())
         self.assertIn("unsupported_fields", serializer.errors)
+
+
+class FieldIncidentSerializerTests(SimpleTestCase):
+    def test_write_serializers_reject_client_owned_fields(self):
+        create = IncidentCreateSerializer(
+            data={
+                "status": "Resolved",
+                "review_status": "approved",
+                "reported_by": str(uuid.uuid4()),
+                "reviewed_by": str(uuid.uuid4()),
+            }
+        )
+        self.assertFalse(create.is_valid())
+        self.assertIn("unsupported_fields", create.errors)
+
+        update = IncidentUpdateSerializer(data={"review_feedback": "Spoofed"})
+        self.assertFalse(update.is_valid())
+        self.assertIn("unsupported_fields", update.errors)
+
+    def test_location_coordinates_are_paired_and_range_checked(self):
+        missing_longitude = IncidentCreateSerializer(data={"latitude": 10})
+        self.assertFalse(missing_longitude.is_valid())
+        self.assertIn("location", missing_longitude.errors)
+
+        out_of_range = IncidentCreateSerializer(
+            data={"latitude": 91, "longitude": 120}
+        )
+        self.assertFalse(out_of_range.is_valid())
+        self.assertIn("latitude", out_of_range.errors)
+
+
+@unittest.skipUnless(
+    os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
+    "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
+)
+class FieldIncidentWorkflowIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        from apps.domain.models import Mpa, Role
+
+        self.atomic = transaction.atomic()
+        self.atomic.__enter__()
+        self.client = APIClient()
+        now = timezone.now()
+        self.admin = self._create_user(Role.objects.get(role_code="admin"), "incident-admin", now)
+        self.staff = self._create_user(Role.objects.get(role_code="staff"), "incident-staff", now)
+        self.other_staff = self._create_user(
+            Role.objects.get(role_code="staff"), "incident-other-staff", now
+        )
+        self.mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name=f"Incident Integration MPA {uuid.uuid4().hex[:8]}",
+            mpa_type="marine sanctuary",
+            barangay="Poblacion",
+            status="active",
+            date_established=date(2010, 1, 1),
+            created_at=now,
+            updated_at=now,
+        )
+        self.archived_mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name=f"Archived Incident Integration MPA {uuid.uuid4().hex[:8]}",
+            mpa_type="marine sanctuary",
+            barangay="Poblacion",
+            status="archived",
+            date_established=date(2010, 1, 1),
+            archived_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+
+    def tearDown(self):
+        transaction.set_rollback(True)
+        self.atomic.__exit__(None, None, None)
+
+    @staticmethod
+    def _create_user(role, label, now):
+        from apps.domain.models import User
+
+        return User.objects.create(
+            user_id=uuid.uuid4(),
+            role=role,
+            email=f"{label}-{uuid.uuid4().hex}@example.invalid",
+            display_name=label,
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+
+    def _authenticate(self, user):
+        token = AccessToken()
+        token["user_id"] = str(user.user_id)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_staff_admin_lifecycle_privacy_and_audit(self):
+        from apps.domain.models import AuditLog
+
+        self._authenticate(self.staff)
+        spoofed = self.client.post(
+            "/api/v1/incidents/",
+            {"reported_by": str(self.admin.user_id), "review_status": "approved"},
+            format="json",
+        )
+        self.assertEqual(spoofed.status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/incidents/", {}, format="json").status_code, 201)
+        incident_id = self.client.get("/api/v1/incidents/").json()[0]["incident_id"]
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/incidents/{incident_id}/approve/", {}, format="json"
+            ).status_code,
+            403,
+        )
+        public_drafts = self.client.get("/api/v1/public/incidents/")
+        self.assertNotIn(
+            str(self.mpa.mpa_id),
+            {item["mpa_id"] for item in public_drafts.json()["mpas"]},
+        )
+
+        self._authenticate(self.other_staff)
+        self.assertEqual(self.client.get("/api/v1/incidents/").json(), [])
+        self.assertEqual(
+            self.client.get(f"/api/v1/incidents/{incident_id}/").status_code,
+            404,
+        )
+
+        self._authenticate(self.staff)
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/incidents/{incident_id}/submit/", {}, format="json"
+            ).status_code,
+            400,
+        )
+        saved = self.client.patch(
+            f"/api/v1/incidents/{incident_id}/",
+            {
+                "mpa_id": str(self.mpa.mpa_id),
+                "violation_type": "Illegal fishing",
+                "severity": "High",
+                "priority": "HIGH",
+                "report_source": "staff_observation",
+                "location_certainty": "exact",
+                "latitude": 9.75,
+                "longitude": 118.75,
+                "incident_narrative": "Observed activity during patrol.",
+                "suspects": "One vessel",
+            },
+            format="json",
+        )
+        self.assertEqual(saved.status_code, 200, saved.content)
+        self.assertEqual(saved.json()["latitude"], 9.75)
+        self.assertEqual(saved.json()["longitude"], 118.75)
+        submitted = self.client.post(
+            f"/api/v1/incidents/{incident_id}/submit/", {}, format="json"
+        )
+        self.assertEqual(submitted.status_code, 200, submitted.content)
+        self.assertEqual(submitted.json()["review_status"], "pending_review")
+
+        self._authenticate(self.admin)
+        returned = self.client.post(
+            f"/api/v1/incidents/{incident_id}/return/",
+            {"feedback": "Clarify the patrol source."},
+            format="json",
+        )
+        self.assertEqual(returned.status_code, 200, returned.content)
+        self.assertEqual(returned.json()["review_status"], "returned")
+
+        self._authenticate(self.staff)
+        resubmitted = self.client.post(
+            f"/api/v1/incidents/{incident_id}/submit/", {}, format="json"
+        )
+        self.assertEqual(resubmitted.status_code, 200, resubmitted.content)
+        self._authenticate(self.admin)
+        approved = self.client.post(
+            f"/api/v1/incidents/{incident_id}/approve/", {}, format="json"
+        )
+        self.assertEqual(approved.status_code, 200, approved.content)
+        self.assertEqual(approved.json()["review_status"], "approved")
+
+        public = self.client.get(
+            f"/api/v1/public/mpas/{self.mpa.mpa_id}/incidents/"
+        )
+        self.assertEqual(public.status_code, 200, public.content)
+        public_incident = public.json()["incidents"][0]
+        self.assertEqual(public_incident["general_location"], f"General area within {self.mpa.name}")
+        self.assertNotIn("latitude", public_incident)
+        self.assertNotIn("longitude", public_incident)
+        self.assertNotIn("suspects", public_incident)
+        self.assertNotIn("incident_narrative", public_incident)
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/public/mpas/{self.archived_mpa.mpa_id}/incidents/"
+            ).status_code,
+            404,
+        )
+
+        self._authenticate(self.staff)
+        investigating = self.client.post(
+            f"/api/v1/incidents/{incident_id}/status/",
+            {"status": "Investigating"},
+            format="json",
+        )
+        self.assertEqual(investigating.status_code, 200, investigating.content)
+        resolved = self.client.post(
+            f"/api/v1/incidents/{incident_id}/status/",
+            {"status": "Resolved"},
+            format="json",
+        )
+        self.assertEqual(resolved.status_code, 200, resolved.content)
+        self._authenticate(self.admin)
+        archived = self.client.post(
+            f"/api/v1/incidents/{incident_id}/status/",
+            {"status": "Archived"},
+            format="json",
+        )
+        self.assertEqual(archived.status_code, 200, archived.content)
+        self.assertEqual(archived.json()["status"], "Archived")
+
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_id=incident_id,
+                actor_user=self.staff,
+                action="field_incident_submitted",
+            ).exists()
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_id=incident_id,
+                actor_user=self.admin,
+                action="field_incident_approved",
+            ).exists()
+        )
 
 
 @unittest.skipUnless(
