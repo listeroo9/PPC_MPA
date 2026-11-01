@@ -115,7 +115,16 @@ class ApprovalListCreateView(GenericAPIView):
     pagination_class = OperationalPageNumberPagination
 
     def get(self, request):
-        filters = ApprovalListFilters(data=request.query_params)
+        filter_params = request.query_params.copy()
+        paginator = self.paginator
+        if paginator is not None:
+            for parameter in (
+                paginator.page_query_param,
+                paginator.page_size_query_param,
+            ):
+                if parameter:
+                    filter_params.pop(parameter, None)
+        filters = ApprovalListFilters(data=filter_params)
         filters.is_valid(raise_exception=True)
         queryset = _approval_queryset()
         if request.user.role_code != "admin":

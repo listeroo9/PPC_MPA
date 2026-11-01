@@ -548,6 +548,130 @@ class ApprovalRequestSerializerTests(SimpleTestCase):
         self.assertIsNone(data["approved_snapshot"])
 
 
+@unittest.skipUnless(
+    os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
+    "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
+)
+class ApprovalListPaginationIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        from apps.domain.models import ApprovalRequest, Role, User
+
+        self.atomic = transaction.atomic()
+        self.atomic.__enter__()
+        self.client = APIClient()
+        now = timezone.now()
+        self.admin = self._create_user(
+            User, Role.objects.get(role_code="admin"), "approval-list-admin", now
+        )
+        self.staff = self._create_user(
+            User, Role.objects.get(role_code="staff"), "approval-list-staff", now
+        )
+        self.other_staff = self._create_user(
+            User, Role.objects.get(role_code="staff"), "approval-list-other-staff", now
+        )
+        self.requests = [
+            ApprovalRequest.objects.create(
+                approval_request_id=uuid.uuid4(),
+                request_type="ordinance",
+                action="create",
+                requester=requester,
+                status="pending",
+                proposed_payload={},
+                submitted_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            for requester in (self.admin, self.staff, self.other_staff)
+        ]
+        self._authenticate(self.admin)
+
+    def tearDown(self):
+        transaction.set_rollback(True)
+        self.atomic.__exit__(None, None, None)
+
+    @staticmethod
+    def _create_user(user_model, role, label, now):
+        return user_model.objects.create(
+            user_id=uuid.uuid4(),
+            role=role,
+            email=f"{label}-{uuid.uuid4().hex}@example.invalid",
+            display_name=label,
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+
+    def _authenticate(self, user):
+        token = AccessToken()
+        token["user_id"] = str(user.user_id)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_list_accepts_paginator_parameters_and_keeps_response_envelope(self):
+        for query in (
+            "",
+            "?page=1",
+            "?page_size=100",
+            "?page=1&page_size=100",
+            "?page=1&page_size=101",
+        ):
+            with self.subTest(query=query):
+                response = self.client.get(f"/api/v1/approvals/{query}")
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(
+                    set(response.json()),
+                    {"count", "next", "previous", "results"},
+                )
+                self.assertEqual(response.json()["count"], 3)
+                self.assertEqual(len(response.json()["results"]), 3)
+
+    def test_page_size_above_limit_is_capped_by_paginator(self):
+        from apps.api.pagination import OperationalPageNumberPagination
+
+        paginator = OperationalPageNumberPagination()
+        request = SimpleNamespace(query_params={"page_size": "101"})
+        self.assertEqual(paginator.get_page_size(request), 100)
+
+    def test_approval_filters_work_with_pagination(self):
+        for query in (
+            "?status=pending&page=1&page_size=25",
+            "?request_type=ordinance&page_size=100",
+            "?action=create&page=1",
+            "?status=pending&request_type=ordinance&action=create&page=1&page_size=25",
+        ):
+            with self.subTest(query=query):
+                response = self.client.get(f"/api/v1/approvals/{query}")
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(response.json()["count"], 3)
+
+    def test_unknown_filters_remain_rejected_alongside_pagination(self):
+        for query in ("?foo=bar", "?status=pending&foo=bar&page=1"):
+            with self.subTest(query=query):
+                response = self.client.get(f"/api/v1/approvals/{query}")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {"unknown_filters": ["foo"]})
+
+    def test_staff_list_is_requester_scoped_and_anonymous_is_unauthorized(self):
+        self._authenticate(self.staff)
+        staff_response = self.client.get(
+            "/api/v1/approvals/?page=1&page_size=100"
+        )
+        self.assertEqual(staff_response.status_code, 200, staff_response.content)
+        self.assertEqual(staff_response.json()["count"], 1)
+        self.assertEqual(
+            staff_response.json()["results"][0]["approval_request_id"],
+            str(self.requests[1].approval_request_id),
+        )
+
+        self._authenticate(self.admin)
+        admin_response = self.client.get("/api/v1/approvals/?page=1")
+        self.assertEqual(admin_response.status_code, 200, admin_response.content)
+        self.assertEqual(admin_response.json()["count"], 3)
+
+        self.client.credentials()
+        anonymous_response = self.client.get("/api/v1/approvals/?page=1")
+        self.assertEqual(anonymous_response.status_code, 401)
+
+
 class MeatAssessmentSerializerTests(SimpleTestCase):
     def test_create_and_update_reject_client_owned_lifecycle_and_actor_fields(self):
         create_data = {
