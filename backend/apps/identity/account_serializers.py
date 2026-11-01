@@ -138,6 +138,20 @@ class AdminPasswordResetSerializer(StrictSerializer):
         trim_whitespace=False,
         write_only=True,
     )
+    current_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+        required=False,
+        allow_blank=True,
+    )
+    recovery_key = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+        required=False,
+        allow_blank=True,
+    )
 
     def validate_temporary_password(self, value):
         if len(value) < 8:

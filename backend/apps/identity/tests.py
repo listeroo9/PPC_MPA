@@ -36,6 +36,7 @@ TEST_REST_FRAMEWORK = {
         "auth_login": "100/min",
         "auth_refresh": "100/min",
         "admin_emergency_recovery": "3/min",
+        "admin_password_reset": "100/min",
     },
 }
 
@@ -727,53 +728,272 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             200,
         )
 
-    def test_admin_to_admin_password_reset_requires_no_valid_refresh_session(self):
+    @override_settings(
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+    )
+    def test_admin_to_admin_reset_requires_both_credentials_and_fails_closed(self):
         target = self._create_user(self.admin_role, "recovery-admin")
-        target_login = self._login(target)
-        admin_login = self._login(self.admin)
-        self._authenticate_client(admin_login.json()["access"])
+        original_hash = target.password_hash
+        self._authenticate_client(self._login(self.admin).json()["access"])
         reset_url = reverse(
             "managed-user-password-reset",
             kwargs={"user_id": target.user_id},
         )
-        payload = {
+        base_payload = {
             "temporary_password": "recovery-password",
             "confirm_temporary_password": "recovery-password",
         }
-        blocked = self.client.post(reset_url, payload, format="json")
-        self.assertEqual(blocked.status_code, 400)
-        self.assertIn("active authenticated session", blocked.content.decode())
-
-        target_session = RefreshTokenSession.objects.get(
-            user_id=target.user_id,
-            revoked_at__isnull=True,
+        rates = {
+            **ScopedRateThrottle.THROTTLE_RATES,
+            "admin_password_reset": "100/min",
+        }
+        with patch.object(ScopedRateThrottle, "THROTTLE_RATES", rates):
+            responses = [
+                self.client.post(
+                    reset_url,
+                    {**base_payload, "recovery_key": self.recovery_key},
+                    format="json",
+                ),
+                self.client.post(
+                    reset_url,
+                    {
+                        **base_payload,
+                        "current_password": "wrong-current-password",
+                        "recovery_key": self.recovery_key,
+                    },
+                    format="json",
+                ),
+                self.client.post(
+                    reset_url,
+                    {**base_payload, "current_password": self.password},
+                    format="json",
+                ),
+                self.client.post(
+                    reset_url,
+                    {
+                        **base_payload,
+                        "current_password": self.password,
+                        "recovery_key": "wrong-recovery-key",
+                    },
+                    format="json",
+                ),
+            ]
+        self.assertTrue(all(response.status_code == 400 for response in responses))
+        self.assertTrue(
+            all(
+                response.json() == {"detail": "Administrator verification failed."}
+                for response in responses
+            )
         )
-        target_session.expires_at = timezone.now() - timedelta(seconds=1)
-        target_session.save(update_fields=["expires_at"])
-        allowed = self.client.post(reset_url, payload, format="json")
-        self.assertEqual(allowed.status_code, 200)
         target.refresh_from_db()
-        self.assertTrue(target.must_change_password)
-        self.assertTrue(verify_password("recovery-password", target.password_hash))
-        self.assertTrue(target_login.json()["refresh"])
+        self.assertEqual(target.password_hash, original_hash)
+        self.assertFalse(target.must_change_password)
 
-        target_login_after_expiry = self._login(target, password="recovery-password")
-        self.assertEqual(target_login_after_expiry.status_code, 200)
-        active_session = RefreshTokenSession.objects.get(
-            user_id=target.user_id,
-            revoked_at__isnull=True,
+    @override_settings(EMERGENCY_RECOVERY_KEY_HASH="")
+    def test_admin_to_admin_reset_fails_closed_without_recovery_key_hash(self):
+        target = self._create_user(self.admin_role, "missing-key-target")
+        original_hash = target.password_hash
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        reset_url = reverse(
+            "managed-user-password-reset",
+            kwargs={"user_id": target.user_id},
         )
-        active_session.revoked_at = timezone.now()
-        active_session.save(update_fields=["revoked_at"])
-        allowed_revoked = self.client.post(
-            reset_url,
+        for key_hash in ("", "malformed-encoded-recovery-hash"):
+            with override_settings(EMERGENCY_RECOVERY_KEY_HASH=key_hash):
+                response = self.client.post(
+                    reset_url,
+                    {
+                        "temporary_password": "recovery-password",
+                        "confirm_temporary_password": "recovery-password",
+                        "current_password": self.password,
+                        "recovery_key": self.recovery_key,
+                    },
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json(),
+                    {"detail": "Administrator verification failed."},
+                )
+        target.refresh_from_db()
+        self.assertEqual(target.password_hash, original_hash)
+        self.assertFalse(target.must_change_password)
+
+    @override_settings(
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+    )
+    def test_admin_to_admin_reset_allows_active_sessions_and_revokes_all_refresh_sessions(self):
+        target = self._create_user(self.admin_role, "recovery-admin")
+        first_login = self._login(target)
+        second_login = self._login(target)
+        self.assertEqual(first_login.status_code, 200)
+        self.assertEqual(second_login.status_code, 200)
+        self.assertEqual(
+            RefreshTokenSession.objects.filter(
+                user_id=target.user_id,
+                revoked_at__isnull=True,
+                expires_at__gt=timezone.now(),
+            ).count(),
+            2,
+        )
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        temporary_password = "recovery-password"
+        response = self.client.post(
+            reverse(
+                "managed-user-password-reset",
+                kwargs={"user_id": target.user_id},
+            ),
             {
-                "temporary_password": "another-recovery-password",
-                "confirm_temporary_password": "another-recovery-password",
+                "temporary_password": temporary_password,
+                "confirm_temporary_password": temporary_password,
+                "current_password": self.password,
+                "recovery_key": self.recovery_key,
             },
             format="json",
         )
-        self.assertEqual(allowed_revoked.status_code, 200)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotIn(temporary_password, response.content.decode())
+        target.refresh_from_db()
+        self.assertTrue(target.must_change_password)
+        self.assertTrue(verify_password(temporary_password, target.password_hash))
+        self.assertFalse(
+            RefreshTokenSession.objects.filter(
+                user_id=target.user_id,
+                revoked_at__isnull=True,
+            ).exists()
+        )
+
+        self._authenticate_client(first_login.json()["access"])
+        profile = self.client.get(reverse("auth-me"))
+        self.assertEqual(profile.status_code, 200)
+        self.assertTrue(profile.json()["mustChangePassword"])
+        self.assertEqual(
+            self.client.get(reverse("operational-mpa-list")).status_code,
+            401,
+        )
+        self.client.credentials()
+        self.assertEqual(
+            self.client.post(
+                reverse("auth-refresh"),
+                {"refresh": second_login.json()["refresh"]},
+                format="json",
+            ).status_code,
+            401,
+        )
+
+        audit = AuditLog.objects.get(
+            entity_id=target.user_id,
+            action="admin_password_reset",
+        )
+        self.assertEqual(audit.actor_user_id, self.admin.user_id)
+        self.assertEqual(
+            audit.metadata,
+            {
+                "target_role": "Admin",
+                "recovery_authorized": True,
+                "temporary_password_required": True,
+            },
+        )
+        notice = Notification.objects.get(
+            recipient_user_id=target.user_id,
+            notification_type="password_reset_by_admin",
+        )
+        for secret in (
+            self.password,
+            self.recovery_key,
+            temporary_password,
+            first_login.json()["access"],
+            second_login.json()["refresh"],
+        ):
+            self.assertNotIn(secret, str(audit.metadata))
+            self.assertNotIn(secret, notice.message)
+
+    def test_admin_password_reset_throttle_only_applies_to_admin_targets(self):
+        target_admin = self._create_user(self.admin_role, "throttled-admin")
+        target_staff = self._create_user(self.staff_role, "unthrottled-staff")
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        cache.clear()
+        rates = {
+            **ScopedRateThrottle.THROTTLE_RATES,
+            "admin_password_reset": "2/min",
+        }
+        with patch.object(ScopedRateThrottle, "THROTTLE_RATES", rates):
+            payload = {
+                "temporary_password": "temporary-reset-password",
+                "confirm_temporary_password": "temporary-reset-password",
+                "current_password": "wrong-current-password",
+                "recovery_key": "wrong-recovery-key",
+            }
+            admin_url = reverse(
+                "managed-user-password-reset",
+                kwargs={"user_id": target_admin.user_id},
+            )
+            first = self.client.post(admin_url, payload, format="json")
+            second = self.client.post(admin_url, payload, format="json")
+            limited = self.client.post(admin_url, payload, format="json")
+            self.assertEqual(first.status_code, 400)
+            self.assertEqual(second.status_code, 400)
+            self.assertEqual(limited.status_code, 429)
+
+            staff_url = reverse(
+                "managed-user-password-reset",
+                kwargs={"user_id": target_staff.user_id},
+            )
+            staff_reset = self.client.post(
+                staff_url,
+                {
+                    "temporary_password": "temporary-reset-password",
+                    "confirm_temporary_password": "temporary-reset-password",
+                },
+                format="json",
+            )
+            self.assertEqual(staff_reset.status_code, 200)
+
+    @override_settings(
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+    )
+    def test_admin_password_reset_rejects_self_staff_actor_and_anonymous_actor(self):
+        payload = {
+            "temporary_password": "temporary-reset-password",
+            "confirm_temporary_password": "temporary-reset-password",
+            "current_password": self.password,
+            "recovery_key": self.recovery_key,
+        }
+        self_target_url = reverse(
+            "managed-user-password-reset",
+            kwargs={"user_id": self.admin.user_id},
+        )
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        self_reset = self.client.post(self_target_url, payload, format="json")
+        self.assertEqual(self_reset.status_code, 400)
+        self.assertIn("You cannot reset your own password", self_reset.content.decode())
+
+        staff_target = self._create_user(self.staff_role, "reset-auth-staff-target")
+        staff_target_url = reverse(
+            "managed-user-password-reset",
+            kwargs={"user_id": staff_target.user_id},
+        )
+        self.client.credentials()
+        anonymous = self.client.post(
+            staff_target_url,
+            {
+                "temporary_password": "temporary-reset-password",
+                "confirm_temporary_password": "temporary-reset-password",
+            },
+            format="json",
+        )
+        self.assertEqual(anonymous.status_code, 401)
+
+        self._authenticate_client(self._login(self.staff).json()["access"])
+        staff_actor = self.client.post(
+            staff_target_url,
+            {
+                "temporary_password": "temporary-reset-password",
+                "confirm_temporary_password": "temporary-reset-password",
+            },
+            format="json",
+        )
+        self.assertEqual(staff_actor.status_code, 403)
 
     @override_settings(
         EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
@@ -787,19 +1007,6 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(target_second_login.status_code, 200)
 
         self._authenticate_client(self._login(self.admin).json()["access"])
-        normal_reset = self.client.post(
-            reverse(
-                "managed-user-password-reset",
-                kwargs={"user_id": target.user_id},
-            ),
-            {
-                "temporary_password": "normal-reset-password",
-                "confirm_temporary_password": "normal-reset-password",
-            },
-            format="json",
-        )
-        self.assertEqual(normal_reset.status_code, 400)
-
         response = self._emergency_recover(target)
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()

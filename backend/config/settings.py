@@ -115,6 +115,9 @@ REST_FRAMEWORK = {
         "admin_emergency_recovery": os.getenv(
             "ADMIN_EMERGENCY_RECOVERY_THROTTLE_RATE", "3/min"
         ),
+        "admin_password_reset": os.getenv(
+            "ADMIN_PASSWORD_RESET_THROTTLE_RATE", "3/min"
+        ),
     },
 }
 

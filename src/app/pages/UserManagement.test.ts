@@ -95,3 +95,27 @@ test("recovery credentials and result are not written to browser storage", () =>
   assert.doesNotMatch(source, /(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|set)\s*\(/);
   assert.doesNotMatch(source, /console\.(?:log|info|warn|error)\s*\(/);
 });
+
+test("Admin reset asks for actor password and recovery key while Staff reset stays simple", () => {
+  const resetDialog = source.slice(
+    source.indexOf("open={Boolean(resetTarget)}"),
+    source.indexOf("open={Boolean(emergencyTarget)}"),
+  );
+  assert.match(resetDialog, /Resetting another Administrator requires your current password and the Admin Recovery Key/);
+  assert.match(resetDialog, /resetTarget\?\.role === "admin"/);
+  assert.match(resetDialog, /id="reset-current-admin-password"/);
+  assert.match(resetDialog, /id="reset-admin-recovery-key"/);
+  assert.match(resetDialog, /visibilityLabel="recovery key"/);
+  assert.doesNotMatch(resetDialog, /no valid active session|offline|active refresh session/i);
+  assert.match(source, /candidate\.userId === currentUser\?\.id/);
+});
+
+test("Admin reset credentials are transient and cleared after success or cancellation", () => {
+  assert.match(source, /const \[resetCurrentPassword, setResetCurrentPassword\] = useState\(""\)/);
+  assert.match(source, /const \[resetRecoveryKey, setResetRecoveryKey\] = useState\(""\)/);
+  assert.match(source, /const clearPasswordResetState = \(\) => \{\s*setTemporaryPassword\(""\);\s*setConfirmTemporaryPassword\(""\);\s*setResetCurrentPassword\(""\);\s*setResetRecoveryKey\(""\);/);
+  assert.match(source, /closePasswordReset\(\);\s*setSelected\(updated\)/);
+  assert.match(source, /if \(resetTarget\.role === "admin"\) \{\s*setResetCurrentPassword\(""\);\s*setResetRecoveryKey\(""\);/);
+  assert.match(source, /onOpenChange=\{\(open\) => \{ if \(!open\) closePasswordReset\(\); \}\}/);
+  assert.doesNotMatch(source, /(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|set)\s*\(/);
+});

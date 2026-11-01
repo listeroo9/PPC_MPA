@@ -494,6 +494,8 @@ def reset_managed_user_password(
     user_id,
     temporary_password,
     confirm_temporary_password,
+    current_password=None,
+    recovery_key=None,
 ):
     _validate_password(temporary_password)
     if temporary_password != confirm_temporary_password:
@@ -504,14 +506,28 @@ def reset_managed_user_password(
         raise
     if target.user_id == actor.user_id:
         raise IdentityOperationError("You cannot reset your own password through User Management.")
-    if target.role_code == "admin" and RefreshTokenSession.objects.filter(
-        user_id=target.user_id,
-        revoked_at__isnull=True,
-        expires_at__gt=timezone.now(),
-    ).exists():
-        raise IdentityOperationError(
-            "Cannot reset an Admin account while it has an active authenticated session."
+    is_admin_target = target.role_code == "admin"
+    if is_admin_target:
+        if (
+            actor.role_code != "admin"
+            or actor.status != "active"
+            or actor.must_change_password
+        ):
+            raise IdentityOperationError("Administrator verification failed.")
+        password_is_valid = verify_password(
+            current_password or "",
+            actor.password_hash,
         )
+        try:
+            recovery_key_is_valid = _verify_emergency_recovery_key(
+                recovery_key or ""
+            )
+        except EmergencyRecoveryError:
+            raise IdentityOperationError(
+                "Administrator verification failed."
+            ) from None
+        if not password_is_valid or not recovery_key_is_valid:
+            raise IdentityOperationError("Administrator verification failed.")
 
     target.password_hash = hash_password(temporary_password)
     target.must_change_password = True
@@ -520,8 +536,16 @@ def reset_managed_user_password(
     _write_audit(
         actor=actor,
         target=target,
-        action="password_reset_by_admin",
-        metadata={"temporary_password_required": True},
+        action="admin_password_reset" if is_admin_target else "password_reset_by_admin",
+        metadata=(
+            {
+                "target_role": "Admin",
+                "recovery_authorized": True,
+                "temporary_password_required": True,
+            }
+            if is_admin_target
+            else {"temporary_password_required": True}
+        ),
     )
     create_notification(
         recipient_user_id=target.user_id,

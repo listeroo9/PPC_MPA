@@ -83,6 +83,21 @@ export default function UserManagement() {
   });
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [confirmTemporaryPassword, setConfirmTemporaryPassword] = useState("");
+  const [resetCurrentPassword, setResetCurrentPassword] = useState("");
+  const [resetRecoveryKey, setResetRecoveryKey] = useState("");
+
+  const clearPasswordResetState = () => {
+    setTemporaryPassword("");
+    setConfirmTemporaryPassword("");
+    setResetCurrentPassword("");
+    setResetRecoveryKey("");
+  };
+
+  const closePasswordReset = () => {
+    setResetTarget(null);
+    setFormError("");
+    clearPasswordResetState();
+  };
 
   const clearEmergencyCredentials = () => {
     setEmergencyCurrentPassword("");
@@ -221,16 +236,24 @@ export default function UserManagement() {
       const updated = await resetUserPassword(resetTarget.userId, {
         temporaryPassword,
         confirmTemporaryPassword,
+        ...(resetTarget.role === "admin"
+          ? {
+            currentPassword: resetCurrentPassword,
+            recoveryKey: resetRecoveryKey,
+          }
+          : {}),
       });
-      setResetTarget(null);
-      setTemporaryPassword("");
-      setConfirmTemporaryPassword("");
+      closePasswordReset();
       setSelected(updated);
       await reloadUsers();
       toast.success("Temporary password assigned. The account holder must change it after signing in.");
     } catch (resetError) {
       const message = getApiErrorMessage(resetError);
       setFormError(message);
+      if (resetTarget.role === "admin") {
+        setResetCurrentPassword("");
+        setResetRecoveryKey("");
+      }
       toast.error(message);
     } finally {
       setIsSaving(false);
@@ -335,7 +358,7 @@ export default function UserManagement() {
                       <div className="flex gap-2">
                         <Button size="sm" variant="ghost" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}><UserRound className="h-4 w-4" /></Button>
                         <Button size="sm" variant="outline" onClick={() => openEdit(candidate)} aria-label={`Edit ${candidate.displayName}`}><Pencil className="h-4 w-4" /></Button>
-                        <Button size="sm" variant="outline" disabled={candidate.userId === currentUser?.id} onClick={() => { setFormError(""); setResetTarget(candidate); }} aria-label={`Reset password for ${candidate.displayName}`}><KeyRound className="h-4 w-4" /></Button>
+                        <Button size="sm" variant="outline" disabled={candidate.userId === currentUser?.id} onClick={() => { setFormError(""); clearPasswordResetState(); setResetTarget(candidate); }} aria-label={`Reset password for ${candidate.displayName}`}><KeyRound className="h-4 w-4" /></Button>
                         {canEmergencyRecoverAdmin(
                           currentUser ? { id: currentUser.id, role: currentUser.role } : null,
                           candidate,
@@ -411,18 +434,22 @@ export default function UserManagement() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(resetTarget)} onOpenChange={(open) => { if (!open) setResetTarget(null); }}>
+      <Dialog open={Boolean(resetTarget)} onOpenChange={(open) => { if (!open) closePasswordReset(); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Reset account password</DialogTitle><DialogDescription>
             {resetTarget?.role === "admin"
-              ? "Admin recovery is allowed only when the target has no valid active session."
+              ? "Resetting another Administrator requires your current password and the Admin Recovery Key."
               : `Set a temporary password for ${resetTarget?.displayName}. They must change it after signing in.`}
           </DialogDescription></DialogHeader>
           <form onSubmit={savePasswordReset} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password</Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
             <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password</Label><PasswordInput id="confirm-temporary-password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            {resetTarget?.role === "admin" && <>
+              <div className="space-y-2"><Label htmlFor="reset-current-admin-password">Current Admin password</Label><PasswordInput id="reset-current-admin-password" autoComplete="current-password" visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white" value={resetCurrentPassword} onChange={(event) => setResetCurrentPassword(event.target.value)} required /></div>
+              <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key</Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
+            </>}
             {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
-            <DialogFooter><Button type="button" variant="outline" onClick={() => setResetTarget(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="outline" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

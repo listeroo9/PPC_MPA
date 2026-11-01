@@ -39,6 +39,8 @@ export interface ChangePasswordInput {
 export interface ResetPasswordInput {
   temporaryPassword: string;
   confirmTemporaryPassword: string;
+  currentPassword?: string;
+  recoveryKey?: string;
 }
 
 export interface EmergencyAdminRecoveryInput {
@@ -137,6 +139,10 @@ export async function resetUserPassword(
     {
       temporary_password: input.temporaryPassword,
       confirm_temporary_password: input.confirmTemporaryPassword,
+      ...(input.currentPassword !== undefined
+        ? { current_password: input.currentPassword }
+        : {}),
+      ...(input.recoveryKey !== undefined ? { recovery_key: input.recoveryKey } : {}),
     },
   );
 }

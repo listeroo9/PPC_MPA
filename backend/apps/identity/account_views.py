@@ -35,6 +35,17 @@ def _raise_operation_error(error):
     raise serializers.ValidationError({"detail": str(error)}) from error
 
 
+class AdminTargetPasswordResetThrottle(ScopedRateThrottle):
+    def get_cache_key(self, request, view):
+        user_id = view.kwargs.get("user_id")
+        if not User.objects.filter(
+            pk=user_id,
+            role__role_code="admin",
+        ).exists():
+            return None
+        return super().get_cache_key(request, view)
+
+
 class MyPasswordChangeView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -117,6 +128,8 @@ class ManagedUserDetailView(APIView):
 
 class ManagedUserPasswordResetView(APIView):
     permission_classes = [IsAdmin]
+    throttle_classes = [AdminTargetPasswordResetThrottle]
+    throttle_scope = "admin_password_reset"
 
     def post(self, request, user_id):
         serializer = AdminPasswordResetSerializer(data=request.data)
@@ -125,7 +138,12 @@ class ManagedUserPasswordResetView(APIView):
             user = reset_managed_user_password(
                 actor=request.user,
                 user_id=user_id,
-                **serializer.validated_data,
+                temporary_password=serializer.validated_data["temporary_password"],
+                confirm_temporary_password=serializer.validated_data[
+                    "confirm_temporary_password"
+                ],
+                current_password=serializer.validated_data.get("current_password"),
+                recovery_key=serializer.validated_data.get("recovery_key"),
             )
         except User.DoesNotExist:
             return Response({"detail": "Not found."}, status=404)

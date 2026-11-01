@@ -61,9 +61,15 @@ database credentials are included in tests or source.
 - `GET|PATCH /api/v1/auth/users/{id}/` reads or updates display name, role, or
   status for Admins.
 - `POST /api/v1/auth/users/{id}/reset-password/` resets another account's
-  password for Admins. The target must change the temporary password before
-  accessing other authenticated APIs. Admin-to-Admin recovery is allowed only
-  when the target has no unrevoked, unexpired refresh session.
+  password for Admins. Staff resets require only the temporary password and
+  confirmation. Resetting another Admin additionally requires the acting
+  Admin's current password and the configured `EMERGENCY_RECOVERY_KEY_HASH`
+  secret, even when the target has active sessions. Both paths revoke target
+  refresh sessions and require a password change before the target can use
+  operational APIs. Normal reset does not suspend an Admin; an already issued
+  access token remains usable for limited identity/password-change endpoints.
+  Emergency Recovery remains the separate containment path for suspected
+  compromise.
 - `GET /api/v1/health/` remains explicitly public.
 
 Clients send access tokens in the `Authorization: Bearer <access-token>`
@@ -90,6 +96,11 @@ before sustained use.
 Login and refresh have configurable scoped throttles (default 5/minute and
 20/minute). The default Django cache is process-local; deployments with multiple
 workers must configure a shared cache for effective cluster-wide throttling.
+Admin-target password resets have a dedicated `3/min` DRF throttle by default.
+It uses Django's configured cache; the default local-memory cache is not shared
+across workers, so production deployments must configure a shared cache or an
+equivalent shared ingress limit.
+
 Passwords, bearer headers, and token values must never be logged.
 
 Bearer headers are not ambient browser cookies, so the API does not use cookie

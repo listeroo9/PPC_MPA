@@ -126,6 +126,12 @@ test("identity API uses the shared client with typed account and password operat
     temporaryPassword: "temporary-password",
     confirmTemporaryPassword: "temporary-password",
   });
+  await resetUserPassword("admin-id", {
+    temporaryPassword: "admin-temporary-password",
+    confirmTemporaryPassword: "admin-temporary-password",
+    currentPassword: "acting-admin-password",
+    recoveryKey: "admin-recovery-key",
+  });
   const emergencyResult = await emergencyRecoverAdmin("target-admin-id", {
     currentPassword: "acting-admin-password",
     recoveryKey: "offline-recovery-key",
@@ -143,6 +149,7 @@ test("identity API uses the shared client with typed account and password operat
     ["/api/v1/auth/users/user-id/", "PATCH"],
     ["/api/v1/auth/users/user-id/", "PATCH"],
     ["/api/v1/auth/users/user-id/reset-password/", "POST"],
+    ["/api/v1/auth/users/admin-id/reset-password/", "POST"],
     ["/api/v1/auth/users/target-admin-id/emergency-recover/", "POST"],
   ]);
   assert.deepEqual(calls[1].body, { display_name: "Changed Name" });
@@ -162,6 +169,12 @@ test("identity API uses the shared client with typed account and password operat
     confirm_temporary_password: "temporary-password",
   });
   assert.deepEqual(calls[10].body, {
+    temporary_password: "admin-temporary-password",
+    confirm_temporary_password: "admin-temporary-password",
+    current_password: "acting-admin-password",
+    recovery_key: "admin-recovery-key",
+  });
+  assert.deepEqual(calls[11].body, {
     current_password: "acting-admin-password",
     recovery_key: "offline-recovery-key",
     confirm_target: true,
@@ -170,7 +183,9 @@ test("identity API uses the shared client with typed account and password operat
   assert.equal(storageValues.get("mpa_auth_refresh"), "refresh-token");
   assert.equal(
     [...storageValues.values()].some((value) =>
-      value.includes("acting-admin-password") || value.includes("offline-recovery-key")
+      value.includes("acting-admin-password")
+      || value.includes("offline-recovery-key")
+      || value.includes("admin-recovery-key")
     ),
     false,
   );

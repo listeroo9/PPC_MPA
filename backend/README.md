@@ -34,17 +34,28 @@ select its `libgdal-*.dll` / `libgeos_c.dll` when present. Explicit
 `GDAL_LIBRARY_PATH` and `GEOS_LIBRARY_PATH` values override discovery. No
 developer-specific library path is committed.
 
-## Emergency Admin recovery
+## Admin password reset and Emergency Admin recovery
 
-The separate `POST /api/v1/auth/users/{user_id}/emergency-recover/` endpoint
-is disabled unless `EMERGENCY_RECOVERY_KEY_HASH` contains a Django password
-hash produced with the currently configured password hasher. Generate and
-retain a key with at least 32 random bytes offline; never put the raw key in an
-environment file, database, source control, or frontend. In a trusted local
-environment, use `getpass` and Django's `make_password` to produce the encoded
-hash, then set only that hash in protected configuration. The application does
-not generate or disclose the recovery key. Rotate it by replacing the hash and
-restarting every application worker.
+Admin-to-Admin password resets through
+`POST /api/v1/auth/users/{user_id}/reset-password/` require the acting Admin's
+current password and the configured Admin Recovery Key. Active target sessions
+do not block a normal reset; all target refresh sessions are revoked and the
+target is forced to change the temporary password. Since normal reset leaves
+the target active, an already-issued access token remains usable on
+`/auth/me/`, `/auth/change-password/`, and `/auth/logout/`; protected
+operational APIs reject it until the password is changed. Use Emergency
+Recovery when active compromise requires immediate access-token rejection.
+
+Admin-to-Admin password resets and the separate
+`POST /api/v1/auth/users/{user_id}/emergency-recover/` endpoint require
+`EMERGENCY_RECOVERY_KEY_HASH` to contain a Django password hash produced with
+the currently configured password hasher. Generate and retain a key with at
+least 32 random bytes offline; never put the raw key in an environment file,
+database, source control, or frontend. In a trusted local environment, use
+`getpass` and Django's `make_password` to produce the encoded hash, then set
+only that hash in protected configuration. The application does not generate
+or disclose the recovery key. Rotate it by replacing the hash and restarting
+every application worker.
 
 Emergency recovery requires a second active Admin's password and the recovery
 key, suspends the target, revokes all refresh sessions, and returns a generated
@@ -57,7 +68,8 @@ an account is activated, including if its status changes to inactive first or
 the configured access-token lifetime changes afterward.
 Deliver the temporary password only through a trusted channel.
 
-The endpoint has a dedicated `3/min` DRF throttle by default. DRF throttling
+Emergency Recovery and Admin-target password resets each have a dedicated
+`3/min` DRF throttle by default. DRF throttling
 uses Django's configured cache; the default local-memory cache is not shared
 across workers. Production deployments must configure a shared cache or an
 equivalent shared ingress limit before treating the throttle as globally
