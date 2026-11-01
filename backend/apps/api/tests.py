@@ -3,6 +3,7 @@ import unittest
 import uuid
 from datetime import date
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.db import connection, transaction
 from django.test import SimpleTestCase
@@ -12,6 +13,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.domain.selectors.legal import resolve_legal_state
+from apps.domain.services.publication import project_public_mpa
 from apps.api.approval_serializers import ApprovalRequestSerializer
 from apps.api.incident_serializers import IncidentCreateSerializer, IncidentUpdateSerializer
 from apps.api.meat_serializers import (
@@ -19,6 +21,7 @@ from apps.api.meat_serializers import (
     MeatAssessmentUpdateSerializer,
     MeatResponsesWriteSerializer,
 )
+from apps.api.system_settings import _changed_setting_paths
 from apps.api.serializers import (
     EcosystemRecordCreateSerializer,
     EcosystemRecordUpdateSerializer,
@@ -42,6 +45,285 @@ def _relationship(source_id, target_id, relationship_type, **extra):
         "relationship_type": relationship_type,
         **extra,
     }
+
+
+class SystemSettingsAuditDiffTests(SimpleTestCase):
+    def test_changed_setting_paths_include_names_without_values(self):
+        before = {
+            "map": {"defaultZoom": 11},
+            "systemInformation": {"contactEmail": "private@example.invalid"},
+        }
+        after = {
+            "map": {"defaultZoom": 12},
+            "systemInformation": {"contactEmail": "private@example.invalid"},
+        }
+
+        self.assertEqual(_changed_setting_paths(before, after), ["map.defaultZoom"])
+
+
+class PublicMpaApiTests(SimpleTestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    @patch("apps.api.public_mpa_views.list_public_mpa_projections")
+    def test_anonymous_get_returns_only_safe_public_fields(
+        self, projections, settings
+    ):
+        settings.return_value = {"publicMap": {"showMpaInformation": True}}
+        projections.return_value = [{
+            "id": uuid.uuid4(),
+            "name": "Public MPA",
+            "mpa_type": "marine sanctuary",
+            "barangay": "Poblacion",
+            "status": "active",
+            "date_established": date(2020, 1, 1).isoformat(),
+            "public_description": "Public description",
+            "public_history": None,
+            "area_ha": 12.5,
+            "geometry": {"type": "MultiPolygon", "coordinates": []},
+            "spatial_components": [{
+                "id": uuid.uuid4(),
+                "name": "Public boundary",
+                "component_type": "reserve",
+                "parent_component_id": None,
+                "display_order": 0,
+                "geometry": {"type": "MultiPolygon", "coordinates": []},
+                "approval_payload": {"internal": True},
+                "verified_by": "private-user-id",
+            }],
+            "approval_payload": {"internal": True},
+            "internal_notes": "private",
+            "audit_metadata": {"actor": "private-user-id"},
+        }]
+
+        response = self.client.get("/api/v1/public/mpas/")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()[0]
+        self.assertEqual(
+            set(payload),
+            {
+                "id",
+                "name",
+                "mpa_type",
+                "barangay",
+                "status",
+                "date_established",
+                "public_description",
+                "public_history",
+                "area_ha",
+                "geometry",
+                "spatial_components",
+            },
+        )
+        self.assertEqual(
+            set(payload["spatial_components"][0]),
+            {
+                "id",
+                "name",
+                "component_type",
+                "parent_component_id",
+                "display_order",
+                "geometry",
+            },
+        )
+
+    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    @patch("apps.api.public_mpa_views.list_public_mpa_projections")
+    def test_public_setting_off_hides_mpas(self, projections, settings):
+        settings.return_value = {"publicMap": {"showMpaInformation": False}}
+
+        response = self.client.get("/api/v1/public/mpas/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        projections.assert_not_called()
+
+    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    @patch("apps.api.public_mpa_views.list_public_mpa_projections")
+    def test_public_setting_on_does_not_create_eligible_records(
+        self, projections, settings
+    ):
+        settings.return_value = {"publicMap": {"showMpaInformation": True}}
+        projections.return_value = []
+
+        response = self.client.get("/api/v1/public/mpas/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    def test_public_mpa_endpoint_rejects_mutation_methods(self, settings):
+        settings.return_value = {"publicMap": {"showMpaInformation": True}}
+
+        for method in ("post", "put", "patch", "delete"):
+            with self.subTest(method=method):
+                response = getattr(self.client, method)("/api/v1/public/mpas/")
+                self.assertEqual(response.status_code, 405)
+
+
+class PublicMpaProjectionTests(SimpleTestCase):
+    def setUp(self):
+        self.geometry = SimpleNamespace(
+            ewkb=b"public-geometry",
+            geojson='{"type":"MultiPolygon","coordinates":[]}',
+        )
+        self.mpa_id = uuid.uuid4()
+
+    def component(self, *, status="current", verification="verified", geometry=None):
+        version = SimpleNamespace(
+            status=status,
+            verification_status=verification,
+            geometry=geometry or self.geometry,
+            created_at="2025-01-01",
+            boundary_version_id=uuid.uuid4(),
+        )
+        return SimpleNamespace(
+            spatial_component_id=uuid.uuid4(),
+            mpa=SimpleNamespace(status="active", archived_at=None),
+            status="active",
+            parent_component_id=None,
+            name="Top-level boundary",
+            component_type="reserve",
+            display_order=0,
+            verification_status=None,
+            api_boundary_versions=[version],
+            boundary=None,
+        )
+
+    def mpa(self, component):
+        return SimpleNamespace(
+            mpa_id=self.mpa_id,
+            name="Public MPA",
+            mpa_type="marine sanctuary",
+            barangay="Poblacion",
+            date_established=date(2020, 1, 1),
+            public_description="Public description",
+            public_history=None,
+            api_spatial_components=[component],
+        )
+
+    @patch("apps.domain.services.publication._public_extent")
+    @patch("apps.domain.services.publication.validate_boundary_geometry")
+    def test_projection_reuses_verified_geometry_and_omits_workflow_metadata(
+        self, validate_geometry, public_extent
+    ):
+        validate_geometry.return_value = SimpleNamespace(valid=True)
+        public_extent.return_value = (
+            {"type": "MultiPolygon", "coordinates": []},
+            12.5,
+        )
+
+        projection = project_public_mpa(self.mpa(self.component()))
+
+        self.assertEqual(projection["area_ha"], 12.5)
+        self.assertEqual(
+            projection["spatial_components"][0]["geometry"],
+            {"type": "MultiPolygon", "coordinates": []},
+        )
+        self.assertNotIn("verification_status", projection)
+        self.assertNotIn("approval_payload", projection)
+        self.assertNotIn("audit_metadata", projection)
+        self.assertEqual(public_extent.call_args.args[0][0].geometry, self.geometry)
+
+    @patch("apps.domain.services.publication.validate_boundary_geometry")
+    def test_unverified_pending_and_rejected_geometry_are_excluded(self, validate_geometry):
+        validate_geometry.return_value = SimpleNamespace(valid=True)
+        for status, verification in (
+            ("draft", "unreviewed"),
+            ("current", "unreviewed"),
+            ("pending", "unreviewed"),
+            ("rejected", "rejected"),
+        ):
+            with self.subTest(status=status):
+                self.assertIsNone(
+                    project_public_mpa(
+                        self.mpa(self.component(status=status, verification=verification))
+                    )
+                )
+
+    @patch("apps.domain.services.publication._public_extent")
+    @patch("apps.domain.services.publication.validate_boundary_geometry")
+    def test_child_geometry_is_displayable_but_does_not_inflate_mpa_extent(
+        self, validate_geometry, public_extent
+    ):
+        validate_geometry.return_value = SimpleNamespace(valid=True)
+        public_extent.return_value = (
+            {"type": "MultiPolygon", "coordinates": []},
+            12.5,
+        )
+        parent = self.component()
+        child = self.component()
+        child.spatial_component_id = uuid.uuid4()
+        child.parent_component_id = parent.spatial_component_id
+        child.name = "Child zone"
+        child.api_boundary_versions[0].geometry = SimpleNamespace(
+            ewkb=b"child-geometry",
+            geojson='{"type":"MultiPolygon","coordinates":[]}',
+        )
+        mpa = self.mpa(parent)
+        mpa.api_spatial_components.append(child)
+
+        projection = project_public_mpa(mpa)
+
+        self.assertIsNotNone(projection)
+        public_extent.assert_called_once()
+        self.assertEqual(len(public_extent.call_args.args[0]), 1)
+        self.assertEqual(len(projection["spatial_components"]), 2)
+
+    @patch("apps.domain.services.publication._public_extent")
+    @patch("apps.domain.services.publication.validate_boundary_geometry")
+    def test_null_verification_remains_unknown_and_is_not_labeled_verified(
+        self, validate_geometry, public_extent
+    ):
+        validate_geometry.return_value = SimpleNamespace(valid=True)
+        public_extent.return_value = (
+            {"type": "MultiPolygon", "coordinates": []},
+            12.5,
+        )
+
+        projection = project_public_mpa(
+            self.mpa(self.component(verification=None))
+        )
+
+        self.assertIsNotNone(projection)
+        self.assertNotIn("verification_status", projection)
+        self.assertNotIn(
+            "verification_status",
+            projection["spatial_components"][0],
+        )
+
+    @patch("apps.domain.services.publication._public_extent")
+    @patch("apps.domain.services.publication.validate_boundary_geometry")
+    def test_ineligible_current_uses_eligible_historical_publication(
+        self, validate_geometry, public_extent
+    ):
+        validate_geometry.return_value = SimpleNamespace(valid=True)
+        historical_geometry = SimpleNamespace(
+            ewkb=b"historical-geometry",
+            geojson='{"type":"MultiPolygon","coordinates":[]}',
+        )
+        component = self.component(status="current", verification="unreviewed")
+        component.api_boundary_versions.append(SimpleNamespace(
+            status="historical",
+            verification_status="verified",
+            geometry=historical_geometry,
+            created_at="2024-01-01",
+            boundary_version_id=uuid.uuid4(),
+        ))
+        public_extent.return_value = (
+            {"type": "MultiPolygon", "coordinates": []},
+            10.0,
+        )
+
+        projection = project_public_mpa(self.mpa(component))
+
+        self.assertIsNotNone(projection)
+        self.assertEqual(
+            public_extent.call_args.args[0][0].geometry,
+            historical_geometry,
+        )
 
 
 class LegalResolverTests(SimpleTestCase):
@@ -889,6 +1171,39 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
         token = AccessToken()
         token["user_id"] = str(user_id)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_audit_log_read_is_admin_only_and_returns_backend_history(self):
+        from apps.domain.models import AuditLog
+
+        self.assertEqual(self.client.get("/api/v1/audit-logs/").status_code, 401)
+        self._authenticate(self.staff_id)
+        self.assertEqual(self.client.get("/api/v1/audit-logs/").status_code, 403)
+
+        audit_id = uuid.uuid4()
+        AuditLog.objects.create(
+            audit_log_id=audit_id,
+            actor_user_id=self.admin_id,
+            action="mpa_updated",
+            entity_type="mpa",
+            entity_id=self.mpa_id,
+            mpa_id=self.mpa_id,
+            status="success",
+            module="MPA System",
+            target_label="Read API MPA",
+            details="Metadata updated.",
+            created_at=timezone.now(),
+        )
+        self._authenticate(self.admin_id)
+        response = self.client.get("/api/v1/audit-logs/")
+
+        self.assertEqual(response.status_code, 200)
+        record = next(item for item in response.data["results"] if item["id"] == str(audit_id))
+        self.assertEqual(record["user"], f"{self.admin_id}@example.invalid")
+        self.assertEqual(record["role"], "admin")
+        self.assertEqual(record["action"], "mpa_updated")
+        self.assertEqual(record["mpaId"], str(self.mpa_id))
+        self.assertEqual(record["mpaName"], "Read API MPA")
+        self.assertEqual(record["status"], "success")
 
     def test_operational_reads_require_admin_or_staff_and_mpa_writes_require_admin(self):
         self.assertEqual(

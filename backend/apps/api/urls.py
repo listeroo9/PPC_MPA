@@ -58,8 +58,15 @@ from .notification_views import (
     NotificationReadView,
     NotificationUnreadCountView,
 )
+from .system_settings import PublicSystemSettingsView, SystemSettingsView
+from .audit_views import AuditLogListView
+from .public_mpa_views import PublicMpaListView
 
 urlpatterns = [
+    path("audit-logs/", AuditLogListView.as_view(), name="audit-log-list"),
+    path("system-settings/public/", PublicSystemSettingsView.as_view(), name="public-system-settings"),
+    path("system-settings/", SystemSettingsView.as_view(), name="system-settings"),
+    path("public/mpas/", PublicMpaListView.as_view(), name="public-mpa-list"),
     path("notifications/", NotificationListView.as_view(), name="notification-list"),
     path(
         "notifications/unread-count/",

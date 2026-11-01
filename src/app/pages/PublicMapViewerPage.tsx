@@ -4,17 +4,14 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { AlertCircle, MapPin, Info } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { useMpa } from '../contexts/MpaContext';
+import { usePublicMpas } from '../hooks/usePublicMpas';
 import { useSystemSettings } from '../lib/systemSettings';
 import { formatArea } from '../lib/formatArea';
-import { useMemo } from "react";
-import { getPublicMpaProjections } from "../lib/publicOrdinanceView";
 
 export default function PublicMapViewerPage() {
   const navigate = useNavigate();
-  const { publicMpas } = useMpa();
-  const publishedMpas = useMemo(() => getPublicMpaProjections(publicMpas), [publicMpas]);
-  const settings = useSystemSettings();
+  const { mpas: publishedMpas, loading, error } = usePublicMpas();
+  const settings = useSystemSettings(true);
 
   const typeLabel = (type: string) =>
     type.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -42,10 +39,17 @@ export default function PublicMapViewerPage() {
           <Card>
         <CardContent className="p-0">
           <div className="h-[600px] relative rounded-lg overflow-hidden">
-            <SimpleMapView mpas={publishedMpas} />
+            <SimpleMapView mpas={publishedMpas} publicSettings />
           </div>
         </CardContent>
       </Card>
+          {error && (
+            <p className="flex items-center gap-2 text-sm text-red-700" role="alert">
+              <AlertCircle className="h-4 w-4" />
+              Public MPA data is unavailable: {error}
+            </p>
+          )}
+          {!error && loading && <p className="text-sm text-gray-600">Loading public MPAs...</p>}
 
       <div className={`grid gap-4 md:grid-cols-1 justify-items-center`}>
         <div className='w-full max-w-2xl'>

@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
-
-export const SYSTEM_SETTINGS_STORAGE_KEY = 'mpa_system_settings';
-export const SYSTEM_SETTINGS_UPDATED_EVENT = 'mpa-system-settings-updated';
+import { api } from '../api/client';
 
 export const REPORTING_FREQUENCIES = ['Monthly', 'Quarterly', 'Semi-Annual', 'Annual'] as const;
 export type ReportingFrequency = typeof REPORTING_FREQUENCIES[number];
@@ -51,7 +49,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
     description: 'Dynamic management and spatial information system for Puerto Princesa marine protected areas.',
     contactEmail: 'mpa@puertoprincesampa.gov',
     contactPhone: '+63 (48) 434-1234',
-    version: 'Prototype 1.0',
+    version: '1.0',
   },
   map: {
     defaultBasemap: 'street',
@@ -80,6 +78,8 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   },
 };
 
+let cachedSettings: SystemSettings = DEFAULT_SYSTEM_SETTINGS;
+
 function mergeSettings(raw: Partial<SystemSettings>): SystemSettings {
   return {
     ...DEFAULT_SYSTEM_SETTINGS,
@@ -93,35 +93,57 @@ function mergeSettings(raw: Partial<SystemSettings>): SystemSettings {
 }
 
 export function loadSystemSettings(): SystemSettings {
+  return cachedSettings;
+}
+
+export async function refreshSystemSettings(): Promise<SystemSettings> {
   try {
-    const raw = localStorage.getItem(SYSTEM_SETTINGS_STORAGE_KEY);
-    return raw ? mergeSettings(JSON.parse(raw) as Partial<SystemSettings>) : DEFAULT_SYSTEM_SETTINGS;
+    const settings = await api.get<SystemSettings>('/system-settings/');
+    cachedSettings = mergeSettings(settings);
+    return cachedSettings;
   } catch {
-    return DEFAULT_SYSTEM_SETTINGS;
+    return cachedSettings;
   }
 }
 
-export function saveSystemSettings(settings: SystemSettings): void {
-  localStorage.setItem(SYSTEM_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  window.dispatchEvent(new Event(SYSTEM_SETTINGS_UPDATED_EVENT));
+export async function fetchPublicSystemSettings(): Promise<SystemSettings> {
+  try {
+    const settings = await api.get<Partial<SystemSettings>>('/system-settings/public/');
+    return mergeSettings(settings);
+  } catch {
+    return { ...DEFAULT_SYSTEM_SETTINGS };
+  }
 }
 
-export function resetSystemSettings(): void {
-  const nextSettings = mergeSettings(DEFAULT_SYSTEM_SETTINGS);
-  localStorage.setItem(SYSTEM_SETTINGS_STORAGE_KEY, JSON.stringify(nextSettings));
-  window.dispatchEvent(new Event(SYSTEM_SETTINGS_UPDATED_EVENT));
+type WritableSystemSettings = Omit<SystemSettings, 'systemInformation'> & {
+  systemInformation: Omit<SystemSettings['systemInformation'], 'version'>;
+};
+
+function toWritableSystemSettings(settings: SystemSettings): WritableSystemSettings {
+  const { version, ...systemInformation } = settings.systemInformation;
+  void version;
+  return { ...settings, systemInformation };
 }
 
-export function useSystemSettings(): SystemSettings {
-  const [settings, setSettings] = useState(loadSystemSettings);
+export async function saveSystemSettings(settings: SystemSettings): Promise<SystemSettings> {
+  const response = await api.patch<SystemSettings>('/system-settings/', toWritableSystemSettings(settings));
+  cachedSettings = mergeSettings(response);
+  return cachedSettings;
+}
+
+export async function resetSystemSettings(): Promise<SystemSettings> {
+  const response = await api.patch<SystemSettings>('/system-settings/', toWritableSystemSettings(DEFAULT_SYSTEM_SETTINGS));
+  cachedSettings = mergeSettings(response);
+  return cachedSettings;
+}
+
+export function useSystemSettings(publicOnly = false): SystemSettings {
+  const [settings, setSettings] = useState<SystemSettings>(cachedSettings);
+
   useEffect(() => {
-    const reload = () => setSettings(loadSystemSettings());
-    window.addEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, reload);
-    window.addEventListener('storage', reload);
-    return () => {
-      window.removeEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, reload);
-      window.removeEventListener('storage', reload);
-    };
-  }, []);
+    const loadSettings = publicOnly ? fetchPublicSystemSettings : refreshSystemSettings;
+    void loadSettings().then(setSettings).catch(() => setSettings(cachedSettings));
+  }, [publicOnly]);
+
   return settings;
 }

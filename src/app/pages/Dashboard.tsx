@@ -20,7 +20,7 @@ import {
   BarChart3,
   ScrollText
 } from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
+import { Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { useAuth } from "../contexts/AuthContext";
 import { useMpa } from "../contexts/MpaContext";
 import { useOrdinances } from "../contexts/OrdinanceContext";
@@ -28,13 +28,13 @@ import { useApprovals } from "../contexts/ApprovalContext";
 import { useEcosystems } from "../contexts/EcosystemContext";
 import { listFieldIncidents, type FieldIncident } from "../api/incidents";
 import { getApiErrorMessage } from "../api/errors.ts";
+import { listAuditLogs, type AuditLogEntry } from "../api/audit.ts";
+import { listMeatAssessments, listMeatItems } from "../api/meat.ts";
+import type { MeatAssessment } from "../lib/meatAssessment.ts";
 import { useNavigate } from "react-router";
 import type { EcosystemType } from "../api/ecosystems.ts";
 import { SimpleMapView } from "../components/SimpleMapView";
 import { PenTool } from "lucide-react";
-import { loadAuditLogs, auditLogUpdatedEvent } from "../services/auditLogger";
-import type { AuditLogEntry } from "../services/auditLogger";
-import { getOfficialAssessments, loadPersistedEffectivenessAssessments, type EffectivenessAssessment } from "../lib/effectivenessStorage";
 import { formatArea } from "../lib/formatArea";
 import { currentMpaAreaHa, getDashboardAggregates, selectActiveMpas } from "../lib/dashboardReportSelectors";
 import { getPendingApprovalRequests } from "../lib/approvalSelectors.ts";
@@ -120,15 +120,47 @@ export function Dashboard() {
     />
   );
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [incidents, setIncidents] = useState<FieldIncident[]>([]);
   const [incidentError, setIncidentError] = useState<string | null>(null);
-  const [assessments, setAssessments] = useState<EffectivenessAssessment[]>([]);
+  const [assessments, setAssessments] = useState<MeatAssessment[]>([]);
+  const [meatError, setMeatError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     const reload = () => {
-      setAuditLogs(loadAuditLogs());
-      setAssessments(loadPersistedEffectivenessAssessments());
+      if (user?.role === "admin") {
+        listAuditLogs(controller.signal)
+          .then((records) => {
+            if (!controller.signal.aborted) {
+              setAuditLogs(records);
+              setAuditError(null);
+            }
+          })
+          .catch((error: unknown) => {
+            if (!controller.signal.aborted) {
+              setAuditLogs([]);
+              setAuditError(getApiErrorMessage(error));
+            }
+          });
+      } else {
+        setAuditLogs([]);
+        setAuditError(null);
+      }
+      listMeatItems(controller.signal)
+        .then((catalog) => listMeatAssessments(catalog, controller.signal))
+        .then((records) => {
+          if (!controller.signal.aborted) {
+            setAssessments(records);
+            setMeatError(null);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setAssessments([]);
+            setMeatError(getApiErrorMessage(error));
+          }
+        });
       listFieldIncidents(controller.signal)
         .then((records) => {
           if (!controller.signal.aborted) {
@@ -141,45 +173,21 @@ export function Dashboard() {
         });
     };
     reload();
-    window.addEventListener(auditLogUpdatedEvent, reload);
-    window.addEventListener('storage', reload);
-    window.addEventListener('effectiveness-assessments-updated', reload);
     window.addEventListener('mpa-updated', reload);
     return () => {
       controller.abort();
-      window.removeEventListener(auditLogUpdatedEvent, reload);
-      window.removeEventListener('storage', reload);
-      window.removeEventListener('effectiveness-assessments-updated', reload);
       window.removeEventListener('mpa-updated', reload);
     };
-  }, []);
+  }, [user?.role]);
 
   // ROLE-BASED RENDERING
 
   // Admin users see consolidated administrative tools
   if (user?.role === 'admin') {
-    const officialAssessments = getOfficialAssessments(assessments);
+    const reviewedAssessments = assessments.filter((assessment) => assessment.status === 'Reviewed');
     const submittedAssessments = assessments.filter((assessment) => assessment.status === 'Submitted');
     const approvedIncidents = incidents.filter((incident) => incident.reviewStatus === "approved");
-    const aggregates = getDashboardAggregates(allMpas, assessments, approvedIncidents);
-    const sortedOfficial = [...officialAssessments].sort((a, b) => `${b.year}-${b.periodNumber ?? 0}-${b.assessmentDate}`.localeCompare(`${a.year}-${a.periodNumber ?? 0}-${a.assessmentDate}`));
-    const effectivenessAverage = officialAssessments.length
-      ? officialAssessments.reduce((sum, assessment) => sum + assessment.overall, 0) / officialAssessments.length
-      : null;
-    const trendByMpa = new Map<string, number[]>();
-    [...officialAssessments].sort((a, b) => `${a.year}-${a.periodNumber ?? 0}-${a.assessmentDate}`.localeCompare(`${b.year}-${b.periodNumber ?? 0}-${b.assessmentDate}`)).forEach((assessment) => {
-      const scores = trendByMpa.get(assessment.mpaId) || [];
-      scores.push(assessment.overall);
-      trendByMpa.set(assessment.mpaId, scores);
-    });
-    const trendCounts = { improving: 0, stable: 0, declining: 0 };
-    trendByMpa.forEach((scores) => {
-      if (scores.length < 2) return;
-      const change = scores[scores.length - 1] - scores[scores.length - 2];
-      if (change > 1) trendCounts.improving += 1;
-      else if (change < -1) trendCounts.declining += 1;
-      else trendCounts.stable += 1;
-    });
+    const aggregates = getDashboardAggregates(allMpas, [], approvedIncidents);
     const pendingApprovalRequests = getPendingApprovalRequests(approvalRequests);
     const openIncidents = aggregates.openIncidents;
     const highPriorityIncidents = aggregates.highPriorityIncidents;
@@ -193,15 +201,16 @@ export function Dashboard() {
         date: request.submittedAt,
         route: '/dashboard/admin-approvals',
       })),
-      ...submittedAssessments.map((assessment) => ({ type: 'Effectiveness assessment', title: `${assessment.reportingFrequency} Assessment - ${assessment.reportingPeriod}`, submittedBy: assessment.submittedBy || 'Staff', date: assessment.assessmentDate, route: '/dashboard/effectiveness' })),
+      ...submittedAssessments.map((assessment) => ({ type: 'MEAT assessment', title: assessment.mpaName, submittedBy: assessment.submittedByName || 'Staff', date: assessment.assessmentDate, route: '/dashboard/effectiveness' })),
     ].slice(0, 8);
 
     return (
       <div className="space-y-6">
         <div><h2 className="text-2xl font-bold text-slate-950 md:text-3xl">Management Overview</h2><p className="mt-1 text-sm text-slate-600 md:text-base">Monitor Marine Protected Area activities, pending actions, assessments, and system activity.</p></div>
         {incidentError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend incident data unavailable: {incidentError}</p>}
+        {auditError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend audit history unavailable: {auditError}</p>}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[['Active MPAs', aggregates.activeCount, 'MPAs currently in active status', '/dashboard/map', 'text-blue-700'], ['Pending Approvals', approvalError ? 'Unavailable' : approvalLoading ? '…' : pendingCount, approvalError ? 'Backend approval queue unavailable' : 'Backend requests requiring review', '/dashboard/admin-approvals', 'text-amber-700'], ['Open Incidents', openIncidents.length, `${highPriorityIncidents.length} high priority`, '/dashboard/field-incidents', 'text-red-700'], ['Effectiveness Average', effectivenessAverage === null ? '—' : `${effectivenessAverage.toFixed(1)}%`, `${officialAssessments.length} reviewed assessments`, '/dashboard/effectiveness', 'text-teal-700']].map(([label, value, description, route, color]) => (
+          {[['Active MPAs', aggregates.activeCount, 'MPAs currently in active status', '/dashboard/map', 'text-blue-700'], ['Pending Approvals', approvalError ? 'Unavailable' : approvalLoading ? '…' : pendingCount, approvalError ? 'Backend approval queue unavailable' : 'Backend requests requiring review', '/dashboard/admin-approvals', 'text-amber-700'], ['Open Incidents', openIncidents.length, `${highPriorityIncidents.length} high priority`, '/dashboard/field-incidents', 'text-red-700'], ['Reviewed MEAT Assessments', meatError ? 'Unavailable' : reviewedAssessments.length, meatError ? 'Backend MEAT data unavailable' : 'Backend assessments reviewed by Admin', '/dashboard/effectiveness', 'text-teal-700']].map(([label, value, description, route, color]) => (
             <button
               key={String(label)}
               type="button"
@@ -224,7 +233,7 @@ export function Dashboard() {
         <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Requires Attention</CardTitle><CardDescription>Backend approval requests and submitted assessments awaiting Admin action.</CardDescription></div><Button variant="outline" size="sm" onClick={() => navigate('/dashboard/admin-approvals')}>Review Approvals</Button></div></CardHeader><CardContent>{approvalLoading && <p className="py-3 text-sm text-slate-600" role="status">Loading backend approval requests…</p>}{approvalError && <p className="py-3 text-sm text-red-700" role="alert">Approval requests unavailable: {approvalError}</p>}{!approvalLoading && !approvalError && attentionItems.length === 0 ? <p className="py-5 text-sm text-slate-600">No pending actions. All current requests have been reviewed.</p> : <div className="divide-y">{attentionItems.map((item, index) => <div key={`${item.type}-${item.title}-${index}`} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{item.type}</Badge><span className="font-medium text-slate-900">{item.title}</span></div><p className="mt-1 text-sm text-slate-500">Submitted by {item.submittedBy || 'Staff'} · {formatDate(item.date)}</p></div><Button size="sm" variant="outline" onClick={() => navigate(item.route)}>Review</Button></div>)}</div>}</CardContent></Card>
         <div className="grid gap-6 lg:grid-cols-2">
           <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>MPA Management</CardTitle><CardDescription>Operational lifecycle counts and retained MPA records.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/map')}>View MPA Map</Button></div></CardHeader><CardContent><div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">          <div className="rounded-md bg-blue-50 p-3"><p className="text-2xl font-semibold text-blue-700">{mpaCount}</p><p className="kpi-light-card-label text-xs font-medium text-slate-900">Total retained</p></div><div className="rounded-md bg-green-50 p-3"><p className="text-2xl font-semibold text-green-700">{aggregates.activeCount}</p><p className="kpi-light-card-label text-xs font-medium text-slate-900">Active</p></div><div className="rounded-md bg-slate-100 p-3"><p className="text-2xl font-semibold text-slate-700">{aggregates.archivedCount}</p><p className="kpi-light-card-label text-xs font-medium text-slate-900">Archived</p></div><div className="rounded-md bg-amber-50 p-3"><p className="text-2xl font-semibold text-amber-700">{new Set([...draftMpas.map((mpa) => mpa.id), ...allMpas.filter((mpa) => mpa.status === 'pending' || mpa.status === 'review').map((mpa) => mpa.id)]).size}</p><p className="kpi-light-card-label text-xs font-medium text-slate-900">Draft / pending</p></div></div></CardContent></Card>
-          <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Management Effectiveness</CardTitle><CardDescription>Official analytics from Reviewed assessments only.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/effectiveness')}>View Effectiveness</Button></div></CardHeader><CardContent>{officialAssessments.length === 0 ? <p className="py-4 text-sm text-slate-600">No reviewed assessments available yet.</p> : <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-2xl font-semibold text-teal-700">{effectivenessAverage?.toFixed(1)}%</p><p className="text-slate-500">Overall average</p></div><div><p className="text-2xl font-semibold text-slate-800">{officialAssessments.length}</p><p className="text-slate-500">Reviewed assessments</p></div><div className="text-green-700">Improving MPAs: <strong>{trendCounts.improving}</strong></div><div className="text-slate-600">Stable MPAs: <strong>{trendCounts.stable}</strong></div><div className="text-red-700">Declining MPAs: <strong>{trendCounts.declining}</strong></div><div className="text-slate-500">Latest: {sortedOfficial[0]?.reportingPeriod || '—'}</div></div>}</CardContent></Card>
+          <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Management Effectiveness</CardTitle><CardDescription>Backend MEAT assessment workflow.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/effectiveness')}>View Effectiveness</Button></div></CardHeader><CardContent>{meatError ? <p className="py-4 text-sm text-red-700" role="alert">Backend MEAT data is unavailable: {meatError}</p> : <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-2xl font-semibold text-teal-700">{reviewedAssessments.length}</p><p className="text-slate-500">Reviewed assessments</p></div><div><p className="text-2xl font-semibold text-slate-800">{submittedAssessments.length}</p><p className="text-slate-500">Awaiting Admin review</p></div></div>}</CardContent></Card>
           <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Field Operations</CardTitle><CardDescription>Current incident workload from backend records.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/field-incidents')}>View Field Incidents</Button></div></CardHeader><CardContent><div className="mb-4 grid grid-cols-3 gap-3 text-center"><div><p className="text-2xl font-semibold text-red-700">{openIncidents.length}</p><p className="text-xs text-slate-500">Open / investigating</p></div><div><p className="text-2xl font-semibold text-orange-700">{highPriorityIncidents.length}</p><p className="text-xs text-slate-500">High priority</p></div><div><p className="text-2xl font-semibold text-slate-800">{approvedIncidents.length}</p><p className="text-xs text-slate-500">Approved records</p></div></div><p className="text-sm text-slate-600">{approvedIncidents.filter((incident) => incident.status === 'Resolved').length} resolved incidents are retained in the operational log.</p></CardContent></Card>
           <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Quick Actions</CardTitle><CardDescription>Open the working modules used for administration.</CardDescription></div></div></CardHeader><CardContent className="flex flex-wrap gap-2">{[['Approvals', '/dashboard/admin-approvals'], ['Map', '/dashboard/map'], ['Effectiveness', '/dashboard/effectiveness'], ['Ordinances', '/dashboard/ordinances'], ['Reports', '/dashboard/reports'], ['Audit Logs', '/dashboard/audit-logs'], ['System Settings', '/dashboard/system-settings']].map(([label, route]) => <Button key={label} size="sm" variant="outline" onClick={() => navigate(route)}>{label}</Button>)}</CardContent></Card>
           {ecosystemSummaryCard}
@@ -248,9 +257,9 @@ export function Dashboard() {
     const draftAssessments = myAssessments.filter((assessment) => assessment.status === 'Draft');
     const reviewedAssessments = myAssessments.filter((assessment) => assessment.status === 'Reviewed').sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate));
     const myPendingWork = [
-      ...returnedAssessments.map((assessment) => ({ type: 'Action required', title: `${assessment.reportingFrequency} - ${assessment.mpaName}`, status: 'Returned for revision', date: assessment.assessmentDate, route: '/dashboard/effectiveness', urgent: true })),
-      ...draftAssessments.map((assessment) => ({ type: 'Draft assessment', title: `${assessment.reportingFrequency} - ${assessment.mpaName}`, status: 'Draft', date: assessment.assessmentDate, route: '/dashboard/effectiveness', urgent: false })),
-      ...pendingAssessments.map((assessment) => ({ type: 'Effectiveness assessment', title: `${assessment.reportingFrequency} - ${assessment.mpaName}`, status: 'Awaiting Admin review', date: assessment.assessmentDate, route: '/dashboard/effectiveness', urgent: false })),
+      ...returnedAssessments.map((assessment) => ({ type: 'Action required', title: assessment.mpaName, status: 'Returned for revision', date: assessment.assessmentDate, route: '/dashboard/effectiveness', urgent: true })),
+      ...draftAssessments.map((assessment) => ({ type: 'MEAT draft', title: assessment.mpaName, status: 'Draft', date: assessment.assessmentDate, route: '/dashboard/effectiveness', urgent: false })),
+      ...pendingAssessments.map((assessment) => ({ type: 'MEAT assessment', title: assessment.mpaName, status: 'Awaiting Admin review', date: assessment.assessmentDate, route: '/dashboard/effectiveness', urgent: false })),
       ...myPendingRequests.map((request) => ({
         type: `${request.requestType} · ${request.action}`,
         title: request.targetComponentName || request.targetMpaName || request.id,
@@ -268,11 +277,13 @@ export function Dashboard() {
         <div><h2 className="text-2xl font-bold text-slate-950 md:text-3xl">Staff Overview</h2><p className="mt-1 text-sm text-slate-600 md:text-base">Monitor your MPA activities, field operations, assessments, and submitted requests.</p></div>
         {notificationError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend notifications are unavailable: {notificationError}</p>}
         {incidentError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend incident data unavailable: {incidentError}</p>}
+        {meatError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend MEAT data unavailable: {meatError}</p>}
+        {auditError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend audit history unavailable: {auditError}</p>}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[['Active MPAs', allMpas.filter((mpa) => mpa.status === 'active').length, 'Areas available for staff work', '/dashboard/map', 'text-blue-700'], ['My Pending Work', myPendingWork.length, 'Requests and assessments', '/dashboard/notifications', 'text-amber-700'], ['Open Incidents', openIncidents.length, `${highPriorityIncidents.length} high priority`, '/dashboard/field-incidents', 'text-red-700'], ['Assessments', returnedAssessments.length, `${pendingAssessments.length} awaiting review`, '/dashboard/effectiveness', 'text-teal-700']].map(([label, value, description, route, color]) => <Card key={String(label)} className="cursor-pointer border-t-4 border-t-slate-200 transition-shadow hover:shadow-md" onClick={() => navigate(String(route))}><CardHeader className="pb-2"><CardDescription>{label}</CardDescription><CardTitle className={`text-3xl ${color}`}>{value}</CardTitle></CardHeader><CardContent><p className="text-sm text-slate-600">{description}</p></CardContent></Card>)}</div>
-        {returnedAssessments.length > 0 && <Card className="border-l-4 border-l-amber-500 bg-amber-50"><CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between"><div><Badge className="bg-amber-200 text-amber-900">Action Required</Badge><h3 className="mt-2 font-semibold text-amber-950">Returned Management Effectiveness Assessment</h3><p className="text-sm text-amber-900">{returnedAssessments[0].reportingPeriod} - {returnedAssessments[0].mpaName}. Admin feedback is available.</p></div><Button size="sm" onClick={() => navigate('/dashboard/effectiveness')}>Continue Assessment</Button></CardContent></Card>}
+        {returnedAssessments.length > 0 && <Card className="border-l-4 border-l-amber-500 bg-amber-50"><CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between"><div><Badge className="bg-amber-200 text-amber-900">Action Required</Badge><h3 className="mt-2 font-semibold text-amber-950">Returned MEAT assessment</h3><p className="text-sm text-amber-900">{returnedAssessments[0].assessmentDate} - {returnedAssessments[0].mpaName}. Admin feedback is available.</p></div><Button size="sm" onClick={() => navigate('/dashboard/effectiveness')}>Continue Assessment</Button></CardContent></Card>}
         <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>My Pending Work</CardTitle><CardDescription>Requests and assessments associated with your Staff account.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/notifications')}>View Requests</Button></div></CardHeader><CardContent>{myPendingWork.length === 0 ? <p className="py-4 text-sm text-slate-600">You're all caught up.</p> : <div className="divide-y">{myPendingWork.slice(0, 8).map((item, index) => <div key={`${item.type}-${item.title}-${index}`} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><Badge className={item.urgent ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}>{item.type}</Badge><span className="font-medium text-slate-900">{item.title}</span></div><p className="mt-1 text-sm text-slate-500">{item.status} · {formatDate(item.date)}</p></div><Button size="sm" variant="outline" onClick={() => navigate(item.route)}>{item.urgent || item.type.includes('assessment') ? 'Continue' : 'View'}</Button></div>)}</div>}</CardContent></Card>
         <div className="grid gap-6 lg:grid-cols-2"><Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Field Operations</CardTitle><CardDescription>Incidents recorded by your Staff account.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/field-incidents')}>View Field Incidents</Button></div></CardHeader><CardContent><div className="grid grid-cols-3 gap-3 text-center"><div><p className="text-2xl font-semibold text-red-700">{openIncidents.length}</p><p className="text-xs text-slate-500">Open</p></div><div><p className="text-2xl font-semibold text-orange-700">{highPriorityIncidents.length}</p><p className="text-xs text-slate-500">High priority</p></div><div><p className="text-2xl font-semibold text-indigo-700">{operationalIncidents.filter((incident) => incident.status === 'Investigating').length}</p><p className="text-xs text-slate-500">Investigating</p></div></div>{incidentsForStaff.length === 0 && <p className="mt-4 text-sm text-slate-600">No incident reports recorded.</p>}</CardContent></Card>
-        <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Management Effectiveness</CardTitle><CardDescription>Your assessment workflow status.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/effectiveness')}>Open Effectiveness</Button></div></CardHeader><CardContent><div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-2xl font-semibold text-slate-800">{draftAssessments.length}</p><p className="text-slate-500">Drafts</p></div><div><p className="text-2xl font-semibold text-blue-700">{pendingAssessments.length}</p><p className="text-slate-500">Awaiting review</p></div><div><p className="text-2xl font-semibold text-amber-700">{returnedAssessments.length}</p><p className="text-slate-500">Returned</p></div><div><p className="text-2xl font-semibold text-green-700">{reviewedAssessments[0]?.overall.toFixed(1) || '—'}</p><p className="text-slate-500">Latest reviewed score</p></div></div></CardContent></Card>
+        <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Management Effectiveness</CardTitle><CardDescription>Your backend MEAT assessment workflow status.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/effectiveness')}>Open Effectiveness</Button></div></CardHeader><CardContent>{meatError ? <p className="text-sm text-red-700" role="alert">Backend MEAT data is unavailable.</p> : <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-2xl font-semibold text-slate-800">{draftAssessments.length}</p><p className="text-slate-500">Drafts</p></div><div><p className="text-2xl font-semibold text-blue-700">{pendingAssessments.length}</p><p className="text-slate-500">Awaiting review</p></div><div><p className="text-2xl font-semibold text-amber-700">{returnedAssessments.length}</p><p className="text-slate-500">Returned</p></div><div><p className="text-2xl font-semibold text-green-700">{reviewedAssessments.length}</p><p className="text-slate-500">Reviewed</p></div></div>}</CardContent></Card>
         <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>MPA Management</CardTitle><CardDescription>Backend MPA records and approval requests from the backend workflow.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/map')}>Open MPA Map</Button></div></CardHeader><CardContent><div className="grid grid-cols-3 gap-3 text-center"><div><p className="text-2xl font-semibold text-blue-700">{allMpas.filter((mpa) => mpa.status === 'active' && !mpa.archived && !mpa.archivedAt).length}</p><p className="text-xs text-slate-500">Active MPAs</p></div><div><p className="text-2xl font-semibold text-amber-700">{draftMpas.length}</p><p className="text-xs text-slate-500">Draft boundaries</p></div><div><p className="text-2xl font-semibold text-indigo-700">{myPendingRequests.length}</p><p className="text-xs text-slate-500">My pending requests</p></div></div>{approvalError && <p role="alert" className="mt-3 text-sm text-red-700">Approval requests could not be loaded: {approvalError}</p>}</CardContent></Card>
         <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Ordinances</CardTitle><CardDescription>Published ordinance records are managed separately from approval workflows.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/ordinances')}>View Ordinances</Button></div></CardHeader><CardContent><p className="text-sm text-slate-600">Ordinance submissions are not available in the backend approval workflow.</p></CardContent></Card></div>
         <div className="grid gap-6 lg:grid-cols-2">                <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Notifications</CardTitle><CardDescription>System updates for your account.</CardDescription></div><Button size="sm" variant="outline" onClick={() => navigate('/dashboard/notifications')}>View Notifications</Button></div></CardHeader><CardContent>{myNotifications.length === 0 ? <p className="py-4 text-sm text-slate-600">No notifications yet.</p> : <div className="divide-y">{myNotifications.slice(0, 5).map((notification) => <div key={notification.id} className="py-3"><div className="flex items-center gap-2"><Badge className={notification.read ? 'bg-slate-100 text-slate-700' : 'bg-blue-100 text-blue-800'}>{notification.read ? 'Read' : 'New'}</Badge><p className="font-medium text-slate-900">{notification.message}</p></div><p className="mt-1 text-sm text-slate-500">{formatDate(notification.createdAt)}</p></div>)}</div>}</CardContent></Card><Card><CardHeader><CardTitle>Recent Staff Activity</CardTitle><CardDescription>Your recent successful system actions.</CardDescription></CardHeader><CardContent>{staffActivity.length === 0 ? <p className="py-4 text-sm text-slate-600">No recent system activity recorded.</p> : <div className="divide-y">{staffActivity.map((entry) => <div key={entry.id} className="py-3"><p className="font-medium text-slate-900">{entry.action}</p><p className="text-sm text-slate-500">{entry.target || entry.module || 'Staff workspace'} · {formatDate(entry.timestamp)}</p></div>)}</div>}</CardContent></Card></div>
@@ -282,7 +293,7 @@ export function Dashboard() {
     );
   }
 
-  const aggregates = getDashboardAggregates(allMpas, assessments, incidents.filter((incident) => incident.reviewStatus === "approved"));
+  const aggregates = getDashboardAggregates(allMpas, [], incidents.filter((incident) => incident.reviewStatus === "approved"));
   const activeMpas = aggregates.activeMpas;
   const totalArea = aggregates.activeAreaHa;
   const knownAreaDenominator = totalArea ?? 0;
@@ -297,8 +308,7 @@ export function Dashboard() {
   const totalEcosystemArea = ecosystemTotals.mangrove
     + ecosystemTotals.seagrass
     + ecosystemTotals["coral-reef"];
-  const officialAssessments = aggregates.reviewedAssessments;
-  const avgEffectiveness = aggregates.effectivenessAverage;
+  const reviewedMeatAssessments = assessments.filter((assessment) => assessment.status === "Reviewed");
   const activeOrdinances = ordinances.filter((ordinance) =>
     ordinance.lifecycleStatus === "active"
     && (ordinance.legalStatus === "active" || ordinance.legalStatus === "amended"));
@@ -323,19 +333,6 @@ export function Dashboard() {
     { habitat: 'Coral Reef', area: ecosystemCoverage.recordCountsByType["coral-reef"] ? ecosystemTotals["coral-reef"] : undefined, color: '#f97316', id: 'eco-coral' },
   ];
 
-  // Effectiveness by MPA
-  const latestReviewedByMpa = new Map<string, EffectivenessAssessment>();
-  officialAssessments.forEach((assessment) => {
-    const previous = latestReviewedByMpa.get(assessment.mpaId);
-    if (!previous || `${assessment.assessmentDate}-${assessment.year}-${assessment.periodNumber ?? 0}` > `${previous.assessmentDate}-${previous.year}-${previous.periodNumber ?? 0}`) {
-      latestReviewedByMpa.set(assessment.mpaId, assessment);
-    }
-  });
-  const effectivenessChartData = activeMpas.flatMap((mpa) => {
-    const assessment = latestReviewedByMpa.get(mpa.id);
-    return assessment ? [{ name: mpa.shortName || mpa.name, score: assessment.overall }] : [];
-  });
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -347,6 +344,7 @@ export function Dashboard() {
           Real-time overview of Puerto Princesa's Marine Protected Areas
         </p>
       </div>
+      {auditError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend audit history unavailable: {auditError}</p>}
 
       <div className="grid gap-6 md:grid-cols-3">
         <Card className="cursor-pointer transition-shadow hover:shadow-lg hover:border-indigo-400">
@@ -384,13 +382,13 @@ export function Dashboard() {
 
         <Card className="border-l-4 border-l-teal-600">
           <CardHeader className="pb-3">
-            <CardDescription>Avg Effectiveness</CardDescription>
-            <CardTitle className="text-3xl">{avgEffectiveness === undefined ? "—" : `${avgEffectiveness.toFixed(1)}%`}</CardTitle>
+            <CardDescription>Reviewed MEAT Assessments</CardDescription>
+            <CardTitle className="text-3xl">{meatError ? "Unavailable" : reviewedMeatAssessments.length}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2 text-sm text-teal-600">
               <TrendingUp className="w-4 h-4" />
-              <span>{officialAssessments.length} reviewed effectiveness assessments</span>
+              <span>{meatError ? "Backend MEAT data is unavailable" : "Backend assessments reviewed by Admin"}</span>
             </div>
           </CardContent>
         </Card>
@@ -438,23 +436,16 @@ export function Dashboard() {
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* MPA Effectiveness */}
         <Card>
           <CardHeader>
-            <CardTitle>Management Effectiveness by MPA</CardTitle>
-            <CardDescription>Latest Reviewed assessment per active MPA</CardDescription>
+            <CardTitle>Management Effectiveness</CardTitle>
+            <CardDescription>Backend MEAT assessments are available in the assessment workspace.</CardDescription>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={effectivenessChartData}>
-                <CartesianGrid strokeDasharray="3 3" key="grid-effectiveness" />
-                <XAxis dataKey="name" key="xaxis-effectiveness" />
-                <YAxis domain={[0, 100]} key="yaxis-effectiveness" />
-                <Tooltip key="tooltip-effectiveness" />
-                <Bar dataKey="score" fill="#0ea5e9" radius={[8, 8, 0, 0]} key="bar-effectiveness" />
-              </BarChart>
-            </ResponsiveContainer>
-            {effectivenessChartData.length === 0 && <p className="mt-2 text-center text-sm text-slate-500">No reviewed assessments are available.</p>}
+            {meatError
+              ? <p className="py-4 text-sm text-red-700" role="alert">Backend MEAT data is unavailable: {meatError}</p>
+              : <p className="py-4 text-sm text-slate-600">{reviewedMeatAssessments.length} reviewed backend assessments. Open the assessment workspace for MEAT results.</p>}
+            <Button size="sm" variant="outline" onClick={() => navigate('/dashboard/effectiveness')}>Open MEAT Assessments</Button>
           </CardContent>
         </Card>
 
@@ -543,7 +534,7 @@ export function Dashboard() {
       <Card>
         <CardHeader>
           <CardTitle>Recent MPA Activity</CardTitle>
-          <CardDescription>Latest persisted audit entries related to MPA records</CardDescription>
+          <CardDescription>Latest backend audit entries related to MPA records</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">

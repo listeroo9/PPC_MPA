@@ -16,7 +16,7 @@ export default function OrdinanceApprovalCenter() {
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-slate-600">
-            This screen does not read or change legacy localStorage request records. Existing historical values are preserved but are not actionable.
+            The browser-only ordinance request prototype has been retired. Supported ordinance changes are managed through the backend ordinance workflow.
           </p>
           <Button type="button" variant="outline" onClick={() => navigate("/dashboard/admin-approvals")}>
             Open supported approval queue

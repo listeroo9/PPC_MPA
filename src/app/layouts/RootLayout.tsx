@@ -44,11 +44,11 @@ import {
 import { useAuth } from "../contexts/AuthContext";
 import { useMpa } from "../contexts/MpaContext";
 import { useApprovals } from "../contexts/ApprovalContext";
+import { useOrdinances } from "../contexts/OrdinanceContext";
 import { useNavigate } from "react-router";
 import { useEffect, useState } from "react";
 import { formatArea } from "../lib/formatArea";
 import { currentMpaAreaHa } from "../lib/dashboardReportSelectors";
-import { normalizeOrdinance } from "../data/mockData";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { toast } from "sonner";
 
@@ -67,14 +67,19 @@ export function RootLayout() {
     refreshMpas,
   } = useMpa();
   const { pendingCount, listLoading: approvalLoading, listError: approvalError } = useApprovals();
+  const { ordinances, listError: ordinanceError } = useOrdinances();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true');
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
-  const [activeOrdinanceCount, setActiveOrdinanceCount] = useState<number>();
-
   const notificationCount = user ? unreadNotificationCount : 0;
+  const activeOrdinanceCount = ordinanceError
+    ? undefined
+    : ordinances.filter((ordinance) =>
+      ordinance.lifecycleStatus === "active"
+      && (ordinance.legalStatus === "active" || ordinance.legalStatus === "amended"),
+    ).length;
   const activeMpas = allMpas.filter((mpa) => mpa.status === "active" && !mpa.archived && !mpa.archivedAt);
   const knownActiveAreas = activeMpas
     .map(currentMpaAreaHa)
@@ -82,29 +87,6 @@ export function RootLayout() {
   const totalProtectedArea = knownActiveAreas.length
     ? `${formatArea(knownActiveAreas.reduce((sum, area) => sum + area, 0))} ha`
     : "Not available";
-
-  useEffect(() => {
-    const reloadActiveOrdinanceCount = () => {
-      try {
-        const parsed: unknown = JSON.parse(localStorage.getItem("mpa_ordinances") || "[]");
-        if (!Array.isArray(parsed)) throw new TypeError("Saved ordinances must be a list.");
-        const ordinances = parsed.map(normalizeOrdinance);
-        setActiveOrdinanceCount(ordinances.filter((ordinance) =>
-          ordinance.isActive && !ordinance.isRetired && !ordinance.isRepealed && !ordinance.isReplaced,
-        ).length);
-      } catch (error) {
-        console.error("Unable to load saved ordinances for dashboard metrics.", error);
-        setActiveOrdinanceCount(undefined);
-      }
-    };
-    reloadActiveOrdinanceCount();
-    window.addEventListener("ordinance-updated", reloadActiveOrdinanceCount);
-    window.addEventListener("storage", reloadActiveOrdinanceCount);
-    return () => {
-      window.removeEventListener("ordinance-updated", reloadActiveOrdinanceCount);
-      window.removeEventListener("storage", reloadActiveOrdinanceCount);
-    };
-  }, []);
 
   const navSections: { title: string; items: NavItem[] }[] = [
     {

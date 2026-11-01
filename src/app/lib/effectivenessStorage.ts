@@ -1,6 +1,4 @@
-import { EffectivenessData, historicalEffectiveness, mockEffectivenessData } from '../data/mockData';
-
-export const EFFECTIVENESS_STORAGE_KEY = 'mpa_effectiveness_assessments';
+import type { EffectivenessData } from '../data/mockData';
 
 export type AssessmentFrequency = EffectivenessData['reportingFrequency'];
 export type AssessmentStatus = EffectivenessData['status'];
@@ -122,45 +120,6 @@ export function normalizeEffectivenessAssessment(raw: EffectivenessAssessment): 
   };
 }
 
-const sampleAssessments: EffectivenessAssessment[] = [
-  ...historicalEffectiveness,
-  ...mockEffectivenessData,
-  {
-    ...mockEffectivenessData[0],
-    id: 'assessment-mpa-1-2026-q1-submitted',
-    reportingPeriod: 'Q1 2026',
-    year: 2026,
-    periodNumber: 1,
-    quarter: 1,
-    assessmentDate: '2026-03-20',
-    status: 'Submitted',
-    notes: 'Awaiting Admin review.',
-  },
-  {
-    ...mockEffectivenessData[1],
-    id: 'assessment-mpa-2-2026-q1-returned',
-    reportingPeriod: 'Q1 2026',
-    year: 2026,
-    periodNumber: 1,
-    quarter: 1,
-    assessmentDate: '2026-03-21',
-    status: 'Returned',
-    notes: 'Patrol activity observations need clarification.',
-    adminFeedback: 'Please add the patrol reference number and activity count.',
-  },
-  {
-    ...mockEffectivenessData[2],
-    id: 'assessment-mpa-3-2026-q1-draft',
-    reportingPeriod: 'Q1 2026',
-    year: 2026,
-    periodNumber: 1,
-    quarter: 1,
-    assessmentDate: '2026-03-22',
-    status: 'Draft',
-    notes: 'Draft field observations.',
-  },
-];
-
 export function calculateOverallScore(scores: EffectivenessData['scores']): number {
   return Number(((scores.management + scores.enforcement + scores.community + scores.ecological) / 4).toFixed(2));
 }
@@ -170,44 +129,6 @@ export function getPeriodLabel(frequency: AssessmentFrequency, year: number, per
   if (frequency === 'Semi-Annual') return `${period} ${year}`;
   if (frequency === 'Monthly') return `${period} ${year}`;
   return `${period} ${year}`;
-}
-
-export function loadEffectivenessAssessments(): EffectivenessAssessment[] {
-  const stored = localStorage.getItem(EFFECTIVENESS_STORAGE_KEY);
-  if (!stored) {
-    const normalized = sampleAssessments.map(normalizeEffectivenessAssessment);
-    saveEffectivenessAssessments(normalized);
-    return normalized;
-  }
-
-  try {
-    const parsed = JSON.parse(stored);
-    return Array.isArray(parsed)
-      ? (parsed as EffectivenessAssessment[]).map(normalizeEffectivenessAssessment)
-      : sampleAssessments.map(normalizeEffectivenessAssessment);
-  } catch {
-    return sampleAssessments.map(normalizeEffectivenessAssessment);
-  }
-}
-
-export function loadPersistedEffectivenessAssessments(): EffectivenessAssessment[] {
-  const stored = localStorage.getItem(EFFECTIVENESS_STORAGE_KEY);
-  if (!stored) return [];
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? parsed as EffectivenessAssessment[] : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveEffectivenessAssessments(assessments: EffectivenessAssessment[]): void {
-  localStorage.setItem(EFFECTIVENESS_STORAGE_KEY, JSON.stringify(assessments));
-  try {
-    window.dispatchEvent(new Event('effectiveness-assessments-updated'));
-  } catch {
-    // Ignore event dispatch errors in non-browser test environments.
-  }
 }
 
 export function hasDuplicateAssessment(

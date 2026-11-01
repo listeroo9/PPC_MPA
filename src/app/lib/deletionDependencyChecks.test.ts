@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { MPA, Ordinance, OrdinanceRelationship } from "../data/mockData.ts";
 import {
-  checkMpaDeletionFromStorage,
   checkMpaDeletionDependencies,
   checkOrdinanceDeletionDependencies,
   formatDeletionDependencyCounts,
@@ -112,25 +111,7 @@ test("blocks MPA permanent deletion while linked ordinance history remains", () 
   assert.ok(result.dependencies.length > 0);
 });
 
-test("backend assessment, incident, citizen report, and approval history records block MPA deletion", () => {
-  const scenarios = [
-    ["mpa_effectiveness_assessments", [{ id: "effect-1", mpaId: "mpa-1" }], "effectiveness-assessment"],
-    ["citizen_reports", [{ id: "report-1", mpaId: "mpa-1" }], "citizen-report"],
-    ["mpa_pending", [{ id: "request-1", status: "rejected", data: { mpaId: "mpa-1" } }], "approval-history"],
-  ] as const;
-
-  for (const [storageKey, value, dependencyType] of scenarios) {
-    const stored = new Map<string, string>([[storageKey, JSON.stringify(value)]]);
-    const result = checkMpaDeletionFromStorage("mpa-1", {
-      mpas: [emptyMpa()],
-      ordinances: [],
-      relationships: [],
-      boundaryRequests: [],
-    }, (key) => stored.get(key) ?? null);
-    assert.equal(result.canDeletePermanently, false, `${storageKey} must block`);
-    assert.ok(result.dependencies.some((dependency) => dependency.type === dependencyType), storageKey);
-  }
-
+test("backend MEAT and incident records block MPA deletion", () => {
   const meatResult = checkMpaDeletionDependencies({
     mpaId: "mpa-1",
     mpas: [emptyMpa()],
@@ -145,7 +126,7 @@ test("backend assessment, incident, citizen report, and approval history records
   assert.ok(incidentResult.dependencies.some((dependency) => dependency.type === "field-incident"));
 });
 
-test("local lifecycle dependencies produce user-facing aggregate labels without MEAT browser storage", () => {
+test("MPA dependencies produce user-facing aggregate labels", () => {
   const mpa = emptyMpa();
   mpa.spatialComponents = [{
     id: "component-1",
@@ -154,24 +135,11 @@ test("local lifecycle dependencies produce user-facing aggregate labels without 
     displayOrder: 1,
     geometry: { type: "MultiPolygon", polygons: [{ exterior: [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]] }] },
   }];
-  const result = checkMpaDeletionFromStorage(mpa.id, {
+  const result = checkMpaDeletionDependencies({
+    mpaId: mpa.id,
     mpas: [mpa],
-    ordinances: [],
-    relationships: [],
-    boundaryRequests: [],
-  }, () => null);
+  });
   assert.deepEqual(formatDeletionDependencyCounts(result.dependencies), [
     "1 spatial component",
   ]);
-});
-
-test("malformed dependency storage fails closed", () => {
-  const result = checkMpaDeletionFromStorage("mpa-1", {
-    mpas: [emptyMpa()],
-    ordinances: [],
-    relationships: [],
-    boundaryRequests: [],
-  }, (key) => key === "mpa_effectiveness_assessments" ? "not-json" : null);
-  assert.equal(result.canDeletePermanently, false);
-  assert.ok(result.dependencies.some((dependency) => dependency.type === "storage-integrity"));
 });

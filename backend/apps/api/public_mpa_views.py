@@ -1,0 +1,49 @@
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.serializers import (
+    FloatField,
+    IntegerField,
+    JSONField,
+    Serializer,
+    UUIDField,
+    CharField,
+    DateField,
+)
+from rest_framework.views import APIView
+
+from apps.api.system_settings import _ensure_default_settings
+from apps.domain.services.publication import list_public_mpa_projections
+
+
+class PublicMpaComponentSerializer(Serializer):
+    id = UUIDField()
+    name = CharField()
+    component_type = CharField()
+    parent_component_id = UUIDField(allow_null=True)
+    display_order = IntegerField()
+    geometry = JSONField()
+
+
+class PublicMpaSerializer(Serializer):
+    id = UUIDField()
+    name = CharField()
+    mpa_type = CharField()
+    barangay = CharField(allow_null=True)
+    status = CharField()
+    date_established = DateField(allow_null=True)
+    public_description = CharField(allow_null=True)
+    public_history = CharField(allow_null=True)
+    area_ha = FloatField()
+    geometry = JSONField()
+    spatial_components = PublicMpaComponentSerializer(many=True)
+
+
+class PublicMpaListView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        settings = _ensure_default_settings()
+        if not settings["publicMap"]["showMpaInformation"]:
+            return Response([])
+        projections = list_public_mpa_projections()
+        return Response(PublicMpaSerializer(projections, many=True).data)

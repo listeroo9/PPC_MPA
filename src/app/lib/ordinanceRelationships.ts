@@ -6,9 +6,6 @@ import type {
   OrdinanceRelationshipType,
 } from "../data/mockData";
 
-export const ORDINANCE_RELATIONSHIPS_STORAGE_KEY = "ordinance_relationships";
-export const ordinanceRelationshipsUpdatedEvent = "ordinance-relationships-updated";
-
 export type OrdinanceRelationshipValidation =
   | { valid: true }
   | { valid: false; reason: string };
@@ -38,42 +35,6 @@ export type CurrentOrdinanceResolution =
 export interface RelationshipChangeResult {
   relationships: OrdinanceRelationship[];
   error?: string;
-}
-
-const relationshipTypes = new Set<OrdinanceRelationshipType>(["amends", "replaces", "repeals"]);
-
-function isRelationship(value: unknown): value is OrdinanceRelationship {
-  if (!value || typeof value !== "object") return false;
-  const relationship = value as Partial<OrdinanceRelationship>;
-  return typeof relationship.id === "string"
-    && typeof relationship.sourceOrdinanceId === "string"
-    && typeof relationship.targetOrdinanceId === "string"
-    && relationshipTypes.has(relationship.type as OrdinanceRelationshipType);
-}
-
-export function loadOrdinanceRelationships(): OrdinanceRelationship[] {
-  const stored = localStorage.getItem(ORDINANCE_RELATIONSHIPS_STORAGE_KEY);
-  if (!stored) return [];
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    if (!Array.isArray(parsed)) {
-      console.error("Stored ordinance relationships are not an array.");
-      return [];
-    }
-    const relationships = parsed.filter(isRelationship);
-    if (relationships.length !== parsed.length) {
-      console.error("Some stored ordinance relationships were invalid and were ignored.");
-    }
-    return relationships;
-  } catch (error) {
-    console.error("Unable to load stored ordinance relationships.", error);
-    return [];
-  }
-}
-
-export function saveOrdinanceRelationships(relationships: OrdinanceRelationship[]): void {
-  localStorage.setItem(ORDINANCE_RELATIONSHIPS_STORAGE_KEY, JSON.stringify(relationships));
-  window.dispatchEvent(new Event(ordinanceRelationshipsUpdatedEvent));
 }
 
 function relationshipKey(sourceId: string, targetId: string, type: OrdinanceRelationshipType): string {

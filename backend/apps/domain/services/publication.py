@@ -1,6 +1,10 @@
 from dataclasses import dataclass
+import json
+
+from django.db import connection
 
 from apps.domain.models import MpaComponentBoundaryVersion
+from apps.domain.selectors import mpas as mpa_selectors
 from apps.domain.services.spatial import validate_boundary_geometry
 
 
@@ -161,3 +165,109 @@ def resolve_public_boundary(component) -> PublicBoundaryResolution:
         state,
         "No current or historically eligible boundary is available.",
     )
+
+
+def _public_extent(components):
+    geometry_hex = [bytes(component.geometry.ewkb).hex() for component in components]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH supplied AS (
+                SELECT ST_GeomFromEWKB(decode(value, 'hex')) AS geometry
+                FROM unnest(%s::text[]) AS value
+            ),
+            merged AS (
+                SELECT ST_Union(geometry) AS geometry
+                FROM supplied
+            )
+            SELECT
+                ST_AsGeoJSON(geometry),
+                ST_Area(geometry::geography) / 10000.0
+            FROM merged
+            WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+            """,
+            [geometry_hex],
+        )
+        result = cursor.fetchone()
+    if result is None:
+        return None, None
+    geometry_json, area_ha = result
+    return json.loads(geometry_json), float(area_ha)
+
+
+def project_public_mpa(mpa):
+    components = getattr(mpa, "api_spatial_components", ())
+    active_components = [
+        component for component in components if component.status == "active"
+    ]
+    top_level_components = [
+        component
+        for component in active_components
+        if component.parent_component_id is None
+    ]
+    if not top_level_components:
+        return None
+
+    resolutions = {
+        component.spatial_component_id: resolve_public_boundary(component)
+        for component in active_components
+    }
+    if any(
+        not resolutions[component.spatial_component_id].eligible
+        for component in top_level_components
+    ):
+        return None
+
+    geometry, area_ha = _public_extent(
+        [
+            resolutions[component.spatial_component_id]
+            for component in top_level_components
+        ]
+    )
+    if geometry is None:
+        return None
+
+    public_components = []
+    for component in active_components:
+        resolution = resolutions[component.spatial_component_id]
+        if not resolution.eligible:
+            continue
+        public_components.append(
+            {
+                "id": str(component.spatial_component_id),
+                "name": component.name,
+                "component_type": component.component_type,
+                "parent_component_id": (
+                    str(component.parent_component_id)
+                    if component.parent_component_id
+                    else None
+                ),
+                "display_order": component.display_order,
+                "geometry": json.loads(resolution.geometry.geojson),
+            }
+        )
+
+    return {
+        "id": str(mpa.mpa_id),
+        "name": mpa.name,
+        "mpa_type": mpa.mpa_type,
+        "barangay": mpa.barangay,
+        "status": "active",
+        "date_established": (
+            mpa.date_established.isoformat() if mpa.date_established else None
+        ),
+        "public_description": mpa.public_description,
+        "public_history": mpa.public_history,
+        "area_ha": area_ha,
+        "geometry": geometry,
+        "spatial_components": public_components,
+    }
+
+
+def list_public_mpa_projections():
+    projections = []
+    for mpa in mpa_selectors.list_public_mpa_sources():
+        projection = project_public_mpa(mpa)
+        if projection is not None:
+            projections.append(projection)
+    return projections

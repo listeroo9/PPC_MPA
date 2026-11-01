@@ -78,6 +78,12 @@ authority.
   without treating the legacy column as the new authoritative write target.
   Pending/rejected versions are not published, and archived MPAs/retired
   components are excluded.
+- Anonymous `GET /api/v1/public/mpas/` uses that resolver and returns only a
+  safe MPA projection. Every active top-level component must have eligible
+  geometry; PostGIS unions only those top-level boundaries for public extent
+  and area. Eligible children may be included for display but never inflate
+  that extent. The public settings flag can hide the projection, not make
+  ineligible geometry eligible, and verification/workflow metadata is omitted.
 
 The service tests require `RUN_DATABASE_TESTS=true` and an isolated,
 fully migrated PostgreSQL/PostGIS schema. Most fixtures use explicit
@@ -96,8 +102,8 @@ proposed boundary version, which becomes rejected; current boundary versions
 are preserved. The API explicitly rejects unsupported operations and
 arbitrary proposed-payload changes.
 
-This is not a general write API and is not yet connected to the React
-localStorage workflow. MPA/component create or general update, ordinance and
-rule changes, delete operations, public/researcher endpoints, and direct domain
-CRUD remain out of scope. Phase 10C-4 selectors and purpose-specific
-serializers under `apps.domain.selectors` and the read API remain read-only.
+This is not a general write API and does not provide all frontend workflows.
+MPA/component create or general update, ordinance and rule changes, delete
+operations, public/researcher endpoints, and direct domain CRUD remain out of
+scope. Phase 10C-4 selectors and purpose-specific serializers under
+`apps.domain.selectors` and the read API remain read-only.

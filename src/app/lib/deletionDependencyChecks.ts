@@ -12,111 +12,15 @@ export interface DeletionCheckResult {
   dependencies: DeletionDependency[];
 }
 
-export interface MpaDeletionCollections {
-  mpas: MPA[];
-  ordinances: Ordinance[];
-  relationships: OrdinanceRelationship[];
-  boundaryRequests: Array<{ id: string; mpa: { id: string; name?: string }; status?: string; action?: string }>;
-  meatAssessments: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
-  effectivenessAssessments: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
-  fieldIncidents: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
-  citizenReports: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
-  drafts: Array<{ id: string; mpaId?: string; mpaName?: string }>;
-  notifications: Array<{ id: string; mpaId?: string; mpaName?: string }>;
-  auditRecords: Array<{ id: string; mpaId?: string; mpaName?: string; action?: string }>;
-  approvalHistory: Array<{ id: string; mpaId?: string; mpa?: { id?: string; name?: string }; data?: { mpaId?: string }; status?: string }>;
-}
-
-export interface MpaDeletionStorageBase {
-  mpas: MPA[];
-  ordinances: Ordinance[];
-  relationships: OrdinanceRelationship[];
-  boundaryRequests: MpaDeletionCollections["boundaryRequests"];
-}
-
-export function checkMpaDeletionFromStorage(
-  mpaId: string,
-  base: MpaDeletionStorageBase,
-  readStorage: (key: string) => string | null,
-): DeletionCheckResult {
-  const keys = {
-    effectivenessAssessments: "mpa_effectiveness_assessments",
-    citizenReports: "citizen_reports",
-    drafts: "mpa_draft_store",
-    auditRecords: "mpa_audit_logs",
-    pending: "mpa_pending",
-  } as const;
-  const parsed = Object.fromEntries(Object.entries(keys).map(([name, key]) => {
-    const raw = readStorage(key);
-    if (raw === null) return [name, { values: [], valid: true }];
-    try {
-      const value: unknown = JSON.parse(raw);
-      return [name, Array.isArray(value) ? { values: value, valid: true } : { values: [], valid: false }];
-    } catch {
-      return [name, { values: [], valid: false }];
-    }
-  })) as Record<keyof typeof keys, { values: Array<Record<string, unknown>>; valid: boolean }>;
-
-  const collections: MpaDeletionCollections = {
-    ...base,
-    meatAssessments: [],
-    effectivenessAssessments: parsed.effectivenessAssessments.values as MpaDeletionCollections["effectivenessAssessments"],
-    fieldIncidents: [],
-    citizenReports: parsed.citizenReports.values as MpaDeletionCollections["citizenReports"],
-    drafts: parsed.drafts.values
-      .filter((draft) => typeof draft.id === "string")
-      .map((draft) => ({ id: String(draft.id), mpaId: String(draft.id), mpaName: typeof draft.name === "string" ? draft.name : undefined })),
-    notifications: [],
-    auditRecords: parsed.auditRecords.values as MpaDeletionCollections["auditRecords"],
-    approvalHistory: [
-      ...parsed.pending.values
-        .filter((request) => (request.mpaId ?? (request.data as Record<string, unknown> | undefined)?.mpaId) === mpaId)
-        .map((request) => ({
-          id: String(request.id ?? "unknown"),
-          mpaId: typeof request.mpaId === "string" ? request.mpaId : undefined,
-          data: request.data as { mpaId?: string } | undefined,
-          status: typeof request.status === "string" ? request.status : undefined,
-        })),
-      ...base.boundaryRequests
-        .filter((request) => request.status !== "pending")
-        .map((request) => ({ id: request.id, mpa: { id: request.mpa.id, name: request.mpa.name }, status: request.status })),
-    ],
-  };
-  const result = checkMpaDeletionAgainstCollections(mpaId, collections);
-  const invalidCollections = Object.values(parsed).filter((collection) => !collection.valid).length;
-  if (invalidCollections) {
-    result.dependencies.push({
-      type: "storage-integrity",
-      label: "A linked history collection could not be verified; permanent deletion is blocked.",
-      blocking: true,
-    });
-    result.canDeletePermanently = false;
-  }
-  return result;
-}
-
-export function checkMpaDeletionAgainstCollections(
-  mpaId: string,
-  collections: MpaDeletionCollections,
-): DeletionCheckResult {
-  return checkMpaDeletionDependencies({ mpaId, ...collections });
-}
-
 export function formatDeletionDependencyCounts(dependencies: DeletionDependency[]): string[] {
   const labels: Record<string, string> = {
     "spatial-component": "spatial component",
     "linked-ordinance": "linked ordinance",
     "ordinance-relationship": "ordinance relationship",
     "meat-assessment": "MEAT assessment",
-    "effectiveness-assessment": "effectiveness assessment",
     "field-incident": "field incident",
-    "citizen-report": "citizen report",
-    draft: "draft",
-    notification: "notification",
-    "audit-record": "audit/history record",
     "approval-request": "approval request",
     "approval-history": "approval history record",
-    "storage-integrity": "unverified history collection",
   };
   const counts = new Map<string, number>();
   dependencies.forEach((dependency) => counts.set(dependency.type, (counts.get(dependency.type) ?? 0) + 1));
@@ -213,12 +117,7 @@ export function checkMpaDeletionDependencies({
   relationships = [],
   boundaryRequests = [],
   meatAssessments = [],
-  effectivenessAssessments = [],
   fieldIncidents = [],
-  citizenReports = [],
-  drafts = [],
-  notifications = [],
-  auditRecords = [],
   approvalHistory = [],
 }: {
   mpaId: string;
@@ -227,12 +126,7 @@ export function checkMpaDeletionDependencies({
   relationships?: OrdinanceRelationship[];
   boundaryRequests?: Array<{ id: string; mpa: { id: string; name?: string }; status?: string; action?: string }>;
   meatAssessments?: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
-  effectivenessAssessments?: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
   fieldIncidents?: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
-  citizenReports?: Array<{ id: string; mpaId?: string; mpaName?: string; status?: string }>;
-  drafts?: Array<{ id: string; mpaId?: string; mpaName?: string }>;
-  notifications?: Array<{ id: string; mpaId?: string; mpaName?: string }>;
-  auditRecords?: Array<{ id: string; mpaId?: string; mpaName?: string; action?: string }>;
   approvalHistory?: Array<{ id: string; mpaId?: string; mpa?: { id?: string; name?: string }; data?: { mpaId?: string }; status?: string }>;
 }): DeletionCheckResult {
   const dependencies: DeletionDependency[] = [];
@@ -282,39 +176,9 @@ export function checkMpaDeletionDependencies({
     }
   });
 
-  effectivenessAssessments.forEach((assessment) => {
-    if (assessment.mpaId === mpaId) {
-      addDependency("effectiveness-assessment", `Effectiveness assessment "${assessment.id}" remains linked to "${mpa.name}".`, assessment.id);
-    }
-  });
-
   fieldIncidents.forEach((incident) => {
     if (incident.mpaId === mpaId) {
       addDependency("field-incident", `Field incident "${incident.id}" remains linked to "${mpa.name}".`, incident.id);
-    }
-  });
-
-  citizenReports.forEach((report) => {
-    if (report.mpaId === mpaId) {
-      addDependency("citizen-report", `Citizen report "${report.id}" remains linked to "${mpa.name}".`, report.id);
-    }
-  });
-
-  drafts.forEach((draft) => {
-    if (draft.mpaId === mpaId) {
-      addDependency("draft", `Draft record "${draft.id}" remains linked to "${mpa.name}".`, draft.id);
-    }
-  });
-
-  notifications.forEach((notification) => {
-    if (notification.mpaId === mpaId) {
-      addDependency("notification", `Notification "${notification.id}" still references "${mpa.name}".`, notification.id);
-    }
-  });
-
-  auditRecords.forEach((record) => {
-    if (record.mpaId === mpaId) {
-      addDependency("audit-record", `Audit record "${record.id}" still references "${mpa.name}".`, record.id);
     }
   });
 

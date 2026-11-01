@@ -14,7 +14,11 @@ import { useSpatial } from "../contexts/SpatialContext";
 import { MPA } from "../data/mockData";
 import { useSystemSettings } from "../lib/systemSettings";
 import { PublicMpaDetails } from "./PublicMapViewer";
-import { getEffectivenessDisplayBand, getLatestReviewedEffectivenessForMpa, loadEffectivenessAssessments, type EffectivenessAssessment } from "../lib/effectivenessStorage";
+import {
+  getEffectivenessDisplayBand,
+  getLatestReviewedEffectivenessForMpa,
+  type EffectivenessAssessment,
+} from "../lib/effectivenessStorage";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { toast } from "sonner";
 import type { CurrentOrdinanceResolution } from "../lib/ordinanceRelationships";
@@ -37,7 +41,7 @@ export function AuthenticatedMap() {
   const [isDesktop, setIsDesktop] = useState(false);
   const [showEffectiveness, setShowEffectiveness] = useState(false);
   const [showIncidents, setShowIncidents] = useState(false);
-  const [assessments, setAssessments] = useState<EffectivenessAssessment[]>([]);
+  const assessments: EffectivenessAssessment[] = [];
   const [remoteMatches, setRemoteMatches] = useState<MPA[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -71,13 +75,6 @@ export function AuthenticatedMap() {
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    const reload = () => setAssessments(loadEffectivenessAssessments());
-    reload();
-    window.addEventListener("effectiveness-assessments-updated", reload);
-    return () => window.removeEventListener("effectiveness-assessments-updated", reload);
   }, []);
 
   useEffect(() => {

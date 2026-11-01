@@ -4,7 +4,6 @@ import { getCurrentUser, loginWithPassword, logoutFromServer, refreshAuthSession
 import { ApiError } from "../api/errors";
 import { authTokenStore } from "../api/tokenStore";
 import type { AuthUser } from "../api/types";
-import { logAuditEvent } from "../services/auditLogger";
 import { hasRolePermission } from "../lib/authorization";
 
 export type UserRole = "admin" | "staff";
@@ -49,18 +48,6 @@ function toUser(authUser: AuthUser): User {
   };
 }
 
-function auditAuthentication(user: User, action: "User Login" | "Logout" | "Session Expiration", details: string): void {
-  logAuditEvent({
-    user: user.email,
-    role: user.role,
-    action,
-    target: user.email,
-    details,
-    status: "Success",
-    module: "Authentication",
-  });
-}
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -73,10 +60,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleSessionExpired = useCallback(() => {
-    const currentUser = userRef.current;
     commitUser(null);
     setSessionExpired(true);
-    if (currentUser) auditAuthentication(currentUser, "Session Expiration", "Backend session expired.");
   }, [commitUser]);
 
   useEffect(() => {
@@ -121,23 +106,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const authenticatedUser = toUser(authUser);
       commitUser(authenticatedUser);
       setSessionExpired(false);
-      auditAuthentication(authenticatedUser, "User Login", "Backend authentication succeeded.");
     } catch (error) {
-      const apiError = error instanceof ApiError ? error : new ApiError("Unable to sign in.", { code: "LOGIN_FAILED" });
-      logAuditEvent({
-        user: email || "unknown",
-        action: "Failed Login Attempt",
-        target: "Login Attempt",
-        details: apiError.message,
-        status: "Failed",
-        module: "Authentication",
-      });
-      throw apiError;
+      throw error instanceof ApiError ? error : new ApiError("Unable to sign in.", { code: "LOGIN_FAILED" });
     }
   };
 
-  const logout = async (reason?: string): Promise<void> => {
-    const currentUser = userRef.current;
+  const logout = async (): Promise<void> => {
     let logoutError: unknown;
     try {
       await logoutFromServer();
@@ -147,10 +121,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authTokenStore.clearTokens();
       commitUser(null);
       setSessionExpired(false);
-      if (currentUser) {
-        const action = reason === "session_expired" ? "Session Expiration" : "Logout";
-        auditAuthentication(currentUser, action, reason || "User logged out.");
-      }
     }
     if (logoutError) throw logoutError;
   };

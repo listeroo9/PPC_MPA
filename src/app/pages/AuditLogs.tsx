@@ -2,9 +2,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input';
 import { Badge } from '../components/ui/badge';
 import { Search, FileText, X, ChevronDown } from 'lucide-react';
-import { useState, useMemo } from 'react';
-import { useAudit } from '../contexts/AuditContext';
-import type { AuditLogEntry } from '../services/auditLogger';
+import { useState, useMemo, useEffect } from 'react';
+import { listAuditLogs, type AuditLogEntry } from '../api/audit';
+import { getApiErrorMessage } from '../api/errors';
 import { Sheet, SheetContent } from '../components/ui/sheet';
 
 interface FilterState {
@@ -34,7 +34,25 @@ export default function AuditLogs() {
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
-  const { logs } = useAudit();
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listAuditLogs(controller.signal)
+      .then(setLogs)
+      .catch((loadError: unknown) => {
+        if (!controller.signal.aborted) {
+          setLogs([]);
+          setError(getApiErrorMessage(loadError));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
 
   const uniqueUsers = useMemo(() => [...new Set(logs.map((l) => l.user))], [logs]);
   const uniqueActions = useMemo(() => [...new Set(logs.map((l) => l.action))], [logs]);
@@ -101,6 +119,8 @@ export default function AuditLogs() {
             <p className="text-gray-600">System activity and security monitoring</p>
           </div>
         </div>
+        {isLoading && <p className="mb-4 text-sm text-slate-600">Loading audit history…</p>}
+        {error && <p className="mb-4 text-sm text-red-700" role="alert">Backend audit history is unavailable: {error}</p>}
 
         <Card className="mb-6">
           <CardContent className="pt-6">

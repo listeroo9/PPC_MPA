@@ -7,9 +7,8 @@ import { BackendSpatialDetails } from "../components/BackendSpatialDetails";
 import { BackendBoundaryDraftDialog } from "../components/BackendBoundaryDraftDialog";
 import { SpatialComponentMetadataDialog } from "../components/SpatialComponentMetadataDialog";
 import { formatArea } from "../lib/formatArea";
-import { MPA, MpaSpatialComponent, normalizeOrdinance, type Ordinance } from "../data/mockData";
+import { MPA, MpaSpatialComponent, type Ordinance } from "../data/mockData";
 import { useAuth } from "../contexts/AuthContext";
-import { logAuditEvent } from "../services/auditLogger";
 import { loadSystemSettings } from "../lib/systemSettings";
 import { useMpa, MpaRequestAction, MpaBoundaryRequest } from "../contexts/MpaContext";
 import { useSpatial } from "../contexts/SpatialContext";
@@ -200,7 +199,6 @@ export function MapEditor() {
     saveStaffDraft,
     allMpas,
     boundaryRequests,
-    refreshFromStorage,
     refreshMpas,
     verifyBoundaryVersion,
     getMpaDeletionCheck,
@@ -253,13 +251,6 @@ export function MapEditor() {
     syncEditorMpas();
   }, [user, allMpas, boundaryRequests, isStaffOnly]);
 
-  useEffect(() => {
-    const onStorage = () => refreshFromStorage();
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [refreshFromStorage]);
-
-
   const hasPendingRequest = (mpaId: string) =>
     boundaryRequests.some(
       (r) => r.mpa.id === mpaId && r.status === "pending",
@@ -305,14 +296,7 @@ export function MapEditor() {
     ?? spatialMpas.find((mpa) => mpa.status === "active")
     ?? spatialMpas[0];
   const selectedSpatialComponents = selectedMpaData ? getMpaSpatialComponents(selectedMpaData) : [];
-  const ordinancesForReadiness = useMemo<Ordinance[]>(() => {
-    try {
-      const parsed: unknown = JSON.parse(localStorage.getItem("mpa_ordinances") || "[]");
-      return Array.isArray(parsed) ? parsed.map(normalizeOrdinance) : [];
-    } catch {
-      return [];
-    }
-  }, [allMpas]);
+  const ordinancesForReadiness: Ordinance[] = [];
   const canEditLegacyShape = Boolean(selectedMpaData)
     && !selectedMpaData?.spatialComponents?.length
     && !(selectedMpaData?.multiPolygonRings && selectedMpaData.multiPolygonRings.length > 1);
@@ -507,7 +491,7 @@ export function MapEditor() {
       saveStaffDraft(newMpa);
       setPendingDraftMpa(newMpa);
       syncEditorMpas();
-      refreshFromStorage();
+      void refreshMpas();
       toast.success(`Draft saved: "${newMpa.name}"`, {
         description: "Send request to admin when ready for review.",
       });
@@ -522,7 +506,7 @@ export function MapEditor() {
         : [...prev, newMpa];
     });
     resetNewMpaForm();
-    refreshFromStorage();
+    void refreshMpas();
     toast.success(`MPA "${newMpa.name}" published to map`, {
       description: `Area: ${formatArea(newMpa.area)} hectares`,
     });
@@ -586,7 +570,7 @@ export function MapEditor() {
       setSelectedMpa(created.mpa.id);
       setMpas((current) => current.map((mpa) => mpa.id === created.mpa.id ? created.mpa : mpa));
       setRevisionComponent(null);
-      refreshFromStorage();
+      void refreshMpas();
       toast.success(`Boundary revision published for ${revisionComponent.name || created.mpa.name}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to save the boundary revision.");
@@ -607,7 +591,7 @@ export function MapEditor() {
       toast.error("This boundary cannot be verified. Review its geometry, containment, and source context.");
       return;
     }
-    refreshFromStorage();
+    void refreshMpas();
     toast.success("Boundary version verified. Its geometry and source data were preserved.");
     setVerificationTarget(null);
     setVerificationNote("");
@@ -721,19 +705,8 @@ export function MapEditor() {
       saveStaffDraft(changed);
       setMpas(updated);
       setEditMode(false);
-      refreshFromStorage();
+      void refreshMpas();
       syncEditorMpas();
-      logAuditEvent({
-        user: user?.email ?? 'unknown',
-        role: user?.role,
-        action: 'MPA Geometry Updated',
-        target: changed.name,
-        mpaId: changed.id,
-        mpaName: changed.name,
-        details: `Draft geometry updated for ${changed.name}`,
-        status: 'Success',
-        module: 'MPA System',
-      });
       toast.success("Changes saved locally", {
         description: "Send request to admin to publish updates.",
       });
@@ -743,18 +716,7 @@ export function MapEditor() {
     publishMpa({ ...changed, status: "active" });
     setMpas(updated);
     setEditMode(false);
-    refreshFromStorage();
-    logAuditEvent({
-      user: user?.email ?? 'unknown',
-      role: user?.role,
-      action: 'MPA Geometry Updated',
-      target: changed.name,
-      mpaId: changed.id,
-      mpaName: changed.name,
-      details: `Published geometry update for ${changed.name}`,
-      status: 'Success',
-      module: 'MPA System',
-    });
+    void refreshMpas();
     toast.success("MPA updated and published!");
   };
 

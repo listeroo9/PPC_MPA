@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import type { MPA, MpaSpatialComponent, Ordinance } from "../data/mockData";
+import type { MPA, MpaSpatialComponent } from "../data/mockData";
 import type { UserRole } from "../contexts/AuthContext";
-import { normalizeOrdinance } from "../data/mockData";
+import { getApiErrorMessage } from "../api/errors";
+import { useOrdinances } from "../contexts/OrdinanceContext";
+import type { OrdinanceSummary } from "../api/ordinances";
 import { buildMpaSpatialComponent, createManualCoordinateRow, evaluateManualBoundaryComponent, hydrateManualBoundaryComponentDrafts, type ManualBoundaryComponentDraft } from "../lib/manualMpaSpatial";
 import type { BoundaryRevisionInput } from "../lib/mpaBoundaryVersions";
 import { Button } from "./ui/button";
@@ -23,14 +25,6 @@ interface MpaBoundaryRevisionDialogProps {
   onSave: (revision: BoundaryRevisionInput) => void;
 }
 
-function linkedOrdinances(mpaId: string): Ordinance[] {
-  const raw = localStorage.getItem("mpa_ordinances");
-  if (!raw) return [];
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) throw new Error("The ordinance registry has an invalid format.");
-  return parsed.map(normalizeOrdinance).filter((ordinance) => ordinance.mpaId === mpaId);
-}
-
 export function MpaBoundaryRevisionDialog({
   open,
   mpa,
@@ -42,32 +36,36 @@ export function MpaBoundaryRevisionDialog({
   onCancel,
   onSave,
 }: MpaBoundaryRevisionDialogProps) {
+  const { refreshMpaLegalData } = useOrdinances();
   const [draft, setDraft] = useState<ManualBoundaryComponentDraft>(() =>
     hydrateManualBoundaryComponentDrafts({
       ...mpa,
       spatialComponents: [component],
     })[0],
   );
-  const [ordinances, setOrdinances] = useState<Ordinance[]>([]);
+  const [ordinances, setOrdinances] = useState<OrdinanceSummary[]>([]);
   const [sourceOrdinanceId, setSourceOrdinanceId] = useState("");
   const [effectiveDate, setEffectiveDate] = useState("");
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    try {
-      setOrdinances(linkedOrdinances(mpa.id));
-      setLoadError("");
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load the ordinance registry.");
-    }
+    const controller = new AbortController();
+    setOrdinances([]);
+    setLoadError("");
+    void refreshMpaLegalData(mpa.id, controller.signal)
+      .then((legalData) => setOrdinances(legalData.ordinances))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setLoadError(getApiErrorMessage(error));
+      });
     setDraft(hydrateManualBoundaryComponentDrafts({
       ...mpa,
       spatialComponents: [component],
     })[0]);
     setSourceOrdinanceId("");
     setEffectiveDate("");
-  }, [open, mpa, component]);
+    return () => controller.abort();
+  }, [open, mpa, component, refreshMpaLegalData]);
 
   const evaluation = useMemo(
     () => evaluateManualBoundaryComponent(draft, calculateArea, { allowGeometryChanges: true }),

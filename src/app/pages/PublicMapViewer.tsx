@@ -13,11 +13,10 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { SimpleMapView } from '../components/SimpleMapView';
-import { useMpa } from '../contexts/MpaContext';
+import { usePublicMpas } from '../hooks/usePublicMpas';
 import { useSystemSettings } from '../lib/systemSettings';
-import { MPA, normalizeOrdinance, Ordinance, OrdinanceRelationship } from '../data/mockData';
-import { getPublicOrdinanceRules } from '../lib/publicOrdinanceRules';
-import { getPublicMpaProjections, toPublicOrdinanceView } from '../lib/publicOrdinanceView';
+import type { MPA, Ordinance, OrdinanceRelationship } from '../data/mockData';
+import { toPublicOrdinanceView } from '../lib/publicOrdinanceView';
 import { cleanPenaltyText } from '../lib/ordinanceImport';
 import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from '../api/meat';
 import { getPublicMpaIncidentSummary, type PublicIncidentSummary } from '../api/incidents';
@@ -29,11 +28,7 @@ import {
   ordinanceRulesForGroup,
   scopedRulesForDisplay,
 } from '../lib/ordinanceRuleScope';
-import {
-  loadOrdinanceRelationships,
-  ordinanceRelationshipsUpdatedEvent,
-  resolveCurrentOrdinanceForMpa,
-} from '../lib/ordinanceRelationships';
+import { resolveCurrentOrdinanceForMpa } from '../lib/ordinanceRelationships';
 import type { CurrentOrdinanceResolution } from '../lib/ordinanceRelationships';
 import { PublicMeatEffectivenessSummary } from '../components/PublicMeatEffectivenessSummary';
 import { MpaBoundaryComponentsSection } from '../components/MpaBoundaryComponentsSection';
@@ -210,10 +205,6 @@ export function PublicMpaDetails({
   const ordinance = resolution.status === "resolved" ? resolution.primaryOrdinance : undefined;
   const governingOrdinanceUnresolved = resolution.status === "ambiguous" || resolution.status === "invalid";
   const publicOrdinance = toPublicOrdinanceView(ordinance, mpa);
-  const legacyRules = resolution.status === "resolved" && (!ordinance || publicOrdinance?.fallback)
-    ? getPublicOrdinanceRules(mpa.ordinanceNumber)
-    : undefined;
-  const publicRules = publicOrdinance?.rules || [];
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   const [incidentSummary, setIncidentSummary] = useState<PublicIncidentSummary | null>(null);
   const [incidentSummaryError, setIncidentSummaryError] = useState<string | null>(null);
@@ -462,7 +453,7 @@ export function PublicMpaDetails({
               ) : governingOrdinanceUnresolved ? (
                 <p className="rounded-md border border-amber-700 bg-amber-950/50 p-3 text-sm text-amber-200">Legal rules are not displayed because the current governing ordinance is unresolved.</p>
               ) : resolution.status === "no-active-ordinance" ? (
-                <p className="rounded-md border border-slate-700 bg-slate-900 p-3 text-sm text-slate-200">No rules are shown because no active ordinance is recorded.</p>
+                <p className="rounded-md border border-slate-700 bg-slate-900 p-3 text-sm text-slate-200">Public legal data is unavailable because no safe public ordinance projection is configured.</p>
               ) : null}
               {(resolution.status === "resolved" || resolution.status === "amended") && <>
               <div ref={permittedRef} className="scroll-mt-3">
@@ -520,7 +511,7 @@ export function PublicMpaDetails({
 
 export default function PublicMapViewer() {
   const { isAuthenticated, user, logout } = useAuth();
-  const settings = useSystemSettings();
+  const settings = useSystemSettings(true);
   const navigate = useNavigate();
   const [selectedMpa, setSelectedMpa] = useState<MPA | null>(null);
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
@@ -534,30 +525,9 @@ export default function PublicMapViewer() {
   const [focusMpaId, setFocusMpaId] = useState<string | null>(null);
   const [focusComponentRequest, setFocusComponentRequest] = useState<{ mpaId: string; componentId: string; nonce: number } | null>(null);
   const [selectionPulseToken, setSelectionPulseToken] = useState(0);
-  const [ordinances, setOrdinances] = useState<Ordinance[]>([]);
-  const [relationships, setRelationships] = useState<OrdinanceRelationship[]>([]);
-  const { publicMpas } = useMpa();
-  const publishedMpas = useMemo(() => getPublicMpaProjections(publicMpas), [publicMpas]);
-
-  useEffect(() => {
-    const load = () => {
-      try { setOrdinances(JSON.parse(localStorage.getItem('mpa_ordinances') || '[]').map(normalizeOrdinance)); } catch { setOrdinances([]); }
-    };
-    load();
-    window.addEventListener('ordinance-updated', load);
-    return () => window.removeEventListener('ordinance-updated', load);
-  }, []);
-
-  useEffect(() => {
-    const load = () => setRelationships(loadOrdinanceRelationships());
-    load();
-    window.addEventListener(ordinanceRelationshipsUpdatedEvent, load);
-    window.addEventListener('storage', load);
-    return () => {
-      window.removeEventListener(ordinanceRelationshipsUpdatedEvent, load);
-      window.removeEventListener('storage', load);
-    };
-  }, []);
+  const ordinances: Ordinance[] = [];
+  const relationships: OrdinanceRelationship[] = [];
+  const { mpas: publishedMpas, error: publicMpaError } = usePublicMpas();
 
   const matches = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -599,7 +569,7 @@ export default function PublicMapViewer() {
         ? "Repealed; no successor identified"
         : selectedResolution?.status === "ambiguous" || selectedResolution?.status === "invalid"
           ? "Current ordinance unresolved"
-          : "No ordinance recorded";
+          : "Public legal data unavailable";
 
   const handleLogout = async () => {
     try {
@@ -715,6 +685,7 @@ export default function PublicMapViewer() {
       {/* Full-screen Map Below Header */}
       <div className="relative flex-1">
         <SimpleMapView
+          mpas={publishedMpas}
           onMpaSelect={selectMpa}
           onComponentSelect={selectComponent}
           selectedMpaId={selectedMpa?.id}
@@ -727,8 +698,15 @@ export default function PublicMapViewer() {
           hideBaseMapControls={searchOpen}
           showEffectivenessOverlay={showEffectiveness}
           showIncidentOverlay={showIncidents}
+          publicSettings
           darkControls
         />
+
+        {publicMpaError && (
+          <div className="map-ui-panel absolute left-1/2 top-20 z-20 -translate-x-1/2 rounded-lg px-4 py-3 text-sm text-[var(--text-primary)] shadow-lg" role="alert">
+            Public MPA data is unavailable: {publicMpaError}
+          </div>
+        )}
 
         <div className={`absolute z-20 flex items-start gap-2 ${searchOpen ? 'left-3 right-3 top-16 flex-wrap' : 'right-3 top-3 flex-nowrap'} md:left-16 md:right-auto md:top-4`}>
           {searchOpen ? <div className="guest-map-search map-ui-panel basis-full w-full max-w-sm rounded-lg p-2 shadow-xl md:basis-auto md:w-80"><div className="flex items-center gap-2"><Search className="ml-2 h-4 w-4 text-[var(--text-muted)]" /><Input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search Marine Protected Areas..." className="border-0 bg-transparent text-[var(--text-primary)] shadow-none placeholder:text-[var(--text-muted)] focus-visible:ring-0" /><Button type="button" size="icon" variant="ghost" onClick={() => { setSearchOpen(false); setQuery(''); }} aria-label="Close search"><X className="h-4 w-4" /></Button></div><div className="max-h-64 overflow-y-auto">{matches.map((mpa) => <button type="button" key={mpa.id} onClick={() => selectMpa(mpa)} className="block w-full rounded-md px-3 py-2 text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-hover)]"><span className="block text-sm font-medium">{mpa.name}</span><span className="text-xs text-[var(--text-muted)]">{mpa.barangay} &bull; {Number.isFinite(mpa.area) ? `${mpa.area.toFixed(2)} ha` : "Calculated area unavailable"}</span></button>)}{matches.length === 0 && <p className="p-3 text-sm text-[var(--text-secondary)]">No public MPAs match that search.</p>}</div></div> : <Button type="button" size="icon" variant="outline" onClick={() => setSearchOpen(true)} className="guest-map-search-trigger map-ui-control h-11 w-11 shadow-lg" aria-label="Search MPAs"><Search className="h-5 w-5" /></Button>}

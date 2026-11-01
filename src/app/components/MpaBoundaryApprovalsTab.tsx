@@ -3,7 +3,7 @@ import {
   useMpa,
   MpaBoundaryRequest,
 } from "../contexts/MpaContext";
-import { normalizeOrdinance, type Ordinance } from "../data/mockData";
+import type { Ordinance } from "../data/mockData";
 import { useAuth } from "../contexts/AuthContext";
 import { formatArea } from "../lib/formatArea";
 import { getBoundaryRevisionPreviewMpa } from "../lib/mpaBoundaryVersions";
@@ -40,15 +40,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-function storedOrdinances(): Ordinance[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem("mpa_ordinances") || "[]");
-    return Array.isArray(parsed) ? parsed.map(normalizeOrdinance) : [];
-  } catch {
-    return [];
-  }
-}
-
 function RequestRow({
   request,
   showActions,
@@ -73,7 +64,7 @@ function RequestRow({
       request.mpa,
       request.boundaryRevision.componentId,
       request.boundaryRevision.versionId,
-      storedOrdinances(),
+      [],
     )
     : undefined;
 
@@ -259,7 +250,7 @@ export function MpaBoundaryApprovalsTab() {
     boundaryRequests,
     approveBoundaryRequest,
     rejectBoundaryRequest,
-    refreshFromStorage,
+    refreshMpas,
     mpaWritesEnabled,
   } = useMpa();
 
@@ -275,7 +266,7 @@ export function MpaBoundaryApprovalsTab() {
     if (!mpaWritesEnabled) return;
     if (!user) return;
     const approved = approveBoundaryRequest(request.id, user.id, user.name);
-    refreshFromStorage();
+    void refreshMpas();
     if (approved) toast.success(`"${request.mpa.name}" approved — now visible on all maps`);
     else toast.error("This request was not approved. Review its current status and any stale-baseline notice.");
   };
@@ -298,7 +289,7 @@ export function MpaBoundaryApprovalsTab() {
       user.name,
       rejectionReason,
     );
-    refreshFromStorage();
+    void refreshMpas();
     toast.success("Request rejected — staff will be notified");
     setRejectOpen(false);
     setSelected(null);

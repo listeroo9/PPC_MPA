@@ -5,21 +5,8 @@ import type { MPA, MpaBoundaryVersion, MpaSpatialGeometry, Ordinance } from "../
 import type { MpaBoundaryRequest } from "../contexts/MpaContext";
 import { getMpaSpatialApprovalReview, type BoundarySnapshot, type MpaSpatialChangeReview } from "../lib/mpaApprovalReview";
 import { formatArea } from "../lib/formatArea";
-import { normalizeOrdinance } from "../data/mockData";
 import { AlertTriangle } from "lucide-react";
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
-
-function readOrdinances(): { ordinances: Ordinance[]; error?: string } {
-  const stored = localStorage.getItem("mpa_ordinances");
-  if (!stored) return { ordinances: [] };
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    if (!Array.isArray(parsed)) return { ordinances: [], error: "The ordinance registry is not a valid list. Source IDs are shown instead." };
-    return { ordinances: parsed.map(normalizeOrdinance) };
-  } catch {
-    return { ordinances: [], error: "The ordinance registry could not be read. Source IDs are shown instead." };
-  }
-}
 
 function ordinanceLabel(id: string | undefined, ordinances: Ordinance[]): string {
   if (!id) return "Not recorded";
@@ -238,7 +225,7 @@ export function MpaSpatialApprovalReview({
   currentMpa?: MPA;
 }) {
   const review = useMemo(() => getMpaSpatialApprovalReview(request, currentMpa), [request, currentMpa]);
-  const ordinanceState = useMemo(readOrdinances, []);
+  const ordinanceState: { ordinances: Ordinance[] } = { ordinances: [] };
   const verificationReadiness = useMemo(() => {
     if (!request.boundaryRevision) return undefined;
     return analyzeBoundaryVerificationReadiness(
@@ -250,7 +237,6 @@ export function MpaSpatialApprovalReview({
   }, [request, ordinanceState.ordinances]);
   return (
     <div className="space-y-4">
-      {ordinanceState.error && <p role="status" className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">{ordinanceState.error}</p>}
       {review.blockingReasons.length > 0 && (
         <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-950">
           <p className="font-semibold">Approval is blocked by spatial validation:</p>

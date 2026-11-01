@@ -10,10 +10,7 @@ import { PasswordChangeForm } from "../components/PasswordChangeForm";
 import { getMyProfile, updateMyProfile } from "../api/identity";
 import { getApiErrorMessage } from "../api/errors";
 import { useAuth } from "../contexts/AuthContext";
-import { auditLogUpdatedEvent, loadAuditLogs, type AuditLogEntry } from "../services/auditLogger";
 import { toast } from "sonner";
-
-const accountActions = new Set(["User Login", "Logout", "Session Expiration"]);
 
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).map((part) => part[0]).join("").toUpperCase().slice(0, 2);
@@ -23,23 +20,9 @@ function roleLabel(role: "admin" | "staff") {
   return role === "admin" ? "Admin" : "Staff";
 }
 
-function formatActivityDate(timestamp: string) {
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "Date unavailable";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
-
-function activityLabel(action: string) {
-  if (action === "User Login") return "Logged in";
-  if (action === "Session Expiration") return "Session expired";
-  if (action === "Logout") return "Logged out";
-  return action;
-}
-
 export function Profile() {
   const { user, setCurrentUser } = useAuth();
   const [displayName, setDisplayName] = useState("");
-  const [activities, setActivities] = useState<AuditLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
@@ -60,25 +43,6 @@ export function Profile() {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!user) {
-      setActivities([]);
-      return;
-    }
-    const loadActivity = () => setActivities(
-      loadAuditLogs()
-        .filter((entry) => entry.user === user.email && accountActions.has(entry.action))
-        .slice(0, 8),
-    );
-    loadActivity();
-    window.addEventListener(auditLogUpdatedEvent, loadActivity);
-    window.addEventListener("storage", loadActivity);
-    return () => {
-      window.removeEventListener(auditLogUpdatedEvent, loadActivity);
-      window.removeEventListener("storage", loadActivity);
-    };
-  }, [user?.email]);
 
   if (!user) return null;
 
@@ -171,37 +135,15 @@ export function Profile() {
           </CardContent>
         </Card>
 
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-teal-700" />Security</CardTitle>
-              <CardDescription>Change your password using your current credentials.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <PasswordChangeForm />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Recent Account Activity</CardTitle>
-              <CardDescription>Recent browser session activity for this account.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {activities.length ? (
-                <div className="space-y-3">
-                  {activities.map((activity) => (
-                    <div className="border-l-2 border-teal-600 pl-3" key={activity.id}>
-                      <p className="text-sm font-medium text-slate-900">{activityLabel(activity.action)}</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {formatActivityDate(activity.timestamp)}{activity.module ? ` · ${activity.module}` : ""}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : <p className="text-sm text-slate-500">No recent browser activity is available.</p>}
-            </CardContent>
-          </Card>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-teal-700" />Security</CardTitle>
+            <CardDescription>Change your password using your current credentials.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PasswordChangeForm />
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

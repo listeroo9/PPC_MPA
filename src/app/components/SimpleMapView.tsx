@@ -45,6 +45,7 @@ interface SimpleMapViewProps {
   showEffectivenessOverlay?: boolean;
   showIncidentOverlay?: boolean;
   usePublicGeometryEligibility?: boolean;
+  publicSettings?: boolean;
   darkControls?: boolean;
   interactive?: boolean;
 }
@@ -105,6 +106,7 @@ function SimpleMapViewComponent({
   showEffectivenessOverlay = false,
   showIncidentOverlay = false,
   usePublicGeometryEligibility = true,
+  publicSettings = false,
   darkControls = false,
   interactive = true,
 }: SimpleMapViewProps = {}) {
@@ -116,7 +118,7 @@ function SimpleMapViewComponent({
       ? hasValidPublishedPolygon(mpa)
       : isAuthenticatedGeometryEligible(mpa)));
   }, [mapMpas, mpas, usePublicGeometryEligibility]);
-  const settings = useSystemSettings();
+  const settings = useSystemSettings(publicSettings);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const polygonLayerRef = useRef<L.LayerGroup | null>(null);
