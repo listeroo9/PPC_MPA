@@ -6,6 +6,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { PasswordInput } from "../components/PasswordInput";
 import {
   Card,
   CardContent,
@@ -154,13 +155,14 @@ export function Login() {
                   </Label>
                   <div className="relative">
                     <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                    <Input
+                    <PasswordInput
                       id="password"
-                      type="password"
+                      autoComplete="current-password"
                       placeholder="Enter your password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="pl-11 h-12 text-base bg-slate-50 border-slate-200 rounded-xl focus-visible:ring-blue-500"
+                      visibilityButtonClassName="text-slate-500 hover:bg-slate-200 hover:text-slate-900"
                       required
                     />
                   </div>

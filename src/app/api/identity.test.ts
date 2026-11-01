@@ -4,7 +4,9 @@ import {
   changeMyPassword,
   changeUserRole,
   changeUserStatus,
+  canEmergencyRecoverAdmin,
   createUser,
+  emergencyRecoverAdmin,
   getMyProfile,
   getUser,
   listUsers,
@@ -74,6 +76,22 @@ test("identity API uses the shared client with typed account and password operat
         mustChangePassword: false,
       });
     }
+    if (url.pathname.endsWith("/emergency-recover/")) {
+      return jsonResponse({
+        detail: "Emergency recovery completed.",
+        target: {
+          userId: "target-admin-id",
+          email: "admin@example.invalid",
+          displayName: "Target Admin",
+          role: "admin",
+          status: "suspended",
+          lastLoginAt: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+        temporary_password: "generated-once",
+      });
+    }
     return jsonResponse({
       userId: "user-id",
       email: "user@example.invalid",
@@ -108,6 +126,11 @@ test("identity API uses the shared client with typed account and password operat
     temporaryPassword: "temporary-password",
     confirmTemporaryPassword: "temporary-password",
   });
+  const emergencyResult = await emergencyRecoverAdmin("target-admin-id", {
+    currentPassword: "acting-admin-password",
+    recoveryKey: "offline-recovery-key",
+    confirmTarget: true,
+  });
 
   assert.deepEqual(calls.map(({ path, method }) => [path, method]), [
     ["/api/v1/auth/me/", "GET"],
@@ -120,6 +143,7 @@ test("identity API uses the shared client with typed account and password operat
     ["/api/v1/auth/users/user-id/", "PATCH"],
     ["/api/v1/auth/users/user-id/", "PATCH"],
     ["/api/v1/auth/users/user-id/reset-password/", "POST"],
+    ["/api/v1/auth/users/target-admin-id/emergency-recover/", "POST"],
   ]);
   assert.deepEqual(calls[1].body, { display_name: "Changed Name" });
   assert.deepEqual(calls[2].body, {
@@ -137,4 +161,28 @@ test("identity API uses the shared client with typed account and password operat
     temporary_password: "temporary-password",
     confirm_temporary_password: "temporary-password",
   });
+  assert.deepEqual(calls[10].body, {
+    current_password: "acting-admin-password",
+    recovery_key: "offline-recovery-key",
+    confirm_target: true,
+  });
+  assert.equal(emergencyResult.temporary_password, "generated-once");
+  assert.equal(storageValues.get("mpa_auth_refresh"), "refresh-token");
+  assert.equal(
+    [...storageValues.values()].some((value) =>
+      value.includes("acting-admin-password") || value.includes("offline-recovery-key")
+    ),
+    false,
+  );
+});
+
+test("emergency recovery action is restricted to another Admin", () => {
+  const admin = { id: "admin-1", role: "admin" };
+  const targetAdmin = { userId: "admin-2", role: "admin" as const };
+
+  assert.equal(canEmergencyRecoverAdmin(admin, targetAdmin), true);
+  assert.equal(canEmergencyRecoverAdmin(admin, { userId: "admin-1", role: "admin" }), false);
+  assert.equal(canEmergencyRecoverAdmin(admin, { userId: "staff-1", role: "staff" }), false);
+  assert.equal(canEmergencyRecoverAdmin({ id: "staff-1", role: "staff" }, targetAdmin), false);
+  assert.equal(canEmergencyRecoverAdmin(null, targetAdmin), false);
 });

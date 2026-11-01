@@ -1,6 +1,11 @@
+import ipaddress
+import secrets
 import uuid
 
+from django.conf import settings
+from django.contrib.auth.hashers import check_password, get_hasher, identify_hasher
 from django.db import transaction
+from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 
 from apps.domain.models import AuditLog, Role, User
@@ -12,6 +17,12 @@ from .passwords import hash_password, verify_password
 
 class IdentityOperationError(Exception):
     pass
+
+
+class EmergencyRecoveryError(IdentityOperationError):
+    def __init__(self, detail, reason):
+        super().__init__(detail)
+        self.reason = reason
 
 
 def _write_audit(*, actor, target, action, metadata=None):
@@ -40,6 +51,201 @@ def revoke_all_refresh_sessions(user_id, *, revoked_at=None):
 def _validate_password(password):
     if len(password) < 8:
         raise IdentityOperationError("Password must be at least 8 characters long.")
+
+
+def _verify_emergency_recovery_key(recovery_key):
+    encoded_hash = getattr(settings, "EMERGENCY_RECOVERY_KEY_HASH", "")
+    if not encoded_hash:
+        raise EmergencyRecoveryError(
+            "Emergency recovery is unavailable.",
+            "recovery_key_not_configured",
+        )
+    try:
+        hasher = identify_hasher(encoded_hash)
+        if hasher.algorithm != get_hasher().algorithm:
+            raise ValueError("Recovery-key hash must use the current password hasher.")
+        hasher.decode(encoded_hash)
+        if hasher.must_update(encoded_hash):
+            raise ValueError("Recovery-key hash must be rotated.")
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
+        raise EmergencyRecoveryError(
+            "Emergency recovery is unavailable.",
+            "recovery_key_configuration_invalid",
+        ) from None
+    return check_password(recovery_key, encoded_hash)
+
+
+def _write_emergency_recovery_audit(
+    *,
+    actor_id,
+    target_id,
+    status,
+    reason,
+    request_ip=None,
+    reactivation_not_before=None,
+):
+    now = timezone.now()
+    metadata = {"result": status.lower(), "reason": reason}
+    if reactivation_not_before is not None:
+        metadata["reactivation_not_before"] = reactivation_not_before.isoformat()
+    AuditLog.objects.create(
+        audit_log_id=uuid.uuid4(),
+        actor_user_id=actor_id,
+        action="admin_emergency_recovery",
+        entity_type="user",
+        entity_id=target_id,
+        status=status,
+        module="Identity",
+        target_label="Admin account",
+        details=(
+            "Emergency Admin recovery completed."
+            if status == "Success"
+            else "Emergency Admin recovery was rejected."
+        ),
+        metadata=metadata,
+        ip_address=request_ip,
+        severity="high",
+        created_at=now,
+    )
+    return now
+
+
+def record_emergency_recovery_failure(
+    *,
+    actor_id,
+    target_id,
+    reason,
+    request_ip=None,
+):
+    _write_emergency_recovery_audit(
+        actor_id=actor_id,
+        target_id=target_id,
+        status="Failure",
+        reason=reason,
+        request_ip=request_ip,
+    )
+
+
+@transaction.atomic
+def emergency_recover_admin(
+    *,
+    actor_id,
+    target_id,
+    current_password,
+    recovery_key,
+    confirm_target,
+    request_ip=None,
+):
+    if not confirm_target:
+        raise EmergencyRecoveryError(
+            "Explicitly confirm the target Admin account.",
+            "target_confirmation_missing",
+        )
+
+    active_admin_ids = _lock_active_admin_ids()
+    locked_users = {
+        user.user_id: user
+        for user in User.objects.select_for_update()
+        .select_related("role")
+        .filter(pk__in={actor_id, target_id})
+        .order_by("user_id")
+    }
+    actor = locked_users.get(actor_id)
+    if (
+        actor is None
+        or actor.status != "active"
+        or actor.role_code != "admin"
+        or actor.must_change_password
+        or actor.user_id not in active_admin_ids
+    ):
+        raise EmergencyRecoveryError(
+            "Emergency recovery is not available for this account.",
+            "actor_not_eligible",
+        )
+
+    password_is_valid = verify_password(current_password, actor.password_hash)
+    key_is_valid = _verify_emergency_recovery_key(recovery_key)
+    if not password_is_valid or not key_is_valid:
+        raise EmergencyRecoveryError(
+            "Emergency recovery credentials are invalid.",
+            "credentials_invalid",
+        )
+
+    if actor.user_id == target_id:
+        raise EmergencyRecoveryError(
+            "You cannot use emergency recovery on your own account.",
+            "self_recovery_rejected",
+        )
+
+    target = locked_users.get(target_id)
+    if target is None:
+        raise User.DoesNotExist
+    if target.role_code != "admin":
+        raise EmergencyRecoveryError(
+            "Emergency recovery is only available for another Admin account.",
+            "target_not_admin",
+        )
+    if target.status != "active" or target.must_change_password:
+        raise EmergencyRecoveryError(
+            "The target Admin account is not eligible for emergency recovery.",
+            "target_not_active",
+        )
+
+    now = timezone.now()
+    temporary_password = secrets.token_urlsafe(24)
+    target.status = "suspended"
+    target.password_hash = hash_password(temporary_password)
+    target.must_change_password = True
+    target.updated_at = now
+    target.save(
+        update_fields=[
+            "status",
+            "password_hash",
+            "must_change_password",
+            "updated_at",
+        ]
+    )
+    revoke_all_refresh_sessions(target.user_id, revoked_at=now)
+    reactivation_not_before = (
+        now + settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"]
+    )
+    _write_emergency_recovery_audit(
+        actor_id=actor.user_id,
+        target_id=target.user_id,
+        status="Success",
+        reason="recovery_completed",
+        request_ip=request_ip,
+        reactivation_not_before=reactivation_not_before,
+    )
+    event_id = uuid.uuid4()
+    create_notification(
+        recipient_user_id=target.user_id,
+        notification_type="admin_emergency_recovery",
+        title="Emergency account recovery",
+        message=(
+            "Emergency recovery was performed on your account. It remains suspended "
+            "pending independent owner verification."
+        ),
+        deduplication_key=f"admin-emergency-recovery:{event_id}:{target.user_id}",
+        created_at=now,
+    )
+    other_admin_ids = User.objects.filter(
+        status="active",
+        role__role_code="admin",
+    ).exclude(user_id=actor.user_id).values_list("user_id", flat=True)
+    for admin_id in other_admin_ids:
+        create_notification(
+            recipient_user_id=admin_id,
+            notification_type="admin_emergency_recovery",
+            title="Emergency Admin recovery completed",
+            message=(
+                f"An Admin account ({target.email}) was suspended during emergency "
+                "recovery and requires independent owner verification."
+            ),
+            deduplication_key=f"admin-emergency-recovery:{event_id}:{admin_id}",
+            created_at=now,
+        )
+    return target, temporary_password
 
 
 @transaction.atomic
@@ -178,6 +384,34 @@ def update_managed_user(
     role_changed = role_code is not None and role_code != target.role_code
     status_changed = status is not None and status != target.status
     name_changed = display_name is not None and display_name != target.display_name
+
+    if status == "active":
+        recovery = AuditLog.objects.filter(
+            entity_type="user",
+            entity_id=target.user_id,
+            action="admin_emergency_recovery",
+            status="Success",
+        ).order_by("-created_at").first()
+        if recovery is not None:
+            reactivation_not_before = recovery.metadata.get(
+                "reactivation_not_before"
+            )
+            if not isinstance(reactivation_not_before, str):
+                raise IdentityOperationError(
+                    "Cannot safely reactivate this account because its recovery safety deadline is unavailable."
+                )
+            reactivation_not_before = parse_datetime(reactivation_not_before)
+            if (
+                reactivation_not_before is None
+                or timezone.is_naive(reactivation_not_before)
+            ):
+                raise IdentityOperationError(
+                    "Cannot safely reactivate this account because its recovery safety deadline is invalid."
+                )
+            if reactivation_not_before > timezone.now():
+                raise IdentityOperationError(
+                    "Wait for the target Admin's existing access tokens to expire before reactivation."
+                )
 
     if target.user_id == actor.user_id:
         if role_changed:

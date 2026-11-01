@@ -1,23 +1,29 @@
+from ipaddress import ip_address
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.domain.models import User
 
 from .account_serializers import (
     AdminPasswordResetSerializer,
+    EmergencyAdminRecoverySerializer,
     ManagedUserCreateSerializer,
     ManagedUserReadSerializer,
     ManagedUserUpdateSerializer,
     PasswordChangeSerializer,
 )
 from .account_services import (
-    IdentityOperationError,
+    EmergencyRecoveryError,
     change_my_password,
     create_managed_user,
+    emergency_recover_admin,
+    IdentityOperationError,
+    record_emergency_recovery_failure,
     reset_managed_user_password,
     update_managed_user,
 )
@@ -126,3 +132,52 @@ class ManagedUserPasswordResetView(APIView):
         except IdentityOperationError as error:
             _raise_operation_error(error)
         return Response(ManagedUserReadSerializer(user).data)
+
+
+class ManagedUserEmergencyRecoveryView(APIView):
+    permission_classes = [IsAdmin]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "admin_emergency_recovery"
+
+    def post(self, request, user_id):
+        serializer = EmergencyAdminRecoverySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            target, temporary_password = emergency_recover_admin(
+                actor_id=request.user.user_id,
+                target_id=user_id,
+                request_ip=_request_ip(request),
+                **serializer.validated_data,
+            )
+        except User.DoesNotExist:
+            _record_recovery_failure(request, user_id, "target_not_found")
+            return Response({"detail": "Not found."}, status=404)
+        except EmergencyRecoveryError as error:
+            _record_recovery_failure(request, user_id, error.reason)
+            raise serializers.ValidationError({"detail": str(error)}) from error
+        return Response(
+            {
+                "detail": "Emergency recovery completed. The target account remains suspended.",
+                "target": ManagedUserReadSerializer(target).data,
+                "temporary_password": temporary_password,
+            }
+        )
+
+
+def _request_ip(request):
+    remote_addr = request.META.get("REMOTE_ADDR")
+    if not remote_addr:
+        return None
+    try:
+        return str(ip_address(remote_addr))
+    except ValueError:
+        return None
+
+
+def _record_recovery_failure(request, target_id, reason):
+    record_emergency_recovery_failure(
+        actor_id=request.user.user_id,
+        target_id=target_id,
+        reason=reason,
+        request_ip=_request_ip(request),
+    )

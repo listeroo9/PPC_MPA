@@ -4,13 +4,25 @@ import { toast } from "sonner";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { PasswordInput } from "../components/PasswordInput";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { getApiErrorMessage } from "../api/errors";
 import {
   createUser,
+  canEmergencyRecoverAdmin,
+  emergencyRecoverAdmin,
   listUsers,
   resetUserPassword,
   updateUser,
@@ -43,6 +55,17 @@ export default function UserManagement() {
   const [selected, setSelected] = useState<ManagedUser | null>(null);
   const [editUser, setEditUser] = useState<ManagedUser | null>(null);
   const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
+  const [emergencyTarget, setEmergencyTarget] = useState<ManagedUser | null>(null);
+  const [emergencyCurrentPassword, setEmergencyCurrentPassword] = useState("");
+  const [emergencyRecoveryKey, setEmergencyRecoveryKey] = useState("");
+  const [emergencyConfirmed, setEmergencyConfirmed] = useState(false);
+  const [emergencyError, setEmergencyError] = useState("");
+  const [discardEmergencyOpen, setDiscardEmergencyOpen] = useState(false);
+  const [recoveryResult, setRecoveryResult] = useState<{
+    target: ManagedUser;
+    temporaryPassword: string;
+  } | null>(null);
+  const [recoveryAcknowledged, setRecoveryAcknowledged] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState("");
@@ -60,6 +83,37 @@ export default function UserManagement() {
   });
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [confirmTemporaryPassword, setConfirmTemporaryPassword] = useState("");
+
+  const clearEmergencyCredentials = () => {
+    setEmergencyCurrentPassword("");
+    setEmergencyRecoveryKey("");
+    setEmergencyConfirmed(false);
+  };
+
+  const closeEmergencyDialog = () => {
+    setEmergencyTarget(null);
+    setEmergencyError("");
+    setDiscardEmergencyOpen(false);
+    clearEmergencyCredentials();
+  };
+
+  const requestEmergencyDialogClose = () => {
+    if (isSaving) return;
+    if (emergencyCurrentPassword || emergencyRecoveryKey) {
+      setDiscardEmergencyOpen(true);
+      return;
+    }
+    closeEmergencyDialog();
+  };
+
+  const closeRecoveryResult = () => {
+    setRecoveryResult(null);
+    setRecoveryAcknowledged(false);
+  };
+
+  const requestRecoveryResultClose = () => {
+    if (recoveryAcknowledged) closeRecoveryResult();
+  };
 
   const reloadUsers = useCallback(async () => {
     setError("");
@@ -183,6 +237,39 @@ export default function UserManagement() {
     }
   };
 
+  const saveEmergencyRecovery = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!emergencyTarget) return;
+    setEmergencyError("");
+    if (!emergencyConfirmed) {
+      setEmergencyError("Confirm the target Admin account before continuing.");
+      clearEmergencyCredentials();
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const result = await emergencyRecoverAdmin(emergencyTarget.userId, {
+        currentPassword: emergencyCurrentPassword,
+        recoveryKey: emergencyRecoveryKey,
+        confirmTarget: emergencyConfirmed,
+      });
+      closeEmergencyDialog();
+      await reloadUsers();
+      setSelected(result.target);
+      setRecoveryResult({
+        target: result.target,
+        temporaryPassword: result.temporary_password,
+      });
+      setRecoveryAcknowledged(false);
+      toast.success("Emergency recovery completed. The target account remains suspended.");
+    } catch (recoveryError) {
+      setEmergencyError(getApiErrorMessage(recoveryError));
+      clearEmergencyCredentials();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -249,6 +336,21 @@ export default function UserManagement() {
                         <Button size="sm" variant="ghost" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}><UserRound className="h-4 w-4" /></Button>
                         <Button size="sm" variant="outline" onClick={() => openEdit(candidate)} aria-label={`Edit ${candidate.displayName}`}><Pencil className="h-4 w-4" /></Button>
                         <Button size="sm" variant="outline" disabled={candidate.userId === currentUser?.id} onClick={() => { setFormError(""); setResetTarget(candidate); }} aria-label={`Reset password for ${candidate.displayName}`}><KeyRound className="h-4 w-4" /></Button>
+                        {canEmergencyRecoverAdmin(
+                          currentUser ? { id: currentUser.id, role: currentUser.role } : null,
+                          candidate,
+                        ) && <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => {
+                            clearEmergencyCredentials();
+                            setEmergencyError("");
+                            setEmergencyTarget(candidate);
+                          }}
+                          aria-label={`Emergency recover Admin ${candidate.displayName}`}
+                        >
+                          Emergency Recover Admin
+                        </Button>}
                       </div>
                     </div>
                   ))}
@@ -289,7 +391,7 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="new-display-name">Display name</Label><Input id="new-display-name" value={newUser.displayName} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} maxLength={200} required /></div>
             <div className="space-y-2"><Label htmlFor="new-email">Email</Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
-            <div className="space-y-2"><Label htmlFor="initial-password">Initial password</Label><Input id="initial-password" type="password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-slate-500">At least 8 characters.</p></div>
+            <div className="space-y-2"><Label htmlFor="initial-password">Initial password</Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-slate-500">At least 8 characters.</p></div>
             {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
           </form>
@@ -317,11 +419,144 @@ export default function UserManagement() {
               : `Set a temporary password for ${resetTarget?.displayName}. They must change it after signing in.`}
           </DialogDescription></DialogHeader>
           <form onSubmit={savePasswordReset} className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password</Label><Input id="temporary-password" type="password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
-            <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password</Label><Input id="confirm-temporary-password" type="password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password</Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password</Label><PasswordInput id="confirm-temporary-password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
             {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setResetTarget(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(emergencyTarget)}
+        onOpenChange={(open) => { if (!open) requestEmergencyDialogClose(); }}
+      >
+        <DialogContent
+          onInteractOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          onCloseButtonClick={requestEmergencyDialogClose}
+        >
+          <DialogHeader>
+            <DialogTitle>Emergency Recover Admin</DialogTitle>
+            <DialogDescription>
+              This will suspend {emergencyTarget?.displayName}, revoke all sessions, and reset the password.
+              The account must remain suspended until the owner is independently verified and existing
+              access tokens have expired. An Admin must
+              reactivate it before the temporary password can be used, and the owner must then change it.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={saveEmergencyRecovery} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="emergency-current-password">Current Admin password</Label>
+              <PasswordInput
+                id="emergency-current-password"
+                autoComplete="off"
+                value={emergencyCurrentPassword}
+                onChange={(event) => setEmergencyCurrentPassword(event.target.value)}
+                required
+                visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="emergency-recovery-key">Emergency Recovery Key</Label>
+              <PasswordInput
+                id="emergency-recovery-key"
+                autoComplete="off"
+                visibilityLabel="recovery key"
+                visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                value={emergencyRecoveryKey}
+                onChange={(event) => setEmergencyRecoveryKey(event.target.value)}
+                required
+              />
+            </div>
+            <label className="flex items-start gap-2 text-sm text-red-800">
+              <Input
+                type="checkbox"
+                className="mt-1 h-4 w-4"
+                checked={emergencyConfirmed}
+                onChange={(event) => setEmergencyConfirmed(event.target.checked)}
+              />
+              I confirm emergency recovery of {emergencyTarget?.displayName}.
+            </label>
+            {emergencyError && <p className="text-sm text-red-700" role="alert">{emergencyError}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={requestEmergencyDialogClose}>Cancel</Button>
+              <Button type="submit" variant="destructive" disabled={isSaving || !emergencyConfirmed}>
+                {isSaving ? "Recovering..." : "Suspend and recover Admin"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={discardEmergencyOpen}
+        onOpenChange={setDiscardEmergencyOpen}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard recovery information?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The entered password and recovery key will be cleared.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Continue Editing</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={closeEmergencyDialog}
+            >
+              Discard
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Dialog
+        open={Boolean(recoveryResult)}
+        onOpenChange={(open) => { if (!open) requestRecoveryResultClose(); }}
+      >
+        <DialogContent
+          onInteractOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          closeButtonDisabled={!recoveryAcknowledged}
+          onCloseButtonClick={closeRecoveryResult}
+        >
+          <DialogHeader>
+            <DialogTitle>Temporary password generated</DialogTitle>
+            <DialogDescription>
+              This temporary password is shown only once. The target Admin is currently suspended and
+              cannot use it until the account is deliberately reactivated. After reactivation, the target
+              will be required to change this password.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-900">
+              Shown once; it cannot be retrieved after closing
+            </p>
+            <code className="break-all text-sm text-slate-950">
+              {recoveryResult?.temporaryPassword}
+            </code>
+          </div>
+          <label className="flex items-start gap-2 text-sm text-slate-200">
+            <Input
+              type="checkbox"
+              className="mt-1 h-4 w-4"
+              checked={recoveryAcknowledged}
+              onChange={(event) => setRecoveryAcknowledged(event.target.checked)}
+            />
+            I have securely saved or transferred the temporary password.
+          </label>
+          <DialogFooter>
+            <Button
+              type="button"
+              disabled={!recoveryAcknowledged}
+              onClick={closeRecoveryResult}
+            >
+              Done
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

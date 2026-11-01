@@ -41,6 +41,27 @@ export interface ResetPasswordInput {
   confirmTemporaryPassword: string;
 }
 
+export interface EmergencyAdminRecoveryInput {
+  currentPassword: string;
+  recoveryKey: string;
+  confirmTarget: boolean;
+}
+
+export interface EmergencyAdminRecoveryResult {
+  detail: string;
+  target: ManagedUser;
+  temporary_password: string;
+}
+
+export function canEmergencyRecoverAdmin(
+  actor: { id: string; role: string } | null,
+  target: Pick<ManagedUser, "userId" | "role">,
+): boolean {
+  return actor?.role === "admin"
+    && actor.id !== target.userId
+    && target.role === "admin";
+}
+
 export async function getMyProfile(): Promise<AuthUser> {
   return mapAuthUser(await api.get<AuthUserResponse>("/auth/me/"));
 }
@@ -116,6 +137,20 @@ export async function resetUserPassword(
     {
       temporary_password: input.temporaryPassword,
       confirm_temporary_password: input.confirmTemporaryPassword,
+    },
+  );
+}
+
+export async function emergencyRecoverAdmin(
+  userId: string,
+  input: EmergencyAdminRecoveryInput,
+): Promise<EmergencyAdminRecoveryResult> {
+  return api.post<EmergencyAdminRecoveryResult>(
+    `/auth/users/${encodeURIComponent(userId)}/emergency-recover/`,
+    {
+      current_password: input.currentPassword,
+      recovery_key: input.recoveryKey,
+      confirm_target: input.confirmTarget,
     },
   );
 }

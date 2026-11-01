@@ -5,8 +5,8 @@ import { getApiErrorMessage } from "../api/errors";
 import { useAuth } from "../contexts/AuthContext";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
-import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { PasswordInput } from "./PasswordInput";
 import { toast } from "sonner";
 
 interface PasswordChangeFormProps {
@@ -67,35 +67,41 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
         <form className="space-y-4" onSubmit={submit}>
           <div className="space-y-2">
             <Label htmlFor="current-password">Current password</Label>
-            <Input
+            <PasswordInput
               id="current-password"
-              type="password"
               autoComplete="current-password"
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
+              visibilityButtonClassName={required
+                ? "text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                : undefined}
               required
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="new-password">New password</Label>
-            <Input
+            <PasswordInput
               id="new-password"
-              type="password"
               autoComplete="new-password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
+              visibilityButtonClassName={required
+                ? "text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                : undefined}
               minLength={8}
               required
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="confirm-new-password">Confirm new password</Label>
-            <Input
+            <PasswordInput
               id="confirm-new-password"
-              type="password"
               autoComplete="new-password"
               value={confirmNewPassword}
               onChange={(event) => setConfirmNewPassword(event.target.value)}
+              visibilityButtonClassName={required
+                ? "text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                : undefined}
               minLength={8}
               required
             />

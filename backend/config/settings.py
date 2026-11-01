@@ -39,6 +39,7 @@ def env_list(name, default=""):
 
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+EMERGENCY_RECOVERY_KEY_HASH = os.getenv("EMERGENCY_RECOVERY_KEY_HASH", "").strip()
 DEBUG = os.getenv("DJANGO_DEBUG", "false").strip().lower() in {"1", "true", "yes", "on"}
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
 
@@ -111,6 +112,9 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "auth_login": os.getenv("LOGIN_THROTTLE_RATE", "5/min"),
         "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
+        "admin_emergency_recovery": os.getenv(
+            "ADMIN_EMERGENCY_RECOVERY_THROTTLE_RATE", "3/min"
+        ),
     },
 }
 

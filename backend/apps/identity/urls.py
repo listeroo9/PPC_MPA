@@ -2,6 +2,7 @@ from django.urls import path
 
 from .account_views import (
     ManagedUserDetailView,
+    ManagedUserEmergencyRecoveryView,
     ManagedUserListCreateView,
     ManagedUserPasswordResetView,
     MyPasswordChangeView,
@@ -20,5 +21,10 @@ urlpatterns = [
         "users/<uuid:user_id>/reset-password/",
         ManagedUserPasswordResetView.as_view(),
         name="managed-user-password-reset",
+    ),
+    path(
+        "users/<uuid:user_id>/emergency-recover/",
+        ManagedUserEmergencyRecoveryView.as_view(),
+        name="managed-user-emergency-recovery",
     ),
 ]

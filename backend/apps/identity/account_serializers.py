@@ -152,3 +152,24 @@ class AdminPasswordResetSerializer(StrictSerializer):
                 {"confirm_temporary_password": "Password confirmation does not match."}
             )
         return attrs
+
+
+class EmergencyAdminRecoverySerializer(StrictSerializer):
+    current_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    recovery_key = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    confirm_target = serializers.BooleanField()
+
+    def validate_confirm_target(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "Explicitly confirm the target Admin account."
+            )
+        return value

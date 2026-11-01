@@ -5,6 +5,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -34,6 +35,7 @@ TEST_REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "auth_login": "100/min",
         "auth_refresh": "100/min",
+        "admin_emergency_recovery": "3/min",
     },
 }
 
@@ -74,6 +76,7 @@ class PasswordServiceTests(SimpleTestCase):
 )
 class AuthenticationIntegrationTests(unittest.TestCase):
     password = "integration-test-only-password"
+    recovery_key = "integration-test-only-recovery-key"
 
     def setUp(self):
         from django.db import transaction
@@ -136,6 +139,24 @@ class AuthenticationIntegrationTests(unittest.TestCase):
 
     def _authenticate_client(self, access_token):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+
+    def _emergency_recover(self, target, current_password=None, recovery_key=None):
+        return self.client.post(
+            reverse(
+                "managed-user-emergency-recovery",
+                kwargs={"user_id": target.user_id},
+            ),
+            {
+                "current_password": (
+                    self.password if current_password is None else current_password
+                ),
+                "recovery_key": (
+                    self.recovery_key if recovery_key is None else recovery_key
+                ),
+                "confirm_target": True,
+            },
+            format="json",
+        )
 
     def test_admin_and_staff_login_issue_safe_tokens_and_update_last_login(self):
         for user, expected_role in (
@@ -753,3 +774,326 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             format="json",
         )
         self.assertEqual(allowed_revoked.status_code, 200)
+
+    @override_settings(
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+    )
+    def test_emergency_recovery_suspends_target_revokes_sessions_and_forces_password_change(self):
+        target = self._create_user(self.admin_role, "emergency-target")
+        observer_admin = self._create_user(self.admin_role, "emergency-observer")
+        target_first_login = self._login(target)
+        target_second_login = self._login(target)
+        self.assertEqual(target_first_login.status_code, 200)
+        self.assertEqual(target_second_login.status_code, 200)
+
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        normal_reset = self.client.post(
+            reverse(
+                "managed-user-password-reset",
+                kwargs={"user_id": target.user_id},
+            ),
+            {
+                "temporary_password": "normal-reset-password",
+                "confirm_temporary_password": "normal-reset-password",
+            },
+            format="json",
+        )
+        self.assertEqual(normal_reset.status_code, 400)
+
+        response = self._emergency_recover(target)
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        temporary_password = body["temporary_password"]
+        self.assertEqual(body["target"]["status"], "suspended")
+        self.assertIn("temporary_password", body)
+        self.assertNotIn(self.password, response.content.decode())
+        self.assertNotIn(self.recovery_key, response.content.decode())
+        self.assertNotIn("recovery_key_hash", response.content.decode())
+        self.assertNotIn(target_first_login.json()["access"], response.content.decode())
+        self.assertNotIn(target_second_login.json()["access"], response.content.decode())
+        self.assertNotIn(target_second_login.json()["refresh"], response.content.decode())
+        target.refresh_from_db()
+        self.assertEqual(target.status, "suspended")
+        self.assertTrue(target.must_change_password)
+        self.assertTrue(verify_password(temporary_password, target.password_hash))
+        self.assertNotEqual(target.password_hash, temporary_password)
+        self.assertFalse(
+            RefreshTokenSession.objects.filter(
+                user_id=target.user_id,
+                revoked_at__isnull=True,
+            ).exists()
+        )
+        self.assertGreaterEqual(
+            User.objects.filter(status="active", role__role_code="admin").count(),
+            1,
+        )
+
+        self._authenticate_client(target_first_login.json()["access"])
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.assertEqual(
+            self.client.post(
+                reverse("auth-refresh"),
+                {"refresh": target_second_login.json()["refresh"]},
+                format="json",
+            ).status_code,
+            401,
+        )
+        self.assertEqual(self._login(target, temporary_password).status_code, 401)
+
+        audit = AuditLog.objects.get(
+            entity_id=target.user_id,
+            action="admin_emergency_recovery",
+            status="Success",
+        )
+        self.assertEqual(audit.actor_user_id, self.admin.user_id)
+        self.assertEqual(audit.severity, "high")
+        self.assertEqual(str(audit.ip_address), "127.0.0.1")
+        self.assertEqual(
+            set(audit.metadata),
+            {"result", "reason", "reactivation_not_before"},
+        )
+        self.assertEqual(audit.metadata["result"], "success")
+        self.assertEqual(audit.metadata["reason"], "recovery_completed")
+        self.assertIsInstance(audit.metadata["reactivation_not_before"], str)
+        target_notice = Notification.objects.get(
+            recipient_user_id=target.user_id,
+            notification_type="admin_emergency_recovery",
+        )
+        self.assertIn("remains suspended", target_notice.message)
+        self.assertNotIn(temporary_password, target_notice.message)
+        observer_notice = Notification.objects.get(
+            recipient_user_id=observer_admin.user_id,
+            notification_type="admin_emergency_recovery",
+        )
+        self.assertNotIn(temporary_password, observer_notice.message)
+        self.assertFalse(
+            Notification.objects.filter(
+                recipient_user_id=self.admin.user_id,
+                notification_type="admin_emergency_recovery",
+            ).exists()
+        )
+        for secret in (
+            self.password,
+            self.recovery_key,
+            temporary_password,
+            target_first_login.json()["access"],
+            target_second_login.json()["refresh"],
+        ):
+            self.assertNotIn(secret, str(audit.metadata))
+            self.assertNotIn(secret, target_notice.message)
+            self.assertNotIn(secret, observer_notice.message)
+
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        target_url = reverse("managed-user-detail", kwargs={"user_id": target.user_id})
+        early_reactivation = self.client.patch(
+            target_url,
+            {"status": "active"},
+            format="json",
+        )
+        self.assertEqual(early_reactivation.status_code, 400)
+        made_inactive = self.client.patch(
+            target_url,
+            {"status": "inactive"},
+            format="json",
+        )
+        self.assertEqual(made_inactive.status_code, 200)
+        with override_settings(
+            SIMPLE_JWT={
+                **settings.SIMPLE_JWT,
+                "ACCESS_TOKEN_LIFETIME": timedelta(seconds=1),
+            }
+        ):
+            early_reactivation_after_config_change = self.client.patch(
+                target_url,
+                {"status": "active"},
+                format="json",
+            )
+        self.assertEqual(early_reactivation_after_config_change.status_code, 400)
+        audit.metadata["reactivation_not_before"] = (
+            timezone.now() - timedelta(seconds=1)
+        ).isoformat()
+        audit.save(update_fields=["metadata"])
+        reactivated = self.client.patch(
+            target_url,
+            {"status": "active"},
+            format="json",
+        )
+        self.assertEqual(reactivated.status_code, 200)
+        self.assertEqual(reactivated.json()["status"], "active")
+        cache.clear()
+        expired_access = AccessToken(target_first_login.json()["access"])
+        expired_access.set_exp(lifetime=-timedelta(seconds=1))
+        self._authenticate_client(str(expired_access))
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        target_login = self._login(target, temporary_password)
+        self.assertEqual(target_login.status_code, 200)
+        self._authenticate_client(target_login.json()["access"])
+        self.assertTrue(self.client.get(reverse("auth-me")).json()["mustChangePassword"])
+        self.assertEqual(
+            self.client.get(reverse("operational-mpa-list")).status_code,
+            401,
+        )
+        changed = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": temporary_password,
+                "new_password": "emergency-new-password",
+                "confirm_new_password": "emergency-new-password",
+            },
+            format="json",
+        )
+        self.assertEqual(changed.status_code, 200)
+        self.assertFalse(changed.json()["mustChangePassword"])
+
+    @override_settings(
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+    )
+    def test_emergency_recovery_authorization_targets_and_confirmation(self):
+        target = self._create_user(self.admin_role, "emergency-auth-target")
+        staff_login = self._login(self.staff)
+        self._authenticate_client(staff_login.json()["access"])
+        self.assertEqual(self._emergency_recover(target).status_code, 403)
+
+        self.client.credentials()
+        self.assertEqual(self._emergency_recover(target).status_code, 401)
+
+        cache.clear()
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        self.assertEqual(self._emergency_recover(self.admin).status_code, 400)
+        self.assertEqual(self._emergency_recover(self.staff).status_code, 400)
+        missing_confirmation = self.client.post(
+            reverse(
+                "managed-user-emergency-recovery",
+                kwargs={"user_id": target.user_id},
+            ),
+            {
+                "current_password": self.password,
+                "recovery_key": self.recovery_key,
+                "confirm_target": False,
+            },
+            format="json",
+        )
+        self.assertEqual(missing_confirmation.status_code, 400)
+        cache.clear()
+        unknown_field = self.client.post(
+            reverse(
+                "managed-user-emergency-recovery",
+                kwargs={"user_id": target.user_id},
+            ),
+            {
+                "current_password": self.password,
+                "recovery_key": self.recovery_key,
+                "confirm_target": True,
+                "recovery_key_hash": "must-not-be-accepted",
+            },
+            format="json",
+        )
+        self.assertEqual(unknown_field.status_code, 400)
+
+    @override_settings(
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+    )
+    def test_emergency_recovery_uses_generic_credential_errors_and_audits_without_secrets(self):
+        target = self._create_user(self.admin_role, "emergency-credential-target")
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        wrong_password = self._emergency_recover(target, current_password="wrong-password")
+        wrong_key = self._emergency_recover(target, recovery_key="wrong-recovery-key")
+        self.assertEqual(wrong_password.status_code, 400)
+        self.assertEqual(wrong_key.status_code, 400)
+        self.assertEqual(wrong_password.json(), wrong_key.json())
+        for response in (wrong_password, wrong_key):
+            self.assertNotIn("wrong-password", response.content.decode())
+            self.assertNotIn("wrong-recovery-key", response.content.decode())
+            self.assertNotIn(self.password, response.content.decode())
+            self.assertNotIn(self.recovery_key, response.content.decode())
+
+        failures = AuditLog.objects.filter(
+            entity_id=target.user_id,
+            action="admin_emergency_recovery",
+            status="Failure",
+        )
+        self.assertEqual(failures.count(), 2)
+        for event in failures:
+            self.assertEqual(event.metadata, {
+                "result": "failure",
+                "reason": "credentials_invalid",
+            })
+            self.assertNotIn(self.password, str(event.metadata))
+            self.assertNotIn(self.recovery_key, str(event.metadata))
+
+    def test_emergency_recovery_fails_closed_for_missing_or_malformed_key_hash(self):
+        target = self._create_user(self.admin_role, "emergency-config-target")
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        for encoded_hash in (
+            "",
+            "not-a-django-password-hash",
+            "pbkdf2_sha256$broken",
+        ):
+            with self.subTest(encoded_hash=bool(encoded_hash)):
+                with override_settings(EMERGENCY_RECOVERY_KEY_HASH=encoded_hash):
+                    response = self._emergency_recover(target)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json(),
+                    {"detail": "Emergency recovery is unavailable."},
+                )
+                self.assertNotIn(self.recovery_key, response.content.decode())
+        target.refresh_from_db()
+        self.assertEqual(target.status, "active")
+        self.assertEqual(
+            AuditLog.objects.filter(
+                entity_id=target.user_id,
+                action="admin_emergency_recovery",
+                status="Failure",
+            ).count(),
+            3,
+        )
+
+    def test_emergency_recovery_rechecks_actor_status_and_forced_password_state(self):
+        target = self._create_user(self.admin_role, "emergency-actor-target")
+        admin_login = self._login(self.admin)
+        access_token = admin_login.json()["access"]
+        self._authenticate_client(access_token)
+        self.admin.status = "inactive"
+        self.admin.save(update_fields=["status"])
+        self.assertEqual(self._emergency_recover(target).status_code, 401)
+
+        self.admin.status = "active"
+        self.admin.save(update_fields=["status"])
+        self.admin.status = "suspended"
+        self.admin.save(update_fields=["status"])
+        self.assertEqual(self._emergency_recover(target).status_code, 401)
+
+        self.admin.status = "active"
+        self.admin.must_change_password = True
+        self.admin.save(update_fields=["status", "must_change_password"])
+        self._authenticate_client(access_token)
+        self.assertEqual(self._emergency_recover(target).status_code, 401)
+
+    @override_settings(
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+    )
+    def test_emergency_recovery_replay_is_rejected_and_throttle_is_scoped(self):
+        target = self._create_user(self.admin_role, "emergency-replay-target")
+        self._authenticate_client(self._login(self.admin).json()["access"])
+        first = self._emergency_recover(target)
+        second = self._emergency_recover(target)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 400)
+        self.assertNotIn("temporary_password", second.json())
+        self.assertEqual(
+            AuditLog.objects.filter(
+                entity_id=target.user_id,
+                action="admin_emergency_recovery",
+                status="Success",
+            ).count(),
+            1,
+        )
+
+        throttle_target = self._create_user(self.admin_role, "emergency-throttle-target")
+        cache.clear()
+        attempts = [
+            self._emergency_recover(throttle_target, recovery_key="invalid")
+            for _ in range(4)
+        ]
+        self.assertEqual([response.status_code for response in attempts], [400, 400, 400, 429])
