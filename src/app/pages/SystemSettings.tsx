@@ -85,7 +85,12 @@ export default function SystemSettings() {
             <Button variant="outline" disabled={!hasChanges} onClick={() => setSettings(savedSettings)}>
               Cancel
             </Button>
-            <Button className="gap-2" disabled={!hasChanges} onClick={save}>
+            <Button
+              className="system-settings-save gap-2 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:border-cyan-700 disabled:bg-cyan-950 disabled:text-slate-100 disabled:opacity-100 disabled:hover:bg-cyan-950 disabled:hover:text-slate-100 [&_svg]:text-current"
+              disabled={!hasChanges}
+              title={!hasChanges ? 'No unsaved changes' : undefined}
+              onClick={save}
+            >
               <Save className="h-4 w-4" />
               Save Changes
             </Button>

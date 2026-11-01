@@ -46,6 +46,9 @@ interface SimpleMapViewProps {
   showIncidentOverlay?: boolean;
   usePublicGeometryEligibility?: boolean;
   publicSettings?: boolean;
+  responsivePublicControls?: boolean;
+  baseMapStyle?: "street" | "satellite";
+  onBaseMapStyleChange?: (style: "street" | "satellite") => void;
   darkControls?: boolean;
   interactive?: boolean;
 }
@@ -90,6 +93,30 @@ function mpaMapPositions(mpa: MPA): Array<[number, number]> {
   );
 }
 
+const PUBLIC_MPA_TYPES = [
+  { color: "#0ea5e9", label: "Core Protection" },
+  { color: "#14b8a6", label: "Buffer Zone" },
+  { color: "#22c55e", label: "Multiple Use" },
+  { color: "#eab308", label: "Fishery Reserve" },
+] as const;
+
+export function PublicMpaTypeLegend({ className = "" }: { className?: string }) {
+  return (
+    <div className={`space-y-2 ${className}`}>
+      {PUBLIC_MPA_TYPES.map(({ color, label }) => (
+        <div key={label} className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0 rounded border border-black/20"
+            style={{ backgroundColor: color }}
+          />
+          <span className="text-sm">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SimpleMapViewComponent({
   mpas,
   onCoordinateClick,
@@ -107,6 +134,9 @@ function SimpleMapViewComponent({
   showIncidentOverlay = false,
   usePublicGeometryEligibility = true,
   publicSettings = false,
+  responsivePublicControls = false,
+  baseMapStyle,
+  onBaseMapStyleChange,
   darkControls = false,
   interactive = true,
 }: SimpleMapViewProps = {}) {
@@ -138,7 +168,12 @@ function SimpleMapViewComponent({
   const previousPulseTokenRef = useRef(selectionPulseToken);
   const previousViewportRef = useRef<{ center: L.LatLng; zoom: number } | null>(null);
   const previousFocusIdRef = useRef<string | null>(null);
-  const [baseMap, setBaseMap] = useState<"street" | "satellite">(() => mpas ? "street" : settings.publicMap.defaultBasemap);
+  const [internalBaseMap, setInternalBaseMap] = useState<"street" | "satellite">(() => mpas ? "street" : settings.publicMap.defaultBasemap);
+  const baseMap = baseMapStyle ?? internalBaseMap;
+  const changeBaseMap = (style: "street" | "satellite") => {
+    setInternalBaseMap(style);
+    onBaseMapStyleChange?.(style);
+  };
   const [legendOpen, setLegendOpen] = useState(false);
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   const [incidentSummaries, setIncidentSummaries] = useState<Array<{ mpaId: string; activeCount: number }>>([]);
@@ -269,10 +304,16 @@ function SimpleMapViewComponent({
     const container = mapContainerRef.current;
     const map = mapRef.current;
     if (!container || !map) return;
-    const observer = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    if (responsivePublicControls) {
+      map.zoomControl.setPosition("bottomright");
+      map.attributionControl.setPosition("bottomleft");
+    }
     observer.observe(container);
     return () => observer.disconnect();
-  }, []);
+  }, [responsivePublicControls]);
 
   useEffect(() => {
     onCoordinateClickRef.current = onCoordinateClick;
@@ -444,8 +485,10 @@ function SimpleMapViewComponent({
   };
 
   useEffect(() => {
-    setBaseMap(mpas ? "street" : settings.publicMap.defaultBasemap);
-  }, [mpas, settings.publicMap.defaultBasemap]);
+    if (baseMapStyle === undefined) {
+      setInternalBaseMap(mpas ? "street" : settings.publicMap.defaultBasemap);
+    }
+  }, [baseMapStyle, mpas, settings.publicMap.defaultBasemap]);
 
   useEffect(() => {
     onMpaSelectRef.current = onMpaSelect;
@@ -590,18 +633,18 @@ function SimpleMapViewComponent({
   }, [onCoordinateClick]);
 
   return (
-    <div className="absolute inset-0">
-      <div ref={mapContainerRef} className="h-full w-full" />
-      {interactive && <NorthArrow className="absolute right-3 top-16 z-[1000] md:right-4 md:top-20" />}
+    <div className={`absolute inset-0 ${responsivePublicControls ? "public-map-responsive-shell" : ""}`}>
+      <div ref={mapContainerRef} className={`h-full w-full ${responsivePublicControls ? "public-map-responsive" : ""}`} />
+      {interactive && <NorthArrow className={`absolute z-[1000] ${responsivePublicControls ? "public-map-compass" : "right-3 top-16 md:right-4 md:top-20"}`} />}
 
-      {!hideBaseMapControls && interactive && <div className="guest-map-basemap-controls absolute top-32 right-3 z-[1000] flex gap-2 md:top-4 md:right-4">
+      {!hideBaseMapControls && interactive && <div className={`guest-map-basemap-controls absolute top-32 right-3 z-[1000] flex gap-2 md:top-4 md:right-4 ${responsivePublicControls ? "public-map-basemap-controls public-map-basemap-controls-desktop hidden lg:flex" : ""}`}>
         <Button
           type="button"
           size="sm"
           variant={baseMap === "street" ? "default" : "outline"}
           aria-pressed={baseMap === "street"}
           className={darkControls ? `map-ui-control shadow-md ${baseMap === "street" ? "bg-blue-700 text-white hover:bg-blue-800" : ""}` : baseMap === "street" ? "bg-blue-600 hover:bg-blue-700 shadow-md" : "bg-white/95 shadow-md"}
-          onClick={() => setBaseMap("street")}
+          onClick={() => changeBaseMap("street")}
         >
           Street
         </Button>
@@ -611,35 +654,18 @@ function SimpleMapViewComponent({
           variant={baseMap === "satellite" ? "default" : "outline"}
           aria-pressed={baseMap === "satellite"}
           className={darkControls ? `map-ui-control shadow-md ${baseMap === "satellite" ? "bg-blue-700 text-white hover:bg-blue-800" : ""}` : baseMap === "satellite" ? "bg-blue-600 hover:bg-blue-700 shadow-md" : "bg-white/95 shadow-md"}
-          onClick={() => setBaseMap("satellite")}
+          onClick={() => changeBaseMap("satellite")}
         >
           Satellite
         </Button>
       </div>}
 
-      {!hideLegend && interactive && <div className={`guest-map-legend absolute bottom-4 left-3 z-[1000] max-w-[220px] rounded-lg p-3 shadow-lg md:bottom-6 md:left-6 md:p-4 ${darkControls ? "map-ui-panel" : "bg-white text-black"}`}>
+      {!hideLegend && interactive && <div className={`guest-map-legend absolute bottom-4 left-3 z-[1000] max-w-[220px] rounded-lg p-3 shadow-lg md:bottom-6 md:left-6 md:p-4 ${darkControls ? "map-ui-panel" : "bg-white text-black"} ${responsivePublicControls ? "public-map-desktop-legend public-map-desktop-legend-control hidden lg:block" : ""}`}>
         <button type="button" className="flex w-full items-center justify-between gap-6 text-left text-sm font-semibold" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
           MPA Types
           <span className="text-xs text-slate-500">{legendOpen ? "Hide" : "Show"}</span>
         </button>
-        {legendOpen && <div className="mt-3 space-y-2">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#0ea5e9" }} />
-            <span className="text-xs">Core Protection</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#14b8a6" }} />
-            <span className="text-xs">Buffer Zone</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#22c55e" }} />
-            <span className="text-xs">Multiple Use</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded" style={{ backgroundColor: "#eab308" }} />
-            <span className="text-xs">Fishery Reserve</span>
-          </div>
-        </div>}
+        {legendOpen && <PublicMpaTypeLegend className="mt-3" />}
         {legendOpen && <p className="mt-3 text-[10px] leading-snug text-gray-500">Tap an MPA area for public information.</p>}
       </div>}
     </div>

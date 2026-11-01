@@ -31,6 +31,7 @@ import logo from '../../assets/logo.png';
 import whaleVideo from '../../assets/whale.mp4';
 import { toast } from "sonner";
 import { getApiErrorMessage } from "../api/errors";
+import { usePublicSystemSettings } from "../lib/systemSettings";
 
 export function Login() {
   const [email, setEmail] = useState("");
@@ -41,6 +42,7 @@ export function Login() {
   const [showTerms, setShowTerms] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const { login, user, isLoading: authLoading, sessionExpired } = useAuth();
+  const { settings } = usePublicSystemSettings();
   const navigate = useNavigate();
   const location = useLocation();
   const sessionWasExpired = Boolean((location.state as { sessionExpired?: boolean } | null)?.sessionExpired) || sessionExpired;
@@ -95,7 +97,7 @@ export function Login() {
             <div className="flex justify-center w-full">
               <img
                 src={logo}
-                alt="Puerto Princesa MPA Logo"
+                alt={`${settings.systemInformation.name} logo`}
                 className="h-24 w-auto object-contain drop-shadow-md"
               />
             </div>
@@ -103,7 +105,7 @@ export function Login() {
               Welcome Back
             </h1>
             <p className="text-slate-500 text-base">
-              Puerto Princesa MPA Management System
+              {settings.systemInformation.name}
             </p>
           </div>
 
@@ -217,7 +219,7 @@ export function Login() {
             </DialogTitle>
             <DialogDescription>
               Please read these terms and conditions carefully before using the
-              Puerto Princesa MPA Management System.
+              {` ${settings.systemInformation.name}.`}
             </DialogDescription>
           </DialogHeader>
           <ScrollArea className="h-[60vh] pr-4">

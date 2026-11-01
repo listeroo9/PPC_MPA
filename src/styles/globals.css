@@ -167,6 +167,10 @@ button, a, input, textarea, select {
 	opacity: 1;
 }
 
+.mpa-shell main button.system-settings-save:disabled:not(.map-light-surface):not(.map-light-surface *) {
+	color: #f1f5f9 !important;
+}
+
 .map-light-surface {
 	--scrollbar-track: #edf2f5;
 	--scrollbar-thumb: #8193a0;
@@ -781,6 +785,47 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 	color: var(--text-primary);
 }
 
+.guest-map-shell .public-map-utility {
+	border-color: #2563eb !important;
+	background: #2563eb !important;
+	color: #ffffff !important;
+}
+
+.guest-map-shell .public-map-utility:hover:not(:disabled) {
+	border-color: #1d4ed8 !important;
+	background: #1d4ed8 !important;
+	color: #ffffff !important;
+}
+
+.guest-map-shell .public-map-utility:focus-visible {
+	outline: 2px solid #93c5fd;
+	outline-offset: 2px;
+}
+
+.guest-map-shell .public-map-action {
+	border-color: #23384d !important;
+	background: #102a3d !important;
+	color: #ffffff !important;
+}
+
+.guest-map-shell .public-map-action:hover:not(:disabled) {
+	border-color: #35536b !important;
+	background: #1b3b52 !important;
+	color: #ffffff !important;
+}
+
+.guest-map-shell .public-map-action[aria-pressed='true'] {
+	border-color: #8db4d4 !important;
+	background: #102a3d !important;
+	color: #ffffff !important;
+}
+
+.guest-map-shell .public-map-action[aria-pressed='true']:hover:not(:disabled) {
+	border-color: #b6d2e8 !important;
+	background: #1b3b52 !important;
+	color: #ffffff !important;
+}
+
 .guest-map-shell .map-ui-control:focus-visible,
 .guest-map-shell .map-ui-panel button:focus-visible,
 .guest-map-shell .guest-map-basemap-controls button:focus-visible,
@@ -858,6 +903,203 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 .guest-map-shell .leaflet-control-zoom a.leaflet-disabled {
 	background: var(--surface-2) !important;
 	color: var(--text-muted) !important;
+}
+
+.guest-map-shell .public-map-responsive-stage {
+	isolation: isolate;
+	--public-map-edge-x: 2rem;
+	--public-map-top-inset: 1.25rem;
+	--public-map-control-gap: 0.625rem;
+	--public-map-bottom-clearance: 6rem;
+	--public-map-basemap-right: 1.5rem;
+	--public-map-compass-right: 4rem;
+	--public-map-zoom-right: 4rem;
+}
+
+.guest-map-shell .public-map-responsive-stage .public-map-toolbar {
+	top: var(--public-map-top-inset);
+	left: var(--public-map-edge-x);
+	right: auto;
+	gap: var(--public-map-control-gap);
+}
+
+.guest-map-shell .public-map-responsive-stage .public-map-basemap-controls {
+	top: var(--public-map-top-inset);
+	right: calc(var(--public-map-basemap-right) + env(safe-area-inset-right, 0px));
+	gap: var(--public-map-control-gap);
+}
+
+.guest-map-shell .public-map-responsive-stage .public-map-compass {
+	top: calc(var(--public-map-top-inset) + 32px + 1.25rem);
+	right: calc(var(--public-map-compass-right) + env(safe-area-inset-right, 0px));
+}
+
+.guest-map-shell .public-map-responsive .leaflet-control-zoom {
+	margin: 0 calc(var(--public-map-zoom-right) + env(safe-area-inset-right, 0px)) calc(var(--public-map-bottom-clearance) + env(safe-area-inset-bottom, 0px)) 0;
+}
+
+.guest-map-shell .public-map-responsive .leaflet-control-zoom a {
+	width: 44px;
+	height: 44px;
+	font-size: 24px;
+	line-height: 42px;
+}
+
+.guest-map-shell .public-map-responsive .leaflet-control-attribution {
+	float: left;
+	margin: 0 0 calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+}
+
+.guest-map-shell .public-map-responsive-shell .public-map-desktop-legend {
+	bottom: calc(var(--public-map-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+	left: calc(var(--public-map-edge-x) + env(safe-area-inset-left, 0px));
+}
+
+.guest-map-shell .public-map-responsive-stage .public-map-effectiveness-legend {
+	bottom: calc(var(--public-map-bottom-clearance) + env(safe-area-inset-bottom, 0px)) !important;
+	left: calc(var(--public-map-edge-x) + env(safe-area-inset-left, 0px));
+}
+
+.guest-map-shell .public-map-responsive-stage .public-map-selection-panel {
+	bottom: calc(var(--public-map-bottom-clearance) + env(safe-area-inset-bottom, 0px)) !important;
+	right: calc(var(--public-map-edge-x) + env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 700px) and (max-width: 1100px) and (orientation: portrait) and (hover: none) and (pointer: coarse) {
+	.guest-map-shell .public-map-responsive-stage {
+		--public-map-edge-x: 1.5rem;
+		--public-map-bottom-clearance: 7rem;
+		--public-map-compass-right: 3rem;
+		--public-map-zoom-right: 3rem;
+	}
+
+	.guest-map-shell .public-map-responsive-stage .public-map-compass {
+		top: calc(var(--public-map-top-inset) + 44px + 1.75rem);
+	}
+}
+
+@media (min-width: 640px) and (max-width: 1279px) and (orientation: landscape) {
+	.guest-map-shell .public-map-responsive-stage {
+		--public-map-edge-x: 2rem;
+		--public-map-top-inset: 1.25rem;
+		--public-map-bottom-clearance: 7rem;
+		--public-map-basemap-right: 1.5rem;
+		--public-map-compass-right: 3rem;
+		--public-map-zoom-right: 3rem;
+	}
+}
+
+@media (max-width: 639px) {
+	.guest-map-shell .public-map-responsive-stage {
+		--public-map-edge-x: 1rem;
+		--public-map-control-gap: 0.5rem;
+		--public-map-bottom-clearance: 7.75rem;
+		--public-map-compass-right: 2rem;
+		--public-map-zoom-right: 2rem;
+	}
+
+	.guest-map-shell .public-map-responsive-stage .public-map-toolbar {
+		right: var(--public-map-edge-x);
+	}
+
+	.guest-map-shell .public-map-responsive-stage .public-map-compass {
+		top: calc(var(--public-map-top-inset) + 44px + 1.25rem);
+		right: calc(var(--public-map-compass-right) + env(safe-area-inset-right, 0px));
+	}
+}
+
+.guest-map-options-sheet > button:last-child,
+.guest-map-reporting-sheet > button:last-child,
+.guest-map-details-panel > button:last-child {
+	display: grid;
+	width: 44px;
+	height: 44px;
+	place-items: center;
+	opacity: 1;
+}
+
+@media (max-width: 1279px) and (hover: none) and (pointer: coarse) {
+	.guest-map-shell.public-map-visual-viewport {
+		position: fixed;
+		top: var(--public-map-visible-top, 0px);
+		left: 0;
+		width: 100vw;
+		height: var(--public-map-visible-height, 100dvh);
+	}
+
+	.guest-map-options-sheet {
+		bottom: calc(var(--public-map-visible-bottom-gap, 0px) + env(safe-area-inset-bottom, 0px) + 8px) !important;
+		max-height: calc(var(--public-map-visible-height, 100dvh) - 1rem - env(safe-area-inset-bottom, 0px)) !important;
+	}
+
+	.guest-map-reporting-sheet {
+		top: calc(var(--public-map-visible-top, 0px) + 8px) !important;
+		bottom: calc(var(--public-map-visible-bottom-gap, 0px) + env(safe-area-inset-bottom, 0px) + 8px) !important;
+		height: calc(var(--public-map-visible-height, 100dvh) - 1rem - env(safe-area-inset-bottom, 0px)) !important;
+		max-height: calc(var(--public-map-visible-height, 100dvh) - 1rem - env(safe-area-inset-bottom, 0px)) !important;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+}
+
+@media (min-width: 700px) and (max-width: 1100px) and (orientation: portrait) and (hover: none) and (pointer: coarse) {
+	.guest-map-options-sheet--tablet-dialog {
+		top: 50% !important;
+		right: auto !important;
+		bottom: auto !important;
+		left: 50% !important;
+		width: min(88vw, 900px) !important;
+		height: min(70dvh, 760px) !important;
+		max-height: 70dvh !important;
+		border: 1px solid var(--border);
+		border-radius: 1rem !important;
+		translate: -50% -50%;
+	}
+
+	.public-map-options-header {
+		position: sticky;
+		top: 0;
+		flex-shrink: 0;
+	}
+}
+
+@media (min-width: 700px) and (max-width: 1100px) and (orientation: portrait) and (hover: none) and (pointer: coarse) {
+	.guest-map-shell .public-map-desktop-identity,
+	.guest-map-shell .public-map-header-reporting,
+	.guest-map-shell .public-map-desktop-actions,
+	.guest-map-shell .public-map-basemap-controls-desktop,
+	.guest-map-shell .public-map-desktop-legend-control {
+		display: none !important;
+	}
+
+	.guest-map-shell .public-map-compact-identity {
+		display: block !important;
+	}
+
+	.guest-map-shell .public-map-options-trigger {
+		display: flex !important;
+	}
+}
+
+@media (max-width: 699px) and (orientation: portrait) {
+	.guest-map-options-sheet--phone-sheet {
+		max-height: calc(var(--public-map-visible-height, 100dvh) - 1rem - env(safe-area-inset-bottom, 0px)) !important;
+	}
+
+	.guest-map-options-sheet--phone-sheet .public-map-options-header {
+		flex: 0 0 auto;
+	}
+
+	.guest-map-options-sheet--phone-sheet .public-map-options-scroll {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+	}
+
+	.public-map-options-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 .guest-map-shell .leaflet-popup-content-wrapper,

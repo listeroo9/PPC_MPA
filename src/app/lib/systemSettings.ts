@@ -79,6 +79,19 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
 };
 
 let cachedSettings: SystemSettings = DEFAULT_SYSTEM_SETTINGS;
+const settingsListeners = new Set<() => void>();
+let publicSettingsRequest: Promise<SystemSettings> | null = null;
+
+function updateCachedSettings(raw: Partial<SystemSettings>): SystemSettings {
+  cachedSettings = mergeSettings(raw);
+  settingsListeners.forEach((listener) => listener());
+  return cachedSettings;
+}
+
+function subscribeToSystemSettings(listener: () => void): () => void {
+  settingsListeners.add(listener);
+  return () => settingsListeners.delete(listener);
+}
 
 function mergeSettings(raw: Partial<SystemSettings>): SystemSettings {
   return {
@@ -99,20 +112,21 @@ export function loadSystemSettings(): SystemSettings {
 export async function refreshSystemSettings(): Promise<SystemSettings> {
   try {
     const settings = await api.get<SystemSettings>('/system-settings/');
-    cachedSettings = mergeSettings(settings);
-    return cachedSettings;
+    return updateCachedSettings(settings);
   } catch {
     return cachedSettings;
   }
 }
 
 export async function fetchPublicSystemSettings(): Promise<SystemSettings> {
-  try {
-    const settings = await api.get<Partial<SystemSettings>>('/system-settings/public/');
-    return mergeSettings(settings);
-  } catch {
-    return { ...DEFAULT_SYSTEM_SETTINGS };
+  if (!publicSettingsRequest) {
+    publicSettingsRequest = api.get<Partial<SystemSettings>>('/system-settings/public/')
+      .then(mergeSettings)
+      .finally(() => {
+        publicSettingsRequest = null;
+      });
   }
+  return publicSettingsRequest;
 }
 
 type WritableSystemSettings = Omit<SystemSettings, 'systemInformation'> & {
@@ -127,23 +141,77 @@ function toWritableSystemSettings(settings: SystemSettings): WritableSystemSetti
 
 export async function saveSystemSettings(settings: SystemSettings): Promise<SystemSettings> {
   const response = await api.patch<SystemSettings>('/system-settings/', toWritableSystemSettings(settings));
-  cachedSettings = mergeSettings(response);
-  return cachedSettings;
+  return updateCachedSettings(response);
 }
 
 export async function resetSystemSettings(): Promise<SystemSettings> {
   const response = await api.patch<SystemSettings>('/system-settings/', toWritableSystemSettings(DEFAULT_SYSTEM_SETTINGS));
-  cachedSettings = mergeSettings(response);
-  return cachedSettings;
+  return updateCachedSettings(response);
 }
 
 export function useSystemSettings(publicOnly = false): SystemSettings {
   const [settings, setSettings] = useState<SystemSettings>(cachedSettings);
 
   useEffect(() => {
+    let updatedWhileLoading = false;
+    const unsubscribe = subscribeToSystemSettings(() => {
+      updatedWhileLoading = true;
+      setSettings(loadSystemSettings());
+    });
     const loadSettings = publicOnly ? fetchPublicSystemSettings : refreshSystemSettings;
-    void loadSettings().then(setSettings).catch(() => setSettings(cachedSettings));
+    void loadSettings()
+      .then((next) => {
+        if (!updatedWhileLoading) setSettings(next);
+      })
+      .catch(() => setSettings(publicOnly ? DEFAULT_SYSTEM_SETTINGS : cachedSettings));
+    return unsubscribe;
   }, [publicOnly]);
 
   return settings;
+}
+
+export interface PublicSystemSettingsState {
+  settings: SystemSettings;
+  loading: boolean;
+  error: string | null;
+}
+
+export function usePublicSystemSettings(): PublicSystemSettingsState {
+  const [state, setState] = useState<PublicSystemSettingsState>({
+    settings: DEFAULT_SYSTEM_SETTINGS,
+    loading: true,
+    error: null,
+  });
+
+  useEffect(() => {
+    let active = true;
+    let updatedWhileLoading = false;
+    const unsubscribe = subscribeToSystemSettings(() => {
+      updatedWhileLoading = true;
+      if (active) setState((current) => ({ ...current, settings: loadSystemSettings() }));
+    });
+    fetchPublicSystemSettings()
+      .then((settings) => {
+        if (active && !updatedWhileLoading) setState({ settings, loading: false, error: null });
+        else if (active) setState((current) => ({ ...current, loading: false, error: null }));
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (updatedWhileLoading) {
+          setState((current) => ({ ...current, loading: false, error: null }));
+          return;
+        }
+        setState({
+          settings: DEFAULT_SYSTEM_SETTINGS,
+          loading: false,
+          error: error instanceof Error ? error.message : "Public settings are unavailable.",
+        });
+      });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  return state;
 }

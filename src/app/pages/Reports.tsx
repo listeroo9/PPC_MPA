@@ -24,6 +24,7 @@ import {
   type MpaStatusFilter,
 } from "../lib/dashboardReportSelectors";
 import { getCalculatedAreaDefinition } from "../lib/reportCopy";
+import { useSystemSettings } from "../lib/systemSettings";
 import {
   aggregateBaselineHectares,
   ECOSYSTEM_LABELS,
@@ -113,6 +114,7 @@ function Metric({ label, value, detail, icon: Icon, tone }: { label: string; val
 }
 
 export function Reports() {
+  const systemSettings = useSystemSettings(true);
   const { allMpas } = useMpa();
   const { records: ecosystemRecords, loading: ecosystemLoading, error: ecosystemError } = useEcosystems();
   const { ordinances, mpaLegalData, resolutionLoading, resolutionErrors, refreshMpaLegalData } = useOrdinances();
@@ -296,7 +298,7 @@ export function Reports() {
       const selectedMpa = mpaId === "all" ? `${mpaStatusFilter === "all" ? "All" : mpaStatusFilter === "archived" ? "Archived" : "Active"} MPAs` : filteredMpas[0]?.name || "Selected MPA";
       const period = year === "all" ? "All assessment years" : year;
       const title = reportLabels[reportType];
-      doc.setProperties({ title: `Puerto Princesa MPA Management Report - ${title}`, author: "Puerto Princesa MPA System", subject: title });
+      doc.setProperties({ title: `${systemSettings.systemInformation.name} Management Report - ${title}`, author: systemSettings.systemInformation.name, subject: title });
       doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text(title, 42, 52);
       doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(75, 85, 99);
       doc.text(`${selectedMpa} • Generated from persisted records`, 42, 72);
@@ -346,7 +348,7 @@ export function Reports() {
         y = addPdfTable(doc, y, ["MPA", "Ordinance", "Title", "Legal status", "Administrative lifecycle", "Backend resolver"], ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number || "Unnumbered", ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]));
       }
       const pageCount = doc.getNumberOfPages();
-      for (let page = 1; page <= pageCount; page += 1) { doc.setPage(page); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(100, 116, 139); doc.text(`Puerto Princesa MPA System • Page ${page} of ${pageCount}`, 42, 810); }
+      for (let page = 1; page <= pageCount; page += 1) { doc.setPage(page); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(100, 116, 139); doc.text(`${systemSettings.systemInformation.name} • Page ${page} of ${pageCount}`, 42, 810); }
       const filename = `PPC_MPA_${safeFilename(title)}_${safeFilename(year === "all" ? new Date().getFullYear().toString() : year)}.pdf`;
       doc.save(filename);
       toast.success("PDF report generated successfully.");

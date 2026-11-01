@@ -51,12 +51,14 @@ import { formatArea } from "../lib/formatArea";
 import { currentMpaAreaHa } from "../lib/dashboardReportSelectors";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { toast } from "sonner";
+import { useSystemSettings } from "../lib/systemSettings";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mpa_sidebar_collapsed';
 
 export function RootLayout() {
   const location = useLocation();
   const { user, isAuthenticated, logout } = useAuth();
+  const systemSettings = useSystemSettings(true);
   const {
     allMpas,
     unreadNotificationCount,
@@ -241,11 +243,11 @@ export function RootLayout() {
                 <Waves className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-gray-900">
-                  Puerto Princesa MPA System
+                <h1 className="max-w-[42vw] truncate text-xl font-bold text-gray-900" title={systemSettings.systemInformation.name}>
+                  {systemSettings.systemInformation.name}
                 </h1>
-                <p className="text-sm text-gray-600">
-                  Dynamic Management & Spatial Information Platform
+                <p className="max-w-[42vw] truncate text-sm text-gray-600" title={systemSettings.systemInformation.organization}>
+                  {systemSettings.systemInformation.organization}
                 </p>
               </div>
             </div>
@@ -492,7 +494,7 @@ export function RootLayout() {
         {/* Sidebar Navigation - Desktop Only */}
         <aside className={`hidden lg:block h-full shrink-0 overflow-y-auto bg-white border-r border-gray-200 transition-[width] duration-200 ease-linear ${sidebarCollapsed ? 'w-16' : 'w-64'}`} style={{ WebkitOverflowScrolling: 'touch' }}>
           <div className={`flex items-center border-b border-gray-100 p-3 ${sidebarCollapsed ? 'justify-center' : 'justify-between'}`}>
-            {!sidebarCollapsed && <div className="flex items-center gap-2"><Waves className="h-5 w-5 text-blue-600" /><span className="text-sm font-semibold text-slate-800">MPA System</span></div>}
+            {!sidebarCollapsed && <div className="flex min-w-0 items-center gap-2"><Waves className="h-5 w-5 shrink-0 text-blue-600" /><span className="truncate text-sm font-semibold text-slate-800">{systemSettings.systemInformation.name}</span></div>}
             <TooltipProvider delayDuration={200}>
               <Tooltip>
                 <TooltipTrigger asChild>

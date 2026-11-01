@@ -6,6 +6,7 @@ import { Anchor, CheckCircle2, Leaf, LogIn, Map, MapPinned, Shield, Waves } from
 import logo from '../../assets/logo.png';
 import whaleVideo from '../../assets/whale.mp4';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { usePublicSystemSettings } from '../lib/systemSettings';
 
 const exploreItems = [
   { title: 'MPA Information', description: 'Explore protected area locations, boundaries, zone types, and public descriptions.', icon: MapPinned, color: 'bg-blue-100 text-blue-700' },
@@ -18,6 +19,7 @@ const exploreItems = [
 export default function Landing() {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
+  const { settings } = usePublicSystemSettings();
   const [showAbout, setShowAbout] = useState(false);
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export default function Landing() {
       <header className="mpa-home-header absolute inset-x-0 top-0 z-50 border-b border-white/10 bg-transparent">
         <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <a href="#home" className="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-            <img src={logo} alt="Puerto Princesa MPA System dolphin logo" className="h-10 w-10 object-contain" />
+            <img src={logo} alt={`${settings.systemInformation.name} dolphin logo`} className="h-10 w-10 object-contain" />
             <span className="hidden min-w-0 sm:block"><span className="block truncate text-sm font-bold uppercase tracking-[0.16em] text-white">Marine Protected Areas</span></span>
             <span className="text-sm font-bold uppercase tracking-[0.12em] text-white sm:hidden">MPA</span>
           </a>
@@ -74,7 +76,7 @@ export default function Landing() {
       <DialogTitle className="text-white">About This System</DialogTitle>
 
       <DialogDescription className="text-white/70">
-        Dynamic management and spatial information system for Puerto Princesa marine protected areas.
+        {settings.systemInformation.description}
       </DialogDescription>
     </DialogHeader>
 

@@ -12,9 +12,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
-import { SimpleMapView } from '../components/SimpleMapView';
+import { PublicMpaTypeLegend, SimpleMapView } from '../components/SimpleMapView';
 import { usePublicMpas } from '../hooks/usePublicMpas';
-import { useSystemSettings } from '../lib/systemSettings';
+import { usePublicMapVisualViewport } from '../hooks/usePublicMapVisualViewport';
+import { usePublicSystemSettings } from '../lib/systemSettings';
+import type { SystemSettings } from '../lib/systemSettings';
 import type { MPA, Ordinance, OrdinanceRelationship } from '../data/mockData';
 import { toPublicOrdinanceView } from '../lib/publicOrdinanceView';
 import { cleanPenaltyText } from '../lib/ordinanceImport';
@@ -35,13 +37,67 @@ import { MpaBoundaryComponentsSection } from '../components/MpaBoundaryComponent
 import { Input } from '../components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
-import { ArrowLeft, Waves, User as UserIcon, LogOut, LayoutDashboard, Search, LocateFixed, ListFilter, MapPin, X, Activity, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowLeft, Waves, User as UserIcon, LogOut, LayoutDashboard, Search, LocateFixed, MapPin, X, Activity, ShieldAlert, CheckCircle2, XCircle, Map, Mail, Phone } from 'lucide-react';
 import { toast } from "sonner";
+import { getPublicContactLinks } from '../lib/publicContact';
 
 const threatIconUrls = import.meta.glob('../../assets/threats/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 function getThreatIcon(icon: string): string | undefined {
   return threatIconUrls[`../../assets/threats/${icon}`];
+}
+
+function PublicIncidentContact({
+  settings,
+  loading,
+  error,
+}: {
+  settings: SystemSettings;
+  loading: boolean;
+  error: string | null;
+}) {
+  const { organization, contactEmail, contactPhone } = settings.systemInformation;
+  const office = organization.trim();
+  const email = contactEmail.trim();
+  const phone = contactPhone.trim();
+  const links = getPublicContactLinks(phone, email);
+
+  return (
+    <section className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
+      <h3 className="font-semibold text-[var(--text-primary)]">Report an Incident</h3>
+      <p className="mt-1 text-sm leading-5 text-[var(--text-secondary)]">
+        This map does not submit reports. Contact the responsible office directly; staff can record reports through official channels.
+      </p>
+      {loading ? (
+        <p className="mt-3 text-sm text-[var(--text-muted)]" role="status">Loading public contact details...</p>
+      ) : error ? (
+        <p className="mt-3 text-sm text-[var(--text-muted)]" role="status">Public contact information is temporarily unavailable.</p>
+      ) : office || links.emailHref || links.phoneHref ? (
+        <>
+          {office && <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">{office}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {links.phoneHref && (
+              <a className="map-ui-control inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm" href={links.phoneHref}>
+                <Phone className="h-4 w-4" />
+                <span>{phone}</span>
+              </a>
+            )}
+            {links.emailHref && (
+              <a className="map-ui-control inline-flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-3 text-sm" href={links.emailHref}>
+                <Mail className="h-4 w-4 shrink-0" />
+                <span className="break-all">{email}</span>
+              </a>
+            )}
+          </div>
+          <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
+            These are the public contact details configured for this system. Confirm they are current with the responsible office.
+          </p>
+        </>
+      ) : (
+        <p className="mt-3 text-sm text-[var(--text-muted)]">Reporting contact information is not currently configured.</p>
+      )}
+    </section>
+  );
 }
 
 function typeLabel(type: string): string {
@@ -510,12 +566,16 @@ export function PublicMpaDetails({
 }
 
 export default function PublicMapViewer() {
+  const visualViewportStyle = usePublicMapVisualViewport();
   const { isAuthenticated, user, logout } = useAuth();
-  const settings = useSystemSettings(true);
+  const { settings, loading: publicSettingsLoading, error: publicSettingsError } = usePublicSystemSettings();
   const navigate = useNavigate();
   const [selectedMpa, setSelectedMpa] = useState<MPA | null>(null);
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [mapOptionsOpen, setMapOptionsOpen] = useState(false);
+  const [contactCardOpen, setContactCardOpen] = useState(false);
+  const [publicBasemapOverride, setPublicBasemapOverride] = useState<"street" | "satellite">();
   const [searchOpen, setSearchOpen] = useState(false);
   const [showEffectiveness, setShowEffectiveness] = useState(false);
   const [showIncidents, setShowIncidents] = useState(false);
@@ -535,6 +595,7 @@ export default function PublicMapViewer() {
   }, [publishedMpas, query]);
 
   const selectMpa = (mpa: MPA) => {
+    setMapOptionsOpen(false);
     setSelectedMpa(mpa);
     setSelectedComponentId(null);
     setFocusComponentRequest(null);
@@ -542,6 +603,7 @@ export default function PublicMapViewer() {
     setSearchOpen(false);
   };
   const selectComponent = (mpa: MPA, componentId: string) => {
+    setMapOptionsOpen(false);
     setSelectedMpa(mpa);
     setSelectedComponentId(componentId);
     setFocusMpaId(null);
@@ -599,39 +661,55 @@ export default function PublicMapViewer() {
   };
 
   return (
-    <div className="guest-map-shell flex h-screen w-screen flex-col overflow-hidden">
+    <div className="guest-map-shell public-map-visual-viewport flex h-dvh w-screen flex-col overflow-hidden" style={visualViewportStyle}>
       {/* Fixed Top Navigation Bar */}
       <header className="guest-map-header z-30 border-b shadow-sm">
-        <div className="flex h-14 items-center justify-between px-3 md:h-16 md:px-6">
+        <div className="flex h-14 items-center justify-between gap-2 px-3 md:h-16 md:px-6">
           {/* Left Side - Logo and Title */}
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-gradient-to-br from-blue-600 to-teal-600 p-2">
               <Waves className="h-5 w-5 text-white md:h-6 md:w-6" />
             </div>
-            <div className="hidden sm:block">
+            <div className="public-map-desktop-identity hidden min-w-0 lg:block">
               <h1 className="text-sm font-bold text-gray-900 md:text-base">
                 {settings.systemInformation.name}
               </h1>
-              <p className="text-xs text-gray-600">{settings.systemInformation.organization}</p>
+              <p className="truncate text-xs text-gray-600">{settings.systemInformation.organization}</p>
             </div>
-            <div className="sm:hidden">
-              <h1 className="text-sm font-bold text-gray-900">Puerto Princesa MPA</h1>
+            <div className="public-map-compact-identity min-w-0 lg:hidden">
+              <h1 className="max-w-[52vw] truncate text-sm font-bold text-gray-900 md:max-w-[60vw]" title={settings.systemInformation.name}>
+                {settings.systemInformation.name}
+              </h1>
             </div>
           </div>
 
           {/* Right Side */}
           <div className="flex items-center gap-2 md:gap-3">
+            <div className="public-map-header-reporting relative hidden lg:block">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="public-map-utility gap-2"
+                aria-expanded={contactCardOpen}
+                onClick={() => setContactCardOpen((open) => !open)}
+              >
+                <Phone className="h-4 w-4" />
+                Reporting Info
+              </Button>
+            </div>
             {/* Return to the public landing page */}
             <Button
               onClick={() => navigate('/')}
               variant="outline"
               size="sm"
-              className="map-ui-control gap-1 md:gap-2"
+              className="public-map-utility gap-1 md:gap-2"
               aria-label="Back to Home"
               title="Back to Home"
             >
               <ArrowLeft className="h-4 w-4" />
               <span className="hidden sm:inline">Back to Home</span>
+              <span className="sm:hidden">Back</span>
             </Button>
 
             {/* User Profile (Authenticated) */}
@@ -683,7 +761,7 @@ export default function PublicMapViewer() {
       </header>
 
       {/* Full-screen Map Below Header */}
-      <div className="relative flex-1">
+      <div className="public-map-responsive-stage relative flex-1">
         <SimpleMapView
           mpas={publishedMpas}
           onMpaSelect={selectMpa}
@@ -695,57 +773,107 @@ export default function PublicMapViewer() {
           focusComponentRequest={focusComponentRequest}
           fitAllRequest={fitAllRequest}
           hideLegend={Boolean(selectedMpa) || showEffectiveness || showIncidents}
-          hideBaseMapControls={searchOpen}
           showEffectivenessOverlay={showEffectiveness}
           showIncidentOverlay={showIncidents}
           publicSettings
+          responsivePublicControls
+          baseMapStyle={publicBasemapOverride}
+          onBaseMapStyleChange={setPublicBasemapOverride}
           darkControls
         />
 
         {publicMpaError && (
-          <div className="map-ui-panel absolute left-1/2 top-20 z-20 -translate-x-1/2 rounded-lg px-4 py-3 text-sm text-[var(--text-primary)] shadow-lg" role="alert">
+          <div className="map-ui-panel absolute left-1/2 top-20 z-20 max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-lg px-4 py-3 text-sm text-[var(--text-primary)] shadow-lg" role="alert">
             Public MPA data is unavailable: {publicMpaError}
           </div>
         )}
 
-        <div className={`absolute z-20 flex items-start gap-2 ${searchOpen ? 'left-3 right-3 top-16 flex-wrap' : 'right-3 top-3 flex-nowrap'} md:left-16 md:right-auto md:top-4`}>
-          {searchOpen ? <div className="guest-map-search map-ui-panel basis-full w-full max-w-sm rounded-lg p-2 shadow-xl md:basis-auto md:w-80"><div className="flex items-center gap-2"><Search className="ml-2 h-4 w-4 text-[var(--text-muted)]" /><Input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search Marine Protected Areas..." className="border-0 bg-transparent text-[var(--text-primary)] shadow-none placeholder:text-[var(--text-muted)] focus-visible:ring-0" /><Button type="button" size="icon" variant="ghost" onClick={() => { setSearchOpen(false); setQuery(''); }} aria-label="Close search"><X className="h-4 w-4" /></Button></div><div className="max-h-64 overflow-y-auto">{matches.map((mpa) => <button type="button" key={mpa.id} onClick={() => selectMpa(mpa)} className="block w-full rounded-md px-3 py-2 text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-hover)]"><span className="block text-sm font-medium">{mpa.name}</span><span className="text-xs text-[var(--text-muted)]">{mpa.barangay} &bull; {Number.isFinite(mpa.area) ? `${mpa.area.toFixed(2)} ha` : "Calculated area unavailable"}</span></button>)}{matches.length === 0 && <p className="p-3 text-sm text-[var(--text-secondary)]">No public MPAs match that search.</p>}</div></div> : <Button type="button" size="icon" variant="outline" onClick={() => setSearchOpen(true)} className="guest-map-search-trigger map-ui-control h-11 w-11 shadow-lg" aria-label="Search MPAs"><Search className="h-5 w-5" /></Button>}
-          <Button type="button" variant="outline" aria-label="Fit all MPAs" onClick={() => setFitAllRequest((value) => value + 1)} className="guest-map-fit-all map-ui-control h-11 gap-2 shadow-lg"><LocateFixed className="h-4 w-4" /><span className="hidden sm:inline">Fit All</span></Button>
+        <div className="public-map-toolbar absolute z-20 flex items-start">
+          {searchOpen && (
+            <div className="guest-map-search map-ui-panel absolute left-0 right-0 top-full mt-2 rounded-lg p-2 shadow-xl sm:right-auto sm:w-80">
+              <div className="flex items-center gap-2">
+                <Search className="ml-2 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                <Input
+                  autoFocus
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search public MPAs..."
+                  aria-label="Search public MPAs"
+                  className="border-0 bg-transparent text-[var(--text-primary)] shadow-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
+                />
+                <Button type="button" size="icon" variant="ghost" onClick={() => { setSearchOpen(false); setQuery(''); }} aria-label="Close search">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              <div className="max-h-64 overflow-y-auto">
+                {matches.map((mpa) => (
+                  <button type="button" key={mpa.id} onClick={() => selectMpa(mpa)} className="block w-full rounded-md px-3 py-2 text-left text-[var(--text-primary)] hover:bg-[var(--surface-3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-hover)]">
+                    <span className="block text-sm font-medium">{mpa.name}</span>
+                    <span className="text-xs text-[var(--text-muted)]">{mpa.barangay} &bull; {Number.isFinite(mpa.area) ? `${mpa.area.toFixed(2)} ha` : "Calculated area unavailable"}</span>
+                  </button>
+                ))}
+                {matches.length === 0 && <p className="p-3 text-sm text-[var(--text-secondary)]">No public MPAs match that search.</p>}
+              </div>
+            </div>
+          )}
           <Button
             type="button"
-            variant={showEffectiveness ? "default" : "outline"}
-            onClick={() => setShowEffectiveness((value) => !value)}
-            className={`h-11 gap-2 shadow-lg transition-colors ${
-              showEffectiveness
-                ? "bg-teal-700 text-white hover:bg-teal-800 font-semibold ring-2 ring-teal-400"
-                : "map-ui-control font-medium"
-            }`}
-            aria-pressed={showEffectiveness}
+            variant="outline"
+            aria-label="Search public MPAs"
+            aria-expanded={searchOpen}
+            onClick={() => setSearchOpen((open) => !open)}
+            className="guest-map-search-trigger public-map-action map-ui-control h-11 min-w-0 flex-1 gap-2 px-2 text-xs shadow-lg sm:flex-none sm:px-3 sm:text-sm lg:h-11"
           >
-            <Activity className="h-4 w-4" />
-            <span className="hidden sm:inline">Show MPA Effectiveness</span>
-            <span className="sm:hidden">Effectiveness</span>
+            <Search className="h-4 w-4" />
+            <span>Search</span>
           </Button>
           <Button
             type="button"
-            variant={showIncidents ? "default" : "outline"}
-            onClick={() => setShowIncidents((value) => !value)}
-            className={`h-11 gap-2 shadow-lg transition-colors ${
-              showIncidents
-                ? "bg-red-700 text-white hover:bg-red-800 font-semibold ring-2 ring-red-400"
-                : "map-ui-control font-medium"
-            }`}
-            aria-pressed={showIncidents}
+            variant="outline"
+            aria-label="Fit all public MPAs"
+            onClick={() => setFitAllRequest((value) => value + 1)}
+            className="guest-map-fit-all public-map-action map-ui-control h-11 min-w-0 flex-1 gap-2 px-2 text-xs shadow-lg sm:flex-none sm:px-3 sm:text-sm"
           >
-            <ShieldAlert className="h-4 w-4" />
-            <span className="hidden sm:inline">Show Approved Incidents</span>
-            <span className="sm:hidden">Incidents</span>
+            <LocateFixed className="h-4 w-4" />
+            <span>Fit</span>
           </Button>
-          <Button type="button" variant="outline" onClick={() => setSearchOpen((value) => !value)} className="guest-map-mpas map-ui-control hidden h-11 gap-2 shadow-lg md:flex"><ListFilter className="h-4 w-4" />MPAs</Button>
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Map Options"
+            onClick={() => { setDetailsOpen(false); setMapOptionsOpen(true); }}
+            className="public-map-options-trigger public-map-action map-ui-control h-11 min-w-0 flex-1 gap-2 px-2 text-xs shadow-lg sm:flex-none sm:px-3 sm:text-sm lg:hidden"
+          >
+            <Map className="h-4 w-4" />
+            <span className="hidden min-[400px]:inline">Map Options</span>
+            <span className="min-[400px]:hidden">Options</span>
+          </Button>
+          <div className="public-map-desktop-actions hidden items-start gap-2 lg:flex">
+            <Button
+              type="button"
+              variant={showEffectiveness ? "default" : "outline"}
+              onClick={() => setShowEffectiveness((value) => !value)}
+              className={`public-map-action h-11 gap-2 shadow-lg transition-colors ${showEffectiveness ? "bg-teal-700 font-semibold text-white ring-2 ring-teal-400 hover:bg-teal-800" : "map-ui-control font-medium"}`}
+              aria-pressed={showEffectiveness}
+            >
+              <Activity className="h-4 w-4" />
+              Effectiveness
+            </Button>
+            <Button
+              type="button"
+              variant={showIncidents ? "default" : "outline"}
+              onClick={() => setShowIncidents((value) => !value)}
+              className={`public-map-action h-11 gap-2 shadow-lg transition-colors ${showIncidents ? "bg-red-700 font-semibold text-white ring-2 ring-red-400 hover:bg-red-800" : "map-ui-control font-medium"}`}
+              aria-pressed={showIncidents}
+            >
+              <ShieldAlert className="h-4 w-4" />
+              Approved Incidents
+            </Button>
+          </div>
         </div>
 
         {showEffectiveness && (
-          <div className={`map-ui-panel absolute z-20 rounded-lg p-3 text-xs shadow-lg backdrop-blur-sm transition-all ${
+          <div className={`public-map-effectiveness-legend map-ui-panel absolute z-20 rounded-lg p-3 text-xs shadow-lg backdrop-blur-sm transition-all ${
             selectedMpa ? 'bottom-28 left-3 md:bottom-6 md:left-6' : 'bottom-3 left-3 md:bottom-6 md:left-6'
           }`}>
             <p className="font-semibold">MPA Effectiveness</p>
@@ -761,8 +889,104 @@ export default function PublicMapViewer() {
           </div>
         )}
 
-        {selectedMpa && settings.publicMap.showMpaInformation && <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-col items-end gap-2 md:bottom-6 md:left-auto md:right-6 md:w-80">{!detailsOpen && <div className="map-ui-panel flex items-center gap-2 rounded-full px-2 py-1.5 shadow-lg backdrop-blur-sm" role="group" aria-label="Ordinance quick actions for selected MPA"><button type="button" onClick={() => jumpToOrdinanceSection('permitted')} className="flex items-center gap-1.5 rounded-full bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500" aria-label={`View allowed activities for ${selectedMpa.name}`}><CheckCircle2 className="h-4 w-4" />Do's</button><button type="button" onClick={() => jumpToOrdinanceSection('prohibited')} className="flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500" aria-label={`View prohibited activities for ${selectedMpa.name}`}><XCircle className="h-4 w-4" />Don'ts</button></div>}<div className="guest-map-selected-card map-ui-panel w-full rounded-xl p-4 shadow-xl"><div className="flex items-start justify-between gap-3"><div><Badge className="mb-2 bg-sky-100 text-sky-800 hover:bg-sky-100">{typeLabel(selectedMpa.type)}</Badge><h2 className="text-base font-bold leading-tight">{selectedMpa.name}</h2><p className="mt-1 text-sm text-muted-foreground">{selectedMpa.barangay} &bull; {Number.isFinite(selectedMpa.area) ? `${selectedMpa.area.toFixed(2)} ha` : "Calculated area unavailable"}</p></div><Button type="button" variant="ghost" size="icon" onClick={() => { setSelectedMpa(null); setSelectedComponentId(null); setFocusMpaId(null); setFocusComponentRequest(null); }} aria-label="Dismiss selected MPA"><X className="h-4 w-4" /></Button></div>{settings.publicMap.showOrdinanceInformation && <p className="mt-2 text-xs text-muted-foreground">{selectedOrdinanceNumber}</p>}<div className="mt-3 flex gap-2"><Button type="button" className="flex-1" onClick={() => setDetailsOpen(true)}>View MPA Details</Button><Button type="button" variant="outline" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed className="h-4 w-4" /></Button></div></div></div>}
+        {selectedMpa && settings.publicMap.showMpaInformation && <div className="public-map-selection-panel absolute bottom-3 left-auto right-3 z-20 flex w-[min(20rem,calc(100%-4rem))] flex-col items-end gap-2 md:bottom-6 md:right-6 md:w-80 lg:bottom-6">{!detailsOpen && <div className="map-ui-panel flex items-center gap-2 rounded-full px-2 py-1.5 shadow-lg backdrop-blur-sm" role="group" aria-label="Ordinance quick actions for selected MPA"><button type="button" onClick={() => jumpToOrdinanceSection('permitted')} className="flex items-center gap-1.5 rounded-full bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500" aria-label={`View allowed activities for ${selectedMpa.name}`}><CheckCircle2 className="h-4 w-4" />Do's</button><button type="button" onClick={() => jumpToOrdinanceSection('prohibited')} className="flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500" aria-label={`View prohibited activities for ${selectedMpa.name}`}><XCircle className="h-4 w-4" />Don'ts</button></div>}<div className="guest-map-selected-card map-ui-panel w-full rounded-xl p-4 shadow-xl"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><Badge className="mb-2 bg-sky-100 text-sky-800 hover:bg-sky-100">{typeLabel(selectedMpa.type)}</Badge><h2 className="break-words text-base font-bold leading-tight">{selectedMpa.name}</h2><p className="mt-1 text-sm text-muted-foreground">{selectedMpa.barangay} &bull; {Number.isFinite(selectedMpa.area) ? `${selectedMpa.area.toFixed(2)} ha` : "Calculated area unavailable"}</p></div><Button type="button" variant="ghost" size="icon" className="shrink-0" onClick={() => { setSelectedMpa(null); setSelectedComponentId(null); setFocusMpaId(null); setFocusComponentRequest(null); }} aria-label="Dismiss selected MPA"><X className="h-4 w-4" /></Button></div>{settings.publicMap.showOrdinanceInformation && <p className="mt-2 text-xs text-muted-foreground">{selectedOrdinanceNumber}</p>}<div className="mt-3 flex gap-2"><Button type="button" className="min-w-0 flex-1" onClick={() => { setMapOptionsOpen(false); setDetailsOpen(true); }}>View MPA Details</Button><Button type="button" variant="outline" size="icon" className="shrink-0" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed className="h-4 w-4" /></Button></div></div></div>}
       </div>
+
+      <Sheet open={mapOptionsOpen} onOpenChange={setMapOptionsOpen}>
+        <SheetContent
+          side="bottom"
+          className="guest-map-options-sheet guest-map-options-sheet--tablet-dialog guest-map-options-sheet--phone-sheet max-h-[82dvh] w-full overflow-hidden rounded-t-2xl border-[var(--border)] bg-[var(--surface-1)] p-0 text-[var(--text-primary)] sm:px-2"
+          style={visualViewportStyle}
+        >
+          <SheetHeader className="public-map-options-header border-b border-[var(--border)] bg-[var(--surface-2)] text-left">
+            <SheetTitle className="text-[var(--text-primary)]">Map Options</SheetTitle>
+            <SheetDescription className="text-[var(--text-secondary)]">
+              Manage map display options and find public reporting contacts.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="public-map-options-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+            <div className="public-map-options-grid grid gap-4 md:grid-cols-2">
+              <section className="rounded-xl border border-[var(--border)] p-4">
+                <h3 className="font-semibold">Map Layers</h3>
+                <div className="mt-3 grid gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="map-ui-control min-h-11 justify-start gap-2"
+                    aria-pressed={showEffectiveness}
+                    onClick={() => setShowEffectiveness((value) => !value)}
+                  >
+                    <Activity className="h-4 w-4" />
+                    Management Effectiveness
+                    <span className="ml-auto text-xs">{showEffectiveness ? "On" : "Off"}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="map-ui-control min-h-11 justify-start gap-2"
+                    aria-pressed={showIncidents}
+                    onClick={() => setShowIncidents((value) => !value)}
+                  >
+                    <ShieldAlert className="h-4 w-4" />
+                    Approved Incidents
+                    <span className="ml-auto text-xs">{showIncidents ? "On" : "Off"}</span>
+                  </Button>
+                </div>
+              </section>
+              <section className="rounded-xl border border-[var(--border)] p-4">
+                <h3 className="mb-3 font-semibold">MPA Types</h3>
+                <PublicMpaTypeLegend />
+              </section>
+              <section className="rounded-xl border border-[var(--border)] p-4">
+                <h3 className="font-semibold">Basemap</h3>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {(["street", "satellite"] as const).map((style) => (
+                    <Button
+                      key={style}
+                      type="button"
+                      variant="outline"
+                      className="map-ui-control min-h-11"
+                      aria-pressed={(publicBasemapOverride ?? settings.publicMap.defaultBasemap) === style}
+                      onClick={() => setPublicBasemapOverride(style)}
+                    >
+                      {style === "street" ? "Street" : "Satellite"}
+                    </Button>
+                  ))}
+                </div>
+              </section>
+              <section className="rounded-xl border border-[var(--border)] p-4">
+                <h3 className="mb-3 font-semibold">Reporting Info</h3>
+                <PublicIncidentContact
+                  settings={settings}
+                  loading={publicSettingsLoading}
+                  error={publicSettingsError}
+                />
+              </section>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={contactCardOpen}
+        onOpenChange={setContactCardOpen}
+      >
+        <SheetContent side="right" className="guest-map-reporting-sheet w-full gap-0 border-[var(--border)] bg-[var(--surface-1)] p-0 text-[var(--text-primary)] sm:max-w-md" style={visualViewportStyle}>
+          <SheetHeader className="border-b border-[var(--border)] bg-[var(--surface-2)] text-left">
+            <SheetTitle className="text-[var(--text-primary)]">Reporting Info</SheetTitle>
+            <SheetDescription className="text-[var(--text-secondary)]">
+              Contact the responsible office directly to report an incident.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="p-4">
+            <PublicIncidentContact
+              settings={settings}
+              loading={publicSettingsLoading}
+              error={publicSettingsError}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
         <SheetContent side="right" className="guest-map-details-panel max-sm:inset-x-0 max-sm:inset-y-auto max-sm:bottom-0 max-sm:h-[82vh] max-sm:w-full max-sm:max-w-none max-sm:border-l-0 max-sm:border-t sm:w-3/4 sm:max-w-lg gap-0 border-[var(--border)] bg-[var(--surface-1)] p-0 text-[var(--text-primary)]">
