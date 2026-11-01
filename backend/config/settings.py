@@ -138,7 +138,7 @@ SIMPLE_JWT = {
         minutes=positive_int_setting("ACCESS_TOKEN_MINUTES", 10)
     ),
     "REFRESH_TOKEN_LIFETIME": timedelta(
-        days=positive_int_setting("REFRESH_TOKEN_DAYS", 1)
+        days=positive_int_setting("REFRESH_TOKEN_DAYS", 7)
     ),
     "SIGNING_KEY": os.getenv("JWT_SIGNING_KEY") or SECRET_KEY,
     "AUTH_HEADER_TYPES": ("Bearer",),

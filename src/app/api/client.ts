@@ -12,6 +12,19 @@ interface ApiRequestOptions extends RequestInit {
 
 type SessionExpiredHandler = () => void;
 
+function isDefinitiveRefreshFailure(error: unknown): error is ApiError {
+  return error instanceof ApiError && (
+    error.code === "REFRESH_TOKEN_MISSING" ||
+    error.code === "INVALID_TOKEN_RESPONSE" ||
+    (
+      error.status !== undefined &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 429
+    )
+  );
+}
+
 async function responseBody(response: Response): Promise<unknown> {
   const text = await response.text();
   if (!text) return undefined;
@@ -112,7 +125,8 @@ export class ApiClient {
       let refreshed: TokenPairResponse;
       try {
         refreshed = await this.refreshTokens();
-      } catch {
+      } catch (error) {
+        if (!isDefinitiveRefreshFailure(error)) throw error;
         this.expireSession();
         throw new ApiError("Your session has expired. Please sign in again.", {
           status: 401,
@@ -154,8 +168,9 @@ export class ApiClient {
     }
     const body = await responseBody(response);
     if (!response.ok || !body || typeof body !== "object" || !("access" in body) || !("refresh" in body)) {
-      this.tokens.clearTokens();
-      throw apiErrorFromResponse(response.status, body);
+      const error = apiErrorFromResponse(response.status, body);
+      if (isDefinitiveRefreshFailure(error)) this.tokens.clearTokens();
+      throw error;
     }
     const pair = body as TokenPairResponse;
     if (typeof pair.access !== "string" || typeof pair.refresh !== "string") {

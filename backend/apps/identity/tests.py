@@ -1,7 +1,7 @@
 import os
 import unittest
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as datetime_timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,7 +14,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import AccessToken
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from apps.domain.models import AuditLog, Notification, Role, User
 
@@ -140,6 +140,105 @@ class AuthenticationIntegrationTests(unittest.TestCase):
 
     def _authenticate_client(self, access_token):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
+
+    @override_settings(
+        SIMPLE_JWT={
+            **settings.SIMPLE_JWT,
+            "ACCESS_TOKEN_LIFETIME": timedelta(minutes=10),
+            "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+        }
+    )
+    def test_login_issues_ten_minute_access_and_seven_day_refresh_session(self):
+        started_at = timezone.now()
+        response = self._login(self.staff)
+        finished_at = timezone.now()
+        self.assertEqual(response.status_code, 200)
+
+        body = response.json()
+        access = AccessToken(body["access"])
+        refresh = RefreshToken(body["refresh"])
+        access_expires_at = datetime.fromtimestamp(
+            access["exp"],
+            tz=datetime_timezone.utc,
+        )
+        refresh_expires_at = datetime.fromtimestamp(
+            refresh["exp"],
+            tz=datetime_timezone.utc,
+        )
+        session = RefreshTokenSession.objects.get(jti=refresh["jti"])
+        tolerance = timedelta(seconds=5)
+
+        self.assertGreaterEqual(
+            access_expires_at,
+            started_at + timedelta(minutes=10) - tolerance,
+        )
+        self.assertLessEqual(
+            access_expires_at,
+            finished_at + timedelta(minutes=10) + tolerance,
+        )
+        self.assertGreaterEqual(
+            session.expires_at,
+            started_at + timedelta(days=7) - tolerance,
+        )
+        self.assertLessEqual(
+            session.expires_at,
+            finished_at + timedelta(days=7) + tolerance,
+        )
+        self.assertEqual(session.expires_at, refresh_expires_at)
+
+    @override_settings(
+        SIMPLE_JWT={
+            **settings.SIMPLE_JWT,
+            "ACCESS_TOKEN_LIFETIME": timedelta(minutes=10),
+            "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
+        }
+    )
+    def test_refresh_lifetime_change_preserves_existing_expiry_and_rotates_sliding_window(self):
+        login = self._login(self.staff)
+        original_refresh = login.json()["refresh"]
+        original_token = RefreshToken(original_refresh)
+        original_session = RefreshTokenSession.objects.get(
+            jti=original_token["jti"]
+        )
+        original_expiry = original_session.expires_at
+
+        with override_settings(
+            SIMPLE_JWT={
+                **settings.SIMPLE_JWT,
+                "ACCESS_TOKEN_LIFETIME": timedelta(minutes=10),
+                "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+            }
+        ):
+            rotated_at = timezone.now()
+            response = self.client.post(
+                reverse("auth-refresh"),
+                {"refresh": original_refresh},
+                format="json",
+            )
+            finished_at = timezone.now()
+
+        self.assertEqual(response.status_code, 200)
+        original_session.refresh_from_db()
+        self.assertEqual(original_session.expires_at, original_expiry)
+        self.assertIsNotNone(original_session.revoked_at)
+
+        replacement = RefreshToken(response.json()["refresh"])
+        replacement_session = RefreshTokenSession.objects.get(
+            jti=replacement["jti"]
+        )
+        tolerance = timedelta(seconds=5)
+        self.assertGreaterEqual(
+            replacement_session.expires_at,
+            rotated_at + timedelta(days=7) - tolerance,
+        )
+        self.assertLessEqual(
+            replacement_session.expires_at,
+            finished_at + timedelta(days=7) + tolerance,
+        )
+        self.assertEqual(
+            replacement_session.expires_at,
+            datetime.fromtimestamp(replacement["exp"], tz=datetime_timezone.utc),
+        )
 
     def _emergency_recover(self, target, current_password=None, recovery_key=None):
         return self.client.post(
@@ -309,6 +408,9 @@ class AuthenticationIntegrationTests(unittest.TestCase):
     def test_refresh_rotates_once_and_logout_revokes_the_refresh_token(self):
         login = self._login(self.staff)
         original_refresh = login.json()["refresh"]
+        original_session = RefreshTokenSession.objects.get(
+            jti=RefreshToken(original_refresh)["jti"]
+        )
 
         refreshed = self.client.post(
             reverse("auth-refresh"),
@@ -317,6 +419,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(refreshed.status_code, 200)
         self.assertNotEqual(refreshed.json()["refresh"], original_refresh)
+        original_session.refresh_from_db()
+        self.assertIsNotNone(original_session.revoked_at)
 
         reused = self.client.post(
             reverse("auth-refresh"),
@@ -326,6 +430,10 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(reused.status_code, 401)
 
         new_refresh = refreshed.json()["refresh"]
+        replacement_session = RefreshTokenSession.objects.get(
+            jti=RefreshToken(new_refresh)["jti"]
+        )
+        self.assertIsNone(replacement_session.revoked_at)
         self._authenticate_client(refreshed.json()["access"])
         logged_out = self.client.post(
             reverse("auth-logout"),
@@ -333,6 +441,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             format="json",
         )
         self.assertEqual(logged_out.status_code, 205)
+        replacement_session.refresh_from_db()
+        self.assertIsNotNone(replacement_session.revoked_at)
 
         revoked = self.client.post(
             reverse("auth-refresh"),
@@ -996,7 +1106,12 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(staff_actor.status_code, 403)
 
     @override_settings(
-        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
+        EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key"),
+        SIMPLE_JWT={
+            **settings.SIMPLE_JWT,
+            "ACCESS_TOKEN_LIFETIME": timedelta(minutes=10),
+            "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+        },
     )
     def test_emergency_recovery_suspends_target_revokes_sessions_and_forces_password_change(self):
         target = self._create_user(self.admin_role, "emergency-target")
@@ -1007,6 +1122,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(target_second_login.status_code, 200)
 
         self._authenticate_client(self._login(self.admin).json()["access"])
+        recovery_started_at = timezone.now()
         response = self._emergency_recover(target)
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
@@ -1062,6 +1178,21 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(audit.metadata["result"], "success")
         self.assertEqual(audit.metadata["reason"], "recovery_completed")
         self.assertIsInstance(audit.metadata["reactivation_not_before"], str)
+        reactivation_not_before = datetime.fromisoformat(
+            audit.metadata["reactivation_not_before"]
+        )
+        recovery_safety_window = (
+            reactivation_not_before - recovery_started_at
+        ).total_seconds()
+        self.assertAlmostEqual(
+            recovery_safety_window,
+            settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"].total_seconds(),
+            delta=2,
+        )
+        self.assertLess(
+            recovery_safety_window,
+            settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds(),
+        )
         target_notice = Notification.objects.get(
             recipient_user_id=target.user_id,
             notification_type="admin_emergency_recovery",

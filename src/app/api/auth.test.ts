@@ -251,6 +251,48 @@ test("failed refresh clears the session and calls expiry handler once", async ()
   assert.equal(tokenStore.getRefreshToken(), null);
 });
 
+test("temporary refresh failures keep the session available for a later retry", async (t) => {
+  for (const failure of ["network", "server", "throttled"] as const) {
+    await t.test(failure, async () => {
+      const tokenStore = new AuthTokenStore(storage);
+      tokenStore.setTokens("expired-access", "refresh-one");
+      let refreshCalls = 0;
+      let expirations = 0;
+      const client = new ApiClient("http://api.test/api/v1", async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/auth/refresh/")) {
+          refreshCalls += 1;
+          if (refreshCalls === 1) {
+            if (failure === "network") throw new TypeError("Failed to fetch");
+            return jsonResponse({ detail: "Try again later." }, failure === "server" ? 503 : 429);
+          }
+          return jsonResponse({ access: "access-two", refresh: "refresh-two" });
+        }
+
+        const authorization = new Headers(init?.headers).get("Authorization");
+        return authorization?.endsWith("expired-access")
+          ? jsonResponse({ detail: "Expired access." }, 401)
+          : jsonResponse({ ok: true });
+      }, tokenStore);
+      client.setSessionExpiredHandler(() => { expirations += 1; });
+
+      await assert.rejects(client.get("/private/"), (error: unknown) =>
+        failure === "network"
+          ? error instanceof ApiError && error.code === "NETWORK_ERROR"
+          : error instanceof ApiError && error.status === (failure === "server" ? 503 : 429),
+      );
+      assert.equal(tokenStore.getAccessToken(), "expired-access");
+      assert.equal(tokenStore.getRefreshToken(), "refresh-one");
+      assert.equal(expirations, 0);
+
+      assert.deepEqual(await client.get("/private/"), { ok: true });
+      assert.equal(tokenStore.getAccessToken(), "access-two");
+      assert.equal(tokenStore.getRefreshToken(), "refresh-two");
+      assert.equal(expirations, 0);
+    });
+  }
+});
+
 test("403 is not treated as an expired token and does not refresh", async () => {
   const tokenStore = new AuthTokenStore(storage);
   tokenStore.setTokens("valid-access", "valid-refresh");

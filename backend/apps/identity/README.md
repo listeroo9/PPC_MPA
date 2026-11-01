@@ -73,11 +73,17 @@ database credentials are included in tests or source.
 - `GET /api/v1/health/` remains explicitly public.
 
 Clients send access tokens in the `Authorization: Bearer <access-token>`
-header. Access tokens default to 10 minutes; refresh tokens default to one day.
+header. Access tokens default to 10 minutes; refresh tokens default to seven days.
 Both values can be configured through `ACCESS_TOKEN_MINUTES` and
 `REFRESH_TOKEN_DAYS`. `JWT_SIGNING_KEY` may provide a separate secret; otherwise
 the environment-provided Django `SECRET_KEY` is used. Secrets must never be
 committed.
+
+Refresh sessions have an absolute seven-day lifetime per issued token. Refresh
+rotation revokes the previous token and issues a replacement with a new
+seven-day lifetime, so the session window slides while the user continues to
+refresh. Changing the configured lifetime does not change expiry already
+persisted for issued refresh tokens or their session rows.
 
 The custom DRF authenticator uses SimpleJWT token validation but resolves the
 domain user, current status, and current role from PostgreSQL on each protected
