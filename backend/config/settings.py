@@ -81,6 +81,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.middleware.SlowRequestMonitorMiddleware",
     "apps.core.middleware.RequestSizeLimitMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -136,6 +137,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["apps.core.parsers.BoundedJSONParser"],
+    "EXCEPTION_HANDLER": "apps.core.exception_handler.custom_exception_handler",
     "UNAUTHENTICATED_USER": None,
     "NUM_PROXIES": 0,
     "DEFAULT_THROTTLE_CLASSES": [
@@ -180,6 +182,10 @@ MAX_GEOMETRY_VERTICES = positive_int_setting(
 MAX_PUBLIC_INCIDENTS_PER_MPA = positive_int_setting(
     "MAX_PUBLIC_INCIDENTS_PER_MPA",
     100,
+)
+SLOW_REQUEST_THRESHOLD_MS = positive_int_setting(
+    "SLOW_REQUEST_THRESHOLD_MS",
+    2000,
 )
 API_MAX_SEARCH_QUERY_LENGTH = positive_int_setting(
     "API_MAX_SEARCH_QUERY_LENGTH",

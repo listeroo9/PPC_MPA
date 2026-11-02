@@ -151,6 +151,30 @@ python manage.py runserver
 `GET /api/v1/health/` is a liveness endpoint and returns only a stable service
 status. It intentionally does not probe or expose database details.
 
+## Availability monitoring
+
+The API emits lightweight Django log events for rate-limit denials, cache
+outages, unexpected server errors, and slow requests. Slow requests are logged
+when they exceed `SLOW_REQUEST_THRESHOLD_MS` (default `2000` ms) and only include
+`method`, `path`, `status`, and `duration_ms`; no request body, query string, or
+credentials are included. Cache and throttle outages log structured events such as
+`event=api_throttled`, `event=cache_unavailable`, and `event=slow_request`.
+
+### Runbook
+
+- `429 spike` → inspect throttle/path/client-IP behavior.
+- `503 spike` → inspect shared cache connectivity.
+- `DB timeout/connection errors` → inspect PostgreSQL capacity/query behavior.
+- `5xx spike` → inspect application error logs.
+- `slow-request warnings` → inspect endpoint/query workload.
+- `health failure` → inspect process/startup/runtime.
+
+Render deployment monitoring should check health, restarts, 5xx, latency, 429,
+503, CPU/memory, PostgreSQL connections, DB timeouts, shared cache
+connectivity, and Gunicorn worker timeouts. These checks remain future
+verification steps and are not claimed as live-verified without a real Render
+service.
+
 To explicitly run read-only database checks against a configured development
 database:
 

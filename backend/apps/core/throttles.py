@@ -1,3 +1,5 @@
+import logging
+
 from redis.exceptions import RedisError
 from rest_framework.exceptions import APIException
 from rest_framework.throttling import (
@@ -5,6 +7,8 @@ from rest_framework.throttling import (
     ScopedRateThrottle,
     UserRateThrottle,
 )
+
+logger = logging.getLogger("apps")
 
 
 class SharedCacheUnavailable(APIException):
@@ -16,9 +20,27 @@ class SharedCacheUnavailable(APIException):
 class CacheFailureSafeThrottleMixin:
     def allow_request(self, request, view):
         try:
-            return super().allow_request(request, view)
+            allowed = super().allow_request(request, view)
         except RedisError as error:
+            method = getattr(request, "method", "UNKNOWN")
+            path = getattr(request, "path", "") or getattr(request, "path_info", "/")
+            logger.warning(
+                "event=cache_unavailable status=503 method=%s path=%s component=throttling",
+                method,
+                path,
+            )
             raise SharedCacheUnavailable from error
+        if not allowed:
+            method = getattr(request, "method", "UNKNOWN")
+            path = getattr(request, "path", "") or getattr(request, "path_info", "/")
+            scope = getattr(self, "scope", None) or getattr(view, "throttle_scope", None)
+            logger.warning(
+                "event=api_throttled status=429 method=%s path=%s scope=%s",
+                method,
+                path,
+                scope or "global",
+            )
+        return allowed
 
 
 class CacheFailureSafeAnonRateThrottle(
