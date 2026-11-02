@@ -109,7 +109,15 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "UNAUTHENTICATED_USER": None,
+    "NUM_PROXIES": 0,
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "apps.core.throttles.AuthenticatedUserRateThrottle",
+    ],
     "DEFAULT_THROTTLE_RATES": {
+        "anon": os.getenv("API_ANON_RATE", "240/min"),
+        "user": os.getenv("API_USER_RATE", "480/min"),
+        "public_gis": os.getenv("API_PUBLIC_GIS_RATE", "45/min"),
         "auth_login": os.getenv("LOGIN_THROTTLE_RATE", "5/min"),
         "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
         "admin_emergency_recovery": os.getenv(

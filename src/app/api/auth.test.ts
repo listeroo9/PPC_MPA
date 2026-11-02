@@ -251,6 +251,29 @@ test("failed refresh clears the session and calls expiry handler once", async ()
   assert.equal(tokenStore.getRefreshToken(), null);
 });
 
+test("ordinary API throttling does not expire or corrupt the authenticated session", async () => {
+  const tokenStore = new AuthTokenStore(storage);
+  tokenStore.setTokens("valid-access", "valid-refresh");
+  let calls = 0;
+  let expirations = 0;
+  const client = new ApiClient("http://api.test/api/v1", async () => {
+    calls += 1;
+    return calls === 1
+      ? jsonResponse({ detail: "Try again later." }, 429)
+      : jsonResponse({ ok: true });
+  }, tokenStore);
+  client.setSessionExpiredHandler(() => { expirations += 1; });
+
+  await assert.rejects(client.get("/ordinary/"), (error: unknown) =>
+    error instanceof ApiError && error.status === 429,
+  );
+  assert.deepEqual(await client.get("/ordinary/"), { ok: true });
+  assert.equal(calls, 2);
+  assert.equal(tokenStore.getAccessToken(), "valid-access");
+  assert.equal(tokenStore.getRefreshToken(), "valid-refresh");
+  assert.equal(expirations, 0);
+});
+
 test("temporary refresh failures keep the session available for a later retry", async (t) => {
   for (const failure of ["network", "server", "throttled"] as const) {
     await t.test(failure, async () => {

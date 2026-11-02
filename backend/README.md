@@ -75,6 +75,22 @@ across workers. Production deployments must configure a shared cache or an
 equivalent shared ingress limit before treating the throttle as globally
 authoritative.
 
+Ordinary anonymous API traffic is limited to `240/min` per client address,
+authenticated API traffic to `480/min` per user, and `GET /api/v1/public/mpas/`
+to an additional `45/min` GIS-specific limit. These deliberately broad global
+rates allow normal map and dashboard navigation while constraining repeated
+requests; the expensive full-map projection has a stricter separate scope.
+Override them with `API_ANON_RATE`, `API_USER_RATE`, and
+`API_PUBLIC_GIS_RATE`. Login, refresh, Admin password reset, and Emergency
+Recovery retain their dedicated scopes instead of inheriting global limits.
+The health endpoint is unthrottled for platform liveness checks.
+
+Client identity currently ignores `X-Forwarded-For` (`NUM_PROXIES=0`) rather
+than trusting a client-supplied header. At deployment, configure proxy identity
+only after verifying the trusted proxy chain and how it sets forwarded headers.
+The current `LocMemCache` provides only per-process throttling; production-wide
+enforcement requires a shared cache or equivalent ingress control.
+
 Start the API from `backend\`:
 
 ```powershell
