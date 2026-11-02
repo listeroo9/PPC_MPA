@@ -1,9 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import { getCurrentUser, loginWithPassword, logoutFromServer, refreshAuthSession } from "../api/auth";
+import {
+  getCurrentUser,
+  loginWithPassword,
+  logoutFromServer,
+  refreshAuthSession,
+  verifyLoginMfa,
+} from "../api/auth";
 import { ApiError } from "../api/errors";
 import { authTokenStore } from "../api/tokenStore";
-import type { AuthUser } from "../api/types";
+import type { AuthUser, LoginMfaChallenge } from "../api/types";
 import { hasRolePermission } from "../lib/authorization";
 
 export type UserRole = "admin" | "staff";
@@ -26,7 +32,8 @@ interface AuthContextType {
   sessionExpired: boolean;
   isAdmin: boolean;
   isStaff: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginMfaChallenge>;
+  verifyLoginMfa: (challengeId: string, otp: string) => Promise<AuthUser>;
   logout: (reason?: string) => Promise<void>;
   setCurrentUser: (authUser: AuthUser) => void;
   clearLocalSession: () => void;
@@ -100,14 +107,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [commitUser]);
 
-  const login = async (email: string, password: string): Promise<void> => {
+  const login = async (email: string, password: string): Promise<LoginMfaChallenge> => {
     try {
-      const authUser = await loginWithPassword(email, password);
-      const authenticatedUser = toUser(authUser);
-      commitUser(authenticatedUser);
+      const challenge = await loginWithPassword(email, password);
+      authTokenStore.clearTokens();
+      commitUser(null);
       setSessionExpired(false);
+      return challenge;
     } catch (error) {
       throw error instanceof ApiError ? error : new ApiError("Unable to sign in.", { code: "LOGIN_FAILED" });
+    }
+  };
+
+  const completeMfaLogin = async (challengeId: string, otp: string): Promise<AuthUser> => {
+    try {
+      const authUser = await verifyLoginMfa(challengeId, otp);
+      commitUser(toUser(authUser));
+      setSessionExpired(false);
+      return authUser;
+    } catch (error) {
+      throw error instanceof ApiError
+        ? error
+        : new ApiError("Unable to verify the sign-in code.", { code: "MFA_VERIFY_FAILED" });
     }
   };
 
@@ -150,6 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin: user?.role === "admin",
         isStaff: user?.role === "staff",
         login,
+        verifyLoginMfa: completeMfaLogin,
         logout,
         setCurrentUser,
         clearLocalSession,

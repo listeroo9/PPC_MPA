@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, useEffect } from "react";
+import { useState, type FormEvent, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useAuth } from "../contexts/AuthContext";
 import { Button } from "../components/ui/button";
@@ -31,28 +31,70 @@ import {
 import logo from '../../assets/logo.png';
 import whaleVideo from '../../assets/whale.mp4';
 import { toast } from "sonner";
-import { getApiErrorMessage } from "../api/errors";
+import { ApiError, getApiErrorMessage } from "../api/errors";
 import { usePublicSystemSettings } from "../lib/systemSettings";
+
+type LoginStage =
+  | { kind: "credentials" }
+  | { kind: "mfa"; challengeId: string; expiresAt: string };
+
+function getLoginErrorMessage(error: unknown, stage: LoginStage): string {
+  if (!(error instanceof ApiError)) return getApiErrorMessage(error);
+  if (error.status === 429) {
+    return stage.kind === "mfa"
+      ? "Too many verification attempts in a short time. Please wait and try again."
+      : "Too many sign-in attempts in a short time. Please wait and try again.";
+  }
+  if (error.status === 503 || (error.status !== undefined && error.status >= 500)) {
+    return "The sign-in service is temporarily unavailable. Please try again.";
+  }
+  if (error.status === 400) {
+    return stage.kind === "mfa"
+      ? "Enter a valid 6-digit verification code."
+      : "Check your email address and password, then try again.";
+  }
+  if (stage.kind === "mfa" && error.status === 401) {
+    if (Date.parse(stage.expiresAt) <= Date.now()) {
+      return "This verification code has expired. Sign in again to request a new code.";
+    }
+    return "The verification code is incorrect or expired. If you have reached the attempt limit, sign in again to request a new code.";
+  }
+  return getApiErrorMessage(error);
+}
 
 export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [stage, setStage] = useState<LoginStage>({ kind: "credentials" });
+  const [clock, setClock] = useState(Date.now());
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [showTerms, setShowTerms] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
-  const { login, user, isLoading: authLoading, sessionExpired } = useAuth();
+  const { login, verifyLoginMfa, user, isLoading: authLoading, sessionExpired } = useAuth();
   const { settings } = usePublicSystemSettings();
   const navigate = useNavigate();
   const location = useLocation();
+  const otpInputRef = useRef<HTMLInputElement>(null);
   const sessionWasExpired = Boolean((location.state as { sessionExpired?: boolean } | null)?.sessionExpired) || sessionExpired;
 
   useEffect(() => {
-    if (!authLoading && user) navigate("/dashboard", { replace: true });
+    if (!authLoading && user) {
+      navigate(user.mustChangePassword ? "/password-change" : "/dashboard", { replace: true });
+    }
   }, [authLoading, navigate, user]);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    if (stage.kind !== "mfa") return;
+    otpInputRef.current?.focus();
+    setClock(Date.now());
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [stage]);
+
+  const handleCredentialSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
     if (!email.trim() || !password) {
@@ -66,17 +108,61 @@ export function Login() {
 
     setIsSubmitting(true);
     try {
-      await login(email, password);
-      toast.success("Welcome back!");
-      navigate("/dashboard", { replace: true });
+      const challenge = await login(email, password);
+      setOtp("");
+      setStage({
+        kind: "mfa",
+        challengeId: challenge.challengeId,
+        expiresAt: challenge.expiresAt,
+      });
+      toast.success("A verification code has been sent to your email.");
     } catch (loginError) {
-      const message = getApiErrorMessage(loginError);
+      const message = getLoginErrorMessage(loginError, stage);
       setError(message);
       toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const handleMfaSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (stage.kind !== "mfa") return;
+    setError("");
+    const normalizedOtp = otp.trim();
+    if (!/^\d{6}$/.test(normalizedOtp)) {
+      setError("Enter the 6-digit verification code.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const authenticatedUser = await verifyLoginMfa(stage.challengeId, normalizedOtp);
+      toast.success("Welcome back!");
+      navigate(
+        authenticatedUser.mustChangePassword ? "/password-change" : "/dashboard",
+        { replace: true },
+      );
+    } catch (verifyError) {
+      const message = getLoginErrorMessage(verifyError, stage);
+      setError(message);
+      if (verifyError instanceof ApiError && verifyError.status === 401) setOtp("");
+      toast.error(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const returnToCredentials = () => {
+    setStage({ kind: "credentials" });
+    setPassword("");
+    setOtp("");
+    setError("");
+  };
+
+  const expiresInSeconds = stage.kind === "mfa"
+    ? Math.max(0, Math.ceil((Date.parse(stage.expiresAt) - clock) / 1000))
+    : 0;
 
   return (
     <div className="mpa-login relative flex min-h-screen items-center justify-center overflow-hidden p-4 sm:p-6">
@@ -113,16 +199,19 @@ export function Login() {
           <Card className="shadow-lg border border-slate-100/80 bg-white rounded-[6px]">
             <CardHeader className="space-y-1 pb-2">
               <CardTitle className="text-2xl font-bold text-slate-900">
-                Management Login
+                {stage.kind === "mfa" ? "Verify your email" : "Management Login"}
               </CardTitle>
               <CardDescription className="text-slate-500">
-                Enter your credentials to access the platform
+                {stage.kind === "mfa"
+                  ? "A verification code has been sent to your email. Enter the 6-digit code to continue."
+                  : "Enter your credentials to access the platform"}
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-2">
-              <form onSubmit={handleSubmit} className="space-y-5">
+              {stage.kind === "credentials" ? (
+              <form onSubmit={handleCredentialSubmit} className="space-y-5">
                 {(error || sessionWasExpired) && (
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-3 flex items-center gap-2 text-red-800">
+                  <div role="alert" aria-live="polite" className="bg-red-50 border border-red-200 rounded-lg p-3 flex items-center gap-2 text-red-800">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <p className="text-sm">{error || "Your session expired. Please sign in again."}</p>
                   </div>
@@ -207,7 +296,59 @@ export function Login() {
                   {authLoading ? "Checking session..." : isSubmitting ? "Signing in..." : "Sign In"}
                 </Button>
               </form>
-
+              ) : (
+                <form onSubmit={handleMfaSubmit} className="space-y-5" aria-busy={isSubmitting}>
+                  {error && (
+                    <div role="alert" aria-live="polite" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+                      <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <p className="text-sm">{error}</p>
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    <Label htmlFor="login-otp" className="font-medium text-slate-700">
+                      6-digit verification code
+                    </Label>
+                    <Input
+                      ref={otpInputRef}
+                      id="login-otp"
+                      name="otp"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      value={otp}
+                      onChange={(event) => setOtp(event.target.value)}
+                      aria-describedby="otp-expiry"
+                      aria-invalid={Boolean(error)}
+                      className="h-12 bg-slate-50 text-center text-xl tracking-[0.35em] text-slate-900"
+                      disabled={isSubmitting}
+                      required
+                    />
+                    <p id="otp-expiry" className="text-sm text-slate-500" aria-live="polite">
+                      {expiresInSeconds > 0
+                        ? `Code expires in ${Math.floor(expiresInSeconds / 60)}:${String(expiresInSeconds % 60).padStart(2, "0")}.`
+                        : "This code may have expired. Verification is still checked securely by the server."}
+                    </p>
+                  </div>
+                  <Button
+                    type="submit"
+                    className="h-12 w-full rounded-xl border-0 bg-gradient-to-r from-blue-600 via-blue-500 to-teal-500 text-base font-semibold shadow-md hover:from-blue-700 hover:via-blue-600 hover:to-teal-600"
+                    disabled={authLoading || isSubmitting}
+                  >
+                    {isSubmitting ? "Verifying..." : "Verify and Sign In"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 w-full"
+                    onClick={returnToCredentials}
+                    disabled={isSubmitting}
+                  >
+                    Back to sign in
+                  </Button>
+                </form>
+              )}
             </CardContent>
           </Card>
         </div>

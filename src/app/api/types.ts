@@ -13,6 +13,27 @@ export interface TokenPairResponse {
   user?: AuthUserResponse;
 }
 
+export interface LoginMfaChallengeResponse {
+  challenge_id: string;
+  purpose: "login_mfa";
+  expires_at: string;
+  message?: string;
+}
+
+export interface AuthenticatedSessionResponse extends TokenPairResponse {
+  user: AuthUserResponse;
+}
+
+export type PasswordLoginResponse =
+  | LoginMfaChallengeResponse
+  | AuthenticatedSessionResponse;
+
+export interface LoginMfaChallenge {
+  mfaRequired: true;
+  challengeId: string;
+  expiresAt: string;
+}
+
 export interface RefreshRequest {
   refresh: string;
 }

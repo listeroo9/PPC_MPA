@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 import { ApiClient } from "./client.ts";
-import { getCurrentUser, loginWithPassword, logoutFromServer, refreshAuthSession } from "./auth.ts";
+import {
+  getCurrentUser,
+  loginWithPassword,
+  logoutFromServer,
+  refreshAuthSession,
+  verifyLoginMfa,
+} from "./auth.ts";
 import { ApiError } from "./errors.ts";
 import { AuthTokenStore, authTokenStore, REFRESH_TOKEN_STORAGE_KEY } from "./tokenStore.ts";
 
@@ -61,7 +67,7 @@ test("token store keeps access in memory and refresh in tab-scoped storage", () 
   assert.equal(storage.getItem(REFRESH_TOKEN_STORAGE_KEY), null);
 });
 
-test("login obtains backend identity through /me and maps Admin role", async () => {
+test("password login returns an MFA challenge without tokens or authenticated navigation", async () => {
   const calls: Array<{ url: string; method: string; authorization: string | null; body?: unknown }> = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -71,47 +77,90 @@ test("login obtains backend identity through /me and maps Admin role", async () 
       authorization: new Headers(init?.headers).get("Authorization"),
       body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined,
     });
-    if (url.endsWith("/auth/login/")) return jsonResponse({ access: "access-admin", refresh: "refresh-admin", user: userResponse("Admin") });
-    if (url.endsWith("/auth/me/")) return jsonResponse(userResponse("Admin"));
-    throw new Error("Unexpected request");
-  }) as typeof fetch;
-
-  const user = await loginWithPassword("admin@example.invalid", "plain-password");
-
-  assert.deepEqual(calls.map(({ url }) => new URL(url).pathname), ["/api/v1/auth/login/", "/api/v1/auth/me/"]);
-  assert.deepEqual(calls[0], {
-    url: calls[0].url,
-    method: "POST",
-    authorization: null,
-    body: { email: "admin@example.invalid", password: "plain-password" },
-  });
-  assert.equal(calls[1].authorization, "Bearer access-admin");
-  assert.equal(user.role, "admin");
-  assert.equal(user.name, "Backend Admin");
-  assert.equal(user.mustChangePassword, false);
-  assert.equal(authTokenStore.getAccessToken(), "access-admin");
-  assert.equal(authTokenStore.getRefreshToken(), "refresh-admin");
-});
-
-test("challenge responses do not store tokens or trigger authenticated navigation", async () => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
     if (url.endsWith("/auth/login/")) {
       return jsonResponse({
         challenge_id: "11111111-1111-4111-8111-111111111111",
         purpose: "login_mfa",
-        expires_at: "2026-01-01T00:00:00Z",
+        expires_at: "2030-01-01T00:05:00Z",
         message: "MFA challenge sent.",
       });
     }
     throw new Error("Unexpected request");
   }) as typeof fetch;
 
+  const challenge = await loginWithPassword("admin@example.invalid", "plain-password");
+
+  assert.deepEqual(calls.map(({ url }) => new URL(url).pathname), ["/api/v1/auth/login/"]);
+  assert.deepEqual(calls[0], {
+    url: calls[0].url,
+    method: "POST",
+    authorization: null,
+    body: { email: "admin@example.invalid", password: "plain-password" },
+  });
+  assert.deepEqual(challenge, {
+    mfaRequired: true,
+    challengeId: "11111111-1111-4111-8111-111111111111",
+    expiresAt: "2030-01-01T00:05:00Z",
+  });
+  assert.equal(authTokenStore.getAccessToken(), null);
+  assert.equal(authTokenStore.getRefreshToken(), null);
+});
+
+test("password login does not clear unrelated session state on a 429 response", async () => {
+  authTokenStore.setTokens("existing-access", "existing-refresh");
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    assert.equal(String(input).endsWith("/auth/login/"), true);
+    return jsonResponse({ detail: "Try again later." }, 429);
+  }) as typeof fetch;
+
   await assert.rejects(loginWithPassword("staff@example.invalid", "secret"), (error: unknown) =>
-    error instanceof ApiError
-    && error.code === "MFA_REQUIRED"
-    && error.status === 401
-    && /multifactor|mfa|verification/i.test(error.message),
+    error instanceof ApiError && error.status === 429,
+  );
+  assert.equal(authTokenStore.getAccessToken(), "existing-access");
+  assert.equal(authTokenStore.getRefreshToken(), "existing-refresh");
+});
+
+test("MFA verification uses backend field names and stores tokens after success", async () => {
+  const calls: Array<{ path: string; authorization: string | null; body?: unknown }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({
+      path: new URL(url).pathname,
+      authorization: new Headers(init?.headers).get("Authorization"),
+      body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined,
+    });
+    if (url.endsWith("/auth/login/verify/")) {
+      assert.equal(authTokenStore.getAccessToken(), null);
+      assert.equal(authTokenStore.getRefreshToken(), null);
+      return jsonResponse({
+        access: "access-admin",
+        refresh: "refresh-admin",
+        user: userResponse("Admin"),
+      });
+    }
+    if (url.endsWith("/auth/me/")) return jsonResponse(userResponse("Admin"));
+    throw new Error("Unexpected request");
+  }) as typeof fetch;
+
+  const user = await verifyLoginMfa("challenge-id", "123456");
+
+  assert.deepEqual(calls.map(({ path }) => path), [
+    "/api/v1/auth/login/verify/",
+    "/api/v1/auth/me/",
+  ]);
+  assert.deepEqual(calls[0].body, { challenge_id: "challenge-id", otp: "123456" });
+  assert.equal(calls[0].authorization, null);
+  assert.equal(user.role, "admin");
+  assert.equal(authTokenStore.getAccessToken(), "access-admin");
+  assert.equal(authTokenStore.getRefreshToken(), "refresh-admin");
+});
+
+test("MFA verify throttling preserves the unauthenticated challenge flow", async () => {
+  globalThis.fetch = (async () =>
+    jsonResponse({ detail: "Try again later." }, 429)) as typeof fetch;
+
+  await assert.rejects(verifyLoginMfa("challenge-id", "123456"), (error: unknown) =>
+    error instanceof ApiError && error.status === 429,
   );
   assert.equal(authTokenStore.getAccessToken(), null);
   assert.equal(authTokenStore.getRefreshToken(), null);
@@ -126,13 +175,23 @@ test("current-user mapping preserves the mandatory password-change state", async
   assert.equal((await getCurrentUser()).mustChangePassword, true);
 });
 
-test("login obtains backend Staff role and rejects invalid credentials generically", async (t) => {
-  await t.test("Staff identity", async () => {
+test("password login requires an MFA challenge and rejects invalid credentials", async (t) => {
+  await t.test("Staff challenge", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) =>
       String(input).endsWith("/auth/login/")
-        ? jsonResponse({ access: "staff-access", refresh: "staff-refresh", user: userResponse("Staff") })
+        ? jsonResponse({
+          challenge_id: "22222222-2222-4222-8222-222222222222",
+          purpose: "login_mfa",
+          expires_at: "2030-01-01T00:05:00Z",
+        })
         : jsonResponse(userResponse("Staff"))) as typeof fetch;
-    assert.equal((await loginWithPassword("staff@example.invalid", "secret")).role, "staff");
+    assert.deepEqual(await loginWithPassword("staff@example.invalid", "secret"), {
+      mfaRequired: true,
+      challengeId: "22222222-2222-4222-8222-222222222222",
+      expiresAt: "2030-01-01T00:05:00Z",
+    });
+    assert.equal(authTokenStore.getAccessToken(), null);
+    assert.equal(authTokenStore.getRefreshToken(), null);
   });
 
   await t.test("invalid credentials", async () => {

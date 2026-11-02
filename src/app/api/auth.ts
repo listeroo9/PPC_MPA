@@ -1,7 +1,15 @@
 import { api } from "./client.ts";
 import { ApiError } from "./errors.ts";
 import { authTokenStore } from "./tokenStore.ts";
-import type { AuthUser, AuthUserResponse, TokenPairResponse } from "./types.ts";
+import type {
+  AuthenticatedSessionResponse,
+  AuthUser,
+  AuthUserResponse,
+  LoginMfaChallenge,
+  LoginMfaChallengeResponse,
+  PasswordLoginResponse,
+  TokenPairResponse,
+} from "./types.ts";
 
 export function mapAuthUser(response: AuthUserResponse): AuthUser {
   if (
@@ -46,24 +54,53 @@ function validateTokenPair(pair: TokenPairResponse): void {
   }
 }
 
-export async function loginWithPassword(email: string, password: string): Promise<AuthUser> {
-  const pair = await api.post<TokenPairResponse | { challenge_id: string; message?: string }>(
+function isMfaChallengeResponse(
+  response: PasswordLoginResponse,
+): response is LoginMfaChallengeResponse {
+  return Boolean(
+    response
+    && typeof response === "object"
+    && "challenge_id" in response
+    && typeof response.challenge_id === "string"
+    && response.purpose === "login_mfa"
+    && typeof response.expires_at === "string"
+    && Number.isFinite(Date.parse(response.expires_at)),
+  );
+}
+
+export async function loginWithPassword(
+  email: string,
+  password: string,
+): Promise<LoginMfaChallenge> {
+  const response = await api.post<PasswordLoginResponse>(
     "/auth/login/",
     { email, password },
     { authenticated: false, retryAfterRefresh: false },
   );
+  if (!isMfaChallengeResponse(response)) {
+    throw new ApiError("The server returned an invalid sign-in challenge.", {
+      code: "INVALID_MFA_CHALLENGE_RESPONSE",
+    });
+  }
+  return {
+    mfaRequired: true,
+    challengeId: response.challenge_id,
+    expiresAt: response.expires_at,
+  };
+}
+
+export async function verifyLoginMfa(
+  challengeId: string,
+  otp: string,
+): Promise<AuthUser> {
+  const response = await api.post<AuthenticatedSessionResponse>(
+    "/auth/login/verify/",
+    { challenge_id: challengeId, otp },
+    { authenticated: false, retryAfterRefresh: false },
+  );
   try {
-    if (
-      pair && typeof pair === "object" && "challenge_id" in pair
-      && typeof pair.challenge_id === "string"
-    ) {
-      throw new ApiError("Multi-factor verification is required before this account can sign in.", {
-        code: "MFA_REQUIRED",
-        status: 401,
-      });
-    }
-    validateTokenPair(pair as TokenPairResponse);
-    authTokenStore.setTokens(pair.access, pair.refresh);
+    validateTokenPair(response);
+    authTokenStore.setTokens(response.access, response.refresh);
     return await getCurrentUser();
   } catch (error) {
     authTokenStore.clearTokens();
