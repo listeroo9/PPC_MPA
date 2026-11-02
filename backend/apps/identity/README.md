@@ -117,7 +117,13 @@ The verification-specific settings are `EMAIL_VERIFICATION_OTP_TTL_SECONDS`,
 `EMAIL_VERIFICATION_MAX_ATTEMPTS`, `EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS`,
 `EMAIL_VERIFY_THROTTLE_RATE`, and `EMAIL_RESEND_THROTTLE_RATE`. Development
 uses the console email backend; production continues to require a real email
-provider. No SMTP provider is configured by this change.
+provider. Production uses Django's SMTP backend, configured with protected
+runtime variables (`EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`,
+`EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` or `EMAIL_USE_SSL`,
+and `DEFAULT_FROM_EMAIL`). Exactly one encrypted SMTP mode is required, the
+sender must be syntactically valid and provider-verified, and delivery has a
+bounded `EMAIL_TIMEOUT`. Provider credentials and sender/domain DNS verification
+are deployment responsibilities; no provider credentials are committed.
 
 ## Tokens and endpoints
 

@@ -2,6 +2,7 @@ from django.core.exceptions import DisallowedHost
 from django.test import Client, RequestFactory, SimpleTestCase, override_settings
 
 from apps.core.runtime_config import (
+    build_email_settings,
     build_database_settings,
     build_gunicorn_config,
     build_security_settings,
@@ -10,6 +11,166 @@ from apps.core.runtime_config import (
     validate_origins,
     validate_production_environment,
 )
+
+
+class EmailRuntimeConfigurationTests(SimpleTestCase):
+    def test_development_defaults_to_console_without_smtp_credentials(self):
+        config = build_email_settings({}, debug=True)
+
+        self.assertEqual(
+            config["EMAIL_BACKEND"],
+            "django.core.mail.backends.console.EmailBackend",
+        )
+        self.assertEqual(config["DEFAULT_FROM_EMAIL"], "noreply@localhost")
+        self.assertFalse(config["EMAIL_USE_TLS"])
+        self.assertFalse(config["EMAIL_USE_SSL"])
+        self.assertEqual(config["EMAIL_TIMEOUT"], 10)
+
+    def test_development_parses_boolean_and_numeric_smtp_overrides(self):
+        config = build_email_settings(
+            {
+                "EMAIL_USE_TLS": "false",
+                "EMAIL_USE_SSL": "true",
+                "EMAIL_PORT": "465",
+                "EMAIL_TIMEOUT": "8",
+            },
+            debug=True,
+        )
+
+        self.assertFalse(config["EMAIL_USE_TLS"])
+        self.assertTrue(config["EMAIL_USE_SSL"])
+        self.assertEqual(config["EMAIL_PORT"], 465)
+        self.assertEqual(config["EMAIL_TIMEOUT"], 8)
+
+    def test_valid_production_smtp_configuration_uses_secure_transport(self):
+        config = build_email_settings(
+            {
+                "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+                "EMAIL_HOST": "smtp.provider.example",
+                "EMAIL_PORT": "587",
+                "EMAIL_HOST_USER": "smtp-user",
+                "EMAIL_HOST_PASSWORD": "private-password",
+                "EMAIL_USE_TLS": "true",
+                "EMAIL_USE_SSL": "false",
+                "DEFAULT_FROM_EMAIL": "MPA System <no-reply@example.com>",
+                "EMAIL_TIMEOUT": "10",
+            },
+            debug=False,
+        )
+
+        self.assertEqual(config["EMAIL_HOST"], "smtp.provider.example")
+        self.assertEqual(config["EMAIL_PORT"], 587)
+        self.assertEqual(config["EMAIL_HOST_USER"], "smtp-user")
+        self.assertEqual(config["EMAIL_HOST_PASSWORD"], "private-password")
+        self.assertTrue(config["EMAIL_USE_TLS"])
+        self.assertFalse(config["EMAIL_USE_SSL"])
+        self.assertEqual(config["DEFAULT_FROM_EMAIL"], "MPA System <no-reply@example.com>")
+        self.assertEqual(config["EMAIL_TIMEOUT"], 10)
+
+    def test_production_requires_smtp_backend_and_transport_values(self):
+        valid = {
+            "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "EMAIL_HOST": "smtp.provider.example",
+            "EMAIL_PORT": "587",
+            "EMAIL_HOST_USER": "smtp-user",
+            "EMAIL_HOST_PASSWORD": "private-password",
+            "EMAIL_USE_TLS": "true",
+            "DEFAULT_FROM_EMAIL": "no-reply@example.com",
+        }
+        cases = (
+            (
+                {
+                    **valid,
+                    "EMAIL_BACKEND": "django.core.mail.backends.console.EmailBackend",
+                },
+                "console",
+            ),
+            ({key: value for key, value in valid.items() if key != "EMAIL_HOST"}, "EMAIL_HOST"),
+            (
+                {key: value for key, value in valid.items() if key != "EMAIL_PORT"},
+                "EMAIL_PORT",
+            ),
+            (
+                {key: value for key, value in valid.items() if key != "EMAIL_HOST_USER"},
+                "EMAIL_HOST_USER",
+            ),
+            (
+                {
+                    key: value
+                    for key, value in valid.items()
+                    if key != "EMAIL_HOST_PASSWORD"
+                },
+                "EMAIL_HOST_PASSWORD",
+            ),
+            (
+                {
+                    key: value
+                    for key, value in valid.items()
+                    if key != "DEFAULT_FROM_EMAIL"
+                },
+                "DEFAULT_FROM_EMAIL",
+            ),
+            (
+                {key: value for key, value in valid.items() if key != "EMAIL_BACKEND"},
+                "EMAIL_BACKEND",
+            ),
+        )
+
+        for env, expected in cases:
+            with self.subTest(expected=expected), self.assertRaises(RuntimeError) as raised:
+                build_email_settings(env, debug=False)
+            self.assertIn(expected, str(raised.exception))
+            self.assertNotIn("private-password", str(raised.exception))
+
+    def test_production_requires_encryption_and_rejects_both_tls_modes(self):
+        config = {
+            "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "EMAIL_HOST": "smtp.provider.example",
+            "EMAIL_PORT": "587",
+            "EMAIL_HOST_USER": "smtp-user",
+            "EMAIL_HOST_PASSWORD": "private-password",
+            "DEFAULT_FROM_EMAIL": "no-reply@example.com",
+        }
+
+        with self.assertRaisesRegex(RuntimeError, "requires EMAIL_USE_TLS"):
+            build_email_settings(
+                {**config, "EMAIL_USE_TLS": "false", "EMAIL_USE_SSL": "false"},
+                debug=False,
+            )
+        with self.assertRaisesRegex(RuntimeError, "cannot both be enabled"):
+            build_email_settings(
+                {**config, "EMAIL_USE_TLS": "true", "EMAIL_USE_SSL": "true"},
+                debug=False,
+            )
+
+    def test_invalid_port_timeout_boolean_sender_and_host_are_rejected(self):
+        config = {
+            "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "EMAIL_HOST": "smtp.provider.example",
+            "EMAIL_PORT": "587",
+            "EMAIL_HOST_USER": "smtp-user",
+            "EMAIL_HOST_PASSWORD": "private-password",
+            "EMAIL_USE_TLS": "true",
+            "DEFAULT_FROM_EMAIL": "no-reply@example.com",
+        }
+        invalid_cases = (
+            ({**config, "EMAIL_PORT": "not-a-port"}, "EMAIL_PORT must be an integer"),
+            ({**config, "EMAIL_PORT": "0"}, "EMAIL_PORT must be between"),
+            ({**config, "EMAIL_PORT": "65536"}, "EMAIL_PORT must be between"),
+            ({**config, "EMAIL_TIMEOUT": "121"}, "EMAIL_TIMEOUT must be between"),
+            (
+                {**config, "EMAIL_USE_TLS": "sometimes"},
+                "EMAIL_USE_TLS must be a boolean",
+            ),
+            ({**config, "DEFAULT_FROM_EMAIL": "not-an-address"}, "valid sender email"),
+            ({**config, "EMAIL_HOST": "smtp.example/path"}, "EMAIL_HOST must be"),
+        )
+
+        for env, expected in invalid_cases:
+            with self.subTest(expected=expected), self.assertRaises(RuntimeError) as raised:
+                build_email_settings(env, debug=False)
+            self.assertIn(expected, str(raised.exception))
+            self.assertNotIn("private-password", str(raised.exception))
 
 
 class ProductionEnvironmentValidationTests(SimpleTestCase):

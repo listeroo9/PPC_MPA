@@ -7,6 +7,7 @@ from dotenv import dotenv_values, load_dotenv
 from apps.core.cache_config import build_cache_settings
 from apps.core.runtime_config import (
     build_database_settings,
+    build_email_settings,
     build_security_settings,
     env_list,
     parse_bool,
@@ -104,22 +105,16 @@ CACHES = build_cache_settings(
 )
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-EMAIL_BACKEND = os.getenv(
-    "EMAIL_BACKEND",
-    "django.core.mail.backends.console.EmailBackend",
-)
-
-
-def validate_production_email_backend(email_backend):
-    if not DEBUG and email_backend == "django.core.mail.backends.console.EmailBackend":
-        raise RuntimeError(
-            "EMAIL_BACKEND cannot use the console backend in production. "
-            "Configure a real SMTP or provider backend when DEBUG=false."
-        )
-
-
-validate_production_email_backend(EMAIL_BACKEND)
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@localhost")
+_email_settings = build_email_settings(os.environ, debug=DEBUG)
+EMAIL_BACKEND = _email_settings["EMAIL_BACKEND"]
+EMAIL_HOST = _email_settings["EMAIL_HOST"]
+EMAIL_PORT = _email_settings["EMAIL_PORT"]
+EMAIL_HOST_USER = _email_settings["EMAIL_HOST_USER"]
+EMAIL_HOST_PASSWORD = _email_settings["EMAIL_HOST_PASSWORD"]
+EMAIL_USE_TLS = _email_settings["EMAIL_USE_TLS"]
+EMAIL_USE_SSL = _email_settings["EMAIL_USE_SSL"]
+EMAIL_TIMEOUT = _email_settings["EMAIL_TIMEOUT"]
+DEFAULT_FROM_EMAIL = _email_settings["DEFAULT_FROM_EMAIL"]
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Manila"
 USE_I18N = True

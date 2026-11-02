@@ -1,11 +1,17 @@
+from email.utils import parseaddr
 from ipaddress import ip_address
 import re
 from urllib.parse import parse_qs, unquote, urlsplit
+
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 _FALSE_VALUES = {"0", "false", "no", "off"}
 _DATABASE_URL_SCHEMES = {"postgres", "postgresql"}
+_CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+_SMTP_EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 _POSTGRES_SSL_MODES = {
     "disable",
     "allow",
@@ -38,6 +44,101 @@ def parse_int(name, value, *, default, minimum=1, maximum=None):
         bounds = f"between {minimum} and {maximum}" if maximum else f"at least {minimum}"
         raise RuntimeError(f"{name} must be {bounds}.")
     return parsed
+
+
+def build_email_settings(env, *, debug):
+    backend = env.get("EMAIL_BACKEND", "").strip()
+    if not backend:
+        if debug:
+            backend = _CONSOLE_EMAIL_BACKEND
+        else:
+            raise RuntimeError("EMAIL_BACKEND is required in production.")
+
+    if not debug and backend != _SMTP_EMAIL_BACKEND:
+        if backend == _CONSOLE_EMAIL_BACKEND:
+            raise RuntimeError(
+                "EMAIL_BACKEND cannot use the console backend in production."
+            )
+        raise RuntimeError(
+            "EMAIL_BACKEND must use Django's SMTP backend in production."
+        )
+
+    host = env.get("EMAIL_HOST", "").strip()
+    host_user = env.get("EMAIL_HOST_USER", "").strip()
+    host_password = env.get("EMAIL_HOST_PASSWORD", "")
+    sender = env.get("DEFAULT_FROM_EMAIL", "").strip()
+    tls = parse_bool("EMAIL_USE_TLS", env.get("EMAIL_USE_TLS"), default=False)
+    ssl = parse_bool("EMAIL_USE_SSL", env.get("EMAIL_USE_SSL"), default=False)
+    if tls and ssl:
+        raise RuntimeError("EMAIL_USE_TLS and EMAIL_USE_SSL cannot both be enabled.")
+
+    port_value = env.get("EMAIL_PORT")
+    port = parse_int(
+        "EMAIL_PORT",
+        port_value,
+        default=587,
+        minimum=1,
+        maximum=65535,
+    )
+    timeout = parse_int(
+        "EMAIL_TIMEOUT",
+        env.get("EMAIL_TIMEOUT"),
+        default=10,
+        minimum=1,
+        maximum=120,
+    )
+
+    if not debug:
+        required = [
+            name
+            for name, value in (
+                ("EMAIL_HOST", host),
+                ("EMAIL_PORT", port_value.strip() if port_value else ""),
+                ("EMAIL_HOST_USER", host_user),
+                ("EMAIL_HOST_PASSWORD", host_password.strip()),
+                ("DEFAULT_FROM_EMAIL", sender),
+            )
+            if not value
+        ]
+        if required:
+            raise RuntimeError(
+                "Production SMTP configuration is missing required values: "
+                + ", ".join(required)
+                + "."
+            )
+        if any(character.isspace() for character in host) or any(
+            character in host for character in "/?#@"
+        ):
+            raise RuntimeError("EMAIL_HOST must be a hostname or IP address.")
+        if not tls and not ssl:
+            raise RuntimeError(
+                "Production SMTP requires EMAIL_USE_TLS=true or EMAIL_USE_SSL=true."
+            )
+        _validate_production_sender(sender)
+
+    return {
+        "EMAIL_BACKEND": backend,
+        "EMAIL_HOST": host,
+        "EMAIL_PORT": port,
+        "EMAIL_HOST_USER": host_user,
+        "EMAIL_HOST_PASSWORD": host_password,
+        "EMAIL_USE_TLS": tls,
+        "EMAIL_USE_SSL": ssl,
+        "EMAIL_TIMEOUT": timeout,
+        "DEFAULT_FROM_EMAIL": sender or "noreply@localhost",
+    }
+
+
+def _validate_production_sender(sender):
+    _display_name, address = parseaddr(sender)
+    try:
+        if not address:
+            raise ValidationError("Sender address is missing.")
+        validate_email(address)
+    except ValidationError as exc:
+        raise RuntimeError(
+            "DEFAULT_FROM_EMAIL must contain a valid sender email address."
+        ) from exc
 
 
 def env_list(name, env, *, default=""):

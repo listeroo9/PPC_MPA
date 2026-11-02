@@ -101,13 +101,14 @@ class LoginChallengeFoundationTests(SimpleTestCase):
 
 class MfaConfigurationTests(SimpleTestCase):
     def test_production_email_backend_rejected_when_using_console_backend(self):
-        import config.settings as app_settings
+        from apps.core.runtime_config import build_email_settings
 
-        with patch.object(app_settings, "DEBUG", False):
-            self.assertRaises(
-                RuntimeError,
-                app_settings.validate_production_email_backend,
-                "django.core.mail.backends.console.EmailBackend",
+        with self.assertRaisesRegex(RuntimeError, "console backend in production"):
+            build_email_settings(
+                {
+                    "EMAIL_BACKEND": "django.core.mail.backends.console.EmailBackend",
+                },
+                debug=False,
             )
 
 
@@ -158,6 +159,25 @@ class MfaSecurityIntegrationTests(TestCase):
         self.assertNotIn("refresh", body)
         self.assertEqual(RefreshTokenSession.objects.count(), 0)
         return body
+
+    def test_login_email_uses_configured_sender_and_expected_content(self):
+        self._login_challenge()
+
+        message = self.mailbox[-1]
+        self.assertEqual(message.subject, "Your login verification code")
+        self.assertEqual(message.from_email, settings.DEFAULT_FROM_EMAIL)
+        self.assertEqual(message.to, [self.user.email])
+        has_six_digit_code = bool(
+            __import__("re").search(
+                r"Your login verification code is: \d{6}",
+                message.body,
+            )
+        )
+        self.assertTrue(has_six_digit_code, "Login email omitted its six-digit code.")
+        self.assertTrue(
+            "This code expires soon." in message.body,
+            "Login email omitted its expiry notice.",
+        )
 
     def _extract_otp(self):
         from django.core import mail
@@ -527,6 +547,7 @@ class MfaSecurityIntegrationTests(TestCase):
             self.assertNotIn("refresh", verification_body)
             self.assertEqual(RefreshTokenSession.objects.count(), 0)
             self.assertEqual(mail.outbox[-1].subject, "Verify your email address")
+            self.assertEqual(mail.outbox[-1].from_email, settings.DEFAULT_FROM_EMAIL)
             self.assertIn("verifies ownership", mail.outbox[-1].body)
 
             challenge = LoginMfaChallenge.objects.get(

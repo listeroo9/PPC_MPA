@@ -27,6 +27,37 @@ file is not loaded in that mode. `DJANGO_DEBUG` defaults to false. Set
 whose credentials are known. Set explicit `DJANGO_ALLOWED_HOSTS` and
 `CORS_ALLOWED_ORIGINS` for each environment.
 
+### Email delivery
+
+Local development defaults to Django's console email backend. Email ownership
+and login-MFA messages remain visible in the backend terminal; SMTP credentials
+are not needed, and fake development addresses remain supported.
+
+Production requires Django's SMTP backend and protected runtime values for
+`EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
+`EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` or `EMAIL_USE_SSL`,
+`DEFAULT_FROM_EMAIL`, and optionally `EMAIL_TIMEOUT` (10 seconds by default).
+Production SMTP must use exactly one encrypted mode: STARTTLS with
+`EMAIL_USE_TLS=true`, or implicit TLS with `EMAIL_USE_SSL=true`. The host,
+port, credentials, and sender must be supplied explicitly; production startup
+fails closed when any are missing or invalid. Never commit credentials or put
+them in the frontend, database, API responses, logs, or audit metadata.
+
+Use the same `DEFAULT_FROM_EMAIL` for ownership verification and login MFA.
+Configure a sender address/domain verified by the provider; application-side
+syntax validation does not establish provider ownership or inbox delivery.
+Complete provider setup separately, including required DNS records such as
+SPF and DKIM (and DMARC where appropriate). Messages remain no-reply unless a
+separate reply-to requirement is established; do not reuse public System
+Settings contact details as SMTP credentials or authentication configuration.
+
+For Render, set the SMTP variable names above in the Web Service's protected
+environment configuration. Use the provider's SMTP hostname, port, username,
+password, encrypted transport mode, and verified sender; do not copy the
+placeholders in `.env.example` as production values. No provider SDK or
+provider-specific behavior is required. The health endpoint remains
+provider-independent and does not contact SMTP.
+
 On Windows, GeoDjango may need native GIS DLLs discoverable. If automatic
 discovery fails, set `POSTGRES_GIS_BIN_DIR` to the installed PostgreSQL/PostGIS
 `bin` directory; settings will add it to this process's DLL search path and
@@ -449,6 +480,14 @@ staging database, and apply it once with the approved operator procedure.
 infrastructure migration; run it only when the release explicitly needs that
 table and only through the documented controlled migration procedure.
 
+The `auth` and `contenttypes` apps are installed for framework/JWT imports, but
+their migrations are intentionally not applied to the production domain
+database. Django may report their unapplied migrations during checks or server
+startup; this is expected and does not imply that `auth_user`, permissions, or
+content-type tables should be created. Identity migrations have no dependency
+on those apps and remain a separate, explicitly reviewed deployment operation.
+Do not clear this warning by running a blanket `migrate`.
+
 Deploy the React frontend separately as a static site, using its public API base
 URL and an origin listed in `CORS_ALLOWED_ORIGINS`. No `render.yaml`, Blueprint,
 automatic migration hook, file-storage service, or deployment automation is
@@ -466,31 +505,39 @@ WhiteNoise or local persistent-media assumptions.
    API hostname, and explicit HTTPS CORS frontend origins.
 5. Configure the production emergency-recovery hash through the approved
    secret-handling process; do not put raw recovery keys or hashes in source.
-6. Attach the correct PostgreSQL database and provide its internal URL (or
+6. Configure `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
+   `EMAIL_HOST_PASSWORD`, one of `EMAIL_USE_TLS` or `EMAIL_USE_SSL`,
+   `DEFAULT_FROM_EMAIL`, and the bounded `EMAIL_TIMEOUT` in protected service
+   environment settings. Verify the sender/domain with the provider and add
+   required SPF/DKIM DNS records before relying on delivery.
+7. Attach the correct PostgreSQL database and provide its internal URL (or
    explicit `DB_*` values); verify region, credentials, SSL mode, and backup
    policy.
-7. Provision a shared Render Key Value instance and set its private URL in
+8. Provision a shared Render Key Value instance and set its private URL in
    `CACHE_URL`; confirm the service plan's connection limits accommodate the
    aggregate worker pool.
-8. Set the Render service port through Render's supplied `PORT`; tune
+9. Set the Render service port through Render's supplied `PORT`; tune
    `WEB_CONCURRENCY` and Gunicorn timeouts for the selected instance and
    database/cache connection budgets.
-9. Keep production `DB_STATEMENT_TIMEOUT_MS` positive, verify the connection
+10. Keep production `DB_STATEMENT_TIMEOUT_MS` positive, verify the connection
    timeout, and compare the maximum connections across every service instance
    with the database plan's limit.
-10. Review the SQL migration and backup/restore procedure against staging.
+11. Review the SQL migration and backup/restore procedure against staging.
     Apply SQL-owned migrations in a controlled release step; do not run a
     blanket Django `migrate`.
-11. Deploy the API and confirm startup logs contain no secrets, health returns
+12. Apply only the reviewed Django identity migrations required by the release;
+    do not apply `auth` or `contenttypes` migrations merely to silence their
+    expected unapplied-migration warning.
+13. Deploy the API and confirm startup logs contain no secrets, health returns
     200, HTTPS redirects work, the Render hostname/custom domain is accepted,
     and malformed hosts are rejected.
-12. Confirm allowed frontend preflight requests, authentication, rate limiting,
+14. Confirm allowed frontend preflight requests, authentication, rate limiting,
     shared throttles across workers, public-cache hit/invalidation behavior,
     and controlled cache/database failure behavior.
-13. Verify actual forwarded-header/client-IP behavior and throttle identity
+15. Verify actual forwarded-header/client-IP behavior and throttle identity
     using deployed request observations before changing `NUM_PROXIES`; keep
     forwarded-host trust disabled.
-14. Deploy the frontend separately, verify its API base URL and CORS origin,
+16. Deploy the frontend separately, verify its API base URL and CORS origin,
     and exercise representative Admin/Staff/Public workflows before directing
     users to the release.
 
