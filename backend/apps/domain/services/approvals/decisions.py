@@ -1,6 +1,10 @@
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.core.public_cache import (
+    PUBLIC_MPA_CACHE_KEY,
+    invalidate_public_cache_on_commit,
+)
 from apps.domain.models import ApprovalRequest, User
 
 from .errors import (
@@ -157,6 +161,8 @@ def approve_request(
                 context=applied.context,
                 reason=decision_note,
             )
+            if request.request_type in {"mpa", "mpa_component", "mpa_boundary"}:
+                invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
             return request
     except IntegrityError as exc:
         raise workflow_error(

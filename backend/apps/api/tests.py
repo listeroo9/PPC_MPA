@@ -5,6 +5,7 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.db import connection, transaction
 from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
@@ -63,9 +64,13 @@ class SystemSettingsAuditDiffTests(SimpleTestCase):
 
 class PublicMpaApiTests(SimpleTestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
 
-    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    def tearDown(self):
+        cache.clear()
+
+    @patch("apps.api.public_mpa_views.get_public_system_settings")
     @patch("apps.api.public_mpa_views.list_public_mpa_projections")
     def test_anonymous_get_returns_only_safe_public_fields(
         self, projections, settings
@@ -129,7 +134,7 @@ class PublicMpaApiTests(SimpleTestCase):
             },
         )
 
-    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    @patch("apps.api.public_mpa_views.get_public_system_settings")
     @patch("apps.api.public_mpa_views.list_public_mpa_projections")
     def test_public_setting_off_hides_mpas(self, projections, settings):
         settings.return_value = {"publicMap": {"showMpaInformation": False}}
@@ -140,7 +145,7 @@ class PublicMpaApiTests(SimpleTestCase):
         self.assertEqual(response.json(), [])
         projections.assert_not_called()
 
-    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    @patch("apps.api.public_mpa_views.get_public_system_settings")
     @patch("apps.api.public_mpa_views.list_public_mpa_projections")
     def test_public_setting_on_does_not_create_eligible_records(
         self, projections, settings
@@ -153,7 +158,7 @@ class PublicMpaApiTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])
 
-    @patch("apps.api.public_mpa_views._ensure_default_settings")
+    @patch("apps.api.public_mpa_views.get_public_system_settings")
     def test_public_mpa_endpoint_rejects_mutation_methods(self, settings):
         settings.return_value = {"publicMap": {"showMpaInformation": True}}
 

@@ -6,6 +6,10 @@ from django.contrib.gis.geos.error import GEOSException
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.core.public_cache import (
+    PUBLIC_MPA_CACHE_KEY,
+    invalidate_public_cache_on_commit,
+)
 from apps.domain.models import (
     AuditLog,
     Mpa,
@@ -136,6 +140,7 @@ def create_boundary_draft(
                     "declared_area_ha": str(declared_area_ha) if declared_area_ha is not None else None,
                 },
             )
+            invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
             return version
     except IntegrityError as exc:
         raise BoundaryVersionConflict(

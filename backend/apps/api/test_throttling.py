@@ -88,7 +88,7 @@ class ApplicationThrottleTests(SimpleTestCase):
                 {"public_gis": "2/min"},
             ),
             patch(
-                "apps.api.public_mpa_views._ensure_default_settings",
+                "apps.api.public_mpa_views.get_public_system_settings",
                 return_value={"publicMap": {"showMpaInformation": True}},
             ),
             patch(

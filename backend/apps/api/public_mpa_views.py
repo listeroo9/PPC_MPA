@@ -1,4 +1,8 @@
+import json
+
+from django.conf import settings
 from rest_framework.permissions import AllowAny
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.serializers import (
     FloatField,
@@ -12,7 +16,11 @@ from rest_framework.serializers import (
 from rest_framework.views import APIView
 
 from apps.core.throttles import CacheFailureSafeAnonRateThrottle
-from apps.api.system_settings import _ensure_default_settings
+from apps.core.public_cache import (
+    PUBLIC_MPA_CACHE_KEY,
+    get_or_build_public_payload,
+)
+from apps.api.system_settings import get_public_system_settings
 from apps.domain.services.publication import list_public_mpa_projections
 
 from .throttles import PublicGisRateThrottle
@@ -47,8 +55,17 @@ class PublicMpaListView(APIView):
     throttle_scope = "public_gis"
 
     def get(self, request):
-        settings = _ensure_default_settings()
-        if not settings["publicMap"]["showMpaInformation"]:
-            return Response([])
-        projections = list_public_mpa_projections()
-        return Response(PublicMpaSerializer(projections, many=True).data)
+        def build_payload():
+            public_settings = get_public_system_settings()
+            if not public_settings["publicMap"]["showMpaInformation"]:
+                return []
+            projections = list_public_mpa_projections()
+            serialized = PublicMpaSerializer(projections, many=True).data
+            return json.loads(JSONRenderer().render(serialized))
+
+        payload = get_or_build_public_payload(
+            PUBLIC_MPA_CACHE_KEY,
+            build_payload,
+            timeout=settings.PUBLIC_MPA_CACHE_SECONDS,
+        )
+        return Response(payload)

@@ -2,6 +2,8 @@ import copy
 import uuid
 from typing import Any
 
+from django.conf import settings as django_settings
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
@@ -9,6 +11,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.domain.models import AuditLog, SystemSetting
+from apps.core.public_cache import (
+    PUBLIC_MPA_CACHE_KEY,
+    PUBLIC_SYSTEM_SETTINGS_CACHE_KEY,
+    get_or_build_public_payload,
+    invalidate_public_cache_on_commit,
+)
 from apps.identity.permissions import IsAdmin
 
 SYSTEM_SETTINGS_KEY = "mpa_system_settings"
@@ -201,6 +209,7 @@ class SystemSettingsView(APIView):
         settings = _ensure_default_settings()
         return Response(settings)
 
+    @transaction.atomic
     def patch(self, request, *args, **kwargs):
         payload = _validate_settings_payload(request.data)
         existing_setting = SystemSetting.objects.filter(
@@ -240,12 +249,21 @@ class SystemSettingsView(APIView):
             },
             created_at=timezone.now(),
         )
+        invalidate_public_cache_on_commit(PUBLIC_SYSTEM_SETTINGS_CACHE_KEY)
+        invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
         return Response(payload)
+
+
+def get_public_system_settings():
+    return get_or_build_public_payload(
+        PUBLIC_SYSTEM_SETTINGS_CACHE_KEY,
+        lambda: _serialize_public_settings(_ensure_default_settings()),
+        timeout=django_settings.PUBLIC_SYSTEM_SETTINGS_CACHE_SECONDS,
+    )
 
 
 class PublicSystemSettingsView(APIView):
     permission_classes = []
 
     def get(self, request, *args, **kwargs):
-        settings = _ensure_default_settings()
-        return Response(_serialize_public_settings(settings))
+        return Response(get_public_system_settings())

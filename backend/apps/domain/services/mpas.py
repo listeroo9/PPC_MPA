@@ -3,6 +3,10 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
+from apps.core.public_cache import (
+    PUBLIC_MPA_CACHE_KEY,
+    invalidate_public_cache_on_commit,
+)
 from apps.domain.models import AuditLog, Mpa
 from apps.domain.services.errors import DomainValidationError, ValidationResult
 
@@ -107,6 +111,7 @@ def create_mpa(*, actor, **values):
         action="mpa_created",
         changed_fields=values,
     )
+    invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
     return mpa
 
 
@@ -140,4 +145,5 @@ def update_mpa(*, mpa_id, actor, **values):
         action="mpa_metadata_updated",
         changed_fields=values,
     )
+    invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
     return mpa

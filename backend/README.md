@@ -97,6 +97,16 @@ request fails closed with a generic `503 Service Unavailable`; cache connection
 details are not returned. The health endpoint remains unthrottled. The default
 cache outage does not silently disable request throttling.
 
+Anonymous public MPA projections and the allowlisted public System Settings
+payload are cached in separate versioned entries, with defaults of 600 and 60
+seconds respectively. Override these bounded lifetimes with
+`PUBLIC_MPA_CACHE_SECONDS` and `PUBLIC_SYSTEM_SETTINGS_CACHE_SECONDS`.
+Authoritative MPA, component, boundary-approval, and System Settings writes
+invalidate their corresponding public entries after commit. Concurrent cold
+MPA requests use a short cache lock; requests that cannot observe a completed
+rebuild within two seconds receive a generic 503. Public response caching is
+server-side only; no browser/CDN cache headers are added.
+
 Client identity currently ignores `X-Forwarded-For` (`NUM_PROXIES=0`) rather
 than trusting a client-supplied header. At deployment, configure proxy identity
 only after verifying the trusted proxy chain and how it sets forwarded headers.

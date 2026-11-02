@@ -3,6 +3,10 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
+from apps.core.public_cache import (
+    PUBLIC_MPA_CACHE_KEY,
+    invalidate_public_cache_on_commit,
+)
 from apps.domain.models import AuditLog, Mpa, MpaSpatialComponent
 from apps.domain.services.errors import LifecycleValidationError, ValidationResult
 from apps.domain.services.lifecycle import validate_component_parent_assignment
@@ -193,6 +197,7 @@ def create_spatial_component(*, mpa_id, actor, **values):
         action="spatial_component_created",
         values=values,
     )
+    invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
     return component
 
 
@@ -244,4 +249,5 @@ def update_spatial_component(*, component_id, actor, **values):
         action="spatial_component_metadata_updated",
         values=values,
     )
+    invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
     return component
