@@ -1,3 +1,6 @@
+from datetime import timedelta
+
+from django.conf import settings
 from rest_framework import serializers
 
 
@@ -30,9 +33,19 @@ class LoginMfaChallengeSerializer(serializers.Serializer):
     challenge_id = serializers.UUIDField(read_only=True)
     purpose = serializers.CharField(read_only=True)
     expires_at = serializers.DateTimeField(read_only=True)
+    resend_available_at = serializers.SerializerMethodField()
     message = serializers.CharField(read_only=True, default="MFA challenge sent.")
+
+    def get_resend_available_at(self, challenge):
+        return challenge.last_sent_at + timedelta(
+            seconds=settings.MFA_RESEND_COOLDOWN_SECONDS
+        )
 
 
 class LoginMfaVerifySerializer(serializers.Serializer):
     challenge_id = serializers.UUIDField()
     otp = serializers.CharField(max_length=6, min_length=6)
+
+
+class LoginMfaResendSerializer(serializers.Serializer):
+    challenge_id = serializers.UUIDField()

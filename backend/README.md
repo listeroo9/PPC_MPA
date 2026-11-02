@@ -526,6 +526,6 @@ checks do not establish those provider-specific facts.
   commands and the authenticated component editor are implemented. Boundary
   geometry/version writes and ordinance writes remain deferred.
 - General ordinance CRUD, public publication endpoints, researcher access, and
-  user/OTP management remain later work.
+  forgot-password recovery remain later work.
 - **Later research phase:** scoped, rate-limited, read-only dataset access and
   downloadable research exports.

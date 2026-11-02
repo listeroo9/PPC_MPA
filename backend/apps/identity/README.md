@@ -45,6 +45,31 @@ Plaintext and reversible storage are not supported. The SQL field is nullable
 `text` named `password_hash` and does not declare its encoding. No existing
 database credentials are included in tests or source.
 
+## Login MFA and resend
+
+Password login returns an opaque challenge, not tokens. The six-digit OTP is
+stored only as a password hash and delivered through Django's configured email
+backend. Development defaults to the console backend; production must use a
+real email provider and rejects the console backend.
+
+- `POST /api/v1/auth/login/verify/` accepts `{ "challenge_id": "...", "otp": "..." }`.
+- `POST /api/v1/auth/login/resend/` accepts `{ "challenge_id": "..." }` and
+  returns only the challenge ID and safe expiry/cooldown timestamps.
+- OTPs expire after 300 seconds by default and allow at most five attempts.
+- Resend has a server-enforced 60-second cooldown and a `5/min` per-client
+  throttle. Early requests return 429 with `Retry-After`.
+- Resend replaces the OTP hash on the same challenge, extends its OTP expiry,
+  and never resets the attempt count. Expired, locked, consumed, invalidated, or
+  no-longer-eligible account challenges cannot be resent.
+- A challenge has a 900-second absolute lifetime by default, so resends cannot
+  keep one password-authenticated login alive indefinitely.
+- Email delivery is attempted before replacement state is saved. If delivery
+  fails, the transaction preserves the previous OTP and timestamps.
+
+These settings are configurable with `MFA_OTP_TTL_SECONDS`,
+`MFA_MAX_ATTEMPTS`, `MFA_RESEND_COOLDOWN_SECONDS`,
+`MFA_CHALLENGE_MAX_LIFETIME_SECONDS`, and `MFA_RESEND_THROTTLE_RATE`.
+
 ## Tokens and endpoints
 
 - `POST /api/v1/auth/login/` accepts `{ "email": "...", "password": "..." }`.
@@ -134,10 +159,10 @@ migration when preparing this backend.
 
 Account/profile operations write backend audit events without passwords,
 hashes, or token values. Account deletion, email changes, profile images,
-per-user theme preferences, email/SMS delivery, OTP/MFA, and forgot-password
-email recovery are intentionally out of scope. Accounts are deactivated or
-suspended rather than hard-deleted. A temporary Admin-reset notification is
-stored through the existing in-app notification service.
+per-user theme preferences, SMS/push/TOTP, and forgot-password email recovery
+are intentionally out of scope. Accounts are deactivated or suspended rather
+than hard-deleted. A temporary Admin-reset notification is stored through the
+existing in-app notification service.
 
 Admins create accounts through the protected account API. There is no default
 credential or automatic Admin account. Database-backed integration tests use

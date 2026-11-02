@@ -9,6 +9,7 @@ from .account_services import IdentityOperationError, update_my_profile
 from .serializers import (
     CurrentUserSerializer,
     LoginMfaChallengeSerializer,
+    LoginMfaResendSerializer,
     LoginMfaVerifySerializer,
     LoginSerializer,
     RefreshSerializer,
@@ -17,9 +18,12 @@ from .services import (
     InvalidCredentials,
     InvalidMfaChallenge,
     InvalidRefreshToken,
+    MfaEmailDeliveryFailed,
+    MfaResendCooldown,
     authenticate_email_password,
     create_login_mfa_challenge,
     issue_login_tokens,
+    resend_login_mfa_challenge,
     revoke_refresh_token,
     rotate_refresh_token,
     verify_login_mfa_challenge,
@@ -44,6 +48,11 @@ class LoginView(APIView):
             return Response(
                 {"detail": "Invalid credentials."},
                 status=status.HTTP_401_UNAUTHORIZED,
+            )
+        except MfaEmailDeliveryFailed:
+            return Response(
+                {"detail": "The sign-in service is temporarily unavailable."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         response = LoginMfaChallengeSerializer(challenge).data
@@ -73,6 +82,42 @@ class LoginMfaVerifyView(APIView):
 
         tokens = issue_login_tokens(user)
         return Response({**tokens, "user": CurrentUserSerializer(user).data})
+
+
+class LoginMfaResendView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [CacheFailureSafeScopedRateThrottle]
+    throttle_scope = "auth_mfa_resend"
+
+    def post(self, request):
+        serializer = LoginMfaResendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            challenge = resend_login_mfa_challenge(
+                str(serializer.validated_data["challenge_id"])
+            )
+        except MfaResendCooldown as error:
+            response = Response(
+                {"detail": "You can request another code after the cooldown."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+            response["Retry-After"] = str(error.retry_after)
+            return response
+        except InvalidMfaChallenge:
+            return Response(
+                {"detail": "Invalid or expired OTP challenge."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        except MfaEmailDeliveryFailed:
+            return Response(
+                {"detail": "We couldn't send a new code right now. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        response = LoginMfaChallengeSerializer(challenge).data
+        response["message"] = "A new verification code was sent."
+        return Response(response)
 
 
 class CurrentUserView(APIView):

@@ -6,6 +6,7 @@ import {
   loginWithPassword,
   logoutFromServer,
   refreshAuthSession,
+  resendLoginMfa,
   verifyLoginMfa,
 } from "./auth.ts";
 import { ApiError } from "./errors.ts";
@@ -82,6 +83,7 @@ test("password login returns an MFA challenge without tokens or authenticated na
         challenge_id: "11111111-1111-4111-8111-111111111111",
         purpose: "login_mfa",
         expires_at: "2030-01-01T00:05:00Z",
+        resend_available_at: "2030-01-01T00:01:00Z",
         message: "MFA challenge sent.",
       });
     }
@@ -101,6 +103,7 @@ test("password login returns an MFA challenge without tokens or authenticated na
     mfaRequired: true,
     challengeId: "11111111-1111-4111-8111-111111111111",
     expiresAt: "2030-01-01T00:05:00Z",
+    resendAvailableAt: "2030-01-01T00:01:00Z",
   });
   assert.equal(authTokenStore.getAccessToken(), null);
   assert.equal(authTokenStore.getRefreshToken(), null);
@@ -166,6 +169,69 @@ test("MFA verify throttling preserves the unauthenticated challenge flow", async
   assert.equal(authTokenStore.getRefreshToken(), null);
 });
 
+test("MFA resend uses the unauthenticated challenge endpoint without storing tokens", async () => {
+  authTokenStore.setTokens("existing-access", "existing-refresh");
+  let requestUrl = "";
+  let requestBody: unknown;
+  let authorization: string | null = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requestUrl = String(input);
+    requestBody = init?.body ? JSON.parse(String(init.body)) as unknown : undefined;
+    authorization = new Headers(init?.headers).get("Authorization");
+    return jsonResponse({
+      challenge_id: "challenge-id",
+      purpose: "login_mfa",
+      expires_at: "2030-01-01T00:05:00Z",
+      resend_available_at: "2030-01-01T00:06:00Z",
+      message: "A new verification code was sent.",
+    });
+  }) as typeof fetch;
+
+  const challenge = await resendLoginMfa("challenge-id");
+
+  assert.equal(requestUrl.endsWith("/auth/login/resend/"), true);
+  assert.deepEqual(requestBody, { challenge_id: "challenge-id" });
+  assert.equal(authorization, null);
+  assert.deepEqual(challenge, {
+    mfaRequired: true,
+    challengeId: "challenge-id",
+    expiresAt: "2030-01-01T00:05:00Z",
+    resendAvailableAt: "2030-01-01T00:06:00Z",
+  });
+  assert.equal(authTokenStore.getAccessToken(), "existing-access");
+  assert.equal(authTokenStore.getRefreshToken(), "existing-refresh");
+});
+
+test("MFA resend preserves the challenge and parses Retry-After on 429", async () => {
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ detail: "You can request another code after the cooldown." }),
+    {
+      status: 429,
+      headers: { "Content-Type": "application/json", "Retry-After": "17" },
+    },
+  )) as typeof fetch;
+
+  await assert.rejects(resendLoginMfa("challenge-id"), (error: unknown) =>
+    error instanceof ApiError
+    && error.status === 429
+    && error.retryAfterSeconds === 17,
+  );
+  assert.equal(authTokenStore.getAccessToken(), null);
+  assert.equal(authTokenStore.getRefreshToken(), null);
+});
+
+test("MFA resend surfaces temporary email delivery errors without storing tokens", async () => {
+  globalThis.fetch = (async () =>
+    jsonResponse({ detail: "We couldn't send a new code right now. Please try again." }, 503)
+  ) as typeof fetch;
+
+  await assert.rejects(resendLoginMfa("challenge-id"), (error: unknown) =>
+    error instanceof ApiError && error.status === 503,
+  );
+  assert.equal(authTokenStore.getAccessToken(), null);
+  assert.equal(authTokenStore.getRefreshToken(), null);
+});
+
 test("current-user mapping preserves the mandatory password-change state", async () => {
   authTokenStore.setTokens("access", "refresh");
   globalThis.fetch = (async () => jsonResponse({
@@ -183,12 +249,14 @@ test("password login requires an MFA challenge and rejects invalid credentials",
           challenge_id: "22222222-2222-4222-8222-222222222222",
           purpose: "login_mfa",
           expires_at: "2030-01-01T00:05:00Z",
+          resend_available_at: "2030-01-01T00:01:00Z",
         })
         : jsonResponse(userResponse("Staff"))) as typeof fetch;
     assert.deepEqual(await loginWithPassword("staff@example.invalid", "secret"), {
       mfaRequired: true,
       challengeId: "22222222-2222-4222-8222-222222222222",
       expiresAt: "2030-01-01T00:05:00Z",
+      resendAvailableAt: "2030-01-01T00:01:00Z",
     });
     assert.equal(authTokenStore.getAccessToken(), null);
     assert.equal(authTokenStore.getRefreshToken(), null);

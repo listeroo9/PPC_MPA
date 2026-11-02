@@ -17,6 +17,7 @@ export interface LoginMfaChallengeResponse {
   challenge_id: string;
   purpose: "login_mfa";
   expires_at: string;
+  resend_available_at: string;
   message?: string;
 }
 
@@ -32,6 +33,7 @@ export interface LoginMfaChallenge {
   mfaRequired: true;
   challengeId: string;
   expiresAt: string;
+  resendAvailableAt: string;
 }
 
 export interface RefreshRequest {

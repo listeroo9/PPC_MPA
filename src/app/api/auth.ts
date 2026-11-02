@@ -55,7 +55,7 @@ function validateTokenPair(pair: TokenPairResponse): void {
 }
 
 function isMfaChallengeResponse(
-  response: PasswordLoginResponse,
+  response: PasswordLoginResponse | LoginMfaChallengeResponse,
 ): response is LoginMfaChallengeResponse {
   return Boolean(
     response
@@ -64,8 +64,19 @@ function isMfaChallengeResponse(
     && typeof response.challenge_id === "string"
     && response.purpose === "login_mfa"
     && typeof response.expires_at === "string"
-    && Number.isFinite(Date.parse(response.expires_at)),
+    && Number.isFinite(Date.parse(response.expires_at))
+    && typeof response.resend_available_at === "string"
+    && Number.isFinite(Date.parse(response.resend_available_at)),
   );
+}
+
+function mapMfaChallenge(response: LoginMfaChallengeResponse): LoginMfaChallenge {
+  return {
+    mfaRequired: true,
+    challengeId: response.challenge_id,
+    expiresAt: response.expires_at,
+    resendAvailableAt: response.resend_available_at,
+  };
 }
 
 export async function loginWithPassword(
@@ -82,11 +93,21 @@ export async function loginWithPassword(
       code: "INVALID_MFA_CHALLENGE_RESPONSE",
     });
   }
-  return {
-    mfaRequired: true,
-    challengeId: response.challenge_id,
-    expiresAt: response.expires_at,
-  };
+  return mapMfaChallenge(response);
+}
+
+export async function resendLoginMfa(challengeId: string): Promise<LoginMfaChallenge> {
+  const response = await api.post<LoginMfaChallengeResponse>(
+    "/auth/login/resend/",
+    { challenge_id: challengeId },
+    { authenticated: false, retryAfterRefresh: false },
+  );
+  if (!isMfaChallengeResponse(response) || response.challenge_id !== challengeId) {
+    throw new ApiError("The server returned an invalid sign-in challenge.", {
+      code: "INVALID_MFA_CHALLENGE_RESPONSE",
+    });
+  }
+  return mapMfaChallenge(response);
 }
 
 export async function verifyLoginMfa(

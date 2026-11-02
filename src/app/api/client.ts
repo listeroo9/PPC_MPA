@@ -146,7 +146,11 @@ export class ApiClient {
 
     const body = await responseBody(response);
     if (!response.ok) {
-      const error = apiErrorFromResponse(response.status, body);
+      const error = apiErrorFromResponse(
+        response.status,
+        body,
+        response.headers.get("Retry-After"),
+      );
       if (response.status === 401 && accessToken) this.expireSession();
       throw error;
     }
@@ -168,7 +172,11 @@ export class ApiClient {
     }
     const body = await responseBody(response);
     if (!response.ok || !body || typeof body !== "object" || !("access" in body) || !("refresh" in body)) {
-      const error = apiErrorFromResponse(response.status, body);
+      const error = apiErrorFromResponse(
+        response.status,
+        body,
+        response.headers.get("Retry-After"),
+      );
       if (isDefinitiveRefreshFailure(error)) this.tokens.clearTokens();
       throw error;
     }

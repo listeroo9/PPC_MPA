@@ -7,11 +7,19 @@ from .account_views import (
     ManagedUserPasswordResetView,
     MyPasswordChangeView,
 )
-from .views import CurrentUserView, LoginMfaVerifyView, LoginView, LogoutView, RefreshView
+from .views import (
+    CurrentUserView,
+    LoginMfaResendView,
+    LoginMfaVerifyView,
+    LoginView,
+    LogoutView,
+    RefreshView,
+)
 
 urlpatterns = [
     path("login/", LoginView.as_view(), name="auth-login"),
     path("login/verify/", LoginMfaVerifyView.as_view(), name="auth-login-verify"),
+    path("login/resend/", LoginMfaResendView.as_view(), name="auth-login-resend"),
     path("me/", CurrentUserView.as_view(), name="auth-me"),
     path("refresh/", RefreshView.as_view(), name="auth-refresh"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),

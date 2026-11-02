@@ -25,7 +25,7 @@ from .models import LoginMfaChallenge, RefreshTokenSession
 from .passwords import hash_password, verify_password
 from .permissions import IsAdmin, IsAdminOrStaff, IsStaff
 from .services import generate_login_otp, hash_login_otp
-from .views import LoginView
+from .views import LoginMfaResendView, LoginView
 
 TEST_REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -37,6 +37,8 @@ TEST_REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "auth_login": "100/min",
         "auth_refresh": "100/min",
+        "auth_mfa_verify": "100/min",
+        "auth_mfa_resend": "100/min",
         "admin_emergency_recovery": "3/min",
         "admin_password_reset": "100/min",
     },
@@ -157,6 +159,19 @@ class MfaSecurityIntegrationTests(TestCase):
             {"challenge_id": str(challenge_id), "otp": otp},
             format="json",
         )
+
+    def _resend(self, challenge_id):
+        return self.client.post(
+            reverse("auth-login-resend"),
+            {"challenge_id": str(challenge_id)},
+            format="json",
+        )
+
+    def _backdate_last_sent(self, challenge):
+        challenge.last_sent_at = timezone.now() - timedelta(
+            seconds=settings.MFA_RESEND_COOLDOWN_SECONDS + 2
+        )
+        challenge.save(update_fields=["last_sent_at"])
 
     def test_no_session_before_mfa(self):
         body = self._login_challenge()
@@ -293,8 +308,174 @@ class MfaSecurityIntegrationTests(TestCase):
 
     def test_challenge_consumption_uses_transactional_locking(self):
         source = __import__("inspect").getsource(__import__("apps.identity.services", fromlist=["verify_login_mfa_challenge"]).verify_login_mfa_challenge)
+        lock_source = __import__("inspect").getsource(__import__("apps.identity.services", fromlist=["_lock_mfa_challenge_and_user"])._lock_mfa_challenge_and_user)
         self.assertIn("@transaction.atomic", source)
-        self.assertIn("select_for_update", source)
+        self.assertIn("transaction.atomic", source)
+        self.assertIn("select_for_update", lock_source)
+
+    def test_initial_send_cooldown_is_enforced_with_retry_after(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+        original_hash = challenge.otp_hash
+        original_last_sent_at = challenge.last_sent_at
+
+        response = self._resend(challenge_id)
+
+        self.assertEqual(response.status_code, 429)
+        self.assertGreaterEqual(int(response["Retry-After"]), 1)
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.otp_hash, original_hash)
+        self.assertEqual(challenge.last_sent_at, original_last_sent_at)
+
+    def test_resend_replaces_otp_preserves_attempts_and_returns_safe_metadata(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+        old_otp = self._extract_otp()
+        wrong_otp = "000000" if old_otp != "000000" else "000001"
+        self.assertEqual(self._verify(challenge_id, wrong_otp).status_code, 401)
+        challenge.refresh_from_db()
+        original_expiry = challenge.expires_at
+        self._backdate_last_sent(challenge)
+
+        response = self._resend(challenge_id)
+
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(str(body["challenge_id"]), str(challenge_id))
+        self.assertIn("expires_at", body)
+        self.assertIn("resend_available_at", body)
+        self.assertNotIn("otp", body)
+        self.assertNotIn("otp_hash", body)
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.attempt_count, 1)
+        self.assertNotEqual(challenge.otp_hash, old_otp)
+        self.assertGreater(challenge.expires_at, original_expiry)
+        self.assertGreater(challenge.last_sent_at, challenge.created_at)
+
+        new_otp = self._extract_otp()
+        self.assertNotEqual(old_otp, new_otp)
+        self.assertEqual(self._verify(challenge_id, old_otp).status_code, 401)
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.attempt_count, 2)
+        success = self._verify(challenge_id, new_otp)
+        self.assertEqual(success.status_code, 200, success.content)
+        self.assertIn("access", success.json())
+
+    def test_resend_email_failure_preserves_the_existing_otp(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+        old_otp = self._extract_otp()
+        self._backdate_last_sent(challenge)
+        challenge.refresh_from_db()
+        old_hash = challenge.otp_hash
+        old_expiry = challenge.expires_at
+        old_last_sent_at = challenge.last_sent_at
+
+        with patch(
+            "apps.identity.services.send_mail",
+            side_effect=RuntimeError("simulated delivery failure"),
+        ):
+            response = self._resend(challenge_id)
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "We couldn't send a new code right now. Please try again.",
+        )
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.otp_hash, old_hash)
+        self.assertEqual(challenge.expires_at, old_expiry)
+        self.assertEqual(challenge.last_sent_at, old_last_sent_at)
+        self.assertEqual(self._verify(challenge_id, old_otp).status_code, 200)
+
+    def test_expired_max_attempts_consumed_and_invalidated_challenges_cannot_resend(self):
+        for state in ("expired", "locked", "consumed", "invalidated"):
+            with self.subTest(state=state):
+                challenge_id = self._login_challenge()["challenge_id"]
+                challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+                self._backdate_last_sent(challenge)
+                if state == "expired":
+                    challenge.expires_at = timezone.now() - timedelta(seconds=1)
+                    challenge.save(update_fields=["expires_at"])
+                elif state == "locked":
+                    challenge.attempt_count = challenge.max_attempts
+                    challenge.save(update_fields=["attempt_count"])
+                elif state == "consumed":
+                    challenge.consumed_at = timezone.now()
+                    challenge.save(update_fields=["consumed_at"])
+                else:
+                    challenge.invalidated_at = timezone.now()
+                    challenge.save(update_fields=["invalidated_at"])
+
+                response = self._resend(challenge_id)
+
+                self.assertEqual(response.status_code, 401)
+
+    def test_absolute_challenge_lifetime_prevents_resend_and_verification(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+        self._backdate_last_sent(challenge)
+        challenge.created_at = timezone.now() - timedelta(
+            seconds=settings.MFA_CHALLENGE_MAX_LIFETIME_SECONDS + 1
+        )
+        challenge.expires_at = timezone.now() + timedelta(seconds=60)
+        challenge.save(update_fields=["created_at", "expires_at"])
+        otp = self._extract_otp()
+
+        self.assertEqual(self._resend(challenge_id).status_code, 401)
+        self.assertEqual(self._verify(challenge_id, otp).status_code, 401)
+
+    def test_inactive_and_suspended_users_cannot_resend(self):
+        for status_value in ("inactive", "suspended"):
+            with self.subTest(status=status_value):
+                challenge_id = self._login_challenge()["challenge_id"]
+                challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+                self._backdate_last_sent(challenge)
+                User.objects.filter(pk=self.user.pk).update(status=status_value)
+
+                response = self._resend(challenge_id)
+
+                self.assertEqual(response.status_code, 401)
+                challenge.refresh_from_db()
+                self.assertIsNotNone(challenge.invalidated_at)
+                User.objects.filter(pk=self.user.pk).update(status="active")
+
+    def test_resend_has_a_dedicated_scoped_throttle(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+        self._backdate_last_sent(challenge)
+        rates = {
+            **settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
+            "auth_mfa_resend": "1/min",
+        }
+        cache.clear()
+
+        with override_settings(
+            REST_FRAMEWORK={**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}
+        ):
+            first = self._resend(challenge_id)
+            second = self._resend(challenge_id)
+
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("throttled", second.json()["detail"].lower())
+        self.assertEqual(LoginMfaResendView.throttle_scope, "auth_mfa_resend")
+
+    def test_resend_uses_transactional_user_and_challenge_locks(self):
+        source = __import__(
+            "inspect",
+        ).getsource(
+            __import__("apps.identity.services", fromlist=["resend_login_mfa_challenge"])
+            .resend_login_mfa_challenge
+        )
+        lock_source = __import__(
+            "inspect",
+        ).getsource(
+            __import__("apps.identity.services", fromlist=["_lock_mfa_challenge_and_user"])
+            ._lock_mfa_challenge_and_user
+        )
+        self.assertIn("transaction.atomic", source)
+        self.assertIn("select_for_update", lock_source)
 
 
 @unittest.skipUnless(

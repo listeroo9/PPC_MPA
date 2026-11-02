@@ -4,6 +4,7 @@ import {
   getCurrentUser,
   loginWithPassword,
   logoutFromServer,
+  resendLoginMfa,
   refreshAuthSession,
   verifyLoginMfa,
 } from "../api/auth";
@@ -33,6 +34,7 @@ interface AuthContextType {
   isAdmin: boolean;
   isStaff: boolean;
   login: (email: string, password: string) => Promise<LoginMfaChallenge>;
+  resendLoginMfa: (challengeId: string) => Promise<LoginMfaChallenge>;
   verifyLoginMfa: (challengeId: string, otp: string) => Promise<AuthUser>;
   logout: (reason?: string) => Promise<void>;
   setCurrentUser: (authUser: AuthUser) => void;
@@ -132,6 +134,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const resendMfaCode = async (challengeId: string): Promise<LoginMfaChallenge> => {
+    try {
+      return await resendLoginMfa(challengeId);
+    } catch (error) {
+      throw error instanceof ApiError
+        ? error
+        : new ApiError("We couldn't send a new code right now. Please try again.", {
+          code: "MFA_RESEND_FAILED",
+        });
+    }
+  };
+
   const logout = async (): Promise<void> => {
     let logoutError: unknown;
     try {
@@ -171,6 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin: user?.role === "admin",
         isStaff: user?.role === "staff",
         login,
+        resendLoginMfa: resendMfaCode,
         verifyLoginMfa: completeMfaLogin,
         logout,
         setCurrentUser,

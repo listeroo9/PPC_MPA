@@ -36,22 +36,44 @@ import { usePublicSystemSettings } from "../lib/systemSettings";
 
 type LoginStage =
   | { kind: "credentials" }
-  | { kind: "mfa"; challengeId: string; expiresAt: string };
+  | {
+    kind: "mfa";
+    challengeId: string;
+    expiresAt: string;
+    resendAvailableAt: string;
+  };
 
-function getLoginErrorMessage(error: unknown, stage: LoginStage): string {
+function getLoginErrorMessage(
+  error: unknown,
+  stage: LoginStage,
+  operation: "credentials" | "verify" | "resend",
+): string {
   if (!(error instanceof ApiError)) return getApiErrorMessage(error);
   if (error.status === 429) {
+    if (operation === "resend") {
+      return error.retryAfterSeconds
+        ? `Please wait ${error.retryAfterSeconds} seconds before requesting another code.`
+        : "Please wait before requesting another code.";
+    }
     return stage.kind === "mfa"
       ? "Too many verification attempts in a short time. Please wait and try again."
       : "Too many sign-in attempts in a short time. Please wait and try again.";
   }
   if (error.status === 503 || (error.status !== undefined && error.status >= 500)) {
-    return "The sign-in service is temporarily unavailable. Please try again.";
+    return operation === "resend"
+      ? "We couldn't send a new code right now. Please try again."
+      : "The sign-in service is temporarily unavailable. Please try again.";
   }
   if (error.status === 400) {
+    if (operation === "resend") {
+      return "This sign-in attempt is no longer valid. Sign in again to request a new code.";
+    }
     return stage.kind === "mfa"
       ? "Enter a valid 6-digit verification code."
       : "Check your email address and password, then try again.";
+  }
+  if (operation === "resend" && error.status === 401) {
+    return "This sign-in attempt is no longer valid. Sign in again to request a new code.";
   }
   if (stage.kind === "mfa" && error.status === 401) {
     if (Date.parse(stage.expiresAt) <= Date.now()) {
@@ -70,10 +92,18 @@ export function Login() {
   const [clock, setClock] = useState(Date.now());
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState("");
   const [showTerms, setShowTerms] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
-  const { login, verifyLoginMfa, user, isLoading: authLoading, sessionExpired } = useAuth();
+  const {
+    login,
+    resendLoginMfa,
+    verifyLoginMfa,
+    user,
+    isLoading: authLoading,
+    sessionExpired,
+  } = useAuth();
   const { settings } = usePublicSystemSettings();
   const navigate = useNavigate();
   const location = useLocation();
@@ -114,10 +144,11 @@ export function Login() {
         kind: "mfa",
         challengeId: challenge.challengeId,
         expiresAt: challenge.expiresAt,
+        resendAvailableAt: challenge.resendAvailableAt,
       });
       toast.success("A verification code has been sent to your email.");
     } catch (loginError) {
-      const message = getLoginErrorMessage(loginError, stage);
+      const message = getLoginErrorMessage(loginError, stage, "credentials");
       setError(message);
       toast.error(message);
     } finally {
@@ -144,7 +175,7 @@ export function Login() {
         { replace: true },
       );
     } catch (verifyError) {
-      const message = getLoginErrorMessage(verifyError, stage);
+      const message = getLoginErrorMessage(verifyError, stage, "verify");
       setError(message);
       if (verifyError instanceof ApiError && verifyError.status === 401) setOtp("");
       toast.error(message);
@@ -153,15 +184,57 @@ export function Login() {
     }
   };
 
+  const handleResend = async () => {
+    if (stage.kind !== "mfa" || isSubmitting) return;
+    setError("");
+    setIsSubmitting(true);
+    setIsResending(true);
+    try {
+      const challenge = await resendLoginMfa(stage.challengeId);
+      setOtp("");
+      setStage({
+        kind: "mfa",
+        challengeId: challenge.challengeId,
+        expiresAt: challenge.expiresAt,
+        resendAvailableAt: challenge.resendAvailableAt,
+      });
+      setClock(Date.now());
+      toast.success("A new verification code has been sent.");
+    } catch (resendError) {
+      if (
+        resendError instanceof ApiError
+        && resendError.status === 429
+        && resendError.retryAfterSeconds
+      ) {
+        setStage({
+          ...stage,
+          resendAvailableAt: new Date(
+            Date.now() + resendError.retryAfterSeconds * 1000,
+          ).toISOString(),
+        });
+      }
+      const message = getLoginErrorMessage(resendError, stage, "resend");
+      setError(message);
+      toast.error(message);
+    } finally {
+      setIsSubmitting(false);
+      setIsResending(false);
+    }
+  };
+
   const returnToCredentials = () => {
     setStage({ kind: "credentials" });
     setPassword("");
     setOtp("");
     setError("");
+    setIsResending(false);
   };
 
   const expiresInSeconds = stage.kind === "mfa"
     ? Math.max(0, Math.ceil((Date.parse(stage.expiresAt) - clock) / 1000))
+    : 0;
+  const resendInSeconds = stage.kind === "mfa"
+    ? Math.max(0, Math.ceil((Date.parse(stage.resendAvailableAt) - clock) / 1000))
     : 0;
 
   return (
@@ -328,15 +401,33 @@ export function Login() {
                     <p id="otp-expiry" className="text-sm text-slate-500" aria-live="polite">
                       {expiresInSeconds > 0
                         ? `Code expires in ${Math.floor(expiresInSeconds / 60)}:${String(expiresInSeconds % 60).padStart(2, "0")}.`
-                        : "This code may have expired. Verification is still checked securely by the server."}
+                        : "This code has expired. Sign in again to request a new code."}
                     </p>
                   </div>
                   <Button
                     type="submit"
                     className="h-12 w-full rounded-xl border-0 bg-gradient-to-r from-blue-600 via-blue-500 to-teal-500 text-base font-semibold shadow-md hover:from-blue-700 hover:via-blue-600 hover:to-teal-600"
-                    disabled={authLoading || isSubmitting}
+                    disabled={authLoading || isSubmitting || expiresInSeconds === 0}
                   >
-                    {isSubmitting ? "Verifying..." : "Verify and Sign In"}
+                    {isResending ? "Sending new code..." : isSubmitting ? "Verifying..." : "Verify and Sign In"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 w-full"
+                    onClick={() => void handleResend()}
+                    disabled={
+                      authLoading
+                      || isSubmitting
+                      || expiresInSeconds === 0
+                      || resendInSeconds > 0
+                    }
+                  >
+                    {isResending
+                      ? "Sending new code..."
+                      : resendInSeconds > 0
+                        ? `Resend code in ${resendInSeconds}s`
+                        : "Resend code"}
                   </Button>
                   <Button
                     type="button"
