@@ -311,10 +311,162 @@ loading. MPA search uses name/barangay and ordinance search uses number/title/
 issuing body; no arbitrary ordering or database query expressions are accepted.
 `/api/v1/public/` and `/api/v1/research/` remain reserved and have no endpoints.
 
-Production deployment should use `DEBUG=false`, a secret from the environment,
-explicit hosts and CORS origins, HTTPS, and a Linux WSGI/ASGI server such as
-Gunicorn behind a reverse proxy. No server, proxy, or frontend deployment
-configuration is added in this phase.
+## Production runtime (Render)
+
+The backend is a synchronous Django REST API using GeoDjango/PostGIS and WSGI.
+Run it on a Render Linux Web Service with Gunicorn; do not use Django's
+development server or an ASGI server for production. The React frontend remains
+a separate static deployment and Django does not serve frontend assets,
+uploads, or the Django Admin.
+
+### Start command and health check
+
+Set the Render Web Service start command to:
+
+```text
+gunicorn config.wsgi:application --config config/gunicorn_conf.py
+```
+
+The checked-in configuration binds to `0.0.0.0:$PORT` (Render supplies `PORT`,
+normally `10000`) and uses two synchronous workers by default. `WEB_CONCURRENCY`
+sets the worker count. `GUNICORN_TIMEOUT`, `GUNICORN_GRACEFUL_TIMEOUT`, and
+`GUNICORN_KEEPALIVE` tune the corresponding Gunicorn timeouts. Request logging
+goes to stdout/stderr and deliberately records the path without query strings.
+Tune the worker count against the Render instance size and database/cache
+connection budgets; do not copy a generic CPU-based worker formula without
+measuring this synchronous API.
+
+Configure Render's health check path as:
+
+```text
+/api/v1/health/
+```
+
+It is a deliberately cheap liveness check that does not probe PostgreSQL or
+Redis. Render's edge terminates TLS and forwards requests to the service over
+HTTP. Production settings recognize `X-Forwarded-Proto: https`, enforce HTTPS
+redirects for other requests, use secure cookies, and start with HSTS at 3,600
+seconds (subdomains and preload are disabled). The health path is exempt from
+the application redirect so the platform check can reach it. Increase HSTS
+only after verifying the deployed HTTPS and custom-domain configuration.
+
+`NUM_PROXIES` remains zero: the application does not trust
+`X-Forwarded-For` for DRF client identity or throttling. Render's public proxy
+header chain and actual client-IP behavior were not verified against a live
+deployment. This avoids trusting caller-supplied forwarding data, but anonymous
+throttles may group clients at the proxy address. Verify the deployed request
+environment before considering a proxy-count change; do not set it based on
+assumption.
+
+### Required environment configuration
+
+Set `DJANGO_DEBUG=false` and provide these Render environment variables:
+
+- `DJANGO_SECRET_KEY`: a high-entropy secret, unique to this deployment.
+- `DJANGO_ALLOWED_HOSTS`: comma-separated exact hostnames, or Render's
+  `RENDER_EXTERNAL_HOSTNAME` may supply the Render hostname. Add custom API
+  domains explicitly. Wildcards, schemes, paths, and ports are rejected.
+- `CORS_ALLOWED_ORIGINS`: comma-separated exact HTTPS frontend origins. Do not
+  use `*`. `CSRF_TRUSTED_ORIGINS` is needed only if a browser-based unsafe
+  request flow is introduced; current API authentication uses bearer tokens
+  and CORS credentials are disabled.
+- `CACHE_URL`: a shared Redis-compatible `redis://` or `rediss://` endpoint.
+  Use the private/internal URL for a same-region Render Key Value service and
+  keep TLS certificate verification enabled when using `rediss://`.
+- `EMERGENCY_RECOVERY_KEY_HASH`: the Django password-hasher encoded recovery
+  key hash. Production startup fails closed if this is missing, even when the
+  emergency recovery route is not otherwise used.
+- Database credentials, using either `DATABASE_URL` (PostgreSQL URL; optional
+  `sslmode` is supported) or all of `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and
+  `DB_HOST`. Use Render's internal database URL when services share a region.
+
+The checked-in runtime also accepts `DB_PORT` (default `5432`),
+`DB_CONN_MAX_AGE` (default `60` seconds), `DB_CONNECT_TIMEOUT_SECONDS`
+(default `5`), and `DB_STATEMENT_TIMEOUT_MS` (default `30000` in production).
+The statement timeout must be greater than zero in production. Django enables
+connection health checks. With one database alias and synchronous workers,
+budget approximately one persistent database connection per active Gunicorn
+worker per service instance, plus management/operational clients; multiply by
+the number of instances and leave room under the database connection limit.
+`CONN_MAX_AGE` does not itself impose a global connection cap.
+
+The Redis cache pool is capped at five connections per Gunicorn worker and has
+three-second connect/read socket timeouts. Budget that pool across all worker
+processes and service instances, plus other clients. Shared cache is required
+for production throttles and cache-backed features; local-memory cache is
+development-only. Cache outages intentionally fail closed for protected
+operations and return controlled service errors for cached public endpoints.
+
+Other useful runtime settings include `WEB_CONCURRENCY`, `GUNICORN_TIMEOUT`,
+`GUNICORN_GRACEFUL_TIMEOUT`, `GUNICORN_KEEPALIVE`,
+`DJANGO_SECURE_HSTS_SECONDS`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS`,
+the `API_*_RATE` / `*_THROTTLE_RATE` settings, request/geometry limits, and
+public cache TTLs. Review the defaults in `config/settings.py` and
+`.env.example`; never copy a local placeholder into Render as a
+credential.
+
+### Schema and release process
+
+The domain schema is SQL-owned. Do not run `python manage.py migrate` against a
+production database as a generic release step: it may create Django auth or
+other tables outside the documented schema process. Review numbered SQL
+migrations, take/verify a backup, test the exact migration sequence against a
+staging database, and apply it once with the approved operator procedure.
+`identity.0001_initial` is the separately Django-managed refresh-token
+infrastructure migration; run it only when the release explicitly needs that
+table and only through the documented controlled migration procedure.
+
+Deploy the React frontend separately as a static site, using its public API base
+URL and an origin listed in `CORS_ALLOWED_ORIGINS`. No `render.yaml`, Blueprint,
+automatic migration hook, file-storage service, or deployment automation is
+provided here. This API has no user-upload implementation, so do not add
+WhiteNoise or local persistent-media assumptions.
+
+### Render deployment checklist
+
+1. Create a private-repository-backed Render Web Service in the same region as
+   its PostgreSQL and Key Value services; select a supported Python runtime.
+2. Verify the runtime's Python version satisfies `backend/requirements.txt`;
+   install from that file and use the Gunicorn WSGI start command above.
+3. Configure the Render health check to `/api/v1/health/`.
+4. Configure `DJANGO_DEBUG=false`, a new `DJANGO_SECRET_KEY`, the exact allowed
+   API hostname, and explicit HTTPS CORS frontend origins.
+5. Configure the production emergency-recovery hash through the approved
+   secret-handling process; do not put raw recovery keys or hashes in source.
+6. Attach the correct PostgreSQL database and provide its internal URL (or
+   explicit `DB_*` values); verify region, credentials, SSL mode, and backup
+   policy.
+7. Provision a shared Render Key Value instance and set its private URL in
+   `CACHE_URL`; confirm the service plan's connection limits accommodate the
+   aggregate worker pool.
+8. Set the Render service port through Render's supplied `PORT`; tune
+   `WEB_CONCURRENCY` and Gunicorn timeouts for the selected instance and
+   database/cache connection budgets.
+9. Keep production `DB_STATEMENT_TIMEOUT_MS` positive, verify the connection
+   timeout, and compare the maximum connections across every service instance
+   with the database plan's limit.
+10. Review the SQL migration and backup/restore procedure against staging.
+    Apply SQL-owned migrations in a controlled release step; do not run a
+    blanket Django `migrate`.
+11. Deploy the API and confirm startup logs contain no secrets, health returns
+    200, HTTPS redirects work, the Render hostname/custom domain is accepted,
+    and malformed hosts are rejected.
+12. Confirm allowed frontend preflight requests, authentication, rate limiting,
+    shared throttles across workers, public-cache hit/invalidation behavior,
+    and controlled cache/database failure behavior.
+13. Verify actual forwarded-header/client-IP behavior and throttle identity
+    using deployed request observations before changing `NUM_PROXIES`; keep
+    forwarded-host trust disabled.
+14. Deploy the frontend separately, verify its API base URL and CORS origin,
+    and exercise representative Admin/Staff/Public workflows before directing
+    users to the release.
+
+Render's edge DDoS controls are an outer layer, not a replacement for the
+application's request limits, geometry bounds, pagination bounds, and DRF
+throttles. Render deployment, database connection/statement-timeout behavior,
+private-network connectivity, shared Key Value behavior, and live proxy
+identity remain deployment-time verification items; local tests and Django
+checks do not establish those provider-specific facts.
 
 ## Phase boundaries
 

@@ -9,3 +9,4 @@ redis==6.4.0
 asgiref==3.13.0
 sqlparse==0.6.0
 tzdata==2026.6
+gunicorn==23.0.0

@@ -70,6 +70,26 @@ class CacheConfigurationTests(SimpleTestCase):
                 "required",
             )
 
+    def test_redis_connection_pool_is_bounded_with_socket_timeouts(self):
+        configured = build_cache_settings(
+            debug=True,
+            cache_url="redis://cache.invalid:6379/2",
+        )
+
+        self.assertEqual(
+            configured["default"]["OPTIONS"],
+            {
+                "max_connections": 5,
+                "socket_connect_timeout": 3,
+                "socket_timeout": 3,
+            },
+        )
+        with override_settings(CACHES=configured):
+            pool = caches["default"]._cache.get_client().connection_pool
+            self.assertEqual(pool.max_connections, 5)
+            self.assertEqual(pool.connection_kwargs["socket_connect_timeout"], 3)
+            self.assertEqual(pool.connection_kwargs["socket_timeout"], 3)
+
     def test_independent_redis_cache_clients_share_throttle_state(self):
         shared_values = {}
 
@@ -122,6 +142,18 @@ class CacheConfigurationTests(SimpleTestCase):
     def test_unsupported_cache_url_scheme_fails_configuration(self):
         with self.assertRaisesRegex(RuntimeError, "redis:// or rediss://"):
             build_cache_settings(debug=False, cache_url="memcached://cache.invalid")
+
+    def test_malformed_cache_urls_fail_without_exposing_the_value(self):
+        for cache_url in (
+            "redis://",
+            "rediss://cache.invalid:99999/0",
+            "redis://cache.invalid:",
+        ):
+            with self.subTest(cache_url=cache_url), self.assertRaisesRegex(
+                RuntimeError,
+                "CACHE_URL",
+            ):
+                build_cache_settings(debug=False, cache_url=cache_url)
 
     def test_existing_throttle_rates_are_unchanged(self):
         rates = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]

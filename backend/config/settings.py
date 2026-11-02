@@ -5,6 +5,16 @@ from pathlib import Path
 from dotenv import dotenv_values, load_dotenv
 
 from apps.core.cache_config import build_cache_settings
+from apps.core.runtime_config import (
+    build_database_settings,
+    build_security_settings,
+    env_list,
+    parse_bool,
+    parse_int,
+    validate_allowed_hosts,
+    validate_origins,
+    validate_production_environment,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 LOCAL_ENV_FILE = BASE_DIR / ".env"
@@ -36,22 +46,26 @@ if os.name == "nt":
                 GEOS_LIBRARY_PATH = str(geos_library)
 
 
-def env_list(name, default=""):
-    return [value.strip() for value in os.getenv(name, default).split(",") if value.strip()]
-
-
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
 EMERGENCY_RECOVERY_KEY_HASH = os.getenv("EMERGENCY_RECOVERY_KEY_HASH", "").strip()
-DEBUG = os.getenv("DJANGO_DEBUG", "false").strip().lower() in {"1", "true", "yes", "on"}
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
+DEBUG = parse_bool("DJANGO_DEBUG", os.getenv("DJANGO_DEBUG"), default=False)
+if not DEBUG:
+    validate_production_environment(os.environ)
+
+ALLOWED_HOSTS = env_list(
+    "DJANGO_ALLOWED_HOSTS",
+    os.environ,
+    default="localhost,127.0.0.1" if DEBUG else "",
+)
+if os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip():
+    ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"].strip())
+ALLOWED_HOSTS = validate_allowed_hosts(ALLOWED_HOSTS, production=not DEBUG)
 
 if not SECRET_KEY:
     raise RuntimeError(
         "DJANGO_SECRET_KEY must be configured in the environment. "
         "backend/.env is loaded only when DJANGO_DEBUG=true."
     )
-if not DEBUG and not ALLOWED_HOSTS:
-    raise RuntimeError("DJANGO_ALLOWED_HOSTS must be configured when DJANGO_DEBUG is false.")
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -80,17 +94,7 @@ ASGI_APPLICATION = "config.asgi.application"
 
 TEMPLATES = []
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.contrib.gis.db.backends.postgis",
-        "NAME": os.getenv("DB_NAME", ""),
-        "USER": os.getenv("DB_USER", ""),
-        "PASSWORD": os.getenv("DB_PASSWORD", ""),
-        "HOST": os.getenv("DB_HOST", "127.0.0.1"),
-        "PORT": os.getenv("DB_PORT", "5432"),
-        "CONN_MAX_AGE": 60,
-    }
-}
+DATABASES = {"default": build_database_settings(os.environ, debug=DEBUG)}
 
 CACHES = build_cache_settings(
     debug=DEBUG,
@@ -103,12 +107,27 @@ TIME_ZONE = "Asia/Manila"
 USE_I18N = True
 USE_TZ = True
 
-CORS_ALLOWED_ORIGINS = env_list(
+CORS_ALLOWED_ORIGINS = validate_origins(
     "CORS_ALLOWED_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173" if DEBUG else "",
+    env_list(
+        "CORS_ALLOWED_ORIGINS",
+        os.environ,
+        default="http://localhost:5173,http://127.0.0.1:5173" if DEBUG else "",
+    ),
+    production=not DEBUG,
+)
+CSRF_TRUSTED_ORIGINS = validate_origins(
+    "CSRF_TRUSTED_ORIGINS",
+    env_list(
+        "CSRF_TRUSTED_ORIGINS",
+        os.environ,
+        default="http://localhost:5173,http://127.0.0.1:5173" if DEBUG else "",
+    ),
+    production=not DEBUG,
 )
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = False
+USE_X_FORWARDED_HOST = False
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -195,15 +214,19 @@ PUBLIC_SYSTEM_SETTINGS_CACHE_SECONDS = positive_int_setting(
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
-if not DEBUG:
-    SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "true").lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
+SECURE_HSTS_SECONDS = parse_int(
+    "DJANGO_SECURE_HSTS_SECONDS",
+    os.getenv("DJANGO_SECURE_HSTS_SECONDS"),
+    default=3600,
+    minimum=1,
+    maximum=31_536_000,
+) if not DEBUG else 0
+globals().update(
+    build_security_settings(
+        debug=DEBUG,
+        hsts_seconds=SECURE_HSTS_SECONDS,
+    )
+)
 
 LOGGING = {
     "version": 1,
@@ -222,7 +245,12 @@ LOGGING = {
     "loggers": {
         "django.request": {
             "handlers": ["console"],
-            "level": "ERROR",
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "django.security": {
+            "handlers": ["console"],
+            "level": "WARNING",
             "propagate": False,
         },
         "apps": {
