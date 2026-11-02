@@ -16,6 +16,8 @@ export interface ManagedUser {
   userId: string;
   email: string;
   displayName: string;
+  emailVerified: boolean;
+  emailVerifiedAt: string | null;
   role: AccountRole;
   status: AccountStatus;
   lastLoginAt: string | null;
@@ -33,6 +35,7 @@ export interface CreateUserInput {
 
 export interface UpdateUserInput {
   displayName?: string;
+  email?: string;
   role?: AccountRole;
   status?: AccountStatus;
 }
@@ -107,6 +110,10 @@ function parseManagedUser(value: unknown): ManagedUser {
     || typeof value.userId !== "string"
     || !("email" in value)
     || typeof value.email !== "string"
+    || !("emailVerified" in value)
+    || typeof value.emailVerified !== "boolean"
+    || !("emailVerifiedAt" in value)
+    || !(typeof value.emailVerifiedAt === "string" || value.emailVerifiedAt === null)
     || !("displayName" in value)
     || typeof value.displayName !== "string"
     || !("role" in value)
@@ -167,6 +174,7 @@ export async function updateUser(
 ): Promise<ManagedUser> {
   return api.patch<ManagedUser>(`/auth/users/${encodeURIComponent(userId)}/`, {
     ...(input.displayName !== undefined ? { display_name: input.displayName } : {}),
+    ...(input.email !== undefined ? { email: input.email } : {}),
     ...(input.role !== undefined ? { role: input.role } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
   });

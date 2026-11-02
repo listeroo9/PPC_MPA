@@ -83,6 +83,7 @@ export default function UserManagement() {
   });
   const [editForm, setEditForm] = useState({
     displayName: "",
+    email: "",
     role: "staff" as AccountRole,
     status: "active" as AccountStatus,
   });
@@ -208,6 +209,7 @@ export default function UserManagement() {
     setEditUser(candidate);
     setEditForm({
       displayName: candidate.displayName,
+      email: candidate.email,
       role: candidate.role,
       status: candidate.status,
     });
@@ -222,13 +224,18 @@ export default function UserManagement() {
     try {
       const updated = await updateUser(editUser.userId, {
         displayName: editForm.displayName.trim(),
+        email: editForm.email.trim(),
         role: editForm.role,
         status: editForm.status,
       });
       setEditUser(null);
       setSelected(updated);
       await reloadUsers();
-      toast.success("Account updated.");
+      toast.success(
+        updated.emailVerified
+          ? "Account updated."
+          : "Account updated. Email ownership verification is required before production MFA.",
+      );
     } catch (saveError) {
       const message = getApiErrorMessage(saveError);
       setFormError(message);
@@ -374,6 +381,9 @@ export default function UserManagement() {
                       </div>
                       <Badge variant={candidate.role === "admin" ? "default" : "secondary"}>{roleLabel(candidate.role)}</Badge>
                       <Badge variant={candidate.status === "active" ? "outline" : "destructive"}>{candidate.status}</Badge>
+                      <Badge variant={candidate.emailVerified ? "outline" : "secondary"}>
+                        {candidate.emailVerified ? "Email verified" : "Email unverified"}
+                      </Badge>
                       <div className="flex gap-2">
                         <Button size="sm" variant="ghost" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}><UserRound className="h-4 w-4" /></Button>
                         <Button size="sm" variant="outline" onClick={() => openEdit(candidate)} aria-label={`Edit ${candidate.displayName}`}><Pencil className="h-4 w-4" /></Button>
@@ -415,12 +425,18 @@ export default function UserManagement() {
               <div className="space-y-2 text-sm">
                 <p><span className="text-slate-500">Role:</span> {roleLabel(selected.role)}</p>
                 <p><span className="text-slate-500">Status:</span> {selected.status}</p>
+                <p>
+                  <span className="text-slate-500">Email ownership:</span>{" "}
+                  {selected.emailVerified
+                    ? `Verified ${formatDate(selected.emailVerifiedAt)}`
+                    : "Unverified"}
+                </p>
                 <p><span className="text-slate-500">Last login:</span> {formatDate(selected.lastLoginAt)}</p>
                 <p><span className="text-slate-500">Created:</span> {formatDate(selected.createdAt)}</p>
                 <p className="break-all text-xs text-slate-400">ID: {selected.userId}</p>
               </div>
               <div className="rounded-md border border-slate-200 p-3 text-xs text-slate-600">
-                Role changes revoke sessions. Inactive and suspended accounts cannot sign in. The backend protects the last active Admin.
+                Changing an email address clears its verification and active challenges. Role changes revoke sessions. Inactive and suspended accounts cannot sign in.
               </div>
             </div> : <p className="text-sm text-slate-500">Select an account from the list.</p>}
           </CardContent>
@@ -429,7 +445,7 @@ export default function UserManagement() {
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Create account</DialogTitle><DialogDescription>Create a real backend login for an Admin or Staff member.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Create account</DialogTitle><DialogDescription>New accounts remain email-unverified until the owner completes verification.</DialogDescription></DialogHeader>
           <form onSubmit={saveNewUser} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="new-display-name">Display name</Label><Input id="new-display-name" value={newUser.displayName} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} maxLength={200} required /></div>
             <div className="space-y-2"><Label htmlFor="new-email">Email</Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
@@ -443,9 +459,10 @@ export default function UserManagement() {
 
       <Dialog open={Boolean(editUser)} onOpenChange={(open) => { if (!open) setEditUser(null); }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Edit account</DialogTitle><DialogDescription>Update display name, role, or status. Changes are checked by the backend.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Edit account</DialogTitle><DialogDescription>Changing an email address requires the owner to verify the new address. Changes are checked by the backend.</DialogDescription></DialogHeader>
           {editUser && <form onSubmit={saveEdit} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="edit-display-name">Display name</Label><Input id="edit-display-name" value={editForm.displayName} onChange={(event) => setEditForm({ ...editForm, displayName: event.target.value })} maxLength={200} required /></div>
+            <div className="space-y-2"><Label htmlFor="edit-email">Email</Label><Input id="edit-email" type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={editForm.role} disabled={editUser.userId === currentUser?.id} onValueChange={(role) => setEditForm({ ...editForm, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Status</Label><Select value={editForm.status} disabled={editUser.userId === currentUser?.id} onValueChange={(status) => setEditForm({ ...editForm, status: status as AccountStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="suspended">Suspended</SelectItem></SelectContent></Select></div>
             {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}

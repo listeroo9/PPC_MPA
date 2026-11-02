@@ -4,13 +4,20 @@ import {
   getCurrentUser,
   loginWithPassword,
   logoutFromServer,
+  resendEmailVerification,
   resendLoginMfa,
   refreshAuthSession,
+  verifyEmailOwnership,
   verifyLoginMfa,
 } from "../api/auth";
 import { ApiError } from "../api/errors";
 import { authTokenStore } from "../api/tokenStore";
-import type { AuthUser, LoginMfaChallenge } from "../api/types";
+import type {
+  AuthUser,
+  EmailVerificationChallenge,
+  LoginChallenge,
+  LoginMfaChallenge,
+} from "../api/types";
 import { hasRolePermission } from "../lib/authorization";
 
 export type UserRole = "admin" | "staff";
@@ -33,8 +40,10 @@ interface AuthContextType {
   sessionExpired: boolean;
   isAdmin: boolean;
   isStaff: boolean;
-  login: (email: string, password: string) => Promise<LoginMfaChallenge>;
+  login: (email: string, password: string) => Promise<LoginChallenge>;
   resendLoginMfa: (challengeId: string) => Promise<LoginMfaChallenge>;
+  resendEmailVerification: (challengeId: string) => Promise<EmailVerificationChallenge>;
+  verifyEmailOwnership: (challengeId: string, otp: string) => Promise<void>;
   verifyLoginMfa: (challengeId: string, otp: string) => Promise<AuthUser>;
   logout: (reason?: string) => Promise<void>;
   setCurrentUser: (authUser: AuthUser) => void;
@@ -109,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [commitUser]);
 
-  const login = async (email: string, password: string): Promise<LoginMfaChallenge> => {
+  const login = async (email: string, password: string): Promise<LoginChallenge> => {
     try {
       const challenge = await loginWithPassword(email, password);
       authTokenStore.clearTokens();
@@ -142,6 +151,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? error
         : new ApiError("We couldn't send a new code right now. Please try again.", {
           code: "MFA_RESEND_FAILED",
+        });
+    }
+  };
+
+  const resendEmailVerificationCode = async (
+    challengeId: string,
+  ): Promise<EmailVerificationChallenge> => {
+    try {
+      return await resendEmailVerification(challengeId);
+    } catch (error) {
+      throw error instanceof ApiError
+        ? error
+        : new ApiError("We couldn't send a verification code right now. Please try again.", {
+          code: "EMAIL_VERIFICATION_RESEND_FAILED",
+        });
+    }
+  };
+
+  const completeEmailVerification = async (
+    challengeId: string,
+    otp: string,
+  ): Promise<void> => {
+    try {
+      await verifyEmailOwnership(challengeId, otp);
+    } catch (error) {
+      throw error instanceof ApiError
+        ? error
+        : new ApiError("Unable to verify the email address.", {
+          code: "EMAIL_VERIFICATION_FAILED",
         });
     }
   };
@@ -186,6 +224,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isStaff: user?.role === "staff",
         login,
         resendLoginMfa: resendMfaCode,
+        resendEmailVerification: resendEmailVerificationCode,
+        verifyEmailOwnership: completeEmailVerification,
         verifyLoginMfa: completeMfaLogin,
         logout,
         setCurrentUser,

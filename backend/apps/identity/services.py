@@ -5,7 +5,9 @@ from uuid import UUID
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
+from django.core.validators import EmailValidator
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -14,12 +16,68 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from apps.domain.models import User
 
-from .models import LoginMfaChallenge, RefreshTokenSession
+from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
 from .passwords import verify_password
 
 _DUMMY_PASSWORD_HASH = make_password("not-a-real-user-password")
 _OPERATIONAL_ROLE_CODES = {"admin", "staff"}
+LOGIN_MFA_PURPOSE = "login_mfa"
+EMAIL_VERIFICATION_PURPOSE = "email_verification"
+_EMAIL_VALIDATOR = EmailValidator()
 logger = logging.getLogger("apps")
+
+
+def normalize_email(email):
+    return email.strip().lower()
+
+
+def get_email_verification_details(user):
+    try:
+        state = UserEmailVerification.objects.get(user_id=user.pk)
+    except UserEmailVerification.DoesNotExist:
+        return False, None
+    try:
+        _EMAIL_VALIDATOR(user.email)
+    except ValidationError:
+        return False, None
+    verified = bool(
+        state.email_verified
+        and state.email_verified_at is not None
+        and state.verified_email
+        and normalize_email(state.verified_email) == normalize_email(user.email)
+    )
+    return verified, state.email_verified_at if verified else None
+
+
+def is_email_verified(user):
+    verified, _verified_at = get_email_verification_details(user)
+    return verified
+
+
+def is_email_mfa_ready(user):
+    return bool(
+        user.status == "active"
+        and user.role_code in _OPERATIONAL_ROLE_CODES
+        and is_email_verified(user)
+    )
+
+
+def _is_development_fixture_email(email):
+    if not settings.DEBUG:
+        return False
+    domain = normalize_email(email).rsplit("@", 1)[-1]
+    return domain.endswith((".test", ".invalid"))
+
+
+def email_verification_required(user):
+    return not is_email_mfa_ready(user) and not _is_development_fixture_email(user.email)
+
+
+def mask_email_address(email):
+    local, separator, domain = email.partition("@")
+    if not separator or not local or not domain:
+        return "***"
+    return f"{local[0]}***@{domain}"
 
 
 def invalidate_login_mfa_challenges(user_id, *, purpose="login_mfa", at=None):
@@ -31,12 +89,23 @@ def invalidate_login_mfa_challenges(user_id, *, purpose="login_mfa", at=None):
     ).update(invalidated_at=at or timezone.now())
 
 
-def prune_expired_login_mfa_challenges(*, purpose="login_mfa"):
+def invalidate_identity_challenges(user_id, *, at=None):
+    return LoginMfaChallenge.objects.filter(
+        user_id=user_id,
+        consumed_at__isnull=True,
+        invalidated_at__isnull=True,
+    ).update(invalidated_at=at or timezone.now())
+
+
+def prune_expired_login_mfa_challenges(*, purpose=None):
     now = timezone.now()
     absolute_expiry_cutoff = now - timedelta(
         seconds=settings.MFA_CHALLENGE_MAX_LIFETIME_SECONDS
     )
-    return LoginMfaChallenge.objects.filter(purpose=purpose).filter(
+    challenges = LoginMfaChallenge.objects.all()
+    if purpose is not None:
+        challenges = challenges.filter(purpose=purpose)
+    return challenges.filter(
         Q(expires_at__lt=now) | Q(created_at__lt=absolute_expiry_cutoff)
     ).delete()[0]
 
@@ -165,28 +234,62 @@ def _hash_otp(raw_otp):
 
 
 def _send_mfa_otp_email(user_email, otp_code):
+    _send_otp_email(
+        subject="Your login verification code",
+        message=f"Your login verification code is: {otp_code}\nThis code expires soon.",
+        recipient=user_email,
+        event="mfa_email_delivery_failed",
+    )
+
+
+def _send_email_verification_otp(user_email, otp_code):
+    _send_otp_email(
+        subject="Verify your email address",
+        message=(
+            f"Your email verification code is: {otp_code}\n"
+            "This code verifies ownership of this email address. "
+            f"It expires in {settings.EMAIL_VERIFICATION_OTP_TTL_SECONDS} seconds."
+        ),
+        recipient=user_email,
+        event="email_verification_delivery_failed",
+    )
+
+
+def _send_otp_email(*, subject, message, recipient, event):
     try:
         sent_count = send_mail(
-            subject="Your login verification code",
-            message=f"Your login verification code is: {otp_code}\nThis code expires soon.",
+            subject=subject,
+            message=message,
             from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@localhost"),
-            recipient_list=[user_email],
+            recipient_list=[recipient],
             fail_silently=False,
         )
     except Exception as error:
         logger.error(
-            "event=mfa_email_delivery_failed error_type=%s",
+            "event=%s error_type=%s",
+            event,
             type(error).__name__,
         )
         raise MfaEmailDeliveryFailed from error
     if sent_count != 1:
-        logger.error("event=mfa_email_delivery_failed error_type=EmailNotSent")
+        logger.error("event=%s error_type=EmailNotSent", event)
         raise MfaEmailDeliveryFailed
 
 
-def create_login_mfa_challenge(email, raw_password, purpose="login_mfa"):
-    normalized_email = email.strip()
-    prune_expired_login_mfa_challenges(purpose=purpose)
+def _challenge_settings(purpose):
+    if purpose == EMAIL_VERIFICATION_PURPOSE:
+        return (
+            settings.EMAIL_VERIFICATION_OTP_TTL_SECONDS,
+            settings.EMAIL_VERIFICATION_MAX_ATTEMPTS,
+        )
+    if purpose == LOGIN_MFA_PURPOSE:
+        return settings.MFA_OTP_TTL_SECONDS, settings.MFA_MAX_ATTEMPTS
+    raise ValueError("Unsupported identity challenge purpose.")
+
+
+def create_login_mfa_challenge(email, raw_password, purpose=None):
+    normalized_email = normalize_email(email)
+    prune_expired_login_mfa_challenges()
     with transaction.atomic():
         matches = list(
             User.objects.select_for_update()
@@ -214,25 +317,44 @@ def create_login_mfa_challenge(email, raw_password, purpose="login_mfa"):
         ):
             raise InvalidCredentials
 
+        if purpose is None:
+            purpose = (
+                EMAIL_VERIFICATION_PURPOSE
+                if email_verification_required(user)
+                else LOGIN_MFA_PURPOSE
+            )
+        if purpose not in {LOGIN_MFA_PURPOSE, EMAIL_VERIFICATION_PURPOSE}:
+            raise ValueError("Unsupported identity challenge purpose.")
+
         invalidate_login_mfa_challenges(user.pk, purpose=purpose)
 
         otp_code = _generate_otp_code()
         now = timezone.now()
+        ttl_seconds, max_attempts = _challenge_settings(purpose)
         challenge = LoginMfaChallenge.objects.create(
             user_id=user.pk,
             purpose=purpose,
+            target_email=(
+                normalize_email(user.email)
+                if purpose == EMAIL_VERIFICATION_PURPOSE
+                else None
+            ),
             otp_hash=_hash_otp(otp_code),
             expires_at=min(
-                now + timedelta(seconds=settings.MFA_OTP_TTL_SECONDS),
+                now + timedelta(seconds=ttl_seconds),
                 now + timedelta(seconds=settings.MFA_CHALLENGE_MAX_LIFETIME_SECONDS),
             ),
-            max_attempts=getattr(settings, "MFA_MAX_ATTEMPTS", 5),
+            max_attempts=max_attempts,
         )
-        _send_mfa_otp_email(user.email, otp_code)
+        if purpose == EMAIL_VERIFICATION_PURPOSE:
+            _send_email_verification_otp(user.email, otp_code)
+            logger.info("event=email_verification_started")
+        else:
+            _send_mfa_otp_email(user.email, otp_code)
         return challenge
 
 
-def resend_login_mfa_challenge(challenge_id):
+def resend_login_mfa_challenge(challenge_id, *, purpose=LOGIN_MFA_PURPOSE):
     invalid_challenge = False
     with transaction.atomic():
         challenge, user = _lock_mfa_challenge_and_user(challenge_id)
@@ -243,21 +365,37 @@ def resend_login_mfa_challenge(challenge_id):
         if (
             challenge.invalidated_at is not None
             or challenge.consumed_at is not None
-            or challenge.purpose != "login_mfa"
+            or challenge.purpose != purpose
             or challenge.expires_at <= now
             or max_lifetime_expires_at <= now
             or challenge.attempt_count >= challenge.max_attempts
             or user is None
             or user.status != "active"
             or user.role_code not in _OPERATIONAL_ROLE_CODES
+            or (
+                challenge.purpose == EMAIL_VERIFICATION_PURPOSE
+                and (
+                    not challenge.target_email
+                    or challenge.target_email != normalize_email(user.email)
+                )
+            )
+            or (
+                challenge.purpose == LOGIN_MFA_PURPOSE
+                and email_verification_required(user)
+            )
         ):
             if challenge.invalidated_at is None and challenge.consumed_at is None:
                 challenge.invalidated_at = now
                 challenge.save(update_fields=["invalidated_at"])
             invalid_challenge = True
         else:
+            cooldown_seconds = (
+                settings.EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS
+                if challenge.purpose == EMAIL_VERIFICATION_PURPOSE
+                else settings.MFA_RESEND_COOLDOWN_SECONDS
+            )
             resend_available_at = challenge.last_sent_at + timedelta(
-                seconds=settings.MFA_RESEND_COOLDOWN_SECONDS
+                seconds=cooldown_seconds
             )
             if now < resend_available_at:
                 raise MfaResendCooldown(
@@ -265,11 +403,15 @@ def resend_login_mfa_challenge(challenge_id):
                 )
 
             otp_code = _generate_otp_code()
+            ttl_seconds, _max_attempts = _challenge_settings(challenge.purpose)
             expires_at = min(
-                now + timedelta(seconds=settings.MFA_OTP_TTL_SECONDS),
+                now + timedelta(seconds=ttl_seconds),
                 max_lifetime_expires_at,
             )
-            _send_mfa_otp_email(user.email, otp_code)
+            if challenge.purpose == EMAIL_VERIFICATION_PURPOSE:
+                _send_email_verification_otp(user.email, otp_code)
+            else:
+                _send_mfa_otp_email(user.email, otp_code)
 
             challenge.otp_hash = _hash_otp(otp_code)
             challenge.expires_at = expires_at
@@ -282,62 +424,111 @@ def resend_login_mfa_challenge(challenge_id):
 
 
 def verify_login_mfa_challenge(challenge_id, otp_value):
-    "@transaction.atomic"
     error = None
     user = None
-
     with transaction.atomic():
-        try:
-            challenge, user = _lock_mfa_challenge_and_user(challenge_id)
-        except InvalidMfaChallenge:
-            error = InvalidMfaChallenge()
-            challenge = None
-        else:
-            if (
-                challenge.invalidated_at
-                or challenge.consumed_at
-                or challenge.purpose != "login_mfa"
-            ):
-                error = InvalidMfaChallenge()
-            elif (
-                challenge.expires_at <= timezone.now()
-                or challenge.created_at
-                + timedelta(seconds=settings.MFA_CHALLENGE_MAX_LIFETIME_SECONDS)
-                <= timezone.now()
-            ):
-                challenge.invalidated_at = timezone.now()
-                challenge.save(update_fields=["invalidated_at"])
-                error = InvalidMfaChallenge()
-            elif challenge.attempt_count >= challenge.max_attempts:
-                challenge.invalidated_at = timezone.now()
-                challenge.save(update_fields=["invalidated_at"])
-                error = InvalidMfaChallenge()
-            elif not check_password(otp_value.strip(), challenge.otp_hash):
-                challenge.attempt_count += 1
-                if challenge.attempt_count >= challenge.max_attempts:
-                    challenge.invalidated_at = timezone.now()
-                    challenge.save(
-                        update_fields=["attempt_count", "invalidated_at"]
-                    )
-                else:
-                    challenge.save(update_fields=["attempt_count"])
-                error = InvalidMfaChallenge()
-            else:
-                if (
-                    user is None
-                    or user.status != "active"
-                    or user.role_code not in _OPERATIONAL_ROLE_CODES
-                ):
-                    challenge.invalidated_at = timezone.now()
-                    challenge.save(update_fields=["invalidated_at"])
-                    error = InvalidMfaChallenge()
-                else:
-                    challenge.consumed_at = timezone.now()
-                    challenge.save(update_fields=["consumed_at"])
+        user, error = _consume_identity_challenge(
+            challenge_id,
+            otp_value,
+            expected_purpose=LOGIN_MFA_PURPOSE,
+        )
 
     if error is not None:
         raise error
     return user
+
+
+def verify_email_verification_challenge(challenge_id, otp_value):
+    error = None
+    user = None
+    with transaction.atomic():
+        user, error = _consume_identity_challenge(
+            challenge_id,
+            otp_value,
+            expected_purpose=EMAIL_VERIFICATION_PURPOSE,
+        )
+
+    if error is not None:
+        raise error
+    logger.info("event=email_verified")
+    return True
+
+
+def _consume_identity_challenge(challenge_id, otp_value, *, expected_purpose):
+    try:
+        challenge, user = _lock_mfa_challenge_and_user(challenge_id)
+    except InvalidMfaChallenge:
+        return None, InvalidMfaChallenge()
+
+    now = timezone.now()
+    if (
+        challenge.invalidated_at
+        or challenge.consumed_at
+        or challenge.purpose != expected_purpose
+    ):
+        return None, InvalidMfaChallenge()
+    if (
+        challenge.expires_at <= now
+        or challenge.created_at
+        + timedelta(seconds=settings.MFA_CHALLENGE_MAX_LIFETIME_SECONDS)
+        <= now
+    ):
+        challenge.invalidated_at = now
+        challenge.save(update_fields=["invalidated_at"])
+        return None, InvalidMfaChallenge()
+    if challenge.attempt_count >= challenge.max_attempts:
+        challenge.invalidated_at = now
+        challenge.save(update_fields=["invalidated_at"])
+        return None, InvalidMfaChallenge()
+    if not check_password(otp_value.strip(), challenge.otp_hash):
+        challenge.attempt_count += 1
+        update_fields = ["attempt_count"]
+        if challenge.attempt_count >= challenge.max_attempts:
+            challenge.invalidated_at = now
+            update_fields.append("invalidated_at")
+        challenge.save(update_fields=update_fields)
+        return None, InvalidMfaChallenge()
+
+    if (
+        user is None
+        or user.status != "active"
+        or user.role_code not in _OPERATIONAL_ROLE_CODES
+    ):
+        challenge.invalidated_at = now
+        challenge.save(update_fields=["invalidated_at"])
+        return None, InvalidMfaChallenge()
+
+    if expected_purpose == LOGIN_MFA_PURPOSE:
+        if email_verification_required(user):
+            challenge.invalidated_at = now
+            challenge.save(update_fields=["invalidated_at"])
+            return None, InvalidMfaChallenge()
+    elif (
+        not challenge.target_email
+        or challenge.target_email != normalize_email(user.email)
+    ):
+        challenge.invalidated_at = now
+        challenge.save(update_fields=["invalidated_at"])
+        return None, InvalidMfaChallenge()
+    else:
+        state, _created = UserEmailVerification.objects.select_for_update().get_or_create(
+            user_id=user.pk,
+        )
+        state.email_verified = True
+        state.verified_email = challenge.target_email
+        state.email_verified_at = now
+        state.save(
+            update_fields=[
+                "email_verified",
+                "verified_email",
+                "email_verified_at",
+                "updated_at",
+            ]
+        )
+
+    challenge.consumed_at = now
+    challenge.save(update_fields=["consumed_at"])
+    return user, None
 
 
 def _decode_refresh_token(raw_token):

@@ -5,6 +5,9 @@ import type {
   AuthenticatedSessionResponse,
   AuthUser,
   AuthUserResponse,
+  EmailVerificationChallenge,
+  EmailVerificationChallengeResponse,
+  LoginChallenge,
   LoginMfaChallenge,
   LoginMfaChallengeResponse,
   PasswordLoginResponse,
@@ -70,6 +73,23 @@ function isMfaChallengeResponse(
   );
 }
 
+function isEmailVerificationChallengeResponse(
+  response: PasswordLoginResponse | EmailVerificationChallengeResponse,
+): response is EmailVerificationChallengeResponse {
+  return Boolean(
+    response
+    && typeof response === "object"
+    && "challenge_id" in response
+    && typeof response.challenge_id === "string"
+    && response.purpose === "email_verification"
+    && typeof response.expires_at === "string"
+    && Number.isFinite(Date.parse(response.expires_at))
+    && typeof response.resend_available_at === "string"
+    && Number.isFinite(Date.parse(response.resend_available_at))
+    && typeof response.masked_email === "string",
+  );
+}
+
 function mapMfaChallenge(response: LoginMfaChallengeResponse): LoginMfaChallenge {
   return {
     mfaRequired: true,
@@ -79,21 +99,36 @@ function mapMfaChallenge(response: LoginMfaChallengeResponse): LoginMfaChallenge
   };
 }
 
+function mapEmailVerificationChallenge(
+  response: EmailVerificationChallengeResponse,
+): EmailVerificationChallenge {
+  return {
+    emailVerificationRequired: true,
+    challengeId: response.challenge_id,
+    expiresAt: response.expires_at,
+    resendAvailableAt: response.resend_available_at,
+    maskedEmail: response.masked_email,
+  };
+}
+
 export async function loginWithPassword(
   email: string,
   password: string,
-): Promise<LoginMfaChallenge> {
+): Promise<LoginChallenge> {
   const response = await api.post<PasswordLoginResponse>(
     "/auth/login/",
     { email, password },
     { authenticated: false, retryAfterRefresh: false },
   );
-  if (!isMfaChallengeResponse(response)) {
-    throw new ApiError("The server returned an invalid sign-in challenge.", {
-      code: "INVALID_MFA_CHALLENGE_RESPONSE",
-    });
+  if (isMfaChallengeResponse(response)) {
+    return mapMfaChallenge(response);
   }
-  return mapMfaChallenge(response);
+  if (isEmailVerificationChallengeResponse(response)) {
+    return mapEmailVerificationChallenge(response);
+  }
+  throw new ApiError("The server returned an invalid sign-in challenge.", {
+    code: "INVALID_MFA_CHALLENGE_RESPONSE",
+  });
 }
 
 export async function resendLoginMfa(challengeId: string): Promise<LoginMfaChallenge> {
@@ -108,6 +143,47 @@ export async function resendLoginMfa(challengeId: string): Promise<LoginMfaChall
     });
   }
   return mapMfaChallenge(response);
+}
+
+export async function resendEmailVerification(
+  challengeId: string,
+): Promise<EmailVerificationChallenge> {
+  const response = await api.post<EmailVerificationChallengeResponse>(
+    "/auth/email-verification/resend/",
+    { challenge_id: challengeId },
+    { authenticated: false, retryAfterRefresh: false },
+  );
+  if (
+    !isEmailVerificationChallengeResponse(response)
+    || response.challenge_id !== challengeId
+  ) {
+    throw new ApiError("The server returned an invalid email verification challenge.", {
+      code: "INVALID_EMAIL_VERIFICATION_RESPONSE",
+    });
+  }
+  return mapEmailVerificationChallenge(response);
+}
+
+export async function verifyEmailOwnership(
+  challengeId: string,
+  otp: string,
+): Promise<void> {
+  const response = await api.post<{ verified: boolean }>(
+    "/auth/email-verification/verify/",
+    { challenge_id: challengeId, otp },
+    { authenticated: false, retryAfterRefresh: false },
+  );
+  if (
+    typeof response !== "object"
+    || response === null
+    || response.verified !== true
+    || "access" in response
+    || "refresh" in response
+  ) {
+    throw new ApiError("The server returned an invalid email verification response.", {
+      code: "INVALID_EMAIL_VERIFICATION_RESPONSE",
+    });
+  }
 }
 
 export async function verifyLoginMfa(

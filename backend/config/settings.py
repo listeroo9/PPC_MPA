@@ -169,6 +169,8 @@ REST_FRAMEWORK = {
         "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
         "auth_mfa_verify": os.getenv("MFA_VERIFY_THROTTLE_RATE", "10/min"),
         "auth_mfa_resend": os.getenv("MFA_RESEND_THROTTLE_RATE", "5/min"),
+        "auth_email_verify": os.getenv("EMAIL_VERIFY_THROTTLE_RATE", "10/min"),
+        "auth_email_resend": os.getenv("EMAIL_RESEND_THROTTLE_RATE", "5/min"),
         "admin_emergency_recovery": os.getenv(
             "ADMIN_EMERGENCY_RECOVERY_THROTTLE_RATE", "3/min"
         ),
@@ -217,6 +219,18 @@ MFA_RESEND_COOLDOWN_SECONDS = positive_int_setting(
 MFA_CHALLENGE_MAX_LIFETIME_SECONDS = positive_int_setting(
     "MFA_CHALLENGE_MAX_LIFETIME_SECONDS",
     900,
+)
+EMAIL_VERIFICATION_OTP_TTL_SECONDS = positive_int_setting(
+    "EMAIL_VERIFICATION_OTP_TTL_SECONDS",
+    300,
+)
+EMAIL_VERIFICATION_MAX_ATTEMPTS = positive_int_setting(
+    "EMAIL_VERIFICATION_MAX_ATTEMPTS",
+    5,
+)
+EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS = positive_int_setting(
+    "EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS",
+    60,
 )
 SLOW_REQUEST_THRESHOLD_MS = positive_int_setting(
     "SLOW_REQUEST_THRESHOLD_MS",

@@ -8,6 +8,7 @@ from .account_serializers import MyProfileUpdateSerializer
 from .account_services import IdentityOperationError, update_my_profile
 from .serializers import (
     CurrentUserSerializer,
+    EmailVerificationChallengeSerializer,
     LoginMfaChallengeSerializer,
     LoginMfaResendSerializer,
     LoginMfaVerifySerializer,
@@ -22,11 +23,13 @@ from .services import (
     MfaResendCooldown,
     authenticate_email_password,
     create_login_mfa_challenge,
+    EMAIL_VERIFICATION_PURPOSE,
     issue_login_tokens,
     resend_login_mfa_challenge,
     revoke_refresh_token,
     rotate_refresh_token,
     verify_login_mfa_challenge,
+    verify_email_verification_challenge,
 )
 
 
@@ -55,8 +58,12 @@ class LoginView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        response = LoginMfaChallengeSerializer(challenge).data
-        response["message"] = "MFA challenge sent."
+        if challenge.purpose == EMAIL_VERIFICATION_PURPOSE:
+            response = EmailVerificationChallengeSerializer(challenge).data
+            response["message"] = "Email ownership verification code sent."
+        else:
+            response = LoginMfaChallengeSerializer(challenge).data
+            response["message"] = "MFA challenge sent."
         return Response(response)
 
 
@@ -117,6 +124,65 @@ class LoginMfaResendView(APIView):
 
         response = LoginMfaChallengeSerializer(challenge).data
         response["message"] = "A new verification code was sent."
+        return Response(response)
+
+
+class EmailVerificationVerifyView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [CacheFailureSafeScopedRateThrottle]
+    throttle_scope = "auth_email_verify"
+
+    def post(self, request):
+        serializer = LoginMfaVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            verify_email_verification_challenge(
+                str(serializer.validated_data["challenge_id"]),
+                serializer.validated_data["otp"],
+            )
+        except InvalidMfaChallenge:
+            return Response(
+                {"detail": "Invalid or expired email verification challenge."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        return Response({"verified": True})
+
+
+class EmailVerificationResendView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [CacheFailureSafeScopedRateThrottle]
+    throttle_scope = "auth_email_resend"
+
+    def post(self, request):
+        serializer = LoginMfaResendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            challenge = resend_login_mfa_challenge(
+                str(serializer.validated_data["challenge_id"]),
+                purpose=EMAIL_VERIFICATION_PURPOSE,
+            )
+        except MfaResendCooldown as error:
+            response = Response(
+                {"detail": "You can request another code after the cooldown."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+            response["Retry-After"] = str(error.retry_after)
+            return response
+        except InvalidMfaChallenge:
+            return Response(
+                {"detail": "Invalid or expired email verification challenge."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        except MfaEmailDeliveryFailed:
+            return Response(
+                {"detail": "We couldn't send a verification code right now. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        response = EmailVerificationChallengeSerializer(challenge).data
+        response["message"] = "A new email verification code was sent."
         return Response(response)
 
 

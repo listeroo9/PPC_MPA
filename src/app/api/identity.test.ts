@@ -83,6 +83,8 @@ test("identity API uses the shared client with typed account and password operat
           userId: "target-admin-id",
           email: "admin@example.invalid",
           displayName: "Target Admin",
+          emailVerified: false,
+          emailVerifiedAt: null,
           role: "admin",
           status: "suspended",
           lastLoginAt: null,
@@ -96,6 +98,8 @@ test("identity API uses the shared client with typed account and password operat
       userId: "user-id",
       email: "user@example.invalid",
       displayName: "Example User",
+      emailVerified: false,
+      emailVerifiedAt: null,
       role: "staff",
       status: "active",
       lastLoginAt: null,
@@ -119,7 +123,10 @@ test("identity API uses the shared client with typed account and password operat
     role: "staff",
     initialPassword: "initial-password",
   });
-  await updateUser("user-id", { displayName: "Updated User" });
+  await updateUser("user-id", {
+    displayName: "Updated User",
+    email: "new-user@example.invalid",
+  });
   await changeUserRole("user-id", "admin");
   await changeUserStatus("user-id", "suspended");
   await resetUserPassword("user-id", {
@@ -163,6 +170,10 @@ test("identity API uses the shared client with typed account and password operat
     email: "user@example.invalid",
     role: "staff",
     initial_password: "initial-password",
+  });
+  assert.deepEqual(calls[6].body, {
+    display_name: "Updated User",
+    email: "new-user@example.invalid",
   });
   assert.deepEqual(calls[9].body, {
     temporary_password: "temporary-password",

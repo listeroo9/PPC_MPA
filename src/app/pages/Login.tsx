@@ -41,6 +41,13 @@ type LoginStage =
     challengeId: string;
     expiresAt: string;
     resendAvailableAt: string;
+  }
+  | {
+    kind: "emailVerification";
+    challengeId: string;
+    expiresAt: string;
+    resendAvailableAt: string;
+    maskedEmail: string;
   };
 
 function getLoginErrorMessage(
@@ -57,23 +64,34 @@ function getLoginErrorMessage(
     }
     return stage.kind === "mfa"
       ? "Too many verification attempts in a short time. Please wait and try again."
-      : "Too many sign-in attempts in a short time. Please wait and try again.";
+      : stage.kind === "emailVerification"
+        ? "Too many email verification attempts in a short time. Please wait and try again."
+        : "Too many sign-in attempts in a short time. Please wait and try again.";
   }
   if (error.status === 503 || (error.status !== undefined && error.status >= 500)) {
-    return operation === "resend"
-      ? "We couldn't send a new code right now. Please try again."
-      : "The sign-in service is temporarily unavailable. Please try again.";
+    if (operation === "resend") {
+      return stage.kind === "emailVerification"
+        ? "We couldn't send a verification code right now. Please try again."
+        : "We couldn't send a new code right now. Please try again.";
+    }
+    return "The sign-in service is temporarily unavailable. Please try again.";
   }
   if (error.status === 400) {
     if (operation === "resend") {
       return "This sign-in attempt is no longer valid. Sign in again to request a new code.";
     }
-    return stage.kind === "mfa"
+    return stage.kind !== "credentials"
       ? "Enter a valid 6-digit verification code."
       : "Check your email address and password, then try again.";
   }
   if (operation === "resend" && error.status === 401) {
     return "This sign-in attempt is no longer valid. Sign in again to request a new code.";
+  }
+  if (stage.kind === "emailVerification" && error.status === 401) {
+    if (Date.parse(stage.expiresAt) <= Date.now()) {
+      return "This email verification code has expired. Sign in again to request a new code.";
+    }
+    return "The email verification code is incorrect or expired. Request a new code and try again.";
   }
   if (stage.kind === "mfa" && error.status === 401) {
     if (Date.parse(stage.expiresAt) <= Date.now()) {
@@ -99,6 +117,8 @@ export function Login() {
   const {
     login,
     resendLoginMfa,
+    resendEmailVerification,
+    verifyEmailOwnership,
     verifyLoginMfa,
     user,
     isLoading: authLoading,
@@ -117,7 +137,7 @@ export function Login() {
   }, [authLoading, navigate, user]);
 
   useEffect(() => {
-    if (stage.kind !== "mfa") return;
+    if (stage.kind === "credentials") return;
     otpInputRef.current?.focus();
     setClock(Date.now());
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
@@ -140,13 +160,24 @@ export function Login() {
     try {
       const challenge = await login(email, password);
       setOtp("");
-      setStage({
-        kind: "mfa",
-        challengeId: challenge.challengeId,
-        expiresAt: challenge.expiresAt,
-        resendAvailableAt: challenge.resendAvailableAt,
-      });
-      toast.success("A verification code has been sent to your email.");
+      if ("mfaRequired" in challenge) {
+        setStage({
+          kind: "mfa",
+          challengeId: challenge.challengeId,
+          expiresAt: challenge.expiresAt,
+          resendAvailableAt: challenge.resendAvailableAt,
+        });
+        toast.success("A sign-in verification code has been sent.");
+      } else {
+        setStage({
+          kind: "emailVerification",
+          challengeId: challenge.challengeId,
+          expiresAt: challenge.expiresAt,
+          resendAvailableAt: challenge.resendAvailableAt,
+          maskedEmail: challenge.maskedEmail,
+        });
+        toast.success(`An email ownership code was sent to ${challenge.maskedEmail}.`);
+      }
     } catch (loginError) {
       const message = getLoginErrorMessage(loginError, stage, "credentials");
       setError(message);
@@ -156,9 +187,9 @@ export function Login() {
     }
   };
 
-  const handleMfaSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleChallengeSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (stage.kind !== "mfa") return;
+    if (stage.kind === "credentials") return;
     setError("");
     const normalizedOtp = otp.trim();
     if (!/^\d{6}$/.test(normalizedOtp)) {
@@ -168,12 +199,20 @@ export function Login() {
 
     setIsSubmitting(true);
     try {
-      const authenticatedUser = await verifyLoginMfa(stage.challengeId, normalizedOtp);
-      toast.success("Welcome back!");
-      navigate(
-        authenticatedUser.mustChangePassword ? "/password-change" : "/dashboard",
-        { replace: true },
-      );
+      if (stage.kind === "emailVerification") {
+        await verifyEmailOwnership(stage.challengeId, normalizedOtp);
+        setOtp("");
+        setPassword("");
+        setStage({ kind: "credentials" });
+        toast.success("Email verified. Sign in again to continue with MFA.");
+      } else {
+        const authenticatedUser = await verifyLoginMfa(stage.challengeId, normalizedOtp);
+        toast.success("Welcome back!");
+        navigate(
+          authenticatedUser.mustChangePassword ? "/password-change" : "/dashboard",
+          { replace: true },
+        );
+      }
     } catch (verifyError) {
       const message = getLoginErrorMessage(verifyError, stage, "verify");
       setError(message);
@@ -185,19 +224,31 @@ export function Login() {
   };
 
   const handleResend = async () => {
-    if (stage.kind !== "mfa" || isSubmitting) return;
+    if (stage.kind === "credentials" || isSubmitting) return;
     setError("");
     setIsSubmitting(true);
     setIsResending(true);
     try {
-      const challenge = await resendLoginMfa(stage.challengeId);
-      setOtp("");
-      setStage({
-        kind: "mfa",
-        challengeId: challenge.challengeId,
-        expiresAt: challenge.expiresAt,
-        resendAvailableAt: challenge.resendAvailableAt,
-      });
+      if (stage.kind === "emailVerification") {
+        const challenge = await resendEmailVerification(stage.challengeId);
+        setOtp("");
+        setStage({
+          kind: "emailVerification",
+          challengeId: challenge.challengeId,
+          expiresAt: challenge.expiresAt,
+          resendAvailableAt: challenge.resendAvailableAt,
+          maskedEmail: challenge.maskedEmail,
+        });
+      } else {
+        const challenge = await resendLoginMfa(stage.challengeId);
+        setOtp("");
+        setStage({
+          kind: "mfa",
+          challengeId: challenge.challengeId,
+          expiresAt: challenge.expiresAt,
+          resendAvailableAt: challenge.resendAvailableAt,
+        });
+      }
       setClock(Date.now());
       toast.success("A new verification code has been sent.");
     } catch (resendError) {
@@ -230,10 +281,10 @@ export function Login() {
     setIsResending(false);
   };
 
-  const expiresInSeconds = stage.kind === "mfa"
+  const expiresInSeconds = stage.kind !== "credentials"
     ? Math.max(0, Math.ceil((Date.parse(stage.expiresAt) - clock) / 1000))
     : 0;
-  const resendInSeconds = stage.kind === "mfa"
+  const resendInSeconds = stage.kind !== "credentials"
     ? Math.max(0, Math.ceil((Date.parse(stage.resendAvailableAt) - clock) / 1000))
     : 0;
 
@@ -272,12 +323,18 @@ export function Login() {
           <Card className="shadow-lg border border-slate-100/80 bg-white rounded-[6px]">
             <CardHeader className="space-y-1 pb-2">
               <CardTitle className="text-2xl font-bold text-slate-900">
-                {stage.kind === "mfa" ? "Verify your email" : "Management Login"}
+                {stage.kind === "emailVerification"
+                  ? "Verify your email address"
+                  : stage.kind === "mfa"
+                    ? "Verify your sign-in"
+                    : "Management Login"}
               </CardTitle>
               <CardDescription className="text-slate-500">
-                {stage.kind === "mfa"
-                  ? "A verification code has been sent to your email. Enter the 6-digit code to continue."
-                  : "Enter your credentials to access the platform"}
+                {stage.kind === "emailVerification"
+                  ? `A code to verify ownership was sent to ${stage.maskedEmail}.`
+                  : stage.kind === "mfa"
+                    ? "Enter the 6-digit sign-in verification code to continue."
+                    : "Enter your credentials to access the platform"}
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-2">
@@ -370,7 +427,7 @@ export function Login() {
                 </Button>
               </form>
               ) : (
-                <form onSubmit={handleMfaSubmit} className="space-y-5" aria-busy={isSubmitting}>
+                <form onSubmit={handleChallengeSubmit} className="space-y-5" aria-busy={isSubmitting}>
                   {error && (
                     <div role="alert" aria-live="polite" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
                       <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -379,7 +436,9 @@ export function Login() {
                   )}
                   <div className="space-y-2">
                     <Label htmlFor="login-otp" className="font-medium text-slate-700">
-                      6-digit verification code
+                      {stage.kind === "emailVerification"
+                        ? "6-digit email ownership code"
+                        : "6-digit sign-in verification code"}
                     </Label>
                     <Input
                       ref={otpInputRef}
@@ -401,7 +460,9 @@ export function Login() {
                     <p id="otp-expiry" className="text-sm text-slate-500" aria-live="polite">
                       {expiresInSeconds > 0
                         ? `Code expires in ${Math.floor(expiresInSeconds / 60)}:${String(expiresInSeconds % 60).padStart(2, "0")}.`
-                        : "This code has expired. Sign in again to request a new code."}
+                        : stage.kind === "emailVerification"
+                          ? "This code has expired. Sign in again to request a new email verification code."
+                          : "This code has expired. Sign in again to request a new code."}
                     </p>
                   </div>
                   <Button
@@ -409,7 +470,13 @@ export function Login() {
                     className="h-12 w-full rounded-xl border-0 bg-gradient-to-r from-blue-600 via-blue-500 to-teal-500 text-base font-semibold shadow-md hover:from-blue-700 hover:via-blue-600 hover:to-teal-600"
                     disabled={authLoading || isSubmitting || expiresInSeconds === 0}
                   >
-                    {isResending ? "Sending new code..." : isSubmitting ? "Verifying..." : "Verify and Sign In"}
+                    {isResending
+                      ? "Sending new code..."
+                      : isSubmitting
+                        ? "Verifying..."
+                        : stage.kind === "emailVerification"
+                          ? "Verify email address"
+                          : "Verify and Sign In"}
                   </Button>
                   <Button
                     type="button"

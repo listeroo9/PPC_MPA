@@ -70,6 +70,55 @@ These settings are configurable with `MFA_OTP_TTL_SECONDS`,
 `MFA_MAX_ATTEMPTS`, `MFA_RESEND_COOLDOWN_SECONDS`,
 `MFA_CHALLENGE_MAX_LIFETIME_SECONDS`, and `MFA_RESEND_THROTTLE_RATE`.
 
+## Email ownership verification
+
+The SQL-owned `users` table remains unchanged. Django identity storage records
+email ownership separately with `identity_user_email_verifications`; a value
+is trusted only when its verified address matches the current normalized
+account email. Existing accounts without a matching verification record are
+unverified. Admin-entered email addresses are not treated as proof of
+ownership, and new accounts start unverified.
+
+On password login, production requires an active Admin/Staff account with a
+valid, verified email before sending a login-MFA challenge. If the password is
+correct but ownership is not verified, the login endpoint starts an
+`email_verification` challenge instead. Development permits unverified
+`*.invalid` and `*.test` fixture addresses to use console login-MFA directly;
+other unverified addresses follow the verification flow. Production always
+requires verification.
+
+- `POST /api/v1/auth/login/` starts email verification for a valid-password
+  account when needed and returns a masked destination and challenge metadata.
+- `POST /api/v1/auth/email-verification/verify/` accepts
+  `{ "challenge_id": "...", "otp": "..." }`.
+- `POST /api/v1/auth/email-verification/resend/` accepts
+  `{ "challenge_id": "..." }`.
+- The email-verification purpose is distinct from `login_mfa`, is bound to the
+  normalized destination address, and uses the existing hashed six-digit OTP
+  and 900-second absolute challenge lifetime. Its default OTP TTL is 300
+  seconds, attempt limit five, and resend cooldown 60 seconds. Resend preserves
+  attempts and replaces only the verification OTP.
+- Successful ownership verification records the current email and timestamp,
+  consumes the challenge, and issues no access token or refresh session. The
+  user must sign in again to complete a separate login-MFA challenge.
+- Admins may change an account email; the change is normalized and
+  case-insensitively checked for uniqueness, clears prior verification,
+  invalidates active identity challenges, and revokes refresh sessions.
+  Self-profile editing remains limited to display name.
+- Account lookup and challenge initiation require a valid password. Unknown
+  accounts and invalid credentials retain the same generic login response.
+  Verification and resend use opaque challenge IDs, return generic invalid
+  challenge errors, and never expose the account role or full address.
+- Login initiation shares the `auth_login` throttle (5/minute per client IP).
+  Verification uses `auth_email_verify` (10/minute per client IP), and resend
+  uses `auth_email_resend` (5/minute per client IP).
+
+The verification-specific settings are `EMAIL_VERIFICATION_OTP_TTL_SECONDS`,
+`EMAIL_VERIFICATION_MAX_ATTEMPTS`, `EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS`,
+`EMAIL_VERIFY_THROTTLE_RATE`, and `EMAIL_RESEND_THROTTLE_RATE`. Development
+uses the console email backend; production continues to require a real email
+provider. No SMTP provider is configured by this change.
+
 ## Tokens and endpoints
 
 - `POST /api/v1/auth/login/` accepts `{ "email": "...", "password": "..." }`.
@@ -83,8 +132,8 @@ These settings are configurable with `MFA_OTP_TTL_SECONDS`,
 - `POST /api/v1/auth/logout/` requires authentication and revokes that refresh
   token.
 - `GET|POST /api/v1/auth/users/` lists or creates accounts for Admins.
-- `GET|PATCH /api/v1/auth/users/{id}/` reads or updates display name, role, or
-  status for Admins.
+- `GET|PATCH /api/v1/auth/users/{id}/` reads or updates display name, email,
+  role, or status for Admins. Email changes clear verification.
 - `POST /api/v1/auth/users/{id}/reset-password/` resets another account's
   password for Admins. Staff resets require only the temporary password and
   confirmation. Resetting another Admin additionally requires the acting

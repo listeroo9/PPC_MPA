@@ -6,7 +6,9 @@ import {
   loginWithPassword,
   logoutFromServer,
   refreshAuthSession,
+  resendEmailVerification,
   resendLoginMfa,
+  verifyEmailOwnership,
   verifyLoginMfa,
 } from "./auth.ts";
 import { ApiError } from "./errors.ts";
@@ -105,6 +107,69 @@ test("password login returns an MFA challenge without tokens or authenticated na
     expiresAt: "2030-01-01T00:05:00Z",
     resendAvailableAt: "2030-01-01T00:01:00Z",
   });
+  assert.equal(authTokenStore.getAccessToken(), null);
+  assert.equal(authTokenStore.getRefreshToken(), null);
+});
+
+test("password login maps email ownership verification as a separate unauthenticated challenge", async () => {
+  globalThis.fetch = (async () => jsonResponse({
+    challenge_id: "33333333-3333-4333-8333-333333333333",
+    purpose: "email_verification",
+    expires_at: "2030-01-01T00:05:00Z",
+    resend_available_at: "2030-01-01T00:01:00Z",
+    masked_email: "a***@example.gov",
+  })) as typeof fetch;
+
+  const challenge = await loginWithPassword("admin@example.gov", "plain-password");
+
+  assert.deepEqual(challenge, {
+    emailVerificationRequired: true,
+    challengeId: "33333333-3333-4333-8333-333333333333",
+    expiresAt: "2030-01-01T00:05:00Z",
+    resendAvailableAt: "2030-01-01T00:01:00Z",
+    maskedEmail: "a***@example.gov",
+  });
+  assert.equal(authTokenStore.getAccessToken(), null);
+  assert.equal(authTokenStore.getRefreshToken(), null);
+});
+
+test("email ownership verification resend and verify never store or return an authenticated session", async () => {
+  const calls: Array<{ path: string; authorization: string | null; body?: unknown }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    calls.push({
+      path: url.pathname,
+      authorization: new Headers(init?.headers).get("Authorization"),
+      body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined,
+    });
+    if (url.pathname.endsWith("/auth/email-verification/resend/")) {
+      return jsonResponse({
+        challenge_id: "verification-id",
+        purpose: "email_verification",
+        expires_at: "2030-01-01T00:05:00Z",
+        resend_available_at: "2030-01-01T00:06:00Z",
+        masked_email: "a***@example.gov",
+      });
+    }
+    if (url.pathname.endsWith("/auth/email-verification/verify/")) {
+      return jsonResponse({ verified: true });
+    }
+    throw new Error("Unexpected request");
+  }) as typeof fetch;
+
+  await resendEmailVerification("verification-id");
+  await verifyEmailOwnership("verification-id", "123456");
+
+  assert.deepEqual(calls.map(({ path }) => path), [
+    "/api/v1/auth/email-verification/resend/",
+    "/api/v1/auth/email-verification/verify/",
+  ]);
+  assert.deepEqual(calls[0].body, { challenge_id: "verification-id" });
+  assert.deepEqual(calls[1].body, {
+    challenge_id: "verification-id",
+    otp: "123456",
+  });
+  assert.deepEqual(calls.map(({ authorization }) => authorization), [null, null]);
   assert.equal(authTokenStore.getAccessToken(), null);
   assert.equal(authTokenStore.getRefreshToken(), null);
 });

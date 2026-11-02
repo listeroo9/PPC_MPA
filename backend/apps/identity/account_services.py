@@ -11,9 +11,13 @@ from django.utils import timezone
 from apps.domain.models import AuditLog, Role, User
 from apps.domain.services.notifications import create_notification
 
-from .models import RefreshTokenSession
+from .models import RefreshTokenSession, UserEmailVerification
 from .passwords import hash_password, verify_password
-from .services import invalidate_login_mfa_challenges
+from .services import (
+    invalidate_identity_challenges,
+    invalidate_login_mfa_challenges,
+    normalize_email,
+)
 
 
 class IdentityOperationError(Exception):
@@ -206,7 +210,7 @@ def emergency_recover_admin(
             "updated_at",
         ]
     )
-    invalidate_login_mfa_challenges(target.user_id)
+    invalidate_identity_challenges(target.user_id)
     revoke_all_refresh_sessions(target.user_id, revoked_at=now)
     reactivation_not_before = (
         now + settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"]
@@ -307,7 +311,7 @@ def create_managed_user(
     initial_password,
     status="active",
 ):
-    email = email.strip().lower()
+    email = normalize_email(email)
     display_name = display_name.strip()
     if not display_name:
         raise IdentityOperationError("Display name cannot be empty.")
@@ -338,6 +342,7 @@ def create_managed_user(
         created_at=now,
         updated_at=now,
     )
+    UserEmailVerification.objects.create(user_id=target.user_id)
     _write_audit(
         actor=actor,
         target=target,
@@ -362,6 +367,7 @@ def update_managed_user(
     actor,
     user_id,
     display_name=None,
+    email=None,
     role_code=None,
     status=None,
 ):
@@ -377,16 +383,21 @@ def update_managed_user(
             raise IdentityOperationError("Display name cannot be empty.")
         if len(display_name) > 200:
             raise IdentityOperationError("Display name cannot exceed 200 characters.")
+    if email is not None:
+        email = normalize_email(email)
+        if User.objects.filter(email__iexact=email).exclude(pk=target.pk).exists():
+            raise IdentityOperationError("An account with this email already exists.")
     if role_code is not None and role_code not in {"admin", "staff"}:
         raise IdentityOperationError("Role must be Admin or Staff.")
     if status is not None and status not in {"active", "inactive", "suspended"}:
         raise IdentityOperationError("Select a valid account status.")
-    if display_name is None and role_code is None and status is None:
+    if display_name is None and email is None and role_code is None and status is None:
         raise IdentityOperationError("Provide at least one account field to update.")
 
     role_changed = role_code is not None and role_code != target.role_code
     status_changed = status is not None and status != target.status
     name_changed = display_name is not None and display_name != target.display_name
+    email_changed = email is not None and email != normalize_email(target.email)
 
     if status == "active":
         recovery = AuditLog.objects.filter(
@@ -436,6 +447,9 @@ def update_managed_user(
     if name_changed:
         target.display_name = display_name
         fields_to_update.append("display_name")
+    if email_changed:
+        target.email = email
+        fields_to_update.append("email")
     if role_changed:
         try:
             target.role = Role.objects.get(role_code=role_code)
@@ -452,6 +466,25 @@ def update_managed_user(
 
     if role_changed or status_changed:
         invalidate_login_mfa_challenges(target.user_id)
+    if email_changed or status_changed and status != "active":
+        invalidate_identity_challenges(target.user_id)
+
+    if email_changed:
+        UserEmailVerification.objects.update_or_create(
+            user_id=target.user_id,
+            defaults={
+                "email_verified": False,
+                "verified_email": None,
+                "email_verified_at": None,
+            },
+        )
+        revoke_all_refresh_sessions(target.user_id)
+        _write_audit(
+            actor=actor,
+            target=target,
+            action="user_email_changed",
+            metadata={"fields": ["email"]},
+        )
 
     if name_changed:
         _write_audit(

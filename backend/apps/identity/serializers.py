@@ -1,6 +1,8 @@
 from datetime import timedelta
 
 from django.conf import settings
+
+from .services import mask_email_address
 from rest_framework import serializers
 
 
@@ -37,9 +39,21 @@ class LoginMfaChallengeSerializer(serializers.Serializer):
     message = serializers.CharField(read_only=True, default="MFA challenge sent.")
 
     def get_resend_available_at(self, challenge):
-        return challenge.last_sent_at + timedelta(
-            seconds=settings.MFA_RESEND_COOLDOWN_SECONDS
+        cooldown = (
+            settings.EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS
+            if challenge.purpose == "email_verification"
+            else settings.MFA_RESEND_COOLDOWN_SECONDS
         )
+        return challenge.last_sent_at + timedelta(
+            seconds=cooldown
+        )
+
+
+class EmailVerificationChallengeSerializer(LoginMfaChallengeSerializer):
+    masked_email = serializers.SerializerMethodField()
+
+    def get_masked_email(self, challenge):
+        return mask_email_address(challenge.target_email or "")
 
 
 class LoginMfaVerifySerializer(serializers.Serializer):

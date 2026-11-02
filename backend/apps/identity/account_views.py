@@ -159,11 +159,16 @@ class ManagedUserDetailView(APIView):
                 actor=request.user,
                 user_id=user_id,
                 display_name=serializer.validated_data.get("display_name"),
+                email=serializer.validated_data.get("email"),
                 role_code=serializer.validated_data.get("role"),
                 status=serializer.validated_data.get("status"),
             )
         except User.DoesNotExist:
             return Response({"detail": "Not found."}, status=404)
+        except IntegrityError as error:
+            raise serializers.ValidationError(
+                {"email": "An account with this email already exists."}
+            ) from error
         except IdentityOperationError as error:
             _raise_operation_error(error)
         return Response(ManagedUserReadSerializer(user).data)

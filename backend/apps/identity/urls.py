@@ -9,6 +9,8 @@ from .account_views import (
 )
 from .views import (
     CurrentUserView,
+    EmailVerificationResendView,
+    EmailVerificationVerifyView,
     LoginMfaResendView,
     LoginMfaVerifyView,
     LoginView,
@@ -20,6 +22,16 @@ urlpatterns = [
     path("login/", LoginView.as_view(), name="auth-login"),
     path("login/verify/", LoginMfaVerifyView.as_view(), name="auth-login-verify"),
     path("login/resend/", LoginMfaResendView.as_view(), name="auth-login-resend"),
+    path(
+        "email-verification/verify/",
+        EmailVerificationVerifyView.as_view(),
+        name="auth-email-verification-verify",
+    ),
+    path(
+        "email-verification/resend/",
+        EmailVerificationResendView.as_view(),
+        name="auth-email-verification-resend",
+    ),
     path("me/", CurrentUserView.as_view(), name="auth-me"),
     path("refresh/", RefreshView.as_view(), name="auth-refresh"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),

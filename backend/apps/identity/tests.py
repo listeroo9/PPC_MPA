@@ -24,8 +24,13 @@ from .account_services import IdentityOperationError, update_managed_user
 from .models import LoginMfaChallenge, RefreshTokenSession
 from .passwords import hash_password, verify_password
 from .permissions import IsAdmin, IsAdminOrStaff, IsStaff
-from .services import generate_login_otp, hash_login_otp
-from .views import LoginMfaResendView, LoginView
+from .services import generate_login_otp, hash_login_otp, mask_email_address
+from .views import (
+    EmailVerificationResendView,
+    EmailVerificationVerifyView,
+    LoginMfaResendView,
+    LoginView,
+)
 
 TEST_REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -39,6 +44,8 @@ TEST_REST_FRAMEWORK = {
         "auth_refresh": "100/min",
         "auth_mfa_verify": "100/min",
         "auth_mfa_resend": "100/min",
+        "auth_email_verify": "100/min",
+        "auth_email_resend": "100/min",
         "admin_emergency_recovery": "3/min",
         "admin_password_reset": "100/min",
     },
@@ -86,6 +93,11 @@ class LoginChallengeFoundationTests(SimpleTestCase):
         self.assertNotEqual(hashed, otp)
         self.assertTrue(hashed.startswith("pbkdf2_"))
 
+    def test_email_destination_masking(self):
+        self.assertEqual(mask_email_address("alice@example.com"), "a***@example.com")
+        self.assertEqual(mask_email_address("a@example.com"), "a***@example.com")
+        self.assertEqual(mask_email_address("not-an-email"), "***")
+
 
 class MfaConfigurationTests(SimpleTestCase):
     def test_production_email_backend_rejected_when_using_console_backend(self):
@@ -111,6 +123,7 @@ class MfaSecurityIntegrationTests(TestCase):
 
         cache.clear()
         self.settings_override = override_settings(
+            DEBUG=True,
             EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
         )
         self.settings_override.enable()
@@ -140,6 +153,7 @@ class MfaSecurityIntegrationTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
         self.assertIn("challenge_id", body)
+        self.assertEqual(body["purpose"], "login_mfa")
         self.assertNotIn("access", body)
         self.assertNotIn("refresh", body)
         self.assertEqual(RefreshTokenSession.objects.count(), 0)
@@ -163,6 +177,20 @@ class MfaSecurityIntegrationTests(TestCase):
     def _resend(self, challenge_id):
         return self.client.post(
             reverse("auth-login-resend"),
+            {"challenge_id": str(challenge_id)},
+            format="json",
+        )
+
+    def _verify_email(self, challenge_id, otp):
+        return self.client.post(
+            reverse("auth-email-verification-verify"),
+            {"challenge_id": str(challenge_id), "otp": otp},
+            format="json",
+        )
+
+    def _resend_email(self, challenge_id):
+        return self.client.post(
+            reverse("auth-email-verification-resend"),
             {"challenge_id": str(challenge_id)},
             format="json",
         )
@@ -309,8 +337,7 @@ class MfaSecurityIntegrationTests(TestCase):
     def test_challenge_consumption_uses_transactional_locking(self):
         source = __import__("inspect").getsource(__import__("apps.identity.services", fromlist=["verify_login_mfa_challenge"]).verify_login_mfa_challenge)
         lock_source = __import__("inspect").getsource(__import__("apps.identity.services", fromlist=["_lock_mfa_challenge_and_user"])._lock_mfa_challenge_and_user)
-        self.assertIn("@transaction.atomic", source)
-        self.assertIn("transaction.atomic", source)
+        self.assertIn("with transaction.atomic()", source)
         self.assertIn("select_for_update", lock_source)
 
     def test_initial_send_cooldown_is_enforced_with_retry_after(self):
@@ -476,6 +503,254 @@ class MfaSecurityIntegrationTests(TestCase):
         )
         self.assertIn("transaction.atomic", source)
         self.assertIn("select_for_update", lock_source)
+
+    def test_production_login_verifies_email_before_separate_login_mfa(self):
+        from django.core import mail
+        from apps.identity.models import UserEmailVerification
+        from apps.identity.services import is_email_mfa_ready
+
+        self.user.email = "Owner@puertoprincesampa.gov"
+        self.user.save(update_fields=["email"])
+
+        with override_settings(DEBUG=False):
+            verification = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            self.assertEqual(verification.status_code, 200, verification.content)
+            verification_body = verification.json()
+            self.assertEqual(verification_body["purpose"], "email_verification")
+            self.assertEqual(verification_body["masked_email"], "o***@puertoprincesampa.gov")
+            self.assertNotIn(self.user.email, verification.content.decode())
+            self.assertNotIn("access", verification_body)
+            self.assertNotIn("refresh", verification_body)
+            self.assertEqual(RefreshTokenSession.objects.count(), 0)
+            self.assertEqual(mail.outbox[-1].subject, "Verify your email address")
+            self.assertIn("verifies ownership", mail.outbox[-1].body)
+
+            challenge = LoginMfaChallenge.objects.get(
+                challenge_id=verification_body["challenge_id"]
+            )
+            verification_otp = self._extract_otp()
+            self.assertEqual(challenge.purpose, "email_verification")
+            self.assertEqual(challenge.target_email, "owner@puertoprincesampa.gov")
+            self.assertNotEqual(challenge.otp_hash, verification_otp)
+            self.assertNotIn(verification_otp, verification.content.decode())
+
+            verified = self._verify_email(
+                verification_body["challenge_id"],
+                verification_otp,
+            )
+            self.assertEqual(verified.status_code, 200, verified.content)
+            self.assertEqual(verified.json(), {"verified": True})
+            self.assertEqual(RefreshTokenSession.objects.count(), 0)
+            state = UserEmailVerification.objects.get(user_id=self.user.pk)
+            self.assertTrue(state.email_verified)
+            self.assertEqual(state.verified_email, "owner@puertoprincesampa.gov")
+            self.assertIsNotNone(state.email_verified_at)
+            self.assertTrue(is_email_mfa_ready(self.user))
+
+            login_mfa = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            self.assertEqual(login_mfa.status_code, 200)
+            self.assertEqual(login_mfa.json()["purpose"], "login_mfa")
+            self.assertNotIn("access", login_mfa.json())
+            self.assertEqual(RefreshTokenSession.objects.count(), 0)
+
+            login_otp = self._extract_otp()
+            authenticated = self._verify(
+                login_mfa.json()["challenge_id"],
+                login_otp,
+            )
+            self.assertEqual(authenticated.status_code, 200, authenticated.content)
+            self.assertIn("access", authenticated.json())
+            self.assertIn("refresh", authenticated.json())
+            self.assertEqual(RefreshTokenSession.objects.count(), 1)
+
+    def test_email_verification_challenge_is_target_bound_and_email_change_invalidates_it(self):
+        from apps.identity.models import UserEmailVerification
+        from apps.identity.services import is_email_mfa_ready
+
+        self.user.email = "owner@puertoprincesampa.gov"
+        self.user.save(update_fields=["email"])
+        with override_settings(DEBUG=False):
+            started = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            self.assertEqual(started.status_code, 200)
+            challenge_id = started.json()["challenge_id"]
+            otp = self._extract_otp()
+
+            update_managed_user(
+                actor=self.user,
+                user_id=self.user.pk,
+                email="new-owner@puertoprincesampa.gov",
+            )
+
+            challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+            self.assertEqual(challenge.target_email, "owner@puertoprincesampa.gov")
+            self.assertIsNotNone(challenge.invalidated_at)
+            state = UserEmailVerification.objects.get(user_id=self.user.pk)
+            self.assertFalse(state.email_verified)
+            self.assertIsNone(state.verified_email)
+            self.assertIsNone(state.email_verified_at)
+            self.assertFalse(is_email_mfa_ready(self.user))
+            self.assertEqual(self._verify_email(challenge_id, otp).status_code, 401)
+
+    def test_email_verification_wrong_code_expiry_attempts_and_single_use(self):
+        self.user.email = "owner@puertoprincesampa.gov"
+        self.user.save(update_fields=["email"])
+        with override_settings(DEBUG=False):
+            started = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            challenge_id = started.json()["challenge_id"]
+            challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+            otp = self._extract_otp()
+
+            wrong = self._verify_email(challenge_id, "000000")
+            self.assertEqual(wrong.status_code, 401)
+            challenge.refresh_from_db()
+            self.assertEqual(challenge.attempt_count, 1)
+
+            challenge.expires_at = timezone.now() - timedelta(seconds=1)
+            challenge.save(update_fields=["expires_at"])
+            self.assertEqual(self._verify_email(challenge_id, otp).status_code, 401)
+            challenge.refresh_from_db()
+            self.assertIsNotNone(challenge.invalidated_at)
+
+            second = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            second_id = second.json()["challenge_id"]
+            second_otp = self._extract_otp()
+            second_challenge = LoginMfaChallenge.objects.get(challenge_id=second_id)
+            for _attempt in range(second_challenge.max_attempts):
+                self.assertEqual(
+                    self._verify_email(second_id, "000000").status_code,
+                    401,
+                )
+            second_challenge.refresh_from_db()
+            self.assertEqual(
+                second_challenge.attempt_count,
+                settings.EMAIL_VERIFICATION_MAX_ATTEMPTS,
+            )
+            self.assertIsNotNone(second_challenge.invalidated_at)
+            self.assertEqual(
+                self._verify_email(second_id, second_otp).status_code,
+                401,
+            )
+
+    def test_email_verification_resend_cooldown_and_replaces_code_without_resetting_attempts(self):
+        self.user.email = "owner@puertoprincesampa.gov"
+        self.user.save(update_fields=["email"])
+        with override_settings(DEBUG=False):
+            started = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            challenge_id = started.json()["challenge_id"]
+            old_otp = self._extract_otp()
+            challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+            self.assertEqual(self._verify_email(challenge_id, "000000").status_code, 401)
+            challenge.refresh_from_db()
+            self.assertEqual(challenge.attempt_count, 1)
+
+            early = self._resend_email(challenge_id)
+            self.assertEqual(early.status_code, 429)
+            self.assertGreaterEqual(int(early["Retry-After"]), 1)
+            challenge.last_sent_at = timezone.now() - timedelta(
+                seconds=settings.EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS + 2
+            )
+            challenge.save(update_fields=["last_sent_at"])
+            resent = self._resend_email(challenge_id)
+            self.assertEqual(resent.status_code, 200, resent.content)
+            new_otp = self._extract_otp()
+            challenge.refresh_from_db()
+            self.assertEqual(challenge.attempt_count, 1)
+            self.assertNotEqual(old_otp, new_otp)
+            self.assertNotIn("otp", resent.json())
+            self.assertNotIn("otp_hash", resent.json())
+            self.assertEqual(self._verify_email(challenge_id, old_otp).status_code, 401)
+            success = self._verify_email(challenge_id, new_otp)
+            self.assertEqual(success.status_code, 200, success.content)
+            self.assertEqual(self._verify_email(challenge_id, new_otp).status_code, 401)
+
+    def test_suspended_account_cannot_verify_email_ownership(self):
+        self.user.email = "owner@puertoprincesampa.gov"
+        self.user.save(update_fields=["email"])
+        with override_settings(DEBUG=False):
+            started = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            challenge_id = started.json()["challenge_id"]
+            otp = self._extract_otp()
+            self.user.status = "suspended"
+            self.user.save(update_fields=["status"])
+            response = self._verify_email(challenge_id, otp)
+            self.assertEqual(response.status_code, 401)
+            challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+            self.assertIsNotNone(challenge.invalidated_at)
+
+    def test_email_verification_uses_dedicated_verify_and_resend_throttles(self):
+        self.user.email = "owner@puertoprincesampa.gov"
+        self.user.save(update_fields=["email"])
+        with override_settings(DEBUG=False):
+            started = self.client.post(
+                reverse("auth-login"),
+                {"email": self.user.email, "password": self.password},
+                format="json",
+            )
+            challenge_id = started.json()["challenge_id"]
+            challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+
+            rates = {
+                **settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
+                "auth_email_verify": "1/min",
+                "auth_email_resend": "1/min",
+            }
+            cache.clear()
+            with override_settings(
+                REST_FRAMEWORK={
+                    **settings.REST_FRAMEWORK,
+                    "DEFAULT_THROTTLE_RATES": rates,
+                }
+            ):
+                first_verify = self._verify_email(challenge_id, "000000")
+                second_verify = self._verify_email(challenge_id, "111111")
+            self.assertEqual(first_verify.status_code, 401)
+            self.assertEqual(second_verify.status_code, 429)
+
+            cache.clear()
+            challenge.last_sent_at = timezone.now() - timedelta(
+                seconds=settings.EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS + 2
+            )
+            challenge.save(update_fields=["last_sent_at"])
+            with override_settings(
+                REST_FRAMEWORK={
+                    **settings.REST_FRAMEWORK,
+                    "DEFAULT_THROTTLE_RATES": rates,
+                }
+            ):
+                first_resend = self._resend_email(challenge_id)
+                second_resend = self._resend_email(challenge_id)
+            self.assertEqual(first_resend.status_code, 200, first_resend.content)
+            self.assertEqual(second_resend.status_code, 429)
+            self.assertEqual(EmailVerificationVerifyView.throttle_scope, "auth_email_verify")
+            self.assertEqual(EmailVerificationResendView.throttle_scope, "auth_email_resend")
 
 
 @unittest.skipUnless(
@@ -946,10 +1221,17 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             self.assertEqual(response.status_code, 201)
             self.assertEqual(response.json()["role"], role)
             self.assertEqual(response.json()["status"], "active")
+            self.assertFalse(response.json()["emailVerified"])
+            self.assertIsNone(response.json()["emailVerifiedAt"])
             self.assertNotIn("password_hash", response.content.decode())
             created = User.objects.get(pk=response.json()["userId"])
             self.assertEqual(created.email, f"new-{role}@example.invalid")
             self.assertTrue(verify_password("temporary-password", created.password_hash))
+            verification_state = __import__(
+                "apps.identity.models",
+                fromlist=["UserEmailVerification"],
+            ).UserEmailVerification.objects.get(user_id=created.user_id)
+            self.assertFalse(verification_state.email_verified)
 
         duplicate = self.client.post(
             reverse("managed-user-list-create"),
@@ -1015,6 +1297,20 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             action="user_role_changed",
         )
         self.assertEqual(audit.metadata, {"previous_role": "staff", "new_role": "admin"})
+
+        pending_challenge = LoginMfaChallenge.objects.get(
+            challenge_id=target_login.json()["challenge_id"]
+        )
+        changed_email = self.client.patch(
+            detail_url,
+            {"email": "new-managed-target@example.invalid"},
+            format="json",
+        )
+        self.assertEqual(changed_email.status_code, 200, changed_email.content)
+        self.assertEqual(changed_email.json()["email"], "new-managed-target@example.invalid")
+        self.assertFalse(changed_email.json()["emailVerified"])
+        pending_challenge.refresh_from_db()
+        self.assertIsNotNone(pending_challenge.invalidated_at)
 
         active_login = self._login(target)
         self.assertEqual(active_login.status_code, 200)

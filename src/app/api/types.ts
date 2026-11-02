@@ -21,13 +21,22 @@ export interface LoginMfaChallengeResponse {
   message?: string;
 }
 
+export interface EmailVerificationChallengeResponse {
+  challenge_id: string;
+  purpose: "email_verification";
+  expires_at: string;
+  resend_available_at: string;
+  masked_email: string;
+  message?: string;
+}
+
 export interface AuthenticatedSessionResponse extends TokenPairResponse {
   user: AuthUserResponse;
 }
 
 export type PasswordLoginResponse =
   | LoginMfaChallengeResponse
-  | AuthenticatedSessionResponse;
+  | EmailVerificationChallengeResponse;
 
 export interface LoginMfaChallenge {
   mfaRequired: true;
@@ -35,6 +44,16 @@ export interface LoginMfaChallenge {
   expiresAt: string;
   resendAvailableAt: string;
 }
+
+export interface EmailVerificationChallenge {
+  emailVerificationRequired: true;
+  challengeId: string;
+  expiresAt: string;
+  resendAvailableAt: string;
+  maskedEmail: string;
+}
+
+export type LoginChallenge = LoginMfaChallenge | EmailVerificationChallenge;
 
 export interface RefreshRequest {
   refresh: string;
