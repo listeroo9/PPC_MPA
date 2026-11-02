@@ -47,13 +47,22 @@ function validateTokenPair(pair: TokenPairResponse): void {
 }
 
 export async function loginWithPassword(email: string, password: string): Promise<AuthUser> {
-  const pair = await api.post<TokenPairResponse>(
+  const pair = await api.post<TokenPairResponse | { challenge_id: string; message?: string }>(
     "/auth/login/",
     { email, password },
     { authenticated: false, retryAfterRefresh: false },
   );
   try {
-    validateTokenPair(pair);
+    if (
+      pair && typeof pair === "object" && "challenge_id" in pair
+      && typeof pair.challenge_id === "string"
+    ) {
+      throw new ApiError("Multi-factor verification is required before this account can sign in.", {
+        code: "MFA_REQUIRED",
+        status: 401,
+      });
+    }
+    validateTokenPair(pair as TokenPairResponse);
     authTokenStore.setTokens(pair.access, pair.refresh);
     return await getCurrentUser();
   } catch (error) {

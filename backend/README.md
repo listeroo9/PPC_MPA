@@ -200,6 +200,15 @@ The existing `users` and `roles` tables remain the only application identity
 schema. This project intentionally omits Django auth, admin, and session apps.
 Do not run `migrate` against the domain database as part of this phase.
 
+The configured Django test runner creates the isolated test database, runs
+Django-managed migrations, then bootstraps the SQL-owned schema using
+`database/ppc_mpa_schema.sql` followed by SQL migrations `001` through `007`.
+It refuses bootstrap unless the active database matches Django's configured
+`test_` database name and has no SQL-owned domain tables. Validation and
+readiness SQL files are not part of this creation sequence. Domain role rows
+come from the base schema seed; Django remains responsible for identity,
+refresh-session, and MFA tables.
+
 `mpa_component_boundary_versions.geometry` is the authoritative source
 for component geometry. `mpa_spatial_components.boundary` and `mpa_geometries`
 are retained legacy compatibility/history mappings, not new geometry write

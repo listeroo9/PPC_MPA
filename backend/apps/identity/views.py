@@ -6,13 +6,23 @@ from rest_framework.views import APIView
 from apps.core.throttles import CacheFailureSafeScopedRateThrottle
 from .account_serializers import MyProfileUpdateSerializer
 from .account_services import IdentityOperationError, update_my_profile
-from .serializers import CurrentUserSerializer, LoginSerializer, RefreshSerializer
+from .serializers import (
+    CurrentUserSerializer,
+    LoginMfaChallengeSerializer,
+    LoginMfaVerifySerializer,
+    LoginSerializer,
+    RefreshSerializer,
+)
 from .services import (
     InvalidCredentials,
+    InvalidMfaChallenge,
     InvalidRefreshToken,
     authenticate_email_password,
+    create_login_mfa_challenge,
+    issue_login_tokens,
     revoke_refresh_token,
     rotate_refresh_token,
+    verify_login_mfa_challenge,
 )
 
 
@@ -26,7 +36,7 @@ class LoginView(APIView):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            user, tokens = authenticate_email_password(
+            challenge = create_login_mfa_challenge(
                 serializer.validated_data["email"],
                 serializer.validated_data["password"],
             )
@@ -35,12 +45,34 @@ class LoginView(APIView):
                 {"detail": "Invalid credentials."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
-        return Response(
-            {
-                **tokens,
-                "user": CurrentUserSerializer(user).data,
-            }
-        )
+
+        response = LoginMfaChallengeSerializer(challenge).data
+        response["message"] = "MFA challenge sent."
+        return Response(response)
+
+
+class LoginMfaVerifyView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [CacheFailureSafeScopedRateThrottle]
+    throttle_scope = "auth_mfa_verify"
+
+    def post(self, request):
+        serializer = LoginMfaVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user = verify_login_mfa_challenge(
+                str(serializer.validated_data["challenge_id"]),
+                serializer.validated_data["otp"],
+            )
+        except InvalidMfaChallenge:
+            return Response(
+                {"detail": "Invalid or expired OTP challenge."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        tokens = issue_login_tokens(user)
+        return Response({**tokens, "user": CurrentUserSerializer(user).data})
 
 
 class CurrentUserView(APIView):

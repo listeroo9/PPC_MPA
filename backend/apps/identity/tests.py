@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.core.cache import cache
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient, APIRequestFactory
@@ -21,9 +21,10 @@ from apps.domain.models import AuditLog, Notification, Role, User
 
 from .authentication import DomainUserJWTAuthentication
 from .account_services import IdentityOperationError, update_managed_user
-from .models import RefreshTokenSession
+from .models import LoginMfaChallenge, RefreshTokenSession
 from .passwords import hash_password, verify_password
 from .permissions import IsAdmin, IsAdminOrStaff, IsStaff
+from .services import generate_login_otp, hash_login_otp
 from .views import LoginView
 
 TEST_REST_FRAMEWORK = {
@@ -70,6 +71,230 @@ class PasswordServiceTests(SimpleTestCase):
         self.assertNotEqual(encoded, "example-secret")
         self.assertTrue(verify_password("example-secret", encoded))
         self.assertFalse(verify_password("wrong-secret", encoded))
+
+
+class LoginChallengeFoundationTests(SimpleTestCase):
+    def test_otp_generation_is_6_digits_and_securely_hashed(self):
+        otp = generate_login_otp()
+
+        self.assertEqual(len(otp), 6)
+        self.assertTrue(otp.isdigit())
+
+        hashed = hash_login_otp(otp)
+        self.assertNotEqual(hashed, otp)
+        self.assertTrue(hashed.startswith("pbkdf2_"))
+
+
+class MfaConfigurationTests(SimpleTestCase):
+    def test_production_email_backend_rejected_when_using_console_backend(self):
+        import config.settings as app_settings
+
+        with patch.object(app_settings, "DEBUG", False):
+            self.assertRaises(
+                RuntimeError,
+                app_settings.validate_production_email_backend,
+                "django.core.mail.backends.console.EmailBackend",
+            )
+
+
+@unittest.skipUnless(
+    os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
+    "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
+)
+class MfaSecurityIntegrationTests(TestCase):
+    password = "Mfa-Security-Password-123"
+
+    def setUp(self):
+        from django.core import mail
+
+        cache.clear()
+        self.settings_override = override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+        )
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+        self.client = APIClient()
+        self.staff_role = Role.objects.get(role_code="staff")
+        self.user = User.objects.create(
+            user_id=uuid.uuid4(),
+            role=self.staff_role,
+            email=f"mfa-{uuid.uuid4().hex[:8]}@example.invalid",
+            display_name="MFA User",
+            password_hash=hash_password(self.password),
+            status="active",
+            must_change_password=False,
+            created_at=timezone.now(),
+            updated_at=timezone.now(),
+        )
+        self.mailbox = mail.outbox
+        self.mailbox.clear()
+
+    def _login_challenge(self):
+        response = self.client.post(
+            reverse("auth-login"),
+            {"email": self.user.email, "password": self.password},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertIn("challenge_id", body)
+        self.assertNotIn("access", body)
+        self.assertNotIn("refresh", body)
+        self.assertEqual(RefreshTokenSession.objects.count(), 0)
+        return body
+
+    def _extract_otp(self):
+        from django.core import mail
+
+        self.assertTrue(mail.outbox)
+        match = __import__("re").search(r"(\d{6})", mail.outbox[-1].body)
+        self.assertIsNotNone(match)
+        return match.group(1)
+
+    def _verify(self, challenge_id, otp):
+        return self.client.post(
+            reverse("auth-login-verify"),
+            {"challenge_id": str(challenge_id), "otp": otp},
+            format="json",
+        )
+
+    def test_no_session_before_mfa(self):
+        body = self._login_challenge()
+        self.assertNotIn("access", body)
+        self.assertNotIn("refresh", body)
+        self.assertEqual(RefreshTokenSession.objects.count(), 0)
+
+    def test_previous_challenge_is_invalidated_when_new_one_is_created(self):
+        first = self._login_challenge()
+        first_challenge = first["challenge_id"]
+        second = self.client.post(
+            reverse("auth-login"),
+            {"email": self.user.email, "password": self.password},
+            format="json",
+        )
+        self.assertEqual(second.status_code, 200)
+        second_body = second.json()
+        self.assertNotEqual(str(first_challenge), str(second_body["challenge_id"]))
+
+        first_row = __import__("apps.identity.models", fromlist=["LoginMfaChallenge"]).LoginMfaChallenge.objects.get(
+            challenge_id=first_challenge
+        )
+        self.assertIsNotNone(first_row.invalidated_at)
+
+        otp = self._extract_otp()
+        response = self._verify(second_body["challenge_id"], otp)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.json())
+
+    def test_wrong_otp_is_rejected_and_counts_attempts_without_session(self):
+        challenge = self._login_challenge()["challenge_id"]
+        response = self._verify(challenge, "000000")
+        self.assertEqual(response.status_code, 401)
+        updated = __import__("apps.identity.models", fromlist=["LoginMfaChallenge"]).LoginMfaChallenge.objects.get(
+            challenge_id=challenge
+        )
+        self.assertEqual(updated.attempt_count, 1)
+        self.assertEqual(RefreshTokenSession.objects.count(), 0)
+        self.assertNotIn("access", response.json())
+
+    def test_max_attempts_lock_outs_the_challenge_even_for_the_real_otp(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        challenge = __import__("apps.identity.models", fromlist=["LoginMfaChallenge"]).LoginMfaChallenge.objects.get(
+            challenge_id=challenge_id
+        )
+        for _ in range(challenge.max_attempts):
+            response = self._verify(challenge_id, "000000")
+            self.assertEqual(response.status_code, 401)
+        challenge.refresh_from_db()
+        self.assertIsNotNone(challenge.invalidated_at)
+        otp = self._extract_otp()
+        response = self._verify(challenge_id, otp)
+        self.assertEqual(response.status_code, 401)
+
+    def test_expired_challenge_is_rejected_and_does_not_issue_tokens(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        challenge = __import__("apps.identity.models", fromlist=["LoginMfaChallenge"]).LoginMfaChallenge.objects.get(
+            challenge_id=challenge_id
+        )
+        challenge.expires_at = timezone.now() - timedelta(seconds=1)
+        challenge.save(update_fields=["expires_at"])
+        otp = self._extract_otp()
+        response = self._verify(challenge_id, otp)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(RefreshTokenSession.objects.count(), 0)
+
+    def test_single_use_challenge_rejects_repeat_verification(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        otp = self._extract_otp()
+        first = self._verify(challenge_id, otp)
+        self.assertEqual(first.status_code, 200)
+        self.assertIn("access", first.json())
+
+        second = self._verify(challenge_id, otp)
+        self.assertEqual(second.status_code, 401)
+
+    def test_inactive_or_suspended_account_cannot_complete_mfa(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        self.user.status = "inactive"
+        self.user.save(update_fields=["status"])
+        otp = self._extract_otp()
+        response = self._verify(challenge_id, otp)
+        self.assertEqual(response.status_code, 401)
+        challenge = LoginMfaChallenge.objects.get(challenge_id=challenge_id)
+        self.assertIsNotNone(challenge.invalidated_at)
+
+    def test_password_change_invalidates_any_active_mfa_challenge(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        from apps.identity.account_services import change_my_password
+
+        change_my_password(
+            user_id=self.user.user_id,
+            current_password=self.password,
+            new_password="New-Password-456",
+            confirm_new_password="New-Password-456",
+        )
+        challenge = __import__("apps.identity.models", fromlist=["LoginMfaChallenge"]).LoginMfaChallenge.objects.get(
+            challenge_id=challenge_id
+        )
+        self.assertIsNotNone(challenge.invalidated_at)
+
+    def test_mfa_verify_throttle_uses_scope_based_429(self):
+        challenge_id = self._login_challenge()["challenge_id"]
+        with override_settings(
+            REST_FRAMEWORK={
+                **settings.REST_FRAMEWORK,
+                "DEFAULT_THROTTLE_RATES": {**settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], "auth_mfa_verify": "2/min"},
+            }
+        ):
+            first = self._verify(challenge_id, "000000")
+            second = self._verify(challenge_id, "111111")
+            third = self._verify(challenge_id, "222222")
+        self.assertEqual(first.status_code, 401)
+        self.assertEqual(second.status_code, 401)
+        self.assertEqual(third.status_code, 429)
+
+    def test_login_throttle_setting_remains_at_five_per_minute(self):
+        self.assertEqual(settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["auth_login"], "5/min")
+        self.assertEqual(LoginView.throttle_scope, "auth_login")
+
+    def test_must_change_password_account_remains_restricted_after_mfa_success(self):
+        self.user.must_change_password = True
+        self.user.save(update_fields=["must_change_password"])
+        challenge = self._login_challenge()
+        otp = self._extract_otp()
+        response = self._verify(challenge["challenge_id"], otp)
+        self.assertEqual(response.status_code, 200)
+        tokens = response.json()
+        self.assertIn("access", tokens)
+        token_value = next(iter(tokens.values()))
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token_value)
+        protected = self.client.get(reverse("auth-me"))
+        self.assertEqual(protected.status_code, 401)
+
+    def test_challenge_consumption_uses_transactional_locking(self):
+        source = __import__("inspect").getsource(__import__("apps.identity.services", fromlist=["verify_login_mfa_challenge"]).verify_login_mfa_challenge)
+        self.assertIn("@transaction.atomic", source)
+        self.assertIn("select_for_update", source)
 
 
 @unittest.skipUnless(

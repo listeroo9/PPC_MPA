@@ -1,5 +1,6 @@
 import logging
 
+from django.conf import settings
 from redis.exceptions import RedisError
 from rest_framework.exceptions import APIException
 from rest_framework.throttling import (
@@ -18,6 +19,15 @@ class SharedCacheUnavailable(APIException):
 
 
 class CacheFailureSafeThrottleMixin:
+    def get_rate(self):
+        configured_rates = getattr(settings, "REST_FRAMEWORK", {}).get(
+            "DEFAULT_THROTTLE_RATES",
+            {},
+        )
+        if getattr(self, "scope", None) and self.scope in configured_rates:
+            return configured_rates[self.scope]
+        return super().get_rate()
+
     def allow_request(self, request, view):
         try:
             allowed = super().allow_request(request, view)

@@ -24,3 +24,15 @@ class CurrentUserSerializer(serializers.Serializer):
     mustChangePassword = serializers.BooleanField(
         source="must_change_password", read_only=True
     )
+
+
+class LoginMfaChallengeSerializer(serializers.Serializer):
+    challenge_id = serializers.UUIDField(read_only=True)
+    purpose = serializers.CharField(read_only=True)
+    expires_at = serializers.DateTimeField(read_only=True)
+    message = serializers.CharField(read_only=True, default="MFA challenge sent.")
+
+
+class LoginMfaVerifySerializer(serializers.Serializer):
+    challenge_id = serializers.UUIDField()
+    otp = serializers.CharField(max_length=6, min_length=6)

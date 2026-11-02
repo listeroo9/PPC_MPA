@@ -93,6 +93,30 @@ test("login obtains backend identity through /me and maps Admin role", async () 
   assert.equal(authTokenStore.getRefreshToken(), "refresh-admin");
 });
 
+test("challenge responses do not store tokens or trigger authenticated navigation", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/auth/login/")) {
+      return jsonResponse({
+        challenge_id: "11111111-1111-4111-8111-111111111111",
+        purpose: "login_mfa",
+        expires_at: "2026-01-01T00:00:00Z",
+        message: "MFA challenge sent.",
+      });
+    }
+    throw new Error("Unexpected request");
+  }) as typeof fetch;
+
+  await assert.rejects(loginWithPassword("staff@example.invalid", "secret"), (error: unknown) =>
+    error instanceof ApiError
+    && error.code === "MFA_REQUIRED"
+    && error.status === 401
+    && /multifactor|mfa|verification/i.test(error.message),
+  );
+  assert.equal(authTokenStore.getAccessToken(), null);
+  assert.equal(authTokenStore.getRefreshToken(), null);
+});
+
 test("current-user mapping preserves the mandatory password-change state", async () => {
   authTokenStore.setTokens("access", "refresh");
   globalThis.fetch = (async () => jsonResponse({

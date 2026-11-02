@@ -11,7 +11,6 @@ from apps.domain.models import User
 class DomainUserJWTAuthentication(BaseAuthentication):
     keyword = b"bearer"
     password_change_url_names = {
-        "auth-me",
         "auth-change-password",
         "auth-logout",
     }

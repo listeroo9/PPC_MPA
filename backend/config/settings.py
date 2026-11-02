@@ -92,6 +92,7 @@ MIDDLEWARE = [
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
+TEST_RUNNER = "apps.core.test_runner.AuthoritativeSchemaDiscoverRunner"
 
 TEMPLATES = []
 
@@ -103,6 +104,22 @@ CACHES = build_cache_settings(
 )
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.console.EmailBackend",
+)
+
+
+def validate_production_email_backend(email_backend):
+    if not DEBUG and email_backend == "django.core.mail.backends.console.EmailBackend":
+        raise RuntimeError(
+            "EMAIL_BACKEND cannot use the console backend in production. "
+            "Configure a real SMTP or provider backend when DEBUG=false."
+        )
+
+
+validate_production_email_backend(EMAIL_BACKEND)
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@localhost")
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Manila"
 USE_I18N = True
@@ -150,6 +167,7 @@ REST_FRAMEWORK = {
         "public_gis": os.getenv("API_PUBLIC_GIS_RATE", "45/min"),
         "auth_login": os.getenv("LOGIN_THROTTLE_RATE", "5/min"),
         "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
+        "auth_mfa_verify": os.getenv("MFA_VERIFY_THROTTLE_RATE", "10/min"),
         "admin_emergency_recovery": os.getenv(
             "ADMIN_EMERGENCY_RECOVERY_THROTTLE_RATE", "3/min"
         ),
@@ -182,6 +200,18 @@ MAX_GEOMETRY_VERTICES = positive_int_setting(
 MAX_PUBLIC_INCIDENTS_PER_MPA = positive_int_setting(
     "MAX_PUBLIC_INCIDENTS_PER_MPA",
     100,
+)
+MFA_OTP_TTL_SECONDS = positive_int_setting(
+    "MFA_OTP_TTL_SECONDS",
+    300,
+)
+MFA_MAX_ATTEMPTS = positive_int_setting(
+    "MFA_MAX_ATTEMPTS",
+    5,
+)
+MFA_RESEND_COOLDOWN_SECONDS = positive_int_setting(
+    "MFA_RESEND_COOLDOWN_SECONDS",
+    60,
 )
 SLOW_REQUEST_THRESHOLD_MS = positive_int_setting(
     "SLOW_REQUEST_THRESHOLD_MS",

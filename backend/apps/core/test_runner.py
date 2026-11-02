@@ -1,0 +1,103 @@
+from pathlib import Path
+
+from django.conf import settings
+from django.db import connections
+from django.test.runner import DiscoverRunner
+
+
+_SQL_SCHEMA_FILES = (
+    "ppc_mpa_schema.sql",
+    "migrations/001_component_boundary_versions.sql",
+    "migrations/002_lifecycle_legal_alignment.sql",
+    "migrations/003_provenance_ecosystem_alignment.sql",
+    "migrations/004_approval_workflow_alignment.sql",
+    "migrations/005_meat_catalog_seed.sql",
+    "migrations/006_field_incident_workflow.sql",
+    "migrations/007_user_identity_management.sql",
+)
+_SQL_OWNED_TABLES = (
+    "roles",
+    "users",
+    "mpas",
+    "ordinances",
+    "mpa_geometries",
+    "mpa_spatial_components",
+    "ordinance_mpas",
+    "source_documents",
+    "ordinance_dates",
+    "ordinance_sections",
+    "ordinance_rules",
+    "ordinance_relationships",
+    "ordinance_declared_areas",
+    "ordinance_map_references",
+    "ordinance_spatial_sources",
+    "ordinance_spatial_points",
+    "effectiveness_assessments",
+    "meat_items",
+    "meat_assessment_responses",
+    "ecosystem_records",
+    "field_incidents",
+    "field_incident_analysis",
+    "approval_requests",
+    "notifications",
+    "audit_logs",
+    "system_settings",
+    "mpa_component_boundary_versions",
+)
+
+
+class AuthoritativeSchemaDiscoverRunner(DiscoverRunner):
+    def setup_databases(self, **kwargs):
+        aliases = kwargs.get("aliases")
+        if aliases is not None and "default" not in aliases:
+            return super().setup_databases(**kwargs)
+
+        configured = settings.DATABASES["default"]
+        normal_name = str(configured["NAME"])
+        test_name = (configured.get("TEST") or {}).get("NAME") or f"test_{normal_name}"
+        if not test_name.startswith("test_") or test_name == normal_name:
+            raise RuntimeError(
+                "Refusing SQL test-schema bootstrap: the configured test database "
+                "must be a distinct database whose name starts with 'test_'."
+            )
+
+        old_config = super().setup_databases(**kwargs)
+        try:
+            self._bootstrap_authoritative_schema(test_name)
+        except Exception:
+            super().teardown_databases(old_config)
+            raise
+        return old_config
+
+    def _bootstrap_authoritative_schema(self, expected_test_name):
+        connection = connections["default"]
+        active_name = str(connection.settings_dict["NAME"])
+        if active_name != expected_test_name or not active_name.startswith("test_"):
+            raise RuntimeError(
+                "Refusing SQL test-schema bootstrap: active database does not match "
+                "the configured isolated test database."
+            )
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT tablename FROM pg_catalog.pg_tables "
+                "WHERE schemaname = 'public' AND tablename = ANY(%s)",
+                [list(_SQL_OWNED_TABLES)],
+            )
+            existing_domain_tables = [row[0] for row in cursor.fetchall()]
+        if existing_domain_tables:
+            raise RuntimeError(
+                "Refusing to apply the fresh SQL schema because SQL-owned domain "
+                f"tables already exist in the test database: {', '.join(existing_domain_tables)}."
+            )
+
+        database_dir = Path(settings.BASE_DIR).parent / "database"
+        raw_connection = connection.connection
+        with raw_connection.cursor() as cursor:
+            for relative_path in _SQL_SCHEMA_FILES:
+                sql_path = database_dir / relative_path
+                if not sql_path.is_file():
+                    raise RuntimeError(
+                        f"Required authoritative SQL schema file is missing: {relative_path}"
+                    )
+                cursor.execute(sql_path.read_text(encoding="utf-8"), prepare=False)

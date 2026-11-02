@@ -13,6 +13,7 @@ from apps.domain.services.notifications import create_notification
 
 from .models import RefreshTokenSession
 from .passwords import hash_password, verify_password
+from .services import invalidate_login_mfa_challenges
 
 
 class IdentityOperationError(Exception):
@@ -205,6 +206,7 @@ def emergency_recover_admin(
             "updated_at",
         ]
     )
+    invalidate_login_mfa_challenges(target.user_id)
     revoke_all_refresh_sessions(target.user_id, revoked_at=now)
     reactivation_not_before = (
         now + settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"]
@@ -289,6 +291,7 @@ def change_my_password(
     user.password_hash = hash_password(new_password)
     user.must_change_password = False
     user.save(update_fields=["password_hash", "must_change_password"])
+    invalidate_login_mfa_challenges(user.user_id)
     revoke_all_refresh_sessions(user.user_id)
     _write_audit(actor=user, target=user, action="password_changed")
     return user
@@ -447,6 +450,9 @@ def update_managed_user(
         target.save(update_fields=fields_to_update)
         target.refresh_from_db(fields=["updated_at"])
 
+    if role_changed or status_changed:
+        invalidate_login_mfa_challenges(target.user_id)
+
     if name_changed:
         _write_audit(
             actor=actor,
@@ -532,6 +538,7 @@ def reset_managed_user_password(
     target.password_hash = hash_password(temporary_password)
     target.must_change_password = True
     target.save(update_fields=["password_hash", "must_change_password"])
+    invalidate_login_mfa_challenges(target.user_id)
     revoke_all_refresh_sessions(target.user_id)
     _write_audit(
         actor=actor,
