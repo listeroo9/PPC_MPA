@@ -1,9 +1,9 @@
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.throttles import CacheFailureSafeScopedRateThrottle
 from .account_serializers import MyProfileUpdateSerializer
 from .account_services import IdentityOperationError, update_my_profile
 from .serializers import CurrentUserSerializer, LoginSerializer, RefreshSerializer
@@ -19,7 +19,7 @@ from .services import (
 class LoginView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [CacheFailureSafeScopedRateThrottle]
     throttle_scope = "auth_login"
 
     def post(self, request):
@@ -65,7 +65,7 @@ class CurrentUserView(APIView):
 class RefreshView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [CacheFailureSafeScopedRateThrottle]
     throttle_scope = "auth_refresh"
 
     def post(self, request):

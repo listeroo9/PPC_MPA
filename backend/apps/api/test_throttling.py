@@ -11,7 +11,11 @@ from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 
 from apps.api.public_mpa_views import PublicMpaListView
 from apps.core.views import health
-from apps.core.throttles import AuthenticatedUserRateThrottle
+from apps.core.throttles import (
+    AuthenticatedUserRateThrottle,
+    CacheFailureSafeAnonRateThrottle,
+    CacheFailureSafeScopedRateThrottle,
+)
 from apps.identity.account_views import (
     AdminTargetPasswordResetThrottle,
     ManagedUserEmergencyRecoveryView,
@@ -101,7 +105,10 @@ class ApplicationThrottleTests(SimpleTestCase):
         self.assertEqual(first.status_code, 200)
         self.assertEqual(second.status_code, 200)
         self.assertEqual(limited.status_code, 429)
-        self.assertIn(AnonRateThrottle, PublicMpaListView.throttle_classes)
+        self.assertIn(
+            CacheFailureSafeAnonRateThrottle,
+            PublicMpaListView.throttle_classes,
+        )
         self.assertIn(PublicGisRateThrottle, PublicMpaListView.throttle_classes)
         self.assertEqual(PublicMpaListView.throttle_scope, "public_gis")
 
@@ -151,8 +158,14 @@ class ApplicationThrottleTests(SimpleTestCase):
     def test_existing_login_and_refresh_scopes_still_throttle(self):
         self.assertEqual(LoginView.throttle_scope, "auth_login")
         self.assertEqual(RefreshView.throttle_scope, "auth_refresh")
-        self.assertEqual(LoginView.throttle_classes, [ScopedRateThrottle])
-        self.assertEqual(RefreshView.throttle_classes, [ScopedRateThrottle])
+        self.assertEqual(
+            LoginView.throttle_classes,
+            [CacheFailureSafeScopedRateThrottle],
+        )
+        self.assertEqual(
+            RefreshView.throttle_classes,
+            [CacheFailureSafeScopedRateThrottle],
+        )
 
         rates = {"auth_login": "2/min", "auth_refresh": "2/min"}
         with (
@@ -211,7 +224,7 @@ class ApplicationThrottleTests(SimpleTestCase):
         )
         self.assertEqual(
             ManagedUserEmergencyRecoveryView.throttle_classes,
-            [ScopedRateThrottle],
+            [CacheFailureSafeScopedRateThrottle],
         )
         self.assertEqual(
             ManagedUserEmergencyRecoveryView.throttle_scope,

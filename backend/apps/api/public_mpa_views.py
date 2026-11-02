@@ -9,9 +9,9 @@ from rest_framework.serializers import (
     CharField,
     DateField,
 )
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.throttles import CacheFailureSafeAnonRateThrottle
 from apps.api.system_settings import _ensure_default_settings
 from apps.domain.services.publication import list_public_mpa_projections
 
@@ -43,7 +43,7 @@ class PublicMpaSerializer(Serializer):
 
 class PublicMpaListView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [AnonRateThrottle, PublicGisRateThrottle]
+    throttle_classes = [CacheFailureSafeAnonRateThrottle, PublicGisRateThrottle]
     throttle_scope = "public_gis"
 
     def get(self, request):

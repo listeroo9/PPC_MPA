@@ -4,6 +4,8 @@ from pathlib import Path
 
 from dotenv import dotenv_values, load_dotenv
 
+from apps.core.cache_config import build_cache_settings
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 LOCAL_ENV_FILE = BASE_DIR / ".env"
 configured_debug = os.getenv("DJANGO_DEBUG")
@@ -89,6 +91,11 @@ DATABASES = {
     }
 }
 
+CACHES = build_cache_settings(
+    debug=DEBUG,
+    cache_url=os.getenv("CACHE_URL", ""),
+)
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Manila"
@@ -111,7 +118,7 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
     "NUM_PROXIES": 0,
     "DEFAULT_THROTTLE_CLASSES": [
-        "rest_framework.throttling.AnonRateThrottle",
+        "apps.core.throttles.CacheFailureSafeAnonRateThrottle",
         "apps.core.throttles.AuthenticatedUserRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {

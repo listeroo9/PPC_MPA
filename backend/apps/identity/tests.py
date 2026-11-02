@@ -6,16 +6,17 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.conf import settings
+from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from django.core.cache import cache
 from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
+from apps.core.throttles import CacheFailureSafeScopedRateThrottle
 from apps.domain.models import AuditLog, Notification, Role, User
 
 from .authentication import DomainUserJWTAuthentication
@@ -344,7 +345,10 @@ class AuthenticationIntegrationTests(unittest.TestCase):
 
     def test_login_is_throttled(self):
         self.assertEqual(LoginView.throttle_scope, "auth_login")
-        self.assertIn(ScopedRateThrottle, LoginView.throttle_classes)
+        self.assertIn(
+            CacheFailureSafeScopedRateThrottle,
+            LoginView.throttle_classes,
+        )
         cache.clear()
         with patch.object(
             ScopedRateThrottle,

@@ -4,9 +4,9 @@ from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.throttles import CacheFailureSafeScopedRateThrottle
 from apps.domain.models import User
 
 from .account_serializers import (
@@ -35,7 +35,7 @@ def _raise_operation_error(error):
     raise serializers.ValidationError({"detail": str(error)}) from error
 
 
-class AdminTargetPasswordResetThrottle(ScopedRateThrottle):
+class AdminTargetPasswordResetThrottle(CacheFailureSafeScopedRateThrottle):
     def get_cache_key(self, request, view):
         user_id = view.kwargs.get("user_id")
         if not User.objects.filter(
@@ -154,7 +154,7 @@ class ManagedUserPasswordResetView(APIView):
 
 class ManagedUserEmergencyRecoveryView(APIView):
     permission_classes = [IsAdmin]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [CacheFailureSafeScopedRateThrottle]
     throttle_scope = "admin_emergency_recovery"
 
     def post(self, request, user_id):

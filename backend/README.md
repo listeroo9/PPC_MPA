@@ -69,11 +69,8 @@ the configured access-token lifetime changes afterward.
 Deliver the temporary password only through a trusted channel.
 
 Emergency Recovery and Admin-target password resets each have a dedicated
-`3/min` DRF throttle by default. DRF throttling
-uses Django's configured cache; the default local-memory cache is not shared
-across workers. Production deployments must configure a shared cache or an
-equivalent shared ingress limit before treating the throttle as globally
-authoritative.
+`3/min` DRF throttle by default. DRF throttling uses Django's configured
+default cache.
 
 Ordinary anonymous API traffic is limited to `240/min` per client address,
 authenticated API traffic to `480/min` per user, and `GET /api/v1/public/mpas/`
@@ -85,11 +82,24 @@ Override them with `API_ANON_RATE`, `API_USER_RATE`, and
 Recovery retain their dedicated scopes instead of inheriting global limits.
 The health endpoint is unthrottled for platform liveness checks.
 
+Local development uses Django's `LocMemCache` when `CACHE_URL` is unset, so no
+local Redis service is required. With `DJANGO_DEBUG=false`, `CACHE_URL` is
+required and settings fail at startup rather than silently using process-local
+throttle state. Configure a provider-managed Redis-compatible URL through the
+production environment (for example, Render service environment variable
+`CACHE_URL`); do not commit credentials. `redis://` and TLS-protected
+`rediss://` URLs are supported by Django's Redis cache backend, which uses
+redis-py's connection pooling. Cache keys use the `ppc_mpa` prefix and version
+1; DRF supplies each throttle window as the cache entry timeout.
+
+If the shared cache is unavailable while an API throttle is checked, the
+request fails closed with a generic `503 Service Unavailable`; cache connection
+details are not returned. The health endpoint remains unthrottled. The default
+cache outage does not silently disable request throttling.
+
 Client identity currently ignores `X-Forwarded-For` (`NUM_PROXIES=0`) rather
 than trusting a client-supplied header. At deployment, configure proxy identity
 only after verifying the trusted proxy chain and how it sets forwarded headers.
-The current `LocMemCache` provides only per-process throttling; production-wide
-enforcement requires a shared cache or equivalent ingress control.
 
 Start the API from `backend\`:
 

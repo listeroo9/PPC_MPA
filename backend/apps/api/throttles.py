@@ -1,7 +1,7 @@
-from rest_framework.throttling import ScopedRateThrottle
+from apps.core.throttles import CacheFailureSafeScopedRateThrottle
 
 
-class PublicGisRateThrottle(ScopedRateThrottle):
+class PublicGisRateThrottle(CacheFailureSafeScopedRateThrottle):
     def get_cache_key(self, request, view):
         if not self.scope:
             return None
