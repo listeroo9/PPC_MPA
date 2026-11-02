@@ -146,10 +146,11 @@ are deployment responsibilities; no provider credentials are committed.
   Admin's current password and the configured `EMERGENCY_RECOVERY_KEY_HASH`
   secret, even when the target has active sessions. Both paths revoke target
   refresh sessions and require a password change before the target can use
-  operational APIs. Normal reset does not suspend an Admin; an already issued
-  access token remains usable for limited identity/password-change endpoints.
-  Emergency Recovery remains the separate containment path for suspected
-  compromise.
+  operational APIs. Access tokens are bound to their refresh session and stop
+  working when that session is revoked. Normal reset does not suspend an Admin;
+  the target must sign in again, complete MFA, and change the temporary
+  password. Emergency Recovery remains the separate containment path for
+  suspected compromise.
 - `GET /api/v1/health/` remains explicitly public.
 
 Clients send access tokens in the `Authorization: Bearer <access-token>`
@@ -167,14 +168,16 @@ persisted for issued refresh tokens or their session rows.
 
 The custom DRF authenticator uses SimpleJWT token validation but resolves the
 domain user, current status, and current role from PostgreSQL on each protected
-request. Old tokens therefore do not preserve permissions after account
-suspension, role changes, or a required temporary-password change.
+request. Access tokens also carry their refresh-session JTI; the authenticator
+rejects tokens whose session is missing, expired, or revoked. Logout, refresh
+rotation, password changes, Admin resets, role changes, and inactive/suspended
+status transitions therefore make old access tokens unusable on the next
+protected request. Already-authorized in-flight requests are not interrupted.
 Refresh rotation/revocation state is stored in the Django-owned
 `identity_refresh_token_sessions` infrastructure table. Password changes,
 Admin password resets, role changes, and inactive/suspended status transitions
-revoke all target refresh sessions. Logout revokes the refresh token, not
-already issued access tokens; an access token can remain usable until its short
-expiry, unless the account is disabled.
+revoke all target refresh sessions. Access tokens without a matching refresh
+session are rejected, including tokens issued before this binding was added.
 Expired/revoked refresh-session rows are retained for auditability in this
 foundation; production operations should add a bounded retention/cleanup policy
 before sustained use.

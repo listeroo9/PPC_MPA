@@ -11,8 +11,9 @@ from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
 
+from apps.domain.models import User
+from apps.identity.services import issue_login_tokens
 from apps.domain.selectors.legal import resolve_legal_state
 from apps.domain.services.publication import project_public_mpa
 from apps.api.approval_serializers import ApprovalRequestSerializer
@@ -46,6 +47,12 @@ def _relationship(source_id, target_id, relationship_type, **extra):
         "relationship_type": relationship_type,
         **extra,
     }
+
+
+def _session_access_token(user_or_id):
+    user_id = getattr(user_or_id, "pk", user_or_id)
+    user = User.objects.get(pk=user_id)
+    return issue_login_tokens(user)["access"]
 
 
 class SystemSettingsAuditDiffTests(SimpleTestCase):
@@ -607,8 +614,7 @@ class ApprovalListPaginationIntegrationTests(unittest.TestCase):
         )
 
     def _authenticate(self, user):
-        token = AccessToken()
-        token["user_id"] = str(user.user_id)
+        token = _session_access_token(user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
     def test_list_accepts_paginator_parameters_and_keeps_response_envelope(self):
@@ -796,8 +802,7 @@ class FieldIncidentWorkflowIntegrationTests(unittest.TestCase):
         )
 
     def _authenticate(self, user):
-        token = AccessToken()
-        token["user_id"] = str(user.user_id)
+        token = _session_access_token(user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
     def test_staff_admin_lifecycle_privacy_and_audit(self):
@@ -986,8 +991,7 @@ class MeatAssessmentWorkflowIntegrationTests(unittest.TestCase):
         )
 
     def _authenticate(self, user):
-        token = AccessToken()
-        token["user_id"] = str(user.user_id)
+        token = _session_access_token(user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
     def test_staff_owned_lifecycle_and_public_projection(self):
@@ -1297,8 +1301,7 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
             )
 
     def _authenticate(self, user_id):
-        token = AccessToken()
-        token["user_id"] = str(user_id)
+        token = _session_access_token(user_id)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
     def test_audit_log_read_is_admin_only_and_returns_backend_history(self):

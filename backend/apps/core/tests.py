@@ -87,31 +87,48 @@ class MonitoringBehaviorTests(SimpleTestCase):
 
     def test_503_cache_exception_is_logged_without_leaking_details(self):
         request = APIRequestFactory().get("/api/v1/public/mpas/")
-        exception = SharedCacheUnavailable("cache unavailable")
+        exception = SharedCacheUnavailable("INTERNAL_ONLY_MARKER")
 
         with patch("apps.core.exception_handler.logger") as mock_logger:
             response = custom_exception_handler(exception, {"request": request})
 
         self.assertEqual(response.status_code, 503)
-        self.assertIn("detail", response.data)
-        self.assertNotIn("cache unavailable", str(response.data))
+        self.assertEqual(
+            response.data,
+            {"detail": "Request limiting is temporarily unavailable."},
+        )
+        self.assertNotIn("INTERNAL_ONLY_MARKER", str(response.data))
         log_message = mock_logger.warning.call_args[0][0]
         self.assertIn("event=cache_unavailable", log_message)
         self.assertIn("status=503", log_message)
 
     def test_unexpected_server_errors_are_logged(self):
         request = APIRequestFactory().get("/api/v1/health/")
-        exception = APIException("unexpected server issue")
+        exception = APIException("INTERNAL_ONLY_MARKER")
 
         with patch("apps.core.exception_handler.logger") as mock_logger:
             response = custom_exception_handler(exception, {"request": request})
 
         self.assertEqual(response.status_code, 500)
-        self.assertNotIn("unexpected server issue", str(response.data))
+        self.assertEqual(response.data, {"detail": "A server error occurred."})
+        self.assertNotIn("INTERNAL_ONLY_MARKER", str(response.data))
         self.assertEqual(mock_logger.exception.call_count, 1)
         log_message = mock_logger.exception.call_args[0][0]
         self.assertIn("event=unexpected_server_error", log_message)
-        self.assertIn("status=500", log_message)
+        self.assertEqual(mock_logger.exception.call_args[0][1], 500)
+
+    def test_unexpected_503_details_are_redacted(self):
+        request = APIRequestFactory().get("/api/v1/health/")
+        exception = APIException("INTERNAL_ONLY_MARKER")
+        exception.status_code = 503
+
+        with patch("apps.core.exception_handler.logger") as mock_logger:
+            response = custom_exception_handler(exception, {"request": request})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data, {"detail": "A server error occurred."})
+        self.assertNotIn("INTERNAL_ONLY_MARKER", str(response.data))
+        self.assertEqual(mock_logger.exception.call_count, 1)
 
     @override_settings(SLOW_REQUEST_THRESHOLD_MS=1)
     def test_slow_request_logs_warning(self):

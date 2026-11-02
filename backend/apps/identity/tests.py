@@ -208,6 +208,15 @@ class MfaSecurityIntegrationTests(TestCase):
             format="json",
         )
 
+    def _complete_mfa_login(self):
+        challenge = self._login_challenge()
+        response = self._verify(
+            challenge["challenge_id"],
+            self._extract_otp(),
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
     def _resend_email(self, challenge_id):
         return self.client.post(
             reverse("auth-email-verification-resend"),
@@ -295,6 +304,180 @@ class MfaSecurityIntegrationTests(TestCase):
 
         second = self._verify(challenge_id, otp)
         self.assertEqual(second.status_code, 401)
+
+    def test_access_token_is_bound_to_refresh_session(self):
+        from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+
+        tokens = self._complete_mfa_login()
+        access = AccessToken(tokens["access"])
+        refresh = RefreshToken(tokens["refresh"])
+
+        self.assertEqual(access["session_jti"], refresh["jti"])
+        self.assertTrue(
+            RefreshTokenSession.objects.filter(
+                jti=access["session_jti"],
+                user_id=self.user.pk,
+                revoked_at__isnull=True,
+            ).exists()
+        )
+
+        unbound_access = AccessToken()
+        unbound_access["user_id"] = str(self.user.pk)
+        unbound_access["token_type"] = "access"
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {str(unbound_access)}",
+        )
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+
+    def test_access_token_requires_matching_active_unexpired_session(self):
+        tokens = self._complete_mfa_login()
+        access_header = f"Bearer {tokens['access']}"
+        session_jti = AccessToken(tokens["access"])["session_jti"]
+        session = RefreshTokenSession.objects.get(jti=session_jti)
+
+        self.client.credentials(HTTP_AUTHORIZATION=access_header)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+
+        original_user_id = session.user_id
+        session.user_id = uuid.uuid4()
+        session.save(update_fields=["user_id"])
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        session.user_id = original_user_id
+        session.save(update_fields=["user_id"])
+
+        mismatched_token = AccessToken(tokens["access"])
+        mismatched_token["session_jti"] = uuid.uuid4().hex
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {mismatched_token}")
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.client.credentials(HTTP_AUTHORIZATION=access_header)
+
+        session.revoked_at = timezone.now()
+        session.save(update_fields=["revoked_at"])
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+
+        session.revoked_at = None
+        session.expires_at = timezone.now() - timedelta(seconds=1)
+        session.save(update_fields=["revoked_at", "expires_at"])
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+
+        session.delete()
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        RefreshTokenSession.objects.create(
+            jti=session_jti,
+            user_id=self.user.pk,
+            expires_at=timezone.now() + timedelta(minutes=5),
+        )
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+
+    def test_refresh_rotation_invalidates_the_previous_access_token(self):
+        tokens = self._complete_mfa_login()
+        rotated = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+        self.assertEqual(rotated.status_code, 200, rotated.content)
+        rejected_old_refresh = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+        self.assertEqual(rejected_old_refresh.status_code, 401)
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {rotated.json()['access']}",
+        )
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+        accepted_new_refresh = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": rotated.json()["refresh"]},
+            format="json",
+        )
+        self.assertEqual(accepted_new_refresh.status_code, 200)
+
+    def test_logout_invalidates_the_current_access_token(self):
+        tokens = self._complete_mfa_login()
+        refresh = __import__(
+            "rest_framework_simplejwt.tokens",
+            fromlist=["RefreshToken"],
+        ).RefreshToken(tokens["refresh"])
+        session = RefreshTokenSession.objects.get(jti=refresh["jti"])
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+
+        logged_out = self.client.post(
+            reverse("auth-logout"),
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(logged_out.status_code, 205, logged_out.content)
+        session.refresh_from_db()
+        self.assertIsNotNone(session.revoked_at)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.assertEqual(
+            self.client.post(
+                reverse("auth-refresh"),
+                {"refresh": tokens["refresh"]},
+                format="json",
+            ).status_code,
+            401,
+        )
+
+    def test_password_change_invalidates_the_current_access_token(self):
+        tokens = self._complete_mfa_login()
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+
+        changed = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": self.password,
+                "new_password": "New-Password-456",
+                "confirm_new_password": "New-Password-456",
+            },
+            format="json",
+        )
+
+        self.assertEqual(changed.status_code, 200, changed.content)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.assertEqual(
+            self.client.post(
+                reverse("auth-refresh"),
+                {"refresh": tokens["refresh"]},
+                format="json",
+            ).status_code,
+            401,
+        )
+
+    def test_bulk_session_revocation_invalidates_the_current_access_token(self):
+        from apps.identity.account_services import revoke_all_refresh_sessions
+
+        tokens = self._complete_mfa_login()
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+
+        self.assertEqual(revoke_all_refresh_sessions(self.user.pk), 1)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+
+    def test_suspending_user_denies_an_active_session_access_token(self):
+        tokens = self._complete_mfa_login()
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+
+        self.user.status = "inactive"
+        self.user.save(update_fields=["status"])
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
 
     def test_inactive_or_suspended_account_cannot_complete_mfa(self):
         challenge_id = self._login_challenge()["challenge_id"]

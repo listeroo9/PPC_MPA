@@ -169,6 +169,7 @@ def _create_token_pair(user):
     access = refresh.access_token
     access["user_id"] = str(user.pk)
     access["token_type"] = "access"
+    access["session_jti"] = refresh["jti"]
 
     RefreshTokenSession.objects.create(
         jti=refresh["jti"],

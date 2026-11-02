@@ -71,11 +71,11 @@ Admin-to-Admin password resets through
 `POST /api/v1/auth/users/{user_id}/reset-password/` require the acting Admin's
 current password and the configured Admin Recovery Key. Active target sessions
 do not block a normal reset; all target refresh sessions are revoked and the
-target is forced to change the temporary password. Since normal reset leaves
-the target active, an already-issued access token remains usable on
-`/auth/me/`, `/auth/change-password/`, and `/auth/logout/`; protected
-operational APIs reject it until the password is changed. Use Emergency
-Recovery when active compromise requires immediate access-token rejection.
+target is forced to change the temporary password. Access tokens are bound to
+their refresh session, so revoking that session also invalidates the target's
+already-issued access tokens on the next request. The target must sign in again
+with the temporary password, complete MFA, and change the password. Use
+Emergency Recovery when active compromise also requires account suspension.
 
 Admin-to-Admin password resets and the separate
 `POST /api/v1/auth/users/{user_id}/emergency-recover/` endpoint require

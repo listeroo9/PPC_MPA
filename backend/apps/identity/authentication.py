@@ -1,11 +1,13 @@
 from uuid import UUID
 
+from django.utils import timezone
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.domain.models import User
+from .models import RefreshTokenSession
 
 
 class DomainUserJWTAuthentication(BaseAuthentication):
@@ -32,6 +34,15 @@ class DomainUserJWTAuthentication(BaseAuthentication):
             user = User.objects.select_related("role").get(pk=user_id)
         except (TokenError, KeyError, UnicodeDecodeError, TypeError, ValueError, User.DoesNotExist) as exc:
             raise AuthenticationFailed("Invalid access token.") from exc
+
+        session_jti = token.get("session_jti")
+        if not isinstance(session_jti, str) or not RefreshTokenSession.objects.filter(
+            jti=session_jti,
+            user_id=user.pk,
+            revoked_at__isnull=True,
+            expires_at__gt=timezone.now(),
+        ).exists():
+            raise AuthenticationFailed("Invalid access token.")
 
         if user.status != "active":
             raise AuthenticationFailed("Invalid access token.")
