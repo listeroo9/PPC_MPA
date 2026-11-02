@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createFieldIncidentDraft,
+  listFieldIncidents,
   listPublicIncidentSummaries,
   submitFieldIncident,
 } from "./incidents.ts";
@@ -89,6 +90,43 @@ test("submission returns backend validation details without fallback behavior", 
 
   await assert.rejects(submitFieldIncident("incident-1"), (error: unknown) =>
     error instanceof Error && error.message.includes("Incident narrative is required."));
+});
+
+test("incident list sends retained server filters and parses pagination metadata", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const requested = { url: null as URL | null };
+  globalThis.fetch = async (input) => {
+    requested.url = new URL(String(input));
+    return response({ count: 53, next: "?page=3", previous: "?page=1", results: [] });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const result = await listFieldIncidents({
+    page: 2,
+    pageSize: 25,
+    search: "reef",
+    status: "Open",
+    reviewStatus: "pending_review",
+    mpaId: "mpa-1",
+  });
+
+  assert.equal(result.count, 53);
+  assert.equal(result.next, "?page=3");
+  assert.equal(result.previous, "?page=1");
+  assert.equal(requested.url?.searchParams.get("page"), "2");
+  assert.equal(requested.url?.searchParams.get("page_size"), "25");
+  assert.equal(requested.url?.searchParams.get("search"), "reef");
+  assert.equal(requested.url?.searchParams.get("status"), "Open");
+  assert.equal(requested.url?.searchParams.get("review_status"), "pending_review");
+  assert.equal(requested.url?.searchParams.get("mpa_id"), "mpa-1");
+});
+
+test("incident list preserves API errors", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => response({ detail: "Incident service unavailable." }, 503);
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await assert.rejects(listFieldIncidents(), /Incident service unavailable/);
 });
 
 test("public incident summaries remain sanitized and use unauthenticated reads", async (t) => {

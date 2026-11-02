@@ -10,6 +10,7 @@ from apps.core.public_cache import (
     PUBLIC_MPA_CACHE_KEY,
     invalidate_public_cache_on_commit,
 )
+from apps.core.request_limits import validate_boundary_geojson
 from apps.domain.models import (
     AuditLog,
     Mpa,
@@ -29,6 +30,7 @@ class BoundaryVersionConflict(Exception):
 
 
 def _geometry_from_geojson(value):
+    validate_boundary_geojson(value)
     try:
         geometry = GEOSGeometry(json.dumps(value), srid=4326)
     except (GEOSException, TypeError, ValueError) as exc:

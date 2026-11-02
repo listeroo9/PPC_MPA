@@ -1,6 +1,13 @@
 import { api } from "./client.ts";
+import { ApiError } from "./errors.ts";
 import { mapAuthUser } from "./auth.ts";
 import type { AuthUser, AuthUserResponse } from "./types.ts";
+import {
+  buildListQuery,
+  parsePaginatedResult,
+  type PaginatedResult,
+  type PaginationOptions,
+} from "./pagination.ts";
 
 export type AccountRole = "admin" | "staff";
 export type AccountStatus = "active" | "inactive" | "suspended";
@@ -84,11 +91,60 @@ export async function changeMyPassword(input: ChangePasswordInput): Promise<Auth
   );
 }
 
-export async function listUsers(ordering = "display_name"): Promise<ManagedUser[]> {
-  const response = await api.get<{ results: ManagedUser[] }>(
-    `/auth/users/?ordering=${encodeURIComponent(ordering)}`,
+export interface UserListOptions extends PaginationOptions {
+  ordering?: string;
+  search?: string;
+  role?: AccountRole;
+  status?: AccountStatus;
+}
+
+function parseManagedUser(value: unknown): ManagedUser {
+  if (
+    typeof value !== "object"
+    || value === null
+    || Array.isArray(value)
+    || !("userId" in value)
+    || typeof value.userId !== "string"
+    || !("email" in value)
+    || typeof value.email !== "string"
+    || !("displayName" in value)
+    || typeof value.displayName !== "string"
+    || !("role" in value)
+    || (value.role !== "admin" && value.role !== "staff")
+    || !("status" in value)
+    || !["active", "inactive", "suspended"].includes(String(value.status))
+    || !("lastLoginAt" in value)
+    || !(typeof value.lastLoginAt === "string" || value.lastLoginAt === null)
+    || !("createdAt" in value)
+    || typeof value.createdAt !== "string"
+    || !("updatedAt" in value)
+    || typeof value.updatedAt !== "string"
+  ) {
+    throw new ApiError("The server returned an invalid user list.", {
+      code: "INVALID_USER_LIST",
+    });
+  }
+  return value as ManagedUser;
+}
+
+export async function listUsers(
+  options: UserListOptions = {},
+): Promise<PaginatedResult<ManagedUser>> {
+  const query = buildListQuery({
+    page: options.page,
+    page_size: options.pageSize,
+    ordering: options.ordering || "display_name",
+    search: options.search,
+    role: options.role,
+    status: options.status,
+  });
+  const response = await api.get<unknown>(`/auth/users/${query}`);
+  return parsePaginatedResult(
+    response,
+    parseManagedUser,
+    "The server returned an invalid user list.",
+    "INVALID_USER_LIST",
   );
-  return response.results;
 }
 
 export async function getUser(userId: string): Promise<ManagedUser> {

@@ -21,6 +21,20 @@ export function apiErrorFromResponse(status: number, body: unknown): ApiError {
   if (body && typeof body === "object" && "detail" in body && typeof body.detail === "string") {
     return new ApiError(body.detail, { status, code: `HTTP_${status}`, details: body });
   }
+  if (
+    status === 400
+    && body
+    && typeof body === "object"
+    && "geometry" in body
+    && Array.isArray(body.geometry)
+  ) {
+    const complexityMessage = body.geometry.find(
+      (message: unknown) => typeof message === "string" && message.includes("Boundary is too complex."),
+    );
+    if (typeof complexityMessage === "string") {
+      return new ApiError(complexityMessage, { status, code: `HTTP_${status}`, details: body });
+    }
+  }
   const message = status === 401
     ? "Your session is no longer valid. Please sign in again."
     : status === 403

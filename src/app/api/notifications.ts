@@ -1,5 +1,11 @@
 import { api } from "./client.ts";
 import { ApiError } from "./errors.ts";
+import {
+  buildListQuery,
+  parsePaginatedResult,
+  type PaginatedResult,
+  type PaginationOptions,
+} from "./pagination.ts";
 
 export interface Notification {
   id: string;
@@ -21,9 +27,14 @@ export interface Notification {
   entityId: string | null;
 }
 
-export interface NotificationList {
+export interface NotificationList extends PaginatedResult<Notification> {
   notifications: Notification[];
   unreadCount: number;
+}
+
+export interface NotificationListOptions extends PaginationOptions {
+  category?: "all" | "unread" | "mpa" | "ordinance" | "meat" | "incident";
+  signal?: AbortSignal;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -94,15 +105,22 @@ function parseUnreadCount(value: unknown): number {
   return value.unreadCount;
 }
 
-export async function listNotifications(signal?: AbortSignal): Promise<NotificationList> {
-  const result = await api.get<unknown>("/notifications/", { signal });
-  if (!isRecord(result) || !Array.isArray(result.results)) {
-    throw new ApiError("The server returned an invalid notification list.", {
-      code: "INVALID_NOTIFICATION_LIST",
-    });
-  }
+export async function listNotifications(options: NotificationListOptions = {}): Promise<NotificationList> {
+  const query = buildListQuery({
+    category: options.category,
+    page: options.page,
+    page_size: options.pageSize,
+  });
+  const result = await api.get<unknown>(`/notifications/${query}`, { signal: options.signal });
+  const page = parsePaginatedResult(
+    result,
+    parseNotification,
+    "The server returned an invalid notification list.",
+    "INVALID_NOTIFICATION_LIST",
+  );
   return {
-    notifications: result.results.map(parseNotification),
+    ...page,
+    notifications: page.results,
     unreadCount: parseUnreadCount(result),
   };
 }

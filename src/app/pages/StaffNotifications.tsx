@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bell, CheckCircle2, Clock, ExternalLink, FileText, RefreshCw, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { Badge } from '../components/ui/badge';
@@ -10,6 +10,8 @@ import { useApprovals } from '../contexts/ApprovalContext';
 import { useMpa } from '../contexts/MpaContext';
 import type { ApprovalRequestSummary } from '../api/approvals.ts';
 import type { Notification } from '../api/notifications.ts';
+import { listNotifications } from '../api/notifications.ts';
+import { ListPagination } from '../components/ListPagination.tsx';
 import { getPendingApprovalRequests } from '../lib/approvalSelectors.ts';
 
 function formatDate(value: string) {
@@ -56,9 +58,7 @@ export default function StaffNotifications() {
   const { user } = useAuth();
   const { requests: myRequests, listLoading: requestsLoading, listError: requestsError, refreshRequests } = useApprovals();
   const {
-    notifications,
     unreadNotificationCount: unreadCount,
-    notificationLoading,
     notificationError,
     refreshNotifications,
     markNotificationRead,
@@ -66,23 +66,62 @@ export default function StaffNotifications() {
   } = useMpa();
   const navigate = useNavigate();
   const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread' | 'mpa' | 'ordinance' | 'meat' | 'incident'>('all');
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notificationCount, setNotificationCount] = useState(0);
+  const [notificationPage, setNotificationPage] = useState(1);
+  const [notificationHasPrevious, setNotificationHasPrevious] = useState(false);
+  const [notificationHasNext, setNotificationHasNext] = useState(false);
+  const [notificationLoading, setNotificationLoading] = useState(false);
+  const [notificationListError, setNotificationListError] = useState<string | null>(null);
+  const notificationPageSize = 25;
 
-  const filteredNotifications = useMemo(() => notifications.filter((notification) => {
-    if (notificationFilter === 'unread') return !notification.read;
-    if (notificationFilter === 'mpa') return notification.type.startsWith('approval_') && Boolean(notification.mpaId);
-    if (notificationFilter === 'ordinance') return notification.type.includes('ordinance') || Boolean(notification.ordinanceId || notification.ordinanceNumber);
-    if (notificationFilter === 'meat') return notification.type.startsWith('meat_assessment_');
-    if (notificationFilter === 'incident') return notification.type.startsWith('field_incident_');
-    return true;
-  }), [notificationFilter, notifications]);
+  const loadNotifications = async (
+    page = notificationPage,
+    category = notificationFilter,
+    signal?: AbortSignal,
+  ) => {
+    setNotificationLoading(true);
+    setNotificationListError(null);
+    try {
+      const result = await listNotifications({
+        category,
+        page,
+        pageSize: notificationPageSize,
+        signal,
+      });
+      if (!signal?.aborted) {
+        setNotifications(result.results);
+        setNotificationCount(result.count);
+        setNotificationHasPrevious(result.previous !== null);
+        setNotificationHasNext(result.next !== null);
+      }
+    } catch (error) {
+      if (!signal?.aborted) {
+        setNotifications([]);
+        setNotificationCount(0);
+        setNotificationListError(error instanceof Error ? error.message : 'Unable to load notifications.');
+      }
+    } finally {
+      if (!signal?.aborted) setNotificationLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadNotifications(notificationPage, notificationFilter, controller.signal);
+    return () => controller.abort();
+  }, [notificationFilter, notificationPage]);
 
   if (!user) {
     return null;
   }
 
-  const markRead = (notification: Notification) => {
-    if (!notification.read) return markNotificationRead(notification.id);
-    return Promise.resolve(true);
+  const markRead = async (notification: Notification) => {
+    if (!notification.read) {
+      await markNotificationRead(notification.id);
+      await loadNotifications();
+    }
+    return true;
   };
 
   const NotificationItem = ({ notification }: { notification: Notification }) => (
@@ -184,7 +223,7 @@ export default function StaffNotifications() {
           </div>
           <div className="flex items-center gap-2">
             {user.role === 'admin' && <Button variant="outline" onClick={() => navigate('/dashboard/admin-approvals')}>Review approvals</Button>}
-            <Button variant="outline" onClick={() => void refreshNotifications()} disabled={notificationLoading}>
+            <Button variant="outline" onClick={() => { void loadNotifications(); void refreshNotifications(); }} disabled={notificationLoading}>
               <RefreshCw className={`mr-2 h-4 w-4 ${notificationLoading ? 'animate-spin' : ''}`} />Refresh
             </Button>
             <Badge className="bg-blue-100 text-blue-800">{unreadCount} unread</Badge>
@@ -203,27 +242,38 @@ export default function StaffNotifications() {
                 <CardTitle>Notification center</CardTitle>
                 <CardDescription>Notifications are private to your authenticated account and stored by the backend.</CardDescription>
               </div>
-              {unreadCount > 0 && <Button variant="outline" onClick={() => void markNotificationsRead()}>Mark all read</Button>}
+              {unreadCount > 0 && <Button variant="outline" onClick={async () => { await markNotificationsRead(); await loadNotifications(); }}>Mark all read</Button>}
             </div>
           </CardHeader>
           <CardContent className="p-0">
             <div className="border-y px-4 py-3">
               <div className="flex flex-wrap gap-2">
                 {(['all', 'unread', 'mpa', 'ordinance', 'meat', 'incident'] as const).map((filter) => (
-                  <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'outline'} onClick={() => setNotificationFilter(filter)}>
+                  <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'outline'} onClick={() => { setNotificationFilter(filter); setNotificationPage(1); }}>
                     {filter === 'all' ? 'All' : filter === 'unread' ? 'Unread' : filter === 'mpa' ? 'MPA Requests' : filter === 'ordinance' ? 'Ordinance Requests' : filter === 'meat' ? 'MEAT' : 'Field Incidents'}
                   </Button>
                 ))}
               </div>
             </div>
+            {notificationListError && <p className="p-4 text-sm text-red-700" role="alert">{notificationListError}</p>}
             {notificationLoading && notifications.length === 0 ? (
               <div className="p-10 text-center text-sm text-slate-600" role="status">Loading notifications…</div>
-            ) : filteredNotifications.length === 0 ? (
+            ) : notifications.length === 0 ? (
               <div className="p-10 text-center">
                 <Bell className="mx-auto h-10 w-10 text-slate-300" />
-                <p className="mt-3 text-sm text-slate-600">{notifications.length === 0 ? 'No notifications yet.' : notificationFilter === 'unread' ? "You're all caught up." : 'No notifications match your filter.'}</p>
+                <p className="mt-3 text-sm text-slate-600">{notificationFilter === 'unread' ? "You're all caught up." : 'No notifications match your filter.'}</p>
               </div>
-            ) : filteredNotifications.map((notification) => <NotificationItem key={notification.id} notification={notification} />)}
+            ) : notifications.map((notification) => <NotificationItem key={notification.id} notification={notification} />)}
+            <div className="px-4 pb-4">
+              <ListPagination
+                count={notificationCount}
+                page={notificationPage}
+                pageSize={notificationPageSize}
+                hasPrevious={notificationHasPrevious}
+                hasNext={notificationHasNext}
+                onPageChange={setNotificationPage}
+              />
+            </div>
           </CardContent>
         </Card>
 

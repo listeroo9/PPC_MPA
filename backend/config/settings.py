@@ -67,6 +67,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.middleware.RequestSizeLimitMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -115,6 +116,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["apps.core.parsers.BoundedJSONParser"],
     "UNAUTHENTICATED_USER": None,
     "NUM_PROXIES": 0,
     "DEFAULT_THROTTLE_CLASSES": [
@@ -146,6 +148,28 @@ def positive_int_setting(name, default):
     if parsed < 1:
         raise RuntimeError(f"{name} must be a positive integer.")
     return parsed
+
+
+API_MAX_REQUEST_BYTES = positive_int_setting(
+    "API_MAX_REQUEST_BYTES",
+    2 * 1024 * 1024,
+)
+MAX_GEOMETRY_VERTICES = positive_int_setting(
+    "MAX_GEOMETRY_VERTICES",
+    50_000,
+)
+MAX_PUBLIC_INCIDENTS_PER_MPA = positive_int_setting(
+    "MAX_PUBLIC_INCIDENTS_PER_MPA",
+    100,
+)
+API_MAX_SEARCH_QUERY_LENGTH = positive_int_setting(
+    "API_MAX_SEARCH_QUERY_LENGTH",
+    200,
+)
+DATA_UPLOAD_MAX_MEMORY_SIZE = API_MAX_REQUEST_BYTES
+FILE_UPLOAD_MAX_MEMORY_SIZE = API_MAX_REQUEST_BYTES
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
+DATA_UPLOAD_MAX_NUMBER_FILES = 10
 
 
 SIMPLE_JWT = {

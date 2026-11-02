@@ -26,10 +26,10 @@ import { useMpa } from "../contexts/MpaContext";
 import { useOrdinances } from "../contexts/OrdinanceContext";
 import { useApprovals } from "../contexts/ApprovalContext";
 import { useEcosystems } from "../contexts/EcosystemContext";
-import { listFieldIncidents, type FieldIncident } from "../api/incidents";
+import { listAllFieldIncidents, type FieldIncident } from "../api/incidents";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { listAuditLogs, type AuditLogEntry } from "../api/audit.ts";
-import { listMeatAssessments, listMeatItems } from "../api/meat.ts";
+import { listAllMeatAssessments, listMeatItems } from "../api/meat.ts";
 import type { MeatAssessment } from "../lib/meatAssessment.ts";
 import { useNavigate } from "react-router";
 import type { EcosystemType } from "../api/ecosystems.ts";
@@ -130,10 +130,10 @@ export function Dashboard() {
     const controller = new AbortController();
     const reload = () => {
       if (user?.role === "admin") {
-        listAuditLogs(controller.signal)
-          .then((records) => {
+        listAuditLogs({ page: 1, pageSize: 100, signal: controller.signal })
+          .then((response) => {
             if (!controller.signal.aborted) {
-              setAuditLogs(records);
+              setAuditLogs(response.results);
               setAuditError(null);
             }
           })
@@ -148,7 +148,7 @@ export function Dashboard() {
         setAuditError(null);
       }
       listMeatItems(controller.signal)
-        .then((catalog) => listMeatAssessments(catalog, controller.signal))
+        .then((catalog) => listAllMeatAssessments(catalog, controller.signal))
         .then((records) => {
           if (!controller.signal.aborted) {
             setAssessments(records);
@@ -161,7 +161,7 @@ export function Dashboard() {
             setMeatError(getApiErrorMessage(error));
           }
         });
-      listFieldIncidents(controller.signal)
+      listAllFieldIncidents({ signal: controller.signal })
         .then((records) => {
           if (!controller.signal.aborted) {
             setIncidents(records);

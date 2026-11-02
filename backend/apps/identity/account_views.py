@@ -1,7 +1,10 @@
 from ipaddress import ip_address
+from django.conf import settings
 from django.db import IntegrityError
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
+from rest_framework.generics import GenericAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -28,6 +31,8 @@ from .account_services import (
     update_managed_user,
 )
 from .permissions import IsAdmin
+from apps.domain.models.enums import UserStatus
+from apps.core.pagination import OperationalPageNumberPagination
 from .serializers import CurrentUserSerializer
 
 
@@ -62,19 +67,57 @@ class MyPasswordChangeView(APIView):
         return Response(CurrentUserSerializer(user).data)
 
 
-class ManagedUserListCreateView(APIView):
+class ManagedUserListFilters(serializers.Serializer):
+    search = serializers.CharField(
+        required=False,
+        max_length=settings.API_MAX_SEARCH_QUERY_LENGTH,
+        trim_whitespace=True,
+    )
+    role = serializers.ChoiceField(
+        required=False,
+        choices=(("admin", "Admin"), ("staff", "Staff")),
+    )
+    status = serializers.ChoiceField(required=False, choices=UserStatus.choices)
+    ordering = serializers.ChoiceField(
+        required=False,
+        choices=(
+            ("display_name", "Name"),
+            ("-display_name", "Name descending"),
+            ("email", "Email"),
+            ("-email", "Email descending"),
+            ("created_at", "Created"),
+            ("-created_at", "Created descending"),
+        ),
+    )
+
+
+class ManagedUserListCreateView(GenericAPIView):
     permission_classes = [IsAdmin]
+    pagination_class = OperationalPageNumberPagination
 
     def get(self, request):
-        ordering = request.query_params.get("ordering", "display_name")
-        allowed_ordering = {"display_name", "email", "created_at"}
-        field = ordering.removeprefix("-")
-        if field not in allowed_ordering:
-            raise serializers.ValidationError(
-                {"ordering": "Choose display_name, email, or created_at."}
+        filter_params = request.query_params.copy()
+        filter_params.pop("page", None)
+        filter_params.pop("page_size", None)
+        filters = ManagedUserListFilters(data=filter_params)
+        filters.is_valid(raise_exception=True)
+        values = filters.validated_data
+        ordering = values.get("ordering", "display_name")
+        users = User.objects.select_related("role")
+        if values.get("search"):
+            users = users.filter(
+                Q(display_name__icontains=values["search"])
+                | Q(email__icontains=values["search"])
             )
-        users = User.objects.select_related("role").order_by(ordering)
-        return Response({"results": ManagedUserReadSerializer(users, many=True).data})
+        if values.get("role"):
+            users = users.filter(role__role_code=values["role"])
+        if values.get("status"):
+            users = users.filter(status=values["status"])
+        users = users.order_by(ordering, "user_id")
+        page = self.paginate_queryset(users)
+        return self.get_paginated_response(
+            ManagedUserReadSerializer(page, many=True).data
+        )
 
     def post(self, request):
         serializer = ManagedUserCreateSerializer(data=request.data)

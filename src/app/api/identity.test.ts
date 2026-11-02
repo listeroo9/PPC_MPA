@@ -64,7 +64,7 @@ test("identity API uses the shared client with typed account and password operat
       });
     }
     if (url.pathname.endsWith("/auth/users/")) {
-      return jsonResponse({ results: [] });
+      return jsonResponse({ count: 0, next: null, previous: null, results: [] });
     }
     if (url.pathname.endsWith("/auth/change-password/")) {
       return jsonResponse({

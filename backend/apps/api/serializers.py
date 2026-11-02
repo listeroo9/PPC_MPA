@@ -11,6 +11,7 @@ from apps.domain.models.enums import (
     OrdinanceRuleType,
 )
 from apps.domain.services.ecosystems import SUPPORTED_ECOSYSTEM_TYPES
+from apps.core.request_limits import validate_boundary_geojson
 
 
 class MpaListSerializer(serializers.Serializer):
@@ -278,44 +279,11 @@ class BoundaryDetailSerializer(BoundaryHistorySerializer):
 class BoundaryGeometryField(serializers.JSONField):
     def to_internal_value(self, data):
         value = super().to_internal_value(data)
-        if (
-            not isinstance(value, Mapping)
-            or set(value) != {"type", "coordinates"}
-            or value.get("type") not in {"Polygon", "MultiPolygon"}
-            or not isinstance(value.get("coordinates"), list)
-        ):
-            raise serializers.ValidationError(
-                "Geometry must be a GeoJSON Polygon or MultiPolygon."
-            )
-        polygons = (
-            [value["coordinates"]]
-            if value["type"] == "Polygon"
-            else value["coordinates"]
-        )
         try:
-            for polygon in polygons:
-                if not isinstance(polygon, list) or not polygon:
-                    raise ValueError
-                for ring in polygon:
-                    if not isinstance(ring, list) or len(ring) < 4:
-                        raise ValueError
-                    for position in ring:
-                        if (
-                            not isinstance(position, list)
-                            or len(position) != 2
-                            or any(
-                                not isinstance(coordinate, (int, float))
-                                or isinstance(coordinate, bool)
-                                or not float("-inf") < coordinate < float("inf")
-                                for coordinate in position
-                            )
-                            or not -180 <= position[0] <= 180
-                            or not -90 <= position[1] <= 90
-                        ):
-                            raise ValueError
-        except (TypeError, ValueError, IndexError) as exc:
+            validate_boundary_geojson(value)
+        except ValueError as exc:
             raise serializers.ValidationError(
-                "Geometry coordinates must be finite longitude/latitude pairs in valid GeoJSON rings."
+                str(exc)
             ) from exc
         return value
 

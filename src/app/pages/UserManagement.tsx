@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Pencil, Search, UserPlus, UserRound, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../components/ui/badge";
@@ -31,6 +31,7 @@ import {
   type ManagedUser,
 } from "../api/identity";
 import { useAuth } from "../contexts/AuthContext";
+import { ListPagination } from "../components/ListPagination";
 
 type UserForm = {
   displayName: string;
@@ -47,6 +48,10 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((part) 
 export default function UserManagement() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [userCount, setUserCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasPrevious, setHasPrevious] = useState(false);
+  const [hasNext, setHasNext] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -85,6 +90,7 @@ export default function UserManagement() {
   const [confirmTemporaryPassword, setConfirmTemporaryPassword] = useState("");
   const [resetCurrentPassword, setResetCurrentPassword] = useState("");
   const [resetRecoveryKey, setResetRecoveryKey] = useState("");
+  const pageSize = 25;
 
   const clearPasswordResetState = () => {
     setTemporaryPassword("");
@@ -130,32 +136,45 @@ export default function UserManagement() {
     if (recoveryAcknowledged) closeRecoveryResult();
   };
 
-  const reloadUsers = useCallback(async () => {
+  const reloadUsers = useCallback(async (signal?: AbortSignal) => {
     setError("");
+    setIsLoading(true);
     try {
-      const currentUsers = await listUsers();
+      const response = await listUsers({
+        page,
+        pageSize,
+        ordering: "display_name",
+        search,
+        role: roleFilter === "all" ? undefined : roleFilter,
+        status: statusFilter === "all" ? undefined : statusFilter,
+      });
+      if (signal?.aborted) return;
+      const currentUsers = response.results;
       setUsers(currentUsers);
+      setUserCount(response.count);
+      setHasPrevious(response.previous !== null);
+      setHasNext(response.next !== null);
       setSelected((previous) => previous
         ? currentUsers.find((candidate) => candidate.userId === previous.userId) ?? null
         : null);
     } catch (loadError) {
-      setError(getApiErrorMessage(loadError));
+      if (!signal?.aborted) {
+        setUsers([]);
+        setUserCount(0);
+        setError(getApiErrorMessage(loadError));
+      }
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
-  }, []);
+  }, [page, pageSize, roleFilter, search, statusFilter]);
 
   useEffect(() => {
-    void reloadUsers();
+    const controller = new AbortController();
+    void reloadUsers(controller.signal);
+    return () => controller.abort();
   }, [reloadUsers]);
 
-  const visibleUsers = useMemo(() => users.filter((candidate) => {
-    const matchesSearch = `${candidate.displayName} ${candidate.email}`.toLowerCase().includes(search.toLowerCase());
-    return matchesSearch
-      && (roleFilter === "all" || candidate.role === roleFilter)
-      && (statusFilter === "all" || candidate.status === statusFilter);
-  }), [users, search, roleFilter, statusFilter]);
-  const activeAdmins = users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length;
+  const visibleUsers = users;
 
   const saveNewUser = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -307,23 +326,23 @@ export default function UserManagement() {
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Total users</p><p className="mt-2 text-3xl font-semibold">{users.length}</p></CardContent></Card>
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active Admins</p><p className="mt-2 text-3xl font-semibold">{activeAdmins}</p></CardContent></Card>
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Staff</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.role === "staff").length}</p></CardContent></Card>
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active users</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.status === "active").length}</p></CardContent></Card>
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Matching users</p><p className="mt-2 text-3xl font-semibold">{userCount}</p></CardContent></Card>
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active Admins on this page</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length}</p></CardContent></Card>
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Staff on this page</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.role === "staff").length}</p></CardContent></Card>
+        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active users on this page</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.status === "active").length}</p></CardContent></Card>
       </div>
 
       <Card>
         <CardContent className="grid gap-3 p-4 md:grid-cols-[1fr_180px_180px]">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input className="pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name or email" aria-label="Search users" />
+            <Input className="pl-9" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search by name or email" aria-label="Search users" />
           </div>
-          <Select value={roleFilter} onValueChange={(value) => setRoleFilter(value as "all" | AccountRole)}>
+          <Select value={roleFilter} onValueChange={(value) => { setRoleFilter(value as "all" | AccountRole); setPage(1); }}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All roles</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent>
           </Select>
-          <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as "all" | AccountStatus)}>
+          <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value as "all" | AccountStatus); setPage(1); }}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All statuses</SelectItem>
@@ -340,11 +359,11 @@ export default function UserManagement() {
         <Card>
           <CardHeader>
             <CardTitle>Internal accounts</CardTitle>
-            <CardDescription>{visibleUsers.length} account{visibleUsers.length === 1 ? "" : "s"} shown.</CardDescription>
+            <CardDescription>{userCount} matching account{userCount === 1 ? "" : "s"}.</CardDescription>
           </CardHeader>
           <CardContent>
             {isLoading ? <p className="py-10 text-center text-sm text-slate-500">Loading accounts...</p>
-              : visibleUsers.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{users.length ? "No users match the selected filters." : "No backend accounts are available."}</p>
+              : visibleUsers.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{userCount ? "No users on this page." : "No backend accounts match the selected filters."}</p>
                 : <div className="space-y-3">
                   {visibleUsers.map((candidate) => (
                     <div key={candidate.userId} className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 p-4">
@@ -378,6 +397,7 @@ export default function UserManagement() {
                     </div>
                   ))}
                 </div>}
+            <ListPagination count={userCount} page={page} pageSize={pageSize} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />
           </CardContent>
         </Card>
 

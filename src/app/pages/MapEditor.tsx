@@ -963,7 +963,7 @@ export function MapEditor() {
             {readOnlyMpa && (
               <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,0.7fr)]">
                 <Card className="h-[min(70vh,720px)] min-h-[420px]">
-                  <CardContent className="map-light-surface h-full p-0">
+                  <CardContent className="map-light-surface relative h-full p-0">
                     <SimpleMapView
                       mpas={readOnlyMpa.status === "active" ? [readOnlyMpa] : []}
                       selectedMpaId={readOnlyMpa.id}

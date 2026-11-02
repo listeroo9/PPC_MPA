@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { CheckCircle2, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
-import { approveFieldIncident, changeFieldIncidentStatus, listFieldIncidents, returnFieldIncident, type FieldIncident, type IncidentStatus } from "../api/incidents";
+import { approveFieldIncident, changeFieldIncidentStatus, getFieldIncident, listFieldIncidents, returnFieldIncident, type FieldIncident, type IncidentReviewStatus, type IncidentStatus } from "../api/incidents";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -12,6 +12,8 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
+import { ListPagination } from "../components/ListPagination";
+import { useMpa } from "../contexts/MpaContext";
 
 const staffTransitions: Record<Exclude<IncidentStatus, "Archived">, IncidentStatus[]> = {
   Open: ["Investigating"],
@@ -40,10 +42,19 @@ function transitionOptions(incident: FieldIncident, isAdmin: boolean): IncidentS
 
 export default function FieldIncidentManagement() {
   const { user } = useAuth();
+  const { allMpas } = useMpa();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [incidents, setIncidents] = useState<FieldIncident[]>([]);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | IncidentStatus>("all");
+  const [reviewStatusFilter, setReviewStatusFilter] = useState<"all" | IncidentReviewStatus>("all");
+  const [mpaFilter, setMpaFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [count, setCount] = useState(0);
+  const [hasPrevious, setHasPrevious] = useState(false);
+  const [hasNext, setHasNext] = useState(false);
+  const pageSize = 25;
   const [selected, setSelected] = useState<FieldIncident | null>(null);
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(true);
@@ -54,14 +65,33 @@ export default function FieldIncidentManagement() {
     setLoading(true);
     setError(null);
     try {
-      const results = await listFieldIncidents(signal);
-      if (!signal?.aborted) setIncidents(results);
+      const results = await listFieldIncidents({
+        page,
+        pageSize,
+        search,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        reviewStatus: reviewStatusFilter === "all" ? undefined : reviewStatusFilter,
+        mpaId: mpaFilter === "all" ? undefined : mpaFilter,
+        signal,
+      });
+      if (!signal?.aborted) {
+        setIncidents(results.results);
+        setCount(results.count);
+        setHasPrevious(results.previous !== null);
+        setHasNext(results.next !== null);
+      }
     } catch (loadError) {
-      if (!signal?.aborted) setError(getApiErrorMessage(loadError));
+      if (!signal?.aborted) {
+        setIncidents([]);
+        setCount(0);
+        setHasPrevious(false);
+        setHasNext(false);
+        setError(getApiErrorMessage(loadError));
+      }
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [mpaFilter, page, pageSize, reviewStatusFilter, search, statusFilter]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,27 +101,25 @@ export default function FieldIncidentManagement() {
 
   useEffect(() => {
     const incidentId = searchParams.get("incidentId");
-    if (!incidentId) return;
+    if (!incidentId || loading) return;
     const incident = incidents.find((item) => item.id === incidentId);
-    if (!incident) return;
-    setSelected(incident);
-    setFeedback("");
-    setSearchParams({}, { replace: true });
-  }, [incidents, searchParams, setSearchParams]);
-
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return incidents;
-    return incidents.filter((incident) => [
-      incident.id,
-      incident.violationType || "",
-      incident.mpaName || "",
-      incident.locationDescription || "",
-      incident.reportedByName,
-      incident.reviewStatus,
-      incident.status,
-    ].some((value) => value.toLowerCase().includes(query)));
-  }, [incidents, search]);
+    if (incident) {
+      setSelected(incident);
+      setFeedback("");
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    const controller = new AbortController();
+    getFieldIncident(incidentId, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      setSelected(result);
+      setFeedback("");
+      setSearchParams({}, { replace: true });
+    }).catch((loadError: unknown) => {
+      if (!controller.signal.aborted) toast.error(`Unable to open the incident: ${getApiErrorMessage(loadError)}`);
+    });
+    return () => controller.abort();
+  }, [incidents, loading, searchParams, setSearchParams]);
 
   const updateSelected = (updated: FieldIncident) => {
     setIncidents((current) => current.map((item) => item.id === updated.id ? updated : item));
@@ -153,24 +181,38 @@ export default function FieldIncidentManagement() {
 
       <div className="grid gap-3 sm:grid-cols-4">
         {[
-          ["Reports", incidents.length],
-          ["Pending review", incidents.filter((incident) => incident.reviewStatus === "pending_review").length],
-          ["Open / investigating", incidents.filter((incident) => incident.reviewStatus === "approved" && ["Open", "Investigating"].includes(incident.status)).length],
-          ["High priority", incidents.filter((incident) => incident.reviewStatus === "approved" && ["HIGH", "CRITICAL"].includes(incident.priority || "")).length],
+          ["Reports matching filters", count],
+          ["Pending review on this page", incidents.filter((incident) => incident.reviewStatus === "pending_review").length],
+          ["Open / investigating on this page", incidents.filter((incident) => incident.reviewStatus === "approved" && ["Open", "Investigating"].includes(incident.status)).length],
+          ["High priority on this page", incidents.filter((incident) => incident.reviewStatus === "approved" && ["HIGH", "CRITICAL"].includes(incident.priority || "")).length],
         ].map(([label, value]) => <Card key={String(label)}><CardHeader className="pb-2"><CardDescription>{label}</CardDescription><CardTitle className="text-2xl">{value}</CardTitle></CardHeader></Card>)}
       </div>
 
       <Card>
         <CardHeader><CardTitle>Incident reports</CardTitle><CardDescription>{user?.role === "admin" ? "All reports and operational incidents." : "Your reports and approved operational incidents."}</CardDescription></CardHeader>
         <CardContent>
-          <div className="mb-4 flex gap-2"><Search className="mt-2 h-4 w-4 text-slate-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search reports" aria-label="Search incidents" /></div>
+          <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="flex gap-2"><Search className="mt-2 h-4 w-4 shrink-0 text-slate-400" /><Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search reports" aria-label="Search incidents" /></div>
+            <select aria-label="Filter incident status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as "all" | IncidentStatus); setPage(1); }} className="h-10 rounded-md border border-slate-200 bg-white px-3 text-sm">
+              <option value="all">All operational statuses</option>
+              {(["Open", "Investigating", "Resolved", "Archived"] as const).map((status) => <option key={status} value={status}>{status}</option>)}
+            </select>
+            <select aria-label="Filter review status" value={reviewStatusFilter} onChange={(event) => { setReviewStatusFilter(event.target.value as "all" | IncidentReviewStatus); setPage(1); }} className="h-10 rounded-md border border-slate-200 bg-white px-3 text-sm">
+              <option value="all">All review statuses</option>
+              {(["draft", "pending_review", "approved", "returned"] as const).map((status) => <option key={status} value={status}>{status.replace("_", " ")}</option>)}
+            </select>
+            <select aria-label="Filter MPA" value={mpaFilter} onChange={(event) => { setMpaFilter(event.target.value); setPage(1); }} className="h-10 rounded-md border border-slate-200 bg-white px-3 text-sm">
+              <option value="all">All MPAs</option>
+              {allMpas.map((mpa) => <option key={mpa.id} value={mpa.id}>{mpa.name}</option>)}
+            </select>
+          </div>
           {loading && <p className="py-6 text-sm text-slate-500" role="status">Loading incident records…</p>}
           {error && <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-900" role="alert">Unable to load incidents: {error}</div>}
-          {!loading && !error && filtered.length === 0 && <p className="py-6 text-sm text-slate-500">No incidents match this view.</p>}
-          {!loading && !error && filtered.length > 0 && <div className="overflow-x-auto">
+          {!loading && !error && incidents.length === 0 && <p className="py-6 text-sm text-slate-500">No incidents match this view.</p>}
+          {!loading && !error && incidents.length > 0 && <div className="overflow-x-auto">
             <table className="w-full min-w-[880px] text-left text-sm">
               <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="p-3">Violation</th><th className="p-3">MPA</th><th className="p-3">Reporter</th><th className="p-3">Review</th><th className="p-3">Status</th><th className="p-3">Priority</th><th className="p-3">Reported</th></tr></thead>
-              <tbody>{filtered.map((incident) => <tr key={incident.id} className="cursor-pointer border-b hover:bg-slate-50" onClick={() => { setSelected(incident); setFeedback(""); }}>
+              <tbody>{incidents.map((incident) => <tr key={incident.id} className="cursor-pointer border-b hover:bg-slate-50" onClick={() => { setSelected(incident); setFeedback(""); }}>
                 <td className="p-3 font-medium">{incident.violationType || "Draft report"}</td>
                 <td className="p-3">{incident.mpaName || "Not selected"}</td>
                 <td className="p-3">{incident.reportedByName}</td>
@@ -181,6 +223,7 @@ export default function FieldIncidentManagement() {
               </tr>)}</tbody>
             </table>
           </div>}
+          {!loading && !error && <ListPagination count={count} page={page} pageSize={pageSize} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />}
         </CardContent>
       </Card>
 

@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+import math
 
 from rest_framework import serializers
 
@@ -86,6 +87,14 @@ class IncidentWriteFields(StrictIncidentSerializer):
             )
         latitude = attrs.get("latitude")
         longitude = attrs.get("longitude")
+        if (
+            latitude is not None
+            and longitude is not None
+            and (not math.isfinite(latitude) or not math.isfinite(longitude))
+        ):
+            raise serializers.ValidationError(
+                {"location": "Coordinates must be finite numbers."}
+            )
         if has_latitude and (
             (latitude is None) != (longitude is None)
         ):

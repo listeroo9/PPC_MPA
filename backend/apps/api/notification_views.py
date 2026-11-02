@@ -1,4 +1,7 @@
+from django.db.models import Q
 from django.http import Http404
+from rest_framework import serializers
+from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -13,24 +16,64 @@ from apps.domain.services.notifications import (
 from apps.identity.permissions import IsAdminOrStaff
 
 from .notification_serializers import NotificationReadSerializer
+from .pagination import OperationalPageNumberPagination
 
 
-class NotificationListView(APIView):
+class NotificationListFilters(serializers.Serializer):
+    category = serializers.ChoiceField(
+        required=False,
+        choices=(
+            ("all", "All"),
+            ("unread", "Unread"),
+            ("mpa", "MPA"),
+            ("ordinance", "Ordinance"),
+            ("meat", "MEAT"),
+            ("incident", "Incident"),
+        ),
+    )
+
+
+class NotificationListView(GenericAPIView):
     permission_classes = [IsAdminOrStaff]
+    pagination_class = OperationalPageNumberPagination
 
     def get(self, request):
+        filter_params = request.query_params.copy()
+        filter_params.pop("page", None)
+        filter_params.pop("page_size", None)
+        filters = NotificationListFilters(data=filter_params)
+        filters.is_valid(raise_exception=True)
+        category = filters.validated_data.get("category", "all")
         notifications = list_notifications(recipient_user_id=request.user.user_id)
+        if category == "unread":
+            notifications = notifications.filter(is_read=False)
+        elif category == "mpa":
+            notifications = notifications.filter(
+                notification_type__startswith="approval_",
+                mpa__isnull=False,
+            )
+        elif category == "ordinance":
+            notifications = notifications.filter(
+                Q(notification_type__icontains="ordinance")
+                | Q(ordinance__isnull=False)
+            )
+        elif category == "meat":
+            notifications = notifications.filter(
+                notification_type__startswith="meat_assessment_"
+            )
+        elif category == "incident":
+            notifications = notifications.filter(
+                notification_type__startswith="field_incident_"
+            )
         unread_count = count_unread_notifications(
             recipient_user_id=request.user.user_id
         )
-        return Response(
-            {
-                "results": NotificationReadSerializer(
-                    notifications, many=True
-                ).data,
-                "unreadCount": unread_count,
-            }
+        page = self.paginate_queryset(notifications)
+        response = self.get_paginated_response(
+            NotificationReadSerializer(page, many=True).data
         )
+        response.data["unreadCount"] = unread_count
+        return response
 
 
 class NotificationUnreadCountView(APIView):

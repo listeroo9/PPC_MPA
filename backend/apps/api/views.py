@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.conf import settings
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -108,7 +109,11 @@ class MpaListFilters(serializers.Serializer):
     )
     mpa_type = serializers.CharField(required=False, max_length=64, trim_whitespace=True)
     barangay = serializers.CharField(required=False, max_length=255, trim_whitespace=True)
-    search = serializers.CharField(required=False, max_length=200, trim_whitespace=True)
+    search = serializers.CharField(
+        required=False,
+        max_length=settings.API_MAX_SEARCH_QUERY_LENGTH,
+        trim_whitespace=True,
+    )
     ordering = serializers.ChoiceField(
         required=False, choices=(("name", "Name"), ("-name", "Name descending"))
     )
@@ -127,7 +132,11 @@ class OrdinanceListFilters(serializers.Serializer):
     lifecycle_status = serializers.ChoiceField(
         required=False, choices=OrdinanceLifecycleStatus.choices
     )
-    search = serializers.CharField(required=False, max_length=200, trim_whitespace=True)
+    search = serializers.CharField(
+        required=False,
+        max_length=settings.API_MAX_SEARCH_QUERY_LENGTH,
+        trim_whitespace=True,
+    )
     mpa_id = serializers.UUIDField(required=False)
 
 

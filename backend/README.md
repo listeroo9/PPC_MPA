@@ -107,6 +107,36 @@ MPA requests use a short cache lock; requests that cannot observe a completed
 rebuild within two seconds receive a generic 503. Public response caching is
 server-side only; no browser/CDN cache headers are added.
 
+## Request, geometry, and result limits
+
+API JSON request bodies are limited to 2 MiB by default (`API_MAX_REQUEST_BYTES`).
+The limit is checked from `Content-Length` before view processing when supplied,
+and again by the bounded JSON parser when the length is missing or understated.
+JSON nesting is capped at 100 levels. The API accepts JSON only; there are no
+multipart or file-upload endpoints. Django's upload-memory, field-count, and
+file-count safeguards are also configured, but the memory threshold is not a
+total-file upload limit.
+
+Boundary Polygon and MultiPolygon payloads are validated before GeoDjango
+construction or PostGIS operations. `MAX_GEOMETRY_VERTICES` defaults to 50,000
+positions total across every polygon, outer ring, hole, and closed-ring endpoint.
+Coordinates must be finite longitude/latitude pairs in range and every ring
+must be closed. GeometryCollections remain unsupported. Incident point
+coordinates are separately checked for finite values and valid geographic
+ranges. Approval proposals currently reject non-empty arbitrary payloads, so
+they cannot bypass the boundary draft validator.
+
+Operational page-number lists use a default page size of 25 and cap requested
+page sizes at 100. Invalid page sizes return 400; page number errors follow
+DRF's controlled invalid-page response. Search filters are limited to 200
+characters by default (`API_MAX_SEARCH_QUERY_LENGTH`). Notifications retain
+their unread total independently of the selected page. Public incident
+summaries preserve their existing envelope and exact aggregate counts while
+including at most 100 recent approved incidents per MPA by default
+(`MAX_PUBLIC_INCIDENTS_PER_MPA`). Public MEAT remains one latest reviewed
+assessment per MPA, and the cached Public MPA map payload remains unpaginated
+to preserve its GeoJSON map contract.
+
 Client identity currently ignores `X-Forwarded-For` (`NUM_PROXIES=0`) rather
 than trusting a client-supplied header. At deployment, configure proxy identity
 only after verifying the trusted proxy chain and how it sets forwarded headers.

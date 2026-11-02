@@ -1,5 +1,12 @@
 import { api } from "./client.ts";
 import { ApiError } from "./errors.ts";
+import {
+  buildListQuery,
+  collectAllPages,
+  parsePaginatedResult,
+  type PaginatedResult,
+  type PaginationOptions,
+} from "./pagination.ts";
 
 export type AuditLogEntry = {
   id: string;
@@ -40,7 +47,7 @@ function mapAuditLog(value: unknown): AuditLogEntry {
     || !isNullableString(value.mpaName)
     || !isNullableString(value.details)
     || typeof value.status !== "string"
-    || !["success", "failed", "Success", "Failed"].includes(value.status)
+    || !["success", "failed", "failure", "Success", "Failed", "Failure"].includes(value.status)
     || !isNullableString(value.ipAddress)
     || !isNullableString(value.device)
     || !isNullableString(value.browser)
@@ -61,7 +68,7 @@ function mapAuditLog(value: unknown): AuditLogEntry {
     mpaId: value.mpaId || undefined,
     mpaName: value.mpaName || undefined,
     details: value.details || undefined,
-    status: value.status.toLowerCase() === "failed" ? "Failed" : "Success",
+    status: ["failed", "failure"].includes(value.status.toLowerCase()) ? "Failed" : "Success",
     ipAddress: value.ipAddress || undefined,
     device: value.device || undefined,
     browser: value.browser || undefined,
@@ -70,12 +77,46 @@ function mapAuditLog(value: unknown): AuditLogEntry {
   };
 }
 
-export async function listAuditLogs(signal?: AbortSignal): Promise<AuditLogEntry[]> {
-  const response = await api.get<unknown>("/audit-logs/", { signal });
-  if (!isRecord(response) || !Array.isArray(response.results)) {
-    throw new ApiError("The server returned invalid audit log data.", {
-      code: "INVALID_AUDIT_LOG_RESPONSE",
-    });
-  }
-  return response.results.map(mapAuditLog);
+export interface AuditLogListOptions extends PaginationOptions {
+  search?: string;
+  status?: "success" | "failed";
+  user?: string;
+  action?: string;
+  module?: string;
+  mpaId?: string;
+  role?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  signal?: AbortSignal;
+}
+
+export async function listAuditLogs(
+  options: AuditLogListOptions = {},
+): Promise<PaginatedResult<AuditLogEntry>> {
+  const query = buildListQuery({
+    page: options.page,
+    page_size: options.pageSize,
+    search: options.search,
+    status: options.status,
+    user: options.user,
+    action: options.action,
+    module: options.module,
+    mpa_id: options.mpaId,
+    role: options.role,
+    date_from: options.dateFrom,
+    date_to: options.dateTo,
+  });
+  const response = await api.get<unknown>(`/audit-logs/${query}`, { signal: options.signal });
+  return parsePaginatedResult(
+    response,
+    mapAuditLog,
+    "The server returned invalid audit log data.",
+    "INVALID_AUDIT_LOG_RESPONSE",
+  );
+}
+
+export async function listAllAuditLogs(
+  options: Omit<AuditLogListOptions, "page"> = {},
+): Promise<AuditLogEntry[]> {
+  return collectAllPages((page) => listAuditLogs({ ...options, page, pageSize: 100 }));
 }

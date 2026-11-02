@@ -1,6 +1,13 @@
 import { api } from "./client.ts";
 import { ApiError } from "./errors.ts";
 import {
+  buildListQuery,
+  collectAllPages,
+  parsePaginatedResult,
+  type PaginatedResult,
+  type PaginationOptions,
+} from "./pagination.ts";
+import {
   MEAT_FOCUS_ITEM_GROUPS,
   MEAT_ITEMS,
   createEmptyMeatAnswers,
@@ -228,14 +235,27 @@ export async function listMeatItems(signal?: AbortSignal): Promise<MeatItemDefin
 
 export async function listMeatAssessments(
   catalog: MeatItemDefinition[],
+  options: PaginationOptions & { signal?: AbortSignal } = {},
+): Promise<PaginatedResult<MeatAssessment>> {
+  const query = buildListQuery({ page: options.page, page_size: options.pageSize });
+  return api.get<unknown>(`/meat-assessments/${query}`, { signal: options.signal })
+    .then((response) => parsePaginatedResult(
+      response,
+      (item) => mapAssessment(item as MeatAssessmentDto, catalog),
+      "The server returned an invalid MEAT assessment list.",
+      "INVALID_MEAT_ASSESSMENTS",
+    ));
+}
+
+export async function listAllMeatAssessments(
+  catalog: MeatItemDefinition[],
   signal?: AbortSignal,
 ): Promise<MeatAssessment[]> {
-  const response = await api.get<unknown>("/meat-assessments/", { signal });
-  if (!Array.isArray(response)) {
-    throw invalidResponse("The server returned an invalid MEAT assessment list.", "INVALID_MEAT_ASSESSMENTS");
-  }
-  response.forEach(assertAssessment);
-  return response.map((item) => mapAssessment(item, catalog));
+  return collectAllPages((page) => listMeatAssessments(catalog, {
+    page,
+    pageSize: 100,
+    signal,
+  }));
 }
 
 export async function getMeatAssessment(

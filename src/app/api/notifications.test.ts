@@ -39,6 +39,9 @@ function notificationDto(overrides: Record<string, unknown> = {}) {
 test("notification list parses backend results and unread count", async (t) => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => response({
+    count: 1,
+    next: null,
+    previous: null,
     results: [notificationDto()],
     unreadCount: 1,
   });
@@ -48,6 +51,30 @@ test("notification list parses backend results and unread count", async (t) => {
 
   assert.equal(result.unreadCount, 1);
   assert.equal(result.notifications[0].entityId, "incident-1");
+});
+
+test("notification category and page are sent to the server while unread count stays global", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const requested = { url: null as URL | null };
+  globalThis.fetch = async (input) => {
+    requested.url = new URL(String(input));
+    return response({
+      count: 72,
+      next: "?page=3",
+      previous: "?page=1",
+      results: [],
+      unreadCount: 19,
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const result = await listNotifications({ category: "unread", page: 2, pageSize: 25 });
+
+  assert.equal(result.count, 72);
+  assert.equal(result.unreadCount, 19);
+  assert.equal(requested.url?.searchParams.get("category"), "unread");
+  assert.equal(requested.url?.searchParams.get("page"), "2");
+  assert.equal(requested.url?.searchParams.get("page_size"), "25");
 });
 
 test("read operations use authenticated notification endpoints", async (t) => {
@@ -72,10 +99,27 @@ test("read operations use authenticated notification endpoints", async (t) => {
 test("invalid notification response shapes are rejected", async (t) => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => response({
+    count: 1,
+    next: null,
+    previous: null,
     results: [{ id: "broken" }],
     unreadCount: 0,
   });
   t.after(() => { globalThis.fetch = originalFetch; });
 
   await assert.rejects(listNotifications(), /invalid notification/i);
+});
+
+test("notification pagination rejects a negative result count", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => response({
+    count: -1,
+    next: null,
+    previous: null,
+    results: [],
+    unreadCount: 0,
+  });
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await assert.rejects(listNotifications(), /invalid notification list/i);
 });

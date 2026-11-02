@@ -2,10 +2,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input';
 import { Badge } from '../components/ui/badge';
 import { Search, FileText, X, ChevronDown } from 'lucide-react';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { listAuditLogs, type AuditLogEntry } from '../api/audit';
 import { getApiErrorMessage } from '../api/errors';
 import { Sheet, SheetContent } from '../components/ui/sheet';
+import { ListPagination } from '../components/ListPagination';
 
 interface FilterState {
   searchTerm: string;
@@ -35,16 +36,44 @@ export default function AuditLogs() {
   const [showFilters, setShowFilters] = useState(false);
 
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [count, setCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasPrevious, setHasPrevious] = useState(false);
+  const [hasNext, setHasNext] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pageSize = 25;
 
   useEffect(() => {
     const controller = new AbortController();
-    listAuditLogs(controller.signal)
-      .then(setLogs)
+    setIsLoading(true);
+    setError(null);
+    listAuditLogs({
+      page,
+      pageSize,
+      search: filters.searchTerm,
+      status: filters.statusFilter === 'All' ? undefined : filters.statusFilter.toLowerCase() as 'success' | 'failed',
+      user: filters.userFilter,
+      action: filters.actionFilter,
+      module: filters.moduleFilter,
+      mpaId: filters.mpaFilter,
+      role: filters.roleFilter,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      signal: controller.signal,
+    })
+      .then((response) => {
+        setLogs(response.results);
+        setCount(response.count);
+        setHasPrevious(response.previous !== null);
+        setHasNext(response.next !== null);
+      })
       .catch((loadError: unknown) => {
         if (!controller.signal.aborted) {
           setLogs([]);
+          setCount(0);
+          setHasPrevious(false);
+          setHasNext(false);
           setError(getApiErrorMessage(loadError));
         }
       })
@@ -52,46 +81,13 @@ export default function AuditLogs() {
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [filters, page]);
 
-  const uniqueUsers = useMemo(() => [...new Set(logs.map((l) => l.user))], [logs]);
-  const uniqueActions = useMemo(() => [...new Set(logs.map((l) => l.action))], [logs]);
-  const uniqueModules = useMemo(() => [...new Set(logs.filter((l) => l.module).map((l) => l.module!))], [logs]);
-  const uniqueMpas = useMemo(() => [...new Set(logs.filter((l) => l.mpaId).map((l) => l.mpaId!))], [logs]);
-  const uniqueRoles = useMemo(() => [...new Set(logs.filter((l) => l.role).map((l) => l.role!))], [logs]);
-
-  const filtered = useMemo(() => logs.filter((log) => {
-    const normalizedTerm = filters.searchTerm.toLowerCase();
-    const matchesSearch =
-      log.user.toLowerCase().includes(normalizedTerm) ||
-      log.action.toLowerCase().includes(normalizedTerm) ||
-      (log.details || '').toLowerCase().includes(normalizedTerm) ||
-      (log.target || '').toLowerCase().includes(normalizedTerm);
-
-    const matchesStatus = filters.statusFilter === 'All' || log.status === filters.statusFilter;
-    const matchesUser = filters.userFilter === '' || log.user === filters.userFilter;
-    const matchesAction = filters.actionFilter === '' || log.action === filters.actionFilter;
-    const matchesModule = filters.moduleFilter === '' || log.module === filters.moduleFilter;
-    const matchesMpa = filters.mpaFilter === '' || log.mpaId === filters.mpaFilter;
-    const matchesRole = filters.roleFilter === '' || log.role === filters.roleFilter;
-
-    let matchesDate = true;
-    if (filters.dateFrom || filters.dateTo) {
-      const logDate = new Date(log.timestamp);
-      if (filters.dateFrom) {
-        const fromDate = new Date(filters.dateFrom);
-        fromDate.setHours(0, 0, 0, 0);
-        matchesDate = matchesDate && logDate >= fromDate;
-      }
-      if (filters.dateTo) {
-        const toDate = new Date(filters.dateTo);
-        toDate.setHours(23, 59, 59, 999);
-        matchesDate = matchesDate && logDate <= toDate;
-      }
-    }
-
-    return matchesSearch && matchesStatus && matchesUser && matchesAction && matchesModule && matchesMpa && matchesRole && matchesDate;
-  }), [logs, filters]);
+  const updateFilter = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setPage(1);
+  };
+  const filtered = logs;
 
   const resetFilters = () => {
     setFilters({
@@ -105,6 +101,7 @@ export default function AuditLogs() {
       dateFrom: '',
       dateTo: '',
     });
+    setPage(1);
   };
 
   return (
@@ -131,7 +128,7 @@ export default function AuditLogs() {
                 <Input
                   placeholder="Search logs by user, action, target or details..."
                   value={filters.searchTerm}
-                  onChange={(e) => setFilters({ ...filters, searchTerm: e.target.value })}
+                  onChange={(e) => updateFilter('searchTerm', e.target.value)}
                   className="pl-9"
                 />
               </div>
@@ -143,7 +140,7 @@ export default function AuditLogs() {
                   <select
                     id="statusFilter"
                     value={filters.statusFilter}
-                    onChange={(e) => setFilters({ ...filters, statusFilter: e.target.value as 'All' | 'Success' | 'Failed' })}
+                    onChange={(e) => updateFilter('statusFilter', e.target.value as 'All' | 'Success' | 'Failed')}
                     className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
                   >
                     <option value="All">All Status</option>
@@ -157,13 +154,12 @@ export default function AuditLogs() {
                   <select
                     id="roleFilter"
                     value={filters.roleFilter}
-                    onChange={(e) => setFilters({ ...filters, roleFilter: e.target.value })}
+                    onChange={(e) => updateFilter('roleFilter', e.target.value)}
                     className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
                   >
                     <option value="">All Roles</option>
-                    {uniqueRoles.sort().map((role) => (
-                      <option key={role} value={role}>{role}</option>
-                    ))}
+                    <option value="admin">Admin</option>
+                    <option value="staff">Staff</option>
                   </select>
                 </div>
 
@@ -196,62 +192,46 @@ export default function AuditLogs() {
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="userFilter">User</label>
-                      <select
+                      <Input
                         id="userFilter"
+                        placeholder="Filter by user"
                         value={filters.userFilter}
-                        onChange={(e) => setFilters({ ...filters, userFilter: e.target.value })}
-                        className="h-9 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-700 shadow-sm"
-                      >
-                        <option value="">All Users</option>
-                        {uniqueUsers.sort().map((user) => (
-                          <option key={user} value={user}>{user}</option>
-                        ))}
-                      </select>
+                        onChange={(e) => updateFilter('userFilter', e.target.value)}
+                        className="h-9 text-xs"
+                      />
                     </div>
 
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="actionFilter">Action</label>
-                      <select
+                      <Input
                         id="actionFilter"
+                        placeholder="Filter by action"
                         value={filters.actionFilter}
-                        onChange={(e) => setFilters({ ...filters, actionFilter: e.target.value })}
-                        className="h-9 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-700 shadow-sm"
-                      >
-                        <option value="">All Actions</option>
-                        {uniqueActions.sort().map((action) => (
-                          <option key={action} value={action}>{action}</option>
-                        ))}
-                      </select>
+                        onChange={(e) => updateFilter('actionFilter', e.target.value)}
+                        className="h-9 text-xs"
+                      />
                     </div>
 
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="moduleFilter">Module</label>
-                      <select
+                      <Input
                         id="moduleFilter"
+                        placeholder="Filter by module"
                         value={filters.moduleFilter}
-                        onChange={(e) => setFilters({ ...filters, moduleFilter: e.target.value })}
-                        className="h-9 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-700 shadow-sm"
-                      >
-                        <option value="">All Modules</option>
-                        {uniqueModules.sort().map((module) => (
-                          <option key={module} value={module}>{module}</option>
-                        ))}
-                      </select>
+                        onChange={(e) => updateFilter('moduleFilter', e.target.value)}
+                        className="h-9 text-xs"
+                      />
                     </div>
 
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="mpaFilter">MPA</label>
-                      <select
+                      <Input
                         id="mpaFilter"
+                        placeholder="Filter by MPA ID"
                         value={filters.mpaFilter}
-                        onChange={(e) => setFilters({ ...filters, mpaFilter: e.target.value })}
-                        className="h-9 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-700 shadow-sm"
-                      >
-                        <option value="">All MPAs</option>
-                        {uniqueMpas.sort().map((mpa) => (
-                          <option key={mpa} value={mpa}>{mpa}</option>
-                        ))}
-                      </select>
+                        onChange={(e) => updateFilter('mpaFilter', e.target.value)}
+                        className="h-9 text-xs"
+                      />
                     </div>
 
                     <div>
@@ -260,7 +240,7 @@ export default function AuditLogs() {
                         id="dateFrom"
                         type="date"
                         value={filters.dateFrom}
-                        onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
+                        onChange={(e) => updateFilter('dateFrom', e.target.value)}
                         className="h-9 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-700 shadow-sm"
                       />
                     </div>
@@ -271,7 +251,7 @@ export default function AuditLogs() {
                         id="dateTo"
                         type="date"
                         value={filters.dateTo}
-                        onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })}
+                        onChange={(e) => updateFilter('dateTo', e.target.value)}
                         className="h-9 w-full rounded border border-slate-200 bg-white px-2 text-xs text-slate-700 shadow-sm"
                       />
                     </div>
@@ -284,15 +264,13 @@ export default function AuditLogs() {
 
         {/* Results count */}
         <div className="mb-4 text-sm text-gray-600">
-          {filtered.length === 0 ? (
+          {count === 0 ? (
             <span>
-              {logs.length === 0
-                ? 'No audit activity is available.'
-                : 'No audit entries match the selected filters.'}
+              No audit entries match the selected filters.
             </span>
           ) : (
             <span>
-              Showing {filtered.length} of {logs.length} audit {filtered.length === 1 ? 'entry' : 'entries'}
+              {count} matching audit {count === 1 ? 'entry' : 'entries'}
             </span>
           )}
         </div>
@@ -366,6 +344,14 @@ export default function AuditLogs() {
             </CardContent>
           </Card>
         )}
+        <ListPagination
+          count={count}
+          page={page}
+          pageSize={pageSize}
+          hasPrevious={hasPrevious}
+          hasNext={hasNext}
+          onPageChange={setPage}
+        />
       </div>
 
       {/* Detail View Sheet */}

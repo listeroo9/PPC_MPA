@@ -36,4 +36,12 @@ def latest_reviewed_meat_assessments(*, mpa_id=None):
     ).prefetch_related("responses__meat_item")
     if mpa_id is not None:
         queryset = queryset.filter(mpa_id=mpa_id)
-    return queryset.order_by("mpa_id", "-assessment_date", "-updated_at", "-assessment_id")
+    queryset = queryset.order_by(
+        "mpa_id",
+        "-assessment_date",
+        "-updated_at",
+        "-assessment_id",
+    )
+    if mpa_id is None:
+        queryset = queryset.distinct("mpa_id")
+    return queryset

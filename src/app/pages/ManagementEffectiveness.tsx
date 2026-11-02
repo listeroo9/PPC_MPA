@@ -25,6 +25,7 @@ import {
 } from "../api/meat";
 import { MeatAssessmentForm } from "../components/MeatAssessmentForm";
 import { MeatAssessmentResults } from "../components/MeatAssessmentResults";
+import { ListPagination } from "../components/ListPagination";
 import {
   countAnsweredMeatItems,
   evaluateMeatAssessment,
@@ -47,6 +48,10 @@ export function ManagementEffectiveness() {
   const { activeMpas } = useMpa();
   const [searchParams, setSearchParams] = useSearchParams();
   const [meatAssessments, setMeatAssessments] = useState<MeatAssessment[]>([]);
+  const [assessmentCount, setAssessmentCount] = useState(0);
+  const [assessmentPage, setAssessmentPage] = useState(1);
+  const [assessmentHasPrevious, setAssessmentHasPrevious] = useState(false);
+  const [assessmentHasNext, setAssessmentHasNext] = useState(false);
   const [meatCatalog, setMeatCatalog] = useState<MeatItemDefinition[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -56,26 +61,31 @@ export function ManagementEffectiveness() {
   const [meatViewTab, setMeatViewTab] = useState<"results" | "details">("results");
   const [meatReturningId, setMeatReturningId] = useState<string | null>(null);
   const [meatReturnReason, setMeatReturnReason] = useState("");
+  const assessmentPageSize = 25;
 
   const refreshMeatAssessments = useCallback(async () => {
-    const records = await listMeatAssessments(meatCatalog);
-    setMeatAssessments(records);
+    const response = await listMeatAssessments(meatCatalog, {
+      page: assessmentPage,
+      pageSize: assessmentPageSize,
+    });
+    setMeatAssessments(response.results);
+    setAssessmentCount(response.count);
+    setAssessmentHasPrevious(response.previous !== null);
+    setAssessmentHasNext(response.next !== null);
     setLoadError(null);
-    return records;
-  }, [meatCatalog]);
+    return response.results;
+  }, [assessmentPage, meatCatalog]);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    const loadMeat = async () => {
+    const loadCatalog = async () => {
       setIsLoading(true);
       setLoadError(null);
       try {
         const catalog = await listMeatItems(controller.signal);
-        const records = await listMeatAssessments(catalog, controller.signal);
         if (active) {
           setMeatCatalog(catalog);
-          setMeatAssessments(records);
         }
       } catch (error) {
         if (active && !controller.signal.aborted) {
@@ -87,12 +97,39 @@ export function ManagementEffectiveness() {
         if (active) setIsLoading(false);
       }
     };
-    void loadMeat();
+    void loadCatalog();
     return () => {
       active = false;
       controller.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (meatCatalog.length === 0) return;
+    const controller = new AbortController();
+    setIsLoading(true);
+    setLoadError(null);
+    listMeatAssessments(meatCatalog, {
+      page: assessmentPage,
+      pageSize: assessmentPageSize,
+      signal: controller.signal,
+    }).then((response) => {
+      if (controller.signal.aborted) return;
+      setMeatAssessments(response.results);
+      setAssessmentCount(response.count);
+      setAssessmentHasPrevious(response.previous !== null);
+      setAssessmentHasNext(response.next !== null);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        setMeatAssessments([]);
+        setAssessmentCount(0);
+        setLoadError(getApiErrorMessage(error));
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setIsLoading(false);
+    });
+    return () => controller.abort();
+  }, [assessmentPage, meatCatalog]);
 
   useEffect(() => {
     if (isStaff && searchParams.get("new") === "1" && activeMpas.length && meatCatalog.length > 0) {
@@ -153,8 +190,19 @@ export function ManagementEffectiveness() {
     const assessmentId = searchParams.get("meatAssessmentId");
     if (!assessmentId || meatCatalog.length === 0) return;
     const assessment = meatAssessments.find((item) => item.id === assessmentId);
-    if (!assessment) return;
-    void openMeatAssessment(assessment, searchParams.get("meatAssessmentMode") !== "edit");
+    const readOnly = searchParams.get("meatAssessmentMode") !== "edit";
+    if (assessment) {
+      void openMeatAssessment(assessment, readOnly);
+    } else {
+      void getMeatAssessment(assessmentId, meatCatalog).then((details) => {
+        setMeatEditing(details);
+        setMeatReadOnly(readOnly);
+        setMeatViewTab("results");
+        setMeatFormOpen(true);
+      }).catch((error: unknown) => {
+        toast.error(`Unable to load the MEAT assessment: ${getApiErrorMessage(error)}`);
+      });
+    }
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("meatAssessmentId");
     nextParams.delete("meatAssessmentMode");
@@ -226,9 +274,9 @@ export function ManagementEffectiveness() {
               ? "Loading the backend MEAT catalog and assessments…"
               : loadError
                 ? "Assessment data could not be loaded from the backend."
-                : meatAssessments.length === 0
+                : assessmentCount === 0
                   ? "No backend MEAT assessments are available yet."
-                  : `${meatAssessments.length} backend MEAT assessment(s).`}
+                  : `${assessmentCount} backend MEAT assessment(s).`}
           </CardDescription>
         </CardHeader>
         {!isLoading && !loadError && meatAssessments.length > 0 && (
@@ -280,6 +328,14 @@ export function ManagementEffectiveness() {
                 </tbody>
               </table>
             </div>
+            <ListPagination
+              count={assessmentCount}
+              page={assessmentPage}
+              pageSize={assessmentPageSize}
+              hasPrevious={assessmentHasPrevious}
+              hasNext={assessmentHasNext}
+              onPageChange={setAssessmentPage}
+            />
             {meatReturningId && (
               <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4">
                 <p className="text-sm font-semibold text-amber-900">Return MEAT assessment to Staff</p>

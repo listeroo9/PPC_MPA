@@ -179,7 +179,7 @@ export function MpaProvider({ children }: { children: React.ReactNode }) {
     setNotificationLoading(true);
     setNotificationError(null);
     try {
-      const response = await listNotifications(signal);
+      const response = await listNotifications({ page: 1, pageSize: 25, signal });
       if (signal?.aborted || requestSequence !== notificationRequestSequence.current) return false;
       setNotifications(response.notifications);
       setUnreadNotificationCount(response.unreadCount);

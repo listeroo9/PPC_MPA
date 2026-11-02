@@ -1,4 +1,5 @@
 from django.http import Http404
+from rest_framework.generics import GenericAPIView
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -17,6 +18,7 @@ from apps.domain.services.meat import (
     update_meat_assessment,
 )
 from apps.identity.permissions import IsAdmin, IsAdminOrStaff, IsStaff
+from .pagination import OperationalPageNumberPagination
 
 from .meat_serializers import (
     EmptyMeatCommandSerializer,
@@ -58,8 +60,9 @@ class MeatItemListView(APIView):
         return Response(MeatItemReadSerializer(items, many=True).data)
 
 
-class MeatAssessmentListCreateView(APIView):
+class MeatAssessmentListCreateView(GenericAPIView):
     permission_classes = [IsAdminOrStaff]
+    pagination_class = OperationalPageNumberPagination
 
     def get_permissions(self):
         if self.request.method == "POST":
@@ -68,7 +71,9 @@ class MeatAssessmentListCreateView(APIView):
 
     def get(self, request):
         assessments = meat_selectors.list_meat_assessments(actor=request.user)
-        return Response(MeatAssessmentReadSerializer(assessments, many=True).data)
+        page = self.paginate_queryset(assessments)
+        data = MeatAssessmentReadSerializer(page, many=True).data
+        return self.get_paginated_response(data)
 
     def post(self, request):
         serializer = MeatAssessmentCreateSerializer(data=request.data)

@@ -1,5 +1,12 @@
 import { api } from "./client.ts";
 import { ApiError } from "./errors.ts";
+import {
+  buildListQuery,
+  collectAllPages,
+  parsePaginatedResult,
+  type PaginatedResult,
+  type PaginationOptions,
+} from "./pagination.ts";
 
 export type IncidentReviewStatus = "draft" | "pending_review" | "approved" | "returned";
 export type IncidentStatus = "Open" | "Investigating" | "Resolved" | "Archived";
@@ -336,13 +343,34 @@ function writePayload(input: IncidentWriteInput): Record<string, unknown> {
   return payload;
 }
 
-export async function listFieldIncidents(signal?: AbortSignal): Promise<FieldIncident[]> {
-  const data = await api.get<unknown>("/incidents/", { signal });
-  if (!Array.isArray(data)) {
-    throw invalidResponse("The server returned an invalid incident list.", "INVALID_FIELD_INCIDENT_LIST");
-  }
-  data.forEach(assertIncident);
-  return data.map((item) => mapIncident(item as IncidentDto));
+export interface FieldIncidentListOptions extends PaginationOptions {
+  search?: string;
+  status?: IncidentStatus;
+  reviewStatus?: IncidentReviewStatus;
+  mpaId?: string;
+  signal?: AbortSignal;
+}
+
+export async function listFieldIncidents(
+  options: FieldIncidentListOptions = {},
+): Promise<PaginatedResult<FieldIncident>> {
+  const query = buildListQuery({
+    page: options.page,
+    page_size: options.pageSize,
+    search: options.search,
+    status: options.status,
+    review_status: options.reviewStatus,
+    mpa_id: options.mpaId,
+  });
+  const data = await api.get<unknown>(`/incidents/${query}`, { signal: options.signal });
+  return parsePaginatedResult(data, (item) => mapIncident(item as IncidentDto),
+    "The server returned an invalid incident list.", "INVALID_FIELD_INCIDENT_LIST");
+}
+
+export async function listAllFieldIncidents(
+  options: Omit<FieldIncidentListOptions, "page"> = {},
+): Promise<FieldIncident[]> {
+  return collectAllPages((page) => listFieldIncidents({ ...options, page, pageSize: 100 }));
 }
 
 export async function getFieldIncident(id: string, signal?: AbortSignal): Promise<FieldIncident> {

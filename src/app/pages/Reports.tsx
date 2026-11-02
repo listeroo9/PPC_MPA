@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs"
 import { useMpa } from "../contexts/MpaContext";
 import { useOrdinances } from "../contexts/OrdinanceContext";
 import { useEcosystems } from "../contexts/EcosystemContext";
-import { listFieldIncidents, type FieldIncident } from "../api/incidents";
+import { listAllFieldIncidents, type FieldIncident } from "../api/incidents";
 import { getApiErrorMessage } from "../api/errors.ts";
 import type { LegalResolution, OrdinanceSummary } from "../api/ordinances.ts";
 import type { EffectivenessAssessment } from "../lib/effectivenessStorage";
@@ -131,7 +131,7 @@ export function Reports() {
 
   useEffect(() => {
     const controller = new AbortController();
-    listFieldIncidents(controller.signal)
+    listAllFieldIncidents({ signal: controller.signal })
       .then((records) => {
         if (!controller.signal.aborted) {
           setIncidents(records.filter((incident) => incident.reviewStatus === "approved"));
