@@ -2,6 +2,24 @@
   color-scheme: light;
 }
 
+.manual-mpa-modal.manual-mpa-dark {
+  color-scheme: dark;
+}
+
+.manual-mpa-modal.manual-mpa-dark input:not([type="checkbox"]),
+.manual-mpa-modal.manual-mpa-dark select,
+.manual-mpa-modal.manual-mpa-dark textarea,
+.manual-mpa-modal.manual-mpa-dark [role="combobox"] {
+  color: var(--mpa-modal-text) !important;
+  background-color: var(--input-bg) !important;
+  border-color: var(--input-border) !important;
+}
+
+.manual-mpa-modal.manual-mpa-dark input::placeholder,
+.manual-mpa-modal.manual-mpa-dark textarea::placeholder {
+  color: var(--text-muted) !important;
+}
+
 .manual-mpa-modal input:not([type="checkbox"]),
 .manual-mpa-modal select,
 .manual-mpa-modal textarea,

@@ -739,6 +739,23 @@ export function MapEditor() {
     }
   };
 
+  const handleSaveManualMpaRecord = async (mpa: MPA) => {
+    try {
+      await saveMpaMetadata({
+        name: mpa.name,
+        mpaType: mpa.managementType || "locally-managed",
+        barangay: mpa.barangay === "Unknown" ? null : mpa.barangay || null,
+        locationDescription: [mpa.sitio, mpa.municipality, mpa.province]
+          .filter((part) => part?.trim())
+          .join(", ") || null,
+        dateEstablished: mpa.dateEstablished || null,
+      });
+      resetNewMpaForm();
+    } catch (error) {
+      toast.error(`Unable to save MPA metadata: ${getApiErrorMessage(error)}`);
+    }
+  };
+
   const openNewComponentDialog = () => {
     setComponentDialogTarget(null);
     setComponentDialogDetail(null);
@@ -889,7 +906,7 @@ export function MapEditor() {
             {isAdmin && (
               <Button onClick={() => {
                 setMetadataTarget(null);
-                setMetadataDialogOpen(true);
+                setShowNewMpaForm(true);
               }}>
                 <Plus className="mr-2 size-4" />
                 Add MPA Record
@@ -1089,6 +1106,20 @@ export function MapEditor() {
           onOpenChange={setMetadataDialogOpen}
           onSave={saveMpaMetadata}
         />
+        {showNewMpaForm && (
+          <ManualMpaEntryForm
+            mode="create"
+            isStaff={isStaffOnly}
+            role={user?.role || "staff"}
+            actorId={user?.id}
+            calculateArea={calculatePolygonArea}
+            onPreviewChange={setNewMpaPreviewCoordinates}
+            onSaveDraft={handleSaveNewMpa}
+            onSaveMpa={handleSaveManualMpaRecord}
+            onSubmitForApproval={handleSendNewMpaRequest}
+            onCancel={resetNewMpaForm}
+          />
+        )}
         {readOnlyMpa && (
           <SpatialComponentMetadataDialog
             open={componentDialogOpen}

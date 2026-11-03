@@ -260,8 +260,8 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
           </div>
         </div>
       )}
-      <p className="rounded-sm border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
-        Calculated area: {evaluation.calculatedAreaHa === undefined ? "Not available until valid coordinates are entered" : `${formatArea(evaluation.calculatedAreaHa)} ha`}
+      <p className="manual-mpa-info-alert px-3 py-2 text-sm">
+        Calculated boundary area: {evaluation.calculatedAreaHa === undefined ? "Not available until three valid points are entered" : `${formatArea(evaluation.calculatedAreaHa)} ha`}
       </p>
     </article>
   );

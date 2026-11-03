@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { UserRole } from "../contexts/AuthContext";
 import { loadOrdinanceIconLibrary, type OrdinanceIconCategory, type OrdinanceIconRecord } from "../lib/ordinanceIconLibrary";
 import { Check, ImagePlus, Search } from "lucide-react";
+import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
+import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
+import { OrdinanceIconLibraryManager } from "./OrdinanceIconLibraryManager";
 
 interface IconSelectorProps {
   open: boolean;
@@ -11,6 +14,7 @@ interface IconSelectorProps {
   category: OrdinanceIconCategory;
   selectedIconKey?: string;
   darkTheme?: boolean;
+  allowManagement?: boolean;
   role: UserRole;
   actorId?: string;
   onSelect: (icon: OrdinanceIconRecord) => void;
@@ -22,11 +26,14 @@ export function OrdinanceIconSelector({
   category,
   selectedIconKey,
   darkTheme = false,
+  allowManagement = false,
+  role,
   onSelect,
 }: IconSelectorProps) {
   const [icons, setIcons] = useState<OrdinanceIconRecord[]>([]);
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -60,16 +67,32 @@ export function OrdinanceIconSelector({
   const title = category === "allowed" ? "Allowed Icons" : "Prohibited Icons";
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+    <Dialog open={open && !libraryOpen} onOpenChange={onOpenChange}>
       <DialogContent
         overlayClassName="!z-[2100] bg-black/60"
         className={`manual-mpa-modal ${darkTheme ? "manual-mpa-dark" : ""} !z-[2110] flex max-h-[78vh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-sm border border-slate-400 bg-white p-0 text-slate-900 shadow-2xl`}
+        onPointerDownOutside={(event) => {
+          if (libraryOpen || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          if (libraryOpen || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
+        }}
       >
         <DialogHeader className="shrink-0 border-b border-slate-300 bg-slate-100 px-5 py-4 pr-14 text-left sm:px-7 sm:pr-16">
-          <DialogTitle className="text-lg font-bold text-slate-900">{title}</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-slate-700">
-            Choose from bundled icons. Custom icon management is unavailable until backend persistence is supported.
-          </DialogDescription>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <DialogTitle className="text-lg font-bold text-slate-900">{title}</DialogTitle>
+              <DialogDescription className="mt-1 text-sm text-slate-700">
+                Choose from bundled icons.{allowManagement ? "" : " Custom icon management is unavailable until backend persistence is supported."}
+              </DialogDescription>
+            </div>
+            {allowManagement && role === "admin" && (
+              <Button type="button" className="mr-8 shrink-0 rounded-sm bg-blue-800 text-white hover:!bg-blue-900 hover:!text-white" onClick={() => setLibraryOpen(true)}>
+                Icon Library
+              </Button>
+            )}
+          </div>
         </DialogHeader>
         <div className="min-h-0 space-y-3 overflow-y-auto bg-white p-4 sm:p-5">
           <div className="relative h-10">
@@ -116,5 +139,15 @@ export function OrdinanceIconSelector({
         </div>
       </DialogContent>
     </Dialog>
+    {allowManagement && role === "admin" && (
+      <OrdinanceIconLibraryManager
+        open={open && libraryOpen}
+        role={role}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setLibraryOpen(false);
+        }}
+      />
+    )}
+    </>
   );
 }

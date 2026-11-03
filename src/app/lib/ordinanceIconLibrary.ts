@@ -1,4 +1,11 @@
-export type OrdinanceIconCategory = "allowed" | "prohibited";
+import type { OrdinanceIconCategory } from "./ordinanceIconValidation";
+export {
+  MAX_ORDINANCE_ICON_BYTES,
+  validateOrdinanceIconEditor,
+  validateOrdinanceIconImage,
+} from "./ordinanceIconValidation";
+export type { OrdinanceIconCategory } from "./ordinanceIconValidation";
+
 export type OrdinanceIconSource = "bundled" | "custom";
 
 export interface OrdinanceIconRecord {
