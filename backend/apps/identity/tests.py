@@ -17,11 +17,11 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from apps.core.throttles import CacheFailureSafeScopedRateThrottle
-from apps.domain.models import AuditLog, Notification, Role, User
+from apps.domain.models import AuditLog, Mpa, Notification, Role, User
 
 from .authentication import DomainUserJWTAuthentication
 from .account_services import IdentityOperationError, update_managed_user
-from .models import LoginMfaChallenge, RefreshTokenSession
+from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
 from .passwords import hash_password, verify_password
 from .permissions import IsAdmin, IsAdminOrStaff, IsStaff
 from .services import generate_login_otp, hash_login_otp, mask_email_address
@@ -48,6 +48,7 @@ TEST_REST_FRAMEWORK = {
         "auth_email_resend": "100/min",
         "admin_emergency_recovery": "3/min",
         "admin_password_reset": "100/min",
+        "admin_user_delete": "100/min",
     },
 }
 
@@ -2345,3 +2346,278 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             for _ in range(4)
         ]
         self.assertEqual([response.status_code for response in attempts], [400, 400, 400, 429])
+
+
+@unittest.skipUnless(
+    os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
+    "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
+)
+class PermanentUserDeletionIntegrationTests(TestCase):
+    password = "permanent-delete-admin-password"
+
+    def setUp(self):
+        cache.clear()
+        self.settings_override = override_settings(REST_FRAMEWORK=TEST_REST_FRAMEWORK)
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+        self.admin_role = Role.objects.get(role_code="admin")
+        self.staff_role = Role.objects.get(role_code="staff")
+        self.admin = self._create_user(self.admin_role, "deleting-admin")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def _create_user(
+        self,
+        role,
+        name,
+        email=None,
+        status="active",
+        must_change=False,
+        password=None,
+    ):
+        return User.objects.create(
+            user_id=uuid.uuid4(),
+            role=role,
+            email=email or f"{name}-{uuid.uuid4().hex[:8]}@example.invalid",
+            display_name=name,
+            password_hash=hash_password(password or self.password),
+            status=status,
+            must_change_password=must_change,
+            created_at=timezone.now(),
+            updated_at=timezone.now(),
+        )
+
+    def _delete(self, target, password=None):
+        return self.client.delete(
+            reverse("managed-user-detail", kwargs={"user_id": target.user_id}),
+            {
+                "current_password": self.password if password is None else password,
+            },
+            format="json",
+        )
+
+    def test_wrong_acting_admin_password_is_rejected(self):
+        target = self._create_user(self.staff_role, "delete-target")
+
+        wrong_password = self._delete(target, password="not-the-admin-password")
+        self.assertEqual(wrong_password.status_code, 400)
+        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+
+    def test_delete_requires_current_password(self):
+        target = self._create_user(self.staff_role, "delete-body-target")
+        url = reverse("managed-user-detail", kwargs={"user_id": target.user_id})
+
+        missing_password = self.client.delete(url, {}, format="json")
+
+        self.assertEqual(missing_password.status_code, 400)
+        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+
+    def test_correct_admin_password_deletes_without_email_confirmation(self):
+        target = self._create_user(
+            self.staff_role,
+            "delete-without-email-confirmation",
+        )
+
+        response = self._delete(target)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(User.objects.filter(pk=target.pk).exists())
+    def test_staff_and_restricted_admin_cannot_delete_accounts(self):
+        target = self._create_user(self.staff_role, "delete-target")
+        restricted_actors = (
+            self._create_user(self.staff_role, "staff-delete-actor"),
+            self._create_user(
+                self.admin_role,
+                "restricted-delete-actor",
+                must_change=True,
+            ),
+            self._create_user(
+                self.admin_role,
+                "inactive-delete-actor",
+                status="inactive",
+            ),
+            self._create_user(
+                self.admin_role,
+                "suspended-delete-actor",
+                status="suspended",
+            ),
+        )
+        for actor in restricted_actors:
+            with self.subTest(role=actor.role_code, status=actor.status):
+                self.client.force_authenticate(user=actor)
+                self.assertEqual(self._delete(target).status_code, 403)
+        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+
+    def test_admin_cannot_delete_self(self):
+        response = self._delete(self.admin)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+
+    def test_deleting_another_admin_preserves_the_acting_admin(self):
+        target = self._create_user(self.admin_role, "another-admin")
+
+        response = self._delete(target)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertTrue(
+            User.objects.filter(
+                pk=self.admin.pk,
+                status="active",
+                must_change_password=False,
+                role__role_code="admin",
+            ).exists()
+        )
+
+    def test_last_active_admin_guard_blocks_deletion(self):
+        target = self._create_user(self.admin_role, "last-admin-target")
+        with patch("apps.identity.account_services.User.objects.filter") as filter_users:
+            filter_users.return_value.exclude.return_value.exists.return_value = False
+
+            response = self._delete(target)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("last active usable Admin", response.json()["detail"])
+        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+
+    def test_domain_history_blocks_deletion_and_preserves_the_domain_row(self):
+        target = self._create_user(self.staff_role, "domain-history-target")
+        mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="Deletion safety MPA",
+            mpa_type="marine sanctuary",
+            status="active",
+            created_by=target,
+            created_at=timezone.now(),
+            updated_at=timezone.now(),
+        )
+
+        response = self._delete(target)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("domain history", response.json()["detail"])
+        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+        self.assertTrue(Mpa.objects.filter(pk=mpa.pk, created_by=target).exists())
+
+    def test_non_test_audit_history_blocks_deletion(self):
+        target = self._create_user(
+            self.staff_role,
+            "real-history-target",
+            email="staff.member@example.com",
+        )
+        AuditLog.objects.create(
+            audit_log_id=uuid.uuid4(),
+            actor_user=target,
+            action="mpa_created",
+            entity_type="mpa",
+            entity_id=uuid.uuid4(),
+            status="Success",
+            created_at=timezone.now(),
+        )
+
+        response = self._delete(target)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("audit history", response.json()["detail"])
+        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+
+    def test_safe_test_account_deletion_cleans_auth_and_test_only_history(self):
+        target = self._create_user(
+            self.staff_role,
+            "mfa-delete-target",
+            password="distinct-target-password",
+        )
+        session_id = f"delete-session-{uuid.uuid4().hex}"
+        RefreshTokenSession.objects.create(
+            jti=session_id,
+            user_id=target.user_id,
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+        LoginMfaChallenge.objects.create(
+            challenge_id=uuid.uuid4(),
+            user_id=target.user_id,
+            purpose="login_mfa",
+            otp_hash="not-a-usable-otp",
+            expires_at=timezone.now() + timedelta(minutes=5),
+        )
+        UserEmailVerification.objects.create(user_id=target.user_id)
+        Notification.objects.create(
+            notification_id=uuid.uuid4(),
+            recipient_user=target,
+            notification_type="account_role_changed",
+            title="Test notification",
+            message="Test-only account notification.",
+            is_read=False,
+            created_at=timezone.now(),
+        )
+        AuditLog.objects.create(
+            audit_log_id=uuid.uuid4(),
+            actor_user=self.admin,
+            action="user_deactivated",
+            entity_type="user",
+            entity_id=target.user_id,
+            status="Success",
+            created_at=timezone.now(),
+        )
+        access = AccessToken()
+        access["user_id"] = str(target.user_id)
+        access["session_jti"] = session_id
+
+        response = self._delete(target)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(User.objects.filter(pk=target.pk).exists())
+        self.assertFalse(RefreshTokenSession.objects.filter(user_id=target.user_id).exists())
+        self.assertFalse(LoginMfaChallenge.objects.filter(user_id=target.user_id).exists())
+        self.assertFalse(UserEmailVerification.objects.filter(user_id=target.user_id).exists())
+        self.assertFalse(Notification.objects.filter(recipient_user_id=target.user_id).exists())
+        self.assertFalse(
+            AuditLog.objects.filter(
+                entity_type="user",
+                entity_id=target.user_id,
+                action="user_deactivated",
+            ).exists()
+        )
+        deletion_audit = AuditLog.objects.get(
+            action="user_permanently_deleted",
+            entity_type="user",
+            entity_id=target.user_id,
+        )
+        self.assertEqual(deletion_audit.actor_user_id, self.admin.user_id)
+
+        access_client = APIClient()
+        access_client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        self.assertEqual(access_client.get(reverse("auth-me")).status_code, 401)
+
+    def test_phase13_verification_test_account_with_test_only_history_is_deletable(self):
+        test_accounts = (
+            "phase13c6-otp-e2e-20261103@verification.example.com",
+            "phase13c4-live-79d777075c4b@example.com",
+        )
+        for index, email in enumerate(test_accounts):
+            with self.subTest(email=email):
+                target = self._create_user(
+                    self.staff_role,
+                    f"phase13-target-{index}",
+                    email=email,
+                )
+                AuditLog.objects.create(
+                    audit_log_id=uuid.uuid4(),
+                    actor_user=self.admin,
+                    action="user_deactivated",
+                    entity_type="user",
+                    entity_id=target.user_id,
+                    status="Success",
+                    created_at=timezone.now(),
+                )
+                UserEmailVerification.objects.create(user_id=target.user_id)
+
+                response = self._delete(target)
+
+                self.assertEqual(response.status_code, 204)
+                self.assertFalse(User.objects.filter(pk=target.pk).exists())
+                self.assertFalse(
+                    UserEmailVerification.objects.filter(
+                        user_id=target.user_id
+                    ).exists()
+                )

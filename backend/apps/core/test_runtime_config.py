@@ -6,6 +6,7 @@ from apps.core.runtime_config import (
     build_database_settings,
     build_gunicorn_config,
     build_security_settings,
+    development_lan_host,
     parse_int,
     validate_allowed_hosts,
     validate_origins,
@@ -193,6 +194,8 @@ class ProductionEnvironmentValidationTests(SimpleTestCase):
             self.assertIn(name, message)
         self.assertNotIn("private-value", message)
 
+
+class ProductionEnvironmentValidationTests(SimpleTestCase):
     def test_production_secret_must_meet_minimum_length_without_echoing_value(self):
         with self.assertRaisesRegex(RuntimeError, "at least 50 characters"):
             validate_production_environment({"DJANGO_SECRET_KEY": "non-secret"})
@@ -459,3 +462,25 @@ class GunicornRuntimeConfigurationTests(SimpleTestCase):
             build_gunicorn_config({"RENDER": "true"})
         with self.assertRaisesRegex(RuntimeError, "WEB_CONCURRENCY"):
             build_gunicorn_config({"WEB_CONCURRENCY": "0"})
+
+
+class DevelopmentLanHostTests(SimpleTestCase):
+    def test_accepts_a_private_ipv4_address_and_allows_it_to_be_unset(self):
+        self.assertEqual(
+            development_lan_host({"DEV_LAN_HOST": " 192.168.1.25 "}),
+            "192.168.1.25",
+        )
+        self.assertIsNone(development_lan_host({}))
+        self.assertIsNone(development_lan_host({"DEV_LAN_HOST": " "}))
+
+    def test_rejects_non_private_or_non_ipv4_values(self):
+        for value in (
+            "localhost",
+            "8.8.8.8",
+            "127.0.0.1",
+            "169.254.1.2",
+            "192.168.1.25:8000",
+            "fd00::1",
+        ):
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                development_lan_host({"DEV_LAN_HOST": value})

@@ -103,6 +103,28 @@ Emergency Recovery and Admin-target password resets each have a dedicated
 `3/min` DRF throttle by default. DRF throttling uses Django's configured
 default cache.
 
+## Permanent Admin account deletion
+
+`DELETE /api/v1/auth/users/{user_id}/` requires an active Admin who is not
+restricted by a required password change. The acting Admin must submit their
+own current password. The endpoint never accepts or checks the target
+account's password; the confirmation dialog displays the target email, role,
+and status.
+
+Deletion is transactional and blocked for self-deletion, deletion of the last
+usable Admin, or accounts referenced by domain records such as MPAs, incidents,
+assessments, approvals, or system-setting ownership. Those accounts should be
+deactivated instead. Non-test notification and audit history also blocks
+deletion. For accounts on reserved `.invalid` or `.test` domains, account-only
+test notifications and account-management audit rows may be removed; other
+audit history still blocks deletion. Explicitly test-named identities under `example.com` and `verification.example.com`
+receive the same test-only treatment. Authentication sessions, MFA challenges,
+and email-verification state are removed for a successfully deleted account.
+The operation is recorded in the acting Admin's audit history.
+
+Permanent deletion has a dedicated `3/min` throttle by default. Override the
+rate with `ADMIN_USER_DELETE_THROTTLE_RATE`.
+
 Ordinary anonymous API traffic is limited to `240/min` per client address,
 authenticated API traffic to `480/min` per user, and `GET /api/v1/public/mpas/`
 to an additional `45/min` GIS-specific limit. These deliberately broad global
@@ -181,6 +203,42 @@ python manage.py runserver
 
 `GET /api/v1/health/` is a liveness endpoint and returns only a stable service
 status. It intentionally does not probe or expose database details.
+
+### Local LAN presentation
+
+LAN presentation is development-only. Use a trusted Wi-Fi/hotspot marked
+**Private** in Windows; do not expose the development servers on a Public or
+untrusted network. PostgreSQL remains a local Django dependency and must not be
+made reachable to presentation devices.
+
+Set `DEV_LAN_HOST` to the laptop's private IPv4 address. In development this
+adds only that exact IP to `ALLOWED_HOSTS` and its HTTP Vite origin on port 5173
+to `CORS_ALLOWED_ORIGINS`; public addresses and hostnames are rejected.
+Production settings ignore this development-only setting and retain their
+explicit host and HTTPS-origin requirements. The API uses bearer tokens rather
+than cookies, and CORS credentials are disabled, so LAN API requests do not
+require an additional `CSRF_TRUSTED_ORIGINS` entry.
+
+From the repository root, start the backend in one PowerShell terminal:
+
+```powershell
+Set-Location backend
+$env:DEV_LAN_HOST = "<LAPTOP_LAN_IP>"
+.\.venv\Scripts\python.exe manage.py runserver 0.0.0.0:8000
+```
+
+In another terminal, start Vite with an API URL that points to the laptop, not
+the phone's `localhost`:
+
+```powershell
+$env:VITE_API_BASE_URL = "http://<LAPTOP_LAN_IP>:8000/api/v1"
+npm run dev:lan
+```
+
+Normal `npm run dev` continues to use the loopback API default. Vite's
+`dev:lan` script binds only the frontend development server to all interfaces;
+it does not alter production hosting. If Windows Firewall prompts, allow the
+development servers on the **Private** profile only; never open port 5432.
 
 ## Availability monitoring
 

@@ -59,6 +59,10 @@ export interface EmergencyAdminRecoveryInput {
   confirmTarget: boolean;
 }
 
+export interface DeleteUserInput {
+  currentPassword: string;
+}
+
 export interface EmergencyAdminRecoveryResult {
   detail: string;
   target: ManagedUser;
@@ -178,6 +182,18 @@ export async function updateUser(
     ...(input.role !== undefined ? { role: input.role } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
   });
+}
+
+export async function permanentlyDeleteUser(
+  userId: string,
+  input: DeleteUserInput,
+): Promise<void> {
+  await api.delete<void>(
+    `/auth/users/${encodeURIComponent(userId)}/`,
+    {
+      current_password: input.currentPassword,
+    },
+  );
 }
 
 export async function changeUserRole(

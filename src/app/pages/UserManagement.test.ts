@@ -119,3 +119,41 @@ test("Admin reset credentials are transient and cleared after success or cancell
   assert.match(source, /onOpenChange=\{\(open\) => \{ if \(!open\) closePasswordReset\(\); \}\}/);
   assert.doesNotMatch(source, /(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|set)\s*\(/);
 });
+
+test("permanent deletion shows target identity and requires only the acting Admin password", () => {
+  const deleteDialog = source.slice(
+    source.indexOf("open={Boolean(deleteTarget)}"),
+    source.indexOf("<AlertDialog\n", source.indexOf("open={Boolean(deleteTarget)}")),
+  );
+  assert.match(deleteDialog, /<DialogTitle>Delete Account Permanently<\/DialogTitle>/);
+  assert.match(deleteDialog, /deleteTarget\.email/);
+  assert.match(deleteDialog, /Role: \{roleLabel\(deleteTarget\.role\)\}/);
+  assert.match(deleteDialog, /Status: \{statusLabel\(deleteTarget\.status\)\}/);
+  assert.match(deleteDialog, /Enter your current Admin password/);
+  assert.match(source, /currentPassword: deleteCurrentPassword/);
+  assert.match(deleteDialog, /disabled=\{isSaving \|\| !deleteCurrentPassword\}/);
+  assert.doesNotMatch(deleteDialog, /type="email"|deleteConfirmation|exact email/i);
+  assert.doesNotMatch(deleteDialog, /target.*password/i);
+});
+
+test("permanent deletion clears credentials on close and after a failed request", () => {
+  assert.match(source, /const closeDeleteDialog = \(\) => \{\s*setDeleteTarget\(null\);\s*setDeleteCurrentPassword\(""\);\s*setDeleteError\(""\);/);
+  assert.match(source, /catch \(deleteError\) \{\s*setDeleteCurrentPassword\(""\);/);
+  assert.doesNotMatch(source, /(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|set)\s*\(/);
+});
+
+test("permanent deletion refreshes the list on success and displays backend errors", () => {
+  const handler = source.slice(
+    source.indexOf("const savePermanentDelete"),
+    source.indexOf("const savePasswordReset"),
+  );
+  assert.match(handler, /await permanentlyDeleteUser\(deleteTarget\.userId/);
+  assert.match(handler, /closeDeleteDialog\(\);\s*setSelected\(null\);\s*await reloadUsers\(\)/);
+  assert.match(handler, /catch \(deleteError\)[\s\S]*?setDeleteError\(message\)/);
+  assert.match(source, /\{deleteError && <p className="text-sm text-red-700" role="alert">\{deleteError\}<\/p>\}/);
+});
+
+test("permanent deletion is unavailable for the acting user's own account", () => {
+  assert.match(source, /disabled=\{selected\.userId === currentUser\?\.id\}/);
+  assert.match(source, /You cannot delete your own account\./);
+});

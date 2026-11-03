@@ -2,7 +2,10 @@ import { ApiError, apiErrorFromResponse } from "./errors.ts";
 import { authTokenStore, type AuthTokenStore } from "./tokenStore.ts";
 import type { TokenPairResponse } from "./types.ts";
 
-const configuredApiBaseUrl = import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1";
+const viteApiBaseUrl = typeof import.meta.env === "object"
+  ? import.meta.env.VITE_API_BASE_URL
+  : undefined;
+const configuredApiBaseUrl = viteApiBaseUrl || "http://127.0.0.1:8000/api/v1";
 const apiBaseUrl = configuredApiBaseUrl.replace(/\/+$/, "");
 
 interface ApiRequestOptions extends RequestInit {
@@ -80,6 +83,14 @@ export class ApiClient {
       ...options,
       method: "PUT",
       body: JSON.stringify(body),
+    });
+  }
+
+  delete<T>(path: string, body?: unknown, options: ApiRequestOptions = {}): Promise<T> {
+    return this.request<T>(path, {
+      ...options,
+      method: "DELETE",
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
 

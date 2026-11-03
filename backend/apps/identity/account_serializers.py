@@ -152,6 +152,14 @@ class ManagedUserUpdateSerializer(StrictSerializer):
         return value.strip().lower()
 
 
+class ManagedUserDeleteSerializer(StrictSerializer):
+    current_password = serializers.CharField(
+        max_length=1024,
+        trim_whitespace=False,
+        write_only=True,
+    )
+
+
 class AdminPasswordResetSerializer(StrictSerializer):
     temporary_password = serializers.CharField(
         max_length=1024,

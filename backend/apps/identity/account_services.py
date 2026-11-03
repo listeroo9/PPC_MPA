@@ -1,17 +1,20 @@
 import ipaddress
+import re
 import secrets
 import uuid
 
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, get_hasher, identify_hasher
 from django.db import transaction
+from django.db.models import Q
 from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 
-from apps.domain.models import AuditLog, Role, User
+from apps.domain.models import AuditLog, Notification, Role, User
 from apps.domain.services.notifications import create_notification
 
-from .models import RefreshTokenSession, UserEmailVerification
+from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
 from .passwords import hash_password, verify_password
 from .services import (
     invalidate_identity_challenges,
@@ -28,6 +31,116 @@ class EmergencyRecoveryError(IdentityOperationError):
     def __init__(self, detail, reason):
         super().__init__(detail)
         self.reason = reason
+
+
+_TEST_ACCOUNT_AUDIT_ACTIONS = {
+    "admin_emergency_recovery",
+    "admin_password_reset",
+    "password_changed",
+    "password_reset_by_admin",
+    "user_activated",
+    "user_created",
+    "user_deactivated",
+    "user_email_changed",
+    "user_permanently_deleted",
+    "user_profile_updated",
+    "user_role_changed",
+    "user_suspended",
+}
+_TEST_ACCOUNT_NOTIFICATION_TYPES = {
+    "account_role_changed",
+    "admin_emergency_recovery",
+    "password_reset_by_admin",
+}
+
+
+def _is_synthetic_test_account(email):
+    local_part, _, domain = email.lower().partition("@")
+    if domain.endswith((".invalid", ".test")):
+        return True
+    return (
+        domain in {"example.com", "verification.example.com"}
+        and re.match(
+            r"^(?:mfa|phase\d+[a-z0-9]*|probe|test|x)[-_]",
+            local_part,
+        )
+        is not None
+    )
+
+
+def _domain_user_references(user_id):
+    references = []
+    for model in apps.get_models():
+        if model in {User, AuditLog, Notification}:
+            continue
+        for field in model._meta.fields:
+            if getattr(getattr(field, "remote_field", None), "model", None) is User:
+                count = model.objects.filter(**{field.attname: user_id}).count()
+                if count:
+                    references.append(f"{model._meta.db_table}.{field.name}")
+    return references
+
+
+def _foreign_key_history_exists(queryset, model, excluded_fields):
+    return any(
+        queryset.filter(**{f"{field.attname}__isnull": False}).exists()
+        for field in model._meta.fields
+        if field.many_to_one
+        and field.name not in excluded_fields
+        and getattr(getattr(field, "remote_field", None), "model", None) is not User
+    )
+
+
+def _assert_no_meaningful_user_history(target):
+    domain_references = _domain_user_references(target.user_id)
+    if domain_references:
+        raise IdentityOperationError(
+            "This account is linked to domain history and cannot be permanently deleted. Deactivate it instead."
+        )
+
+    synthetic_account = _is_synthetic_test_account(target.email)
+    notifications = Notification.objects.filter(recipient_user_id=target.user_id)
+    if notifications.exists():
+        has_non_test_notifications = notifications.exclude(
+            notification_type__in=_TEST_ACCOUNT_NOTIFICATION_TYPES
+        ).exists()
+        if (
+            not synthetic_account
+            or has_non_test_notifications
+            or _foreign_key_history_exists(
+                notifications,
+                Notification,
+                {"recipient_user"},
+            )
+        ):
+            raise IdentityOperationError(
+                "This account has notification history and cannot be permanently deleted. Deactivate it instead."
+            )
+
+    account_audits = AuditLog.objects.filter(
+        Q(actor_user_id=target.user_id)
+        | Q(entity_type="user", entity_id=target.user_id)
+    )
+    if not account_audits.exists():
+        return
+    if not synthetic_account or _foreign_key_history_exists(
+        account_audits,
+        AuditLog,
+        {"actor_user"},
+    ):
+        raise IdentityOperationError(
+            "This account has audit history and cannot be permanently deleted. Deactivate it instead."
+        )
+
+    safe_audit_rows = account_audits.filter(
+        entity_type="user",
+        entity_id=target.user_id,
+        action__in=_TEST_ACCOUNT_AUDIT_ACTIONS,
+    )
+    if account_audits.exclude(pk__in=safe_audit_rows.values("pk")).exists():
+        raise IdentityOperationError(
+            "This account has audit history that cannot be classified as test-only. Deactivate it instead."
+        )
 
 
 def _write_audit(*, actor, target, action, metadata=None):
@@ -358,6 +471,80 @@ def _lock_active_admin_ids():
         .filter(status="active", role__role_code="admin")
         .order_by("user_id")
         .values_list("user_id", flat=True)
+    )
+
+
+@transaction.atomic
+def permanently_delete_managed_user(
+    *,
+    actor_id,
+    user_id,
+    current_password,
+):
+    _lock_active_admin_ids()
+    try:
+        actor = User.objects.select_for_update(of=("self",)).get(pk=actor_id)
+        target = (
+            User.objects.select_for_update(of=("self",))
+            .select_related("role")
+            .defer("password_hash")
+            .get(pk=user_id)
+        )
+    except User.DoesNotExist:
+        raise
+
+    if (
+        actor.status != "active"
+        or actor.must_change_password
+        or actor.role_code != "admin"
+    ):
+        raise IdentityOperationError("An active Admin account is required.")
+    if actor.user_id == target.user_id:
+        raise IdentityOperationError("You cannot permanently delete your own account.")
+    if not verify_password(current_password, actor.password_hash):
+        raise IdentityOperationError("The current Admin password is incorrect.")
+
+    if target.role_code == "admin":
+        remaining_active_admins = User.objects.filter(
+            status="active",
+            must_change_password=False,
+            role__role_code="admin",
+        ).exclude(pk=target.pk)
+        if not remaining_active_admins.exists():
+            raise IdentityOperationError(
+                "The last active usable Admin account cannot be deleted."
+            )
+
+    _assert_no_meaningful_user_history(target)
+
+    target_email = target.email
+    target_role = target.role_code
+    target_id = target.user_id
+
+    if _is_synthetic_test_account(target_email):
+        AuditLog.objects.filter(
+            Q(actor_user_id=target_id)
+            | Q(entity_type="user", entity_id=target_id)
+        ).delete()
+        Notification.objects.filter(recipient_user_id=target_id).delete()
+
+    RefreshTokenSession.objects.filter(user_id=target_id).delete()
+    LoginMfaChallenge.objects.filter(user_id=target_id).delete()
+    UserEmailVerification.objects.filter(user_id=target_id).delete()
+    target.delete()
+
+    AuditLog.objects.create(
+        audit_log_id=uuid.uuid4(),
+        actor_user=actor,
+        action="user_permanently_deleted",
+        entity_type="user",
+        entity_id=target_id,
+        status="Success",
+        module="Identity",
+        target_label="User account",
+        details=f"Permanently deleted account {target_email}.",
+        metadata={"target_email": target_email, "target_role": target_role},
+        created_at=timezone.now(),
     )
 
 

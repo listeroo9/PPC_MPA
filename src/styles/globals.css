@@ -627,6 +627,23 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 	position: relative;
 }
 
+@media (max-width: 1023px) {
+	.mpa-public {
+		height: auto;
+		min-height: 100dvh;
+		overflow: visible;
+	}
+
+	.mpa-public .mpa-home-hero {
+		height: auto;
+		min-height: 100dvh;
+	}
+
+	.mpa-public .mpa-home-hero > div {
+		min-height: 100dvh;
+	}
+}
+
 .mpa-home-video,
 .mpa-login-video {
 	position: absolute;
@@ -680,11 +697,24 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 }
 
 .mpa-public .mpa-home-title .title-accent {
-    font-family: 'Cormorant Garamond', serif;
-    font-style: italic;
-    font-weight: 400;
-    letter-spacing: -0.035em;
+    font-family: 'Manrope', sans-serif;
+    font-style: normal;
+    font-weight: 300;
+    letter-spacing: inherit;
 }
+
+@media (max-width: 639px) {
+	.mpa-feature-grid > :last-child:nth-child(odd) {
+		grid-column: 1 / -1;
+		justify-self: center;
+		width: calc((100% - 0.5rem) / 2);
+	}
+
+	.mpa-feature-copyright {
+		text-align: center;
+	}
+}
+
 .mpa-public .mpa-feature-card { transition: background-color 160ms ease, border-color 160ms ease; }
 .mpa-public .mpa-feature-card:hover { background: rgba(14, 61, 82, 0.72); border-color: rgba(151, 235, 241, 0.55); }
 
@@ -874,37 +904,6 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 	color: var(--text-muted);
 }
 
-.guest-map-shell .leaflet-control-zoom {
-	overflow: hidden;
-	border: 1px solid var(--border) !important;
-	border-radius: 0.375rem !important;
-	background: var(--surface-1) !important;
-	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26) !important;
-}
-
-.guest-map-shell .leaflet-control-zoom a,
-.guest-map-shell .leaflet-control-zoom a:hover {
-	border-bottom-color: var(--border) !important;
-	background: var(--surface-1) !important;
-	color: var(--text-primary) !important;
-}
-
-.guest-map-shell .leaflet-control-zoom a:hover {
-	background: var(--surface-3) !important;
-}
-
-.guest-map-shell .leaflet-control-zoom a:focus-visible {
-	position: relative;
-	z-index: 1;
-	outline: 2px solid var(--accent-hover) !important;
-	outline-offset: -2px;
-}
-
-.guest-map-shell .leaflet-control-zoom a.leaflet-disabled {
-	background: var(--surface-2) !important;
-	color: var(--text-muted) !important;
-}
-
 .guest-map-shell .public-map-responsive-stage {
 	isolation: isolate;
 	--public-map-edge-x: 2rem;
@@ -913,7 +912,6 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 	--public-map-bottom-clearance: 6rem;
 	--public-map-basemap-right: 1.5rem;
 	--public-map-compass-right: 4rem;
-	--public-map-zoom-right: 4rem;
 }
 
 .guest-map-shell .public-map-responsive-stage .public-map-toolbar {
@@ -932,17 +930,6 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 .guest-map-shell .public-map-responsive-stage .public-map-compass {
 	top: calc(var(--public-map-top-inset) + 32px + 1.25rem);
 	right: calc(var(--public-map-compass-right) + env(safe-area-inset-right, 0px));
-}
-
-.guest-map-shell .public-map-responsive .leaflet-control-zoom {
-	margin: 0 calc(var(--public-map-zoom-right) + env(safe-area-inset-right, 0px)) calc(var(--public-map-bottom-clearance) + env(safe-area-inset-bottom, 0px)) 0;
-}
-
-.guest-map-shell .public-map-responsive .leaflet-control-zoom a {
-	width: 44px;
-	height: 44px;
-	font-size: 24px;
-	line-height: 42px;
 }
 
 .guest-map-shell .public-map-responsive .leaflet-control-attribution {
@@ -970,7 +957,6 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 		--public-map-edge-x: 1.5rem;
 		--public-map-bottom-clearance: 7rem;
 		--public-map-compass-right: 3rem;
-		--public-map-zoom-right: 3rem;
 	}
 
 	.guest-map-shell .public-map-responsive-stage .public-map-compass {
@@ -985,7 +971,6 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 		--public-map-bottom-clearance: 7rem;
 		--public-map-basemap-right: 1.5rem;
 		--public-map-compass-right: 3rem;
-		--public-map-zoom-right: 3rem;
 	}
 }
 
@@ -995,7 +980,6 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 		--public-map-control-gap: 0.5rem;
 		--public-map-bottom-clearance: 7.75rem;
 		--public-map-compass-right: 2rem;
-		--public-map-zoom-right: 2rem;
 	}
 
 	.guest-map-shell .public-map-responsive-stage .public-map-toolbar {

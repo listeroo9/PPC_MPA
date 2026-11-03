@@ -1,62 +1,81 @@
-import { Link } from "react-router";
+import { useEffect, useRef } from "react";
 import { ArrowLeft, Compass, Home, ShieldAlert } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "../components/ui/card";
 import { useAuth } from "../contexts/AuthContext";
 
 export default function NotFound() {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const fallbackPath = isAuthenticated ? "/dashboard" : "/";
+  const pendingBackNavigation = useRef(false);
+  const canGoBack = typeof window !== "undefined"
+    && window.history.length > 1
+    && window.history.state?.idx > 0;
+
+  useEffect(() => {
+    if (!pendingBackNavigation.current) return;
+    pendingBackNavigation.current = false;
+    navigate(fallbackPath, { replace: true });
+  }, [fallbackPath, location.key, navigate]);
+
+  function goBack() {
+    if (canGoBack) {
+      pendingBackNavigation.current = true;
+      navigate(-1);
+      return;
+    }
+    navigate(fallbackPath, { replace: true });
+  }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-      <Card className="w-full max-w-xl border-slate-200 shadow-sm">
-        <CardHeader className="space-y-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-            <ShieldAlert className="h-6 w-6" />
+    <main className="flex min-h-screen items-center justify-center bg-[#071521] px-4 py-12 text-slate-100">
+      <Card className="w-full max-w-xl border-white/15 bg-slate-900/90 text-slate-100 shadow-2xl">
+        <CardHeader className="space-y-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-cyan-300/20 bg-cyan-300/10 text-cyan-200">
+            <ShieldAlert className="h-6 w-6" aria-hidden="true" />
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Navigation</p>
-            <CardTitle className="mt-2 text-3xl font-semibold text-slate-950">Page not found</CardTitle>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-200/75">404 · Page unavailable</p>
+            <h1 className="mt-2 text-3xl font-semibold text-white">Page not found</h1>
           </div>
-          <CardDescription className="text-base text-slate-600">
-            The page you requested is not part of the current MPA management workflow or may have been retired from active navigation.
+          <CardDescription className="text-base leading-6 text-slate-300">
+            The page you requested doesn&apos;t exist, may have moved, or is no longer available.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-            <p className="font-medium text-slate-900">Suggested next steps:</p>
-            <ul className="mt-2 list-disc space-y-1 pl-5">
-              <li>Return to the dashboard</li>
-              <li>Open the relevant management module</li>
-              <li>Use the public map for guest access</li>
-            </ul>
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row">
-            {isAuthenticated ? (
-              <Button asChild className="gap-2">
-                <Link to="/dashboard">
-                  <Home className="h-4 w-4" />
-                  Go to dashboard
-                </Link>
-              </Button>
-            ) : (
-              <Button asChild className="gap-2">
-                <Link to="/view-map">
-                  <Compass className="h-4 w-4" />
-                  Open public map
-                </Link>
-              </Button>
-            )}
-            <Button variant="outline" asChild className="gap-2">
-              <Link to={isAuthenticated ? (user?.role === "admin" ? "/dashboard/admin-approvals" : "/dashboard") : "/login"}>
-                <ArrowLeft className="h-4 w-4" />
-                {isAuthenticated ? "Back to latest section" : "Go to login"}
+        <CardContent className="flex flex-col gap-3 sm:flex-row">
+          {isAuthenticated ? (
+            <Button asChild className="gap-2">
+              <Link to="/dashboard">
+                <Home className="h-4 w-4" aria-hidden="true" />
+                Go to Dashboard
               </Link>
             </Button>
-          </div>
+          ) : (
+            <Button asChild className="gap-2">
+              <Link to="/view-map">
+                <Compass className="h-4 w-4" aria-hidden="true" />
+                Go to Public Map
+              </Link>
+            </Button>
+          )}
+          {isAuthenticated ? (
+            <Button type="button" variant="outline" className="gap-2 border-white/25 bg-transparent text-slate-100 hover:bg-white/10 hover:text-white" onClick={goBack}>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Go Back
+            </Button>
+          ) : (
+            <Button asChild type="button" variant="outline" className="gap-2 border-white/25 bg-transparent text-slate-100 hover:bg-white/10 hover:text-white">
+              <Link to="/">
+                <Home className="h-4 w-4" aria-hidden="true" />
+                Go Home
+              </Link>
+            </Button>
+          )}
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

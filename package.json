@@ -6,6 +6,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite",
+    "dev:lan": "vite --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test:meat-scoring": "node --test --experimental-strip-types --experimental-specifier-resolution=node src/app/lib/meatAssessment.scoring.test.ts"
   },

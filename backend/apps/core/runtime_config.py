@@ -146,6 +146,27 @@ def env_list(name, env, *, default=""):
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+def development_lan_host(env):
+    value = env.get("DEV_LAN_HOST", "").strip()
+    if not value:
+        return None
+    try:
+        address = ip_address(value)
+    except ValueError as exc:
+        raise RuntimeError("DEV_LAN_HOST must be a private IPv4 address.") from exc
+    if (
+        address.version != 4
+        or not address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_unspecified
+        or address.is_reserved
+    ):
+        raise RuntimeError("DEV_LAN_HOST must be a private IPv4 address.")
+    return str(address)
+
+
 def validate_allowed_hosts(hosts, *, production):
     if production and not hosts:
         raise RuntimeError(

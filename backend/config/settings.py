@@ -9,6 +9,7 @@ from apps.core.runtime_config import (
     build_database_settings,
     build_email_settings,
     build_security_settings,
+    development_lan_host,
     env_list,
     parse_bool,
     parse_int,
@@ -58,6 +59,9 @@ ALLOWED_HOSTS = env_list(
     os.environ,
     default="localhost,127.0.0.1" if DEBUG else "",
 )
+DEV_LAN_HOST = development_lan_host(os.environ) if DEBUG else None
+if DEV_LAN_HOST and DEV_LAN_HOST not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(DEV_LAN_HOST)
 if os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip():
     ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"].strip())
 ALLOWED_HOSTS = validate_allowed_hosts(ALLOWED_HOSTS, production=not DEBUG)
@@ -120,13 +124,18 @@ TIME_ZONE = "Asia/Manila"
 USE_I18N = True
 USE_TZ = True
 
+CORS_ALLOWED_ORIGINS = env_list(
+    "CORS_ALLOWED_ORIGINS",
+    os.environ,
+    default="http://localhost:5173,http://127.0.0.1:5173" if DEBUG else "",
+)
+if DEV_LAN_HOST:
+    dev_lan_origin = f"http://{DEV_LAN_HOST}:5173"
+    if dev_lan_origin not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(dev_lan_origin)
 CORS_ALLOWED_ORIGINS = validate_origins(
     "CORS_ALLOWED_ORIGINS",
-    env_list(
-        "CORS_ALLOWED_ORIGINS",
-        os.environ,
-        default="http://localhost:5173,http://127.0.0.1:5173" if DEBUG else "",
-    ),
+    CORS_ALLOWED_ORIGINS,
     production=not DEBUG,
 )
 CSRF_TRUSTED_ORIGINS = validate_origins(
@@ -172,6 +181,7 @@ REST_FRAMEWORK = {
         "admin_password_reset": os.getenv(
             "ADMIN_PASSWORD_RESET_THROTTLE_RATE", "3/min"
         ),
+        "admin_user_delete": os.getenv("ADMIN_USER_DELETE_THROTTLE_RATE", "3/min"),
     },
 }
 

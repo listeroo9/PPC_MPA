@@ -777,6 +777,7 @@ export default function PublicMapViewer() {
           showIncidentOverlay={showIncidents}
           publicSettings
           responsivePublicControls
+          hideZoomControl
           baseMapStyle={publicBasemapOverride}
           onBaseMapStyleChange={setPublicBasemapOverride}
           darkControls

@@ -10,6 +10,7 @@ import {
   getMyProfile,
   getUser,
   listUsers,
+  permanentlyDeleteUser,
   resetUserPassword,
   updateMyProfile,
   updateUser,
@@ -127,6 +128,9 @@ test("identity API uses the shared client with typed account and password operat
     displayName: "Updated User",
     email: "new-user@example.invalid",
   });
+  await permanentlyDeleteUser("user-id", {
+    currentPassword: "acting-admin-password",
+  });
   await changeUserRole("user-id", "admin");
   await changeUserStatus("user-id", "suspended");
   await resetUserPassword("user-id", {
@@ -153,6 +157,7 @@ test("identity API uses the shared client with typed account and password operat
     ["/api/v1/auth/users/user-id/", "GET"],
     ["/api/v1/auth/users/", "POST"],
     ["/api/v1/auth/users/user-id/", "PATCH"],
+    ["/api/v1/auth/users/user-id/", "DELETE"],
     ["/api/v1/auth/users/user-id/", "PATCH"],
     ["/api/v1/auth/users/user-id/", "PATCH"],
     ["/api/v1/auth/users/user-id/reset-password/", "POST"],
@@ -175,17 +180,20 @@ test("identity API uses the shared client with typed account and password operat
     display_name: "Updated User",
     email: "new-user@example.invalid",
   });
-  assert.deepEqual(calls[9].body, {
+  assert.deepEqual(calls[7].body, {
+    current_password: "acting-admin-password",
+  });
+  assert.deepEqual(calls[10].body, {
     temporary_password: "temporary-password",
     confirm_temporary_password: "temporary-password",
   });
-  assert.deepEqual(calls[10].body, {
+  assert.deepEqual(calls[11].body, {
     temporary_password: "admin-temporary-password",
     confirm_temporary_password: "admin-temporary-password",
     current_password: "acting-admin-password",
     recovery_key: "admin-recovery-key",
   });
-  assert.deepEqual(calls[11].body, {
+  assert.deepEqual(calls[12].body, {
     current_password: "acting-admin-password",
     recovery_key: "offline-recovery-key",
     confirm_target: true,

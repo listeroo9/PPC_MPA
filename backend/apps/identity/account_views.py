@@ -15,6 +15,7 @@ from apps.domain.models import User
 from .account_serializers import (
     AdminPasswordResetSerializer,
     EmergencyAdminRecoverySerializer,
+    ManagedUserDeleteSerializer,
     ManagedUserCreateSerializer,
     ManagedUserReadSerializer,
     ManagedUserUpdateSerializer,
@@ -26,6 +27,7 @@ from .account_services import (
     create_managed_user,
     emergency_recover_admin,
     IdentityOperationError,
+    permanently_delete_managed_user,
     record_emergency_recovery_failure,
     reset_managed_user_password,
     update_managed_user,
@@ -141,8 +143,18 @@ class ManagedUserListCreateView(GenericAPIView):
         return Response(ManagedUserReadSerializer(user).data, status=201)
 
 
+class AdminUserDeleteThrottle(CacheFailureSafeScopedRateThrottle):
+    pass
+
+
 class ManagedUserDetailView(APIView):
     permission_classes = [IsAdmin]
+    throttle_scope = "admin_user_delete"
+
+    def get_throttles(self):
+        if self.request.method == "DELETE":
+            return [AdminUserDeleteThrottle()]
+        return super().get_throttles()
 
     def get(self, request, user_id):
         user = get_object_or_404(
@@ -172,6 +184,31 @@ class ManagedUserDetailView(APIView):
         except IdentityOperationError as error:
             _raise_operation_error(error)
         return Response(ManagedUserReadSerializer(user).data)
+
+    def delete(self, request, user_id):
+        serializer = ManagedUserDeleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            permanently_delete_managed_user(
+                actor_id=request.user.user_id,
+                user_id=user_id,
+                **serializer.validated_data,
+            )
+        except User.DoesNotExist:
+            return Response({"detail": "Not found."}, status=404)
+        except IntegrityError:
+            return Response(
+                {
+                    "detail": (
+                        "This account has related records and cannot be permanently "
+                        "deleted. Deactivate it instead."
+                    )
+                },
+                status=409,
+            )
+        except IdentityOperationError as error:
+            _raise_operation_error(error)
+        return Response(status=204)
 
 
 class ManagedUserPasswordResetView(APIView):

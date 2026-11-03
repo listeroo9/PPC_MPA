@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Pencil, Search, UserPlus, UserRound, KeyRound } from "lucide-react";
+import { Pencil, Search, UserPlus, UserRound, KeyRound, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -24,6 +24,7 @@ import {
   canEmergencyRecoverAdmin,
   emergencyRecoverAdmin,
   listUsers,
+  permanentlyDeleteUser,
   resetUserPassword,
   updateUser,
   type AccountRole,
@@ -42,6 +43,7 @@ type UserForm = {
 };
 
 const roleLabel = (role: AccountRole) => role === "admin" ? "Admin" : "Staff";
+const statusLabel = (status: AccountStatus) => status[0].toUpperCase() + status.slice(1);
 const formatDate = (date: string | null) => date ? new Date(date).toLocaleString() : "Never";
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((part) => part[0]).join("").toUpperCase().slice(0, 2);
 
@@ -60,6 +62,9 @@ export default function UserManagement() {
   const [selected, setSelected] = useState<ManagedUser | null>(null);
   const [editUser, setEditUser] = useState<ManagedUser | null>(null);
   const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null);
+  const [deleteCurrentPassword, setDeleteCurrentPassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const [emergencyTarget, setEmergencyTarget] = useState<ManagedUser | null>(null);
   const [emergencyCurrentPassword, setEmergencyCurrentPassword] = useState("");
   const [emergencyRecoveryKey, setEmergencyRecoveryKey] = useState("");
@@ -104,6 +109,12 @@ export default function UserManagement() {
     setResetTarget(null);
     setFormError("");
     clearPasswordResetState();
+  };
+
+  const closeDeleteDialog = () => {
+    setDeleteTarget(null);
+    setDeleteCurrentPassword("");
+    setDeleteError("");
   };
 
   const clearEmergencyCredentials = () => {
@@ -239,6 +250,29 @@ export default function UserManagement() {
     } catch (saveError) {
       const message = getApiErrorMessage(saveError);
       setFormError(message);
+      toast.error(message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const savePermanentDelete = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!deleteTarget) return;
+    setDeleteError("");
+    setIsSaving(true);
+    try {
+      await permanentlyDeleteUser(deleteTarget.userId, {
+        currentPassword: deleteCurrentPassword,
+      });
+      closeDeleteDialog();
+      setSelected(null);
+      await reloadUsers();
+      toast.success("Account permanently deleted.");
+    } catch (deleteError) {
+      setDeleteCurrentPassword("");
+      const message = getApiErrorMessage(deleteError);
+      setDeleteError(message);
       toast.error(message);
     } finally {
       setIsSaving(false);
@@ -438,6 +472,22 @@ export default function UserManagement() {
               <div className="rounded-md border border-slate-200 p-3 text-xs text-slate-600">
                 Changing an email address clears its verification and active challenges. Role changes revoke sessions. Inactive and suspended accounts cannot sign in.
               </div>
+              <Button
+                type="button"
+                variant="destructive"
+                className="w-full"
+                disabled={selected.userId === currentUser?.id}
+                onClick={() => {
+                  setDeleteCurrentPassword("");
+                  setDeleteError("");
+                  setDeleteTarget(selected);
+                }}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />Delete Account
+              </Button>
+              {selected.userId === currentUser?.id && (
+                <p className="text-xs text-slate-500">You cannot delete your own account.</p>
+              )}
             </div> : <p className="text-sm text-slate-500">Select an account from the list.</p>}
           </CardContent>
         </Card>
@@ -550,6 +600,54 @@ export default function UserManagement() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isSaving) closeDeleteDialog();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Account Permanently</DialogTitle>
+            <DialogDescription>
+              You are about to permanently delete this account. This action cannot be undone.
+              Enter your own current Admin password to continue. Accounts with domain or meaningful
+              operational history cannot be deleted; deactivate those accounts instead.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteTarget && (
+            <form onSubmit={savePermanentDelete} className="space-y-4">
+              <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                <p className="font-semibold break-all">{deleteTarget.email}</p>
+                <p className="mt-1">Role: {roleLabel(deleteTarget.role)}</p>
+                <p>Status: {statusLabel(deleteTarget.status)}</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="delete-current-admin-password">Enter your current Admin password</Label>
+                <PasswordInput
+                  id="delete-current-admin-password"
+                  autoComplete="current-password"
+                  value={deleteCurrentPassword}
+                  onChange={(event) => setDeleteCurrentPassword(event.target.value)}
+                  required
+                />
+              </div>
+              {deleteError && <p className="text-sm text-red-700" role="alert">{deleteError}</p>}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={closeDeleteDialog} disabled={isSaving}>Cancel</Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={isSaving || !deleteCurrentPassword}
+                >
+                  {isSaving ? "Deleting..." : "Permanently delete"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
 

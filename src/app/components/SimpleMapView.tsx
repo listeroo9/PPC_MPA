@@ -51,6 +51,7 @@ interface SimpleMapViewProps {
   onBaseMapStyleChange?: (style: "street" | "satellite") => void;
   darkControls?: boolean;
   interactive?: boolean;
+  hideZoomControl?: boolean;
 }
 
 interface ComponentLayerOptions extends L.PolylineOptions {
@@ -139,6 +140,7 @@ function SimpleMapViewComponent({
   onBaseMapStyleChange,
   darkControls = false,
   interactive = true,
+  hideZoomControl = false,
 }: SimpleMapViewProps = {}) {
   const { activeMpas, publicMpas } = useMpa();
   const mapMpas = mpas ?? publicMpas;
@@ -247,7 +249,7 @@ function SimpleMapViewComponent({
       boxZoom: interactive,
       keyboard: interactive,
       touchZoom: interactive,
-      zoomControl: interactive,
+      zoomControl: interactive && !hideZoomControl,
       wheelPxPerZoomLevel: 100,
       zoomSnap: 0.25,
       zoomDelta: 0.5,
@@ -308,7 +310,7 @@ function SimpleMapViewComponent({
       map.invalidateSize({ animate: false });
     });
     if (responsivePublicControls) {
-      map.zoomControl.setPosition("bottomright");
+      map.zoomControl?.setPosition("bottomright");
       map.attributionControl.setPosition("bottomleft");
     }
     observer.observe(container);
@@ -635,7 +637,7 @@ function SimpleMapViewComponent({
   return (
     <div className={`absolute inset-0 ${responsivePublicControls ? "public-map-responsive-shell" : ""}`}>
       <div ref={mapContainerRef} className={`h-full w-full ${responsivePublicControls ? "public-map-responsive" : ""}`} />
-      {interactive && <NorthArrow className={`absolute z-[1000] ${responsivePublicControls ? "public-map-compass" : "right-3 top-16 md:right-4 md:top-20"}`} />}
+      {interactive && <NorthArrow className={`absolute ${responsivePublicControls ? "z-10 public-map-compass" : "z-[1000] right-3 top-16 md:right-4 md:top-20"}`} />}
 
       {!hideBaseMapControls && interactive && <div className={`guest-map-basemap-controls absolute top-32 right-3 z-[1000] flex gap-2 md:top-4 md:right-4 ${responsivePublicControls ? "public-map-basemap-controls public-map-basemap-controls-desktop hidden lg:flex" : ""}`}>
         <Button
