@@ -40,6 +40,21 @@ test("manual MPA entry keeps the dark scrollable shell and fixed action area", (
   assert.match(modalStyles, /background-color: var\(--input-bg\) !important/);
 });
 
+test("manual MPA entry supports a read-only record view and Admin edit transition", () => {
+  assert.match(formSource, /mode\?: "create" \| "view" \| "edit"/);
+  assert.match(formSource, /data-testid="mpa-record-dialog"/);
+  assert.match(formSource, /<Dialog open modal/);
+  assert.doesNotMatch(formSource, /mainModalOpen|setMainModalOpen/);
+  assert.match(formSource, /isViewMode && onRequestEdit/);
+  assert.match(formSource, /onCancelEdit \? onCancelEdit : requestMainModalClose/);
+  assert.match(formSource, /readOnly=\{isViewMode\}/);
+  assert.match(formSource, /No current boundary coordinates\./);
+  assert.match(formSource, /!isViewMode && <Button[\s\S]*?Add Activity/);
+  assert.match(formSource, /!isViewMode && <Button[\s\S]*?Add Prohibited Activity/);
+  assert.match(formSource, /!isViewMode && <Button[\s\S]*?Add Restriction/);
+  assert.match(formSource, /!isViewMode && <Button[\s\S]*?Add Penalty/);
+});
+
 test("manual boundary entry provides supported coordinate formats, row controls, and area feedback", () => {
   for (const format of [
     "Decimal Degrees (DD)",

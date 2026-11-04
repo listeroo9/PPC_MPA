@@ -277,13 +277,28 @@ test("updateMpa patches metadata by stable ID and propagates not-found errors", 
     assert.deepEqual(JSON.parse(String(request?.body)), {
       name: "Updated Sanctuary",
       mpa_type: "marine sanctuary",
-      barangay: null,
-      location_description: null,
-      date_established: null,
-      public_description: null,
-      public_history: null,
     });
     assert.equal(result.name, "Updated Sanctuary");
+  });
+
+  await t.test("keeps explicit nulls while omitting unrepresented fields", async () => {
+    let request: RequestInit | undefined;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      request = init;
+      return jsonResponse(fixture({ date_established: null }));
+    }) as typeof fetch;
+
+    await updateMpa("stable-id", {
+      name: "Updated Sanctuary",
+      mpaType: "marine sanctuary",
+      dateEstablished: null,
+    });
+
+    assert.deepEqual(JSON.parse(String(request?.body)), {
+      name: "Updated Sanctuary",
+      mpa_type: "marine sanctuary",
+      date_established: null,
+    });
   });
 
   await t.test("propagates not found", async () => {

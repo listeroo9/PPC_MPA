@@ -232,20 +232,32 @@ export async function getMpa(id: string, signal?: AbortSignal): Promise<BackendM
   return dto;
 }
 
-function mapMpaMetadataInput(input: MpaMetadataInput): Record<string, unknown> {
-  return {
+function mapMpaMetadataInput(
+  input: MpaMetadataInput,
+  includeOmittedFields: boolean,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
     name: input.name,
     mpa_type: input.mpaType,
-    barangay: input.barangay ?? null,
-    location_description: input.locationDescription ?? null,
-    date_established: input.dateEstablished ?? null,
-    public_description: input.publicDescription ?? null,
-    public_history: input.publicHistory ?? null,
   };
+  const optionalFields: [keyof MpaMetadataInput, string][] = [
+    ["barangay", "barangay"],
+    ["locationDescription", "location_description"],
+    ["dateEstablished", "date_established"],
+    ["publicDescription", "public_description"],
+    ["publicHistory", "public_history"],
+  ];
+  optionalFields.forEach(([inputKey, apiKey]) => {
+    const value = input[inputKey];
+    if (includeOmittedFields || value !== undefined) {
+      payload[apiKey] = value ?? null;
+    }
+  });
+  return payload;
 }
 
 export async function createMpa(input: MpaMetadataInput): Promise<BackendMpaDto> {
-  const dto = await api.post<unknown>("/mpas/", mapMpaMetadataInput(input));
+  const dto = await api.post<unknown>("/mpas/", mapMpaMetadataInput(input, true));
   assertBackendMpaDto(dto);
   mapBackendMpa(dto);
   return dto;
@@ -260,7 +272,7 @@ export async function updateMpa(
   }
   const dto = await api.patch<unknown>(
     `/mpas/${encodeURIComponent(id)}/`,
-    mapMpaMetadataInput(input),
+    mapMpaMetadataInput(input, false),
   );
   assertBackendMpaDto(dto);
   mapBackendMpa(dto);

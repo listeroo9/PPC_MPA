@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router";
 import { area } from "@turf/turf";
 import { MapView } from "../components/MapView";
@@ -13,6 +13,10 @@ import { loadSystemSettings } from "../lib/systemSettings";
 import { useMpa, MpaRequestAction, MpaBoundaryRequest } from "../contexts/MpaContext";
 import { useSpatial } from "../contexts/SpatialContext";
 import { useApprovals } from "../contexts/ApprovalContext";
+import { useEcosystems } from "../contexts/EcosystemContext";
+import { ordinanceRuleCacheKey, useOrdinances } from "../contexts/OrdinanceContext";
+import type { OrdinanceRule } from "../api/ordinances.ts";
+import { aggregateBaselineHectares, ECOSYSTEM_LABELS } from "../lib/ecosystemRecords";
 import {
   Card,
   CardContent,
@@ -52,7 +56,7 @@ import { ManualMpaEntryForm } from "../components/ManualMpaEntryForm";
 import { MpaMetadataDialog } from "../components/MpaMetadataDialog";
 import { MpaBoundaryRevisionDialog } from "../components/MpaBoundaryRevisionDialog";
 import { createBoundaryRevision } from "../lib/mpaBoundaryVersions";
-import { calculateMpaSpatialComponentAreaHa, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
+import { analyzeMpaSpatialExtent, calculateMpaSpatialComponentAreaHa, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
 import { formatDeletionDependencyCounts } from "../lib/deletionDependencyChecks";
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
 import { createMpa, updateMpa, type MpaMetadataInput } from "../api/mpas.ts";
@@ -190,6 +194,117 @@ function CoordinateRows({
   );
 }
 
+function manualEntryRule(rule: OrdinanceRule) {
+  return {
+    id: rule.id,
+    description: rule.description,
+    iconKey: rule.iconKey || undefined,
+    scopeType: rule.scopeType === "entire_mpa" ? "mpa" as const : "component" as const,
+    spatialComponentId: rule.spatialComponentId || undefined,
+  };
+}
+
+function hasUnsupportedManualEditChanges(original: MPA, updated: MPA): boolean {
+  const projectOrdinanceDetails = (details: MPA["ordinanceDetails"]) => details ? {
+    ordinanceId: details.ordinanceId,
+    relatedLegalBasis: details.relatedLegalBasis,
+    ordinanceNumber: details.ordinanceNumber,
+    title: details.title,
+    issuingBody: details.issuingBody,
+    dateApproved: details.dateApproved,
+    legalStatus: details.legalStatus,
+    permittedActivities: details.permittedActivities.map(({ id, name, description, iconKey }) => ({
+      id, name, description, iconKey,
+    })),
+    prohibitedActivities: details.prohibitedActivities.map(({ id, name, description, iconKey }) => ({
+      id, name, description, iconKey,
+    })),
+    restrictions: details.restrictions.map(({ id, name, offense, description }) => ({
+      id, name: name || offense, description,
+    })),
+    penalties: details.penalties.map(({ id, name, offense, description, amount }) => ({
+      id, offense: offense || name, description, amount,
+    })),
+  } : undefined;
+  const projectComponents = (mpa: MPA) => getMpaSpatialComponents(mpa).map((component) => ({
+    id: component.id,
+    mpaId: component.mpaId,
+    status: component.status,
+    name: component.name,
+    componentType: component.componentType,
+    parentComponentId: component.parentComponentId,
+    displayOrder: component.displayOrder,
+    geometry: component.geometry,
+    declaredAreaHa: component.declaredAreaHa,
+    coordinateSource: component.coordinateSource,
+    sourceOrdinanceId: component.sourceOrdinanceId,
+  }));
+  const protectedState = (mpa: MPA) => JSON.stringify({
+    type: mpa.type,
+    ordinanceNumber: mpa.ordinanceNumber,
+    ordinanceDetails: projectOrdinanceDetails(mpa.ordinanceDetails),
+    ecosystems: mpa.ecosystems,
+    ecosystemsProtected: mpa.ecosystemsProtected,
+    declaredAreaHa: mpa.declaredAreaHa,
+    coordinates: mpa.spatialComponents?.length ? undefined : mpa.coordinates,
+    coordinateSource: mpa.spatialComponents?.length ? undefined : mpa.coordinateSource,
+    multiPolygonRings: mpa.spatialComponents?.length ? undefined : mpa.multiPolygonRings,
+    spatialComponents: projectComponents(mpa),
+  });
+  return protectedState(original) !== protectedState(updated);
+}
+
+function manualMpaForEditing(
+  mpa: MPA,
+  ecosystemRecords: ReturnType<typeof useEcosystems>["records"],
+  ordinance: ReturnType<typeof useOrdinances>["details"][string] | undefined,
+  rules: OrdinanceRule[],
+): MPA {
+  const baseline = aggregateBaselineHectares(ecosystemRecords, new Set([mpa.id]));
+  const ecosystemTypes = ["mangrove", "seagrass", "coral-reef"] as const;
+  const ecosystemValues = ecosystemTypes.map((type) =>
+    baseline.recordCountsByType[type] === 1 ? baseline.totalsByType[type] : Number.NaN,
+  );
+  const [mangrove, seagrass, coralReef] = ecosystemValues;
+  const reference = getMpaSpatialComponents(mpa)
+    .map((component) => component.establishingOrdinance)
+    .find((item) => item);
+  const permittedActivities = rules.filter((rule) => rule.type === "permitted").map(manualEntryRule);
+  const prohibitedActivities = rules.filter((rule) => rule.type === "prohibited").map(manualEntryRule);
+  const penalties = rules.filter((rule) => rule.type === "penalty").map(manualEntryRule);
+  const restrictions = rules
+    .filter((rule) => !["permitted", "prohibited", "penalty"].includes(rule.type))
+    .map(manualEntryRule);
+  const mappedOrdinance = ordinance ? {
+    ordinanceId: ordinance.id,
+    relatedLegalBasis: ordinance.number,
+    ordinanceNumber: ordinance.number,
+    title: ordinance.title,
+    issuingBody: ordinance.issuingBody,
+    dateApproved: ordinance.dateEnacted || "",
+    legalStatus: ordinance.legalStatus,
+    permittedActivities,
+    prohibitedActivities,
+    restrictions,
+    penalties,
+  } : mpa.ordinanceDetails;
+
+  return {
+    ...mpa,
+    managementType: mpa.managementType
+      || (mpa.type === "nipas-seascape" ? "nipas-seascape" : "locally-managed"),
+    sitio: mpa.sitio ?? mpa.locationDescription ?? "",
+    municipality: mpa.municipality ?? "",
+    province: mpa.province ?? "",
+    ordinanceNumber: ordinance?.number || reference?.number || mpa.ordinanceNumber,
+    ordinanceDetails: mappedOrdinance,
+    ecosystems: { mangrove, seagrass, coralReef },
+    ecosystemsProtected: ecosystemTypes
+      .filter((type) => baseline.recordCountsByType[type] === 1)
+      .map((type) => ECOSYSTEM_LABELS[type]),
+  };
+}
+
 export function MapEditor() {
   const navigate = useNavigate();
   const { user, isStaff, isAdmin } = useAuth();
@@ -224,6 +339,22 @@ export function MapEditor() {
     getBoundaryDetail,
     getComponentDetail,
   } = useSpatial();
+  const {
+    records: ecosystemRecords,
+    loading: ecosystemsLoading,
+    error: ecosystemsError,
+  } = useEcosystems();
+  const {
+    details: ordinanceDetails,
+    detailErrors: ordinanceDetailErrors,
+    rules: ordinanceRules,
+    mpaLegalData,
+    resolutionErrors,
+    ruleErrors,
+    refreshMpaLegalData,
+    refreshOrdinance,
+    refreshRules,
+  } = useOrdinances();
 
   const isStaffOnly = isStaff && !isAdmin;
 
@@ -266,8 +397,11 @@ export function MapEditor() {
   }, [mpaWritesEnabled, selectedMpa, spatialMpas]);
   const [geometryEditMode, setGeometryEditMode] =
     useState(false);
-  const [showNewMpaForm, setShowNewMpaForm] = useState(false);
+  const [recordModalOpen, setRecordModalOpen] = useState(false);
   const [recordMpaBeingEdited, setRecordMpaBeingEdited] = useState<MPA | null>(null);
+  const [recordFormMode, setRecordFormMode] = useState<"create" | "view" | "edit">("create");
+  const recordLoadSequence = useRef(0);
+  const [showAdvancedSpatialManagement, setShowAdvancedSpatialManagement] = useState(false);
   const [revisionComponent, setRevisionComponent] = useState<MpaSpatialComponent | null>(null);
   const [verificationTarget, setVerificationTarget] = useState<{
     mpaId: string;
@@ -295,6 +429,7 @@ export function MapEditor() {
   const readOnlyMpa = spatialMpas.find((mpa) => mpa.id === selectedMpa)
     ?? spatialMpas.find((mpa) => mpa.status === "active")
     ?? spatialMpas[0];
+  const mapSelectedMpa = spatialMpas.find((mpa) => mpa.id === selectedMpa) ?? readOnlyMpa;
   const selectedSpatialComponents = selectedMpaData ? getMpaSpatialComponents(selectedMpaData) : [];
   const ordinancesForReadiness: Ordinance[] = [];
   const canEditLegacyShape = Boolean(selectedMpaData)
@@ -462,8 +597,10 @@ export function MapEditor() {
   };
 
   const handleStartNewMpa = () => {
-    setShowNewMpaForm(true);
+    recordLoadSequence.current += 1;
+    setRecordModalOpen(true);
     setRecordMpaBeingEdited(null);
+    setRecordFormMode("create");
     setSelectedMpa(null);
     setNewMpaPreviewCoordinates(null);
     setEditMode(false);
@@ -471,19 +608,79 @@ export function MapEditor() {
   };
 
   const handleStartEditMpaRecord = (mpa: MPA) => {
+    recordLoadSequence.current += 1;
     setRecordMpaBeingEdited(mpa);
     setPendingDraftMpa(null);
-    setShowNewMpaForm(true);
+    setRecordFormMode("edit");
+    setRecordModalOpen(true);
     setNewMpaPreviewCoordinates(null);
     setEditMode(false);
     setGeometryEditMode(false);
   };
 
+  const loadManualMpaRecord = async (mpa: MPA) => {
+    if (ecosystemsLoading) {
+      throw new Error("Ecosystem records are still loading. Try again when loading completes.");
+    }
+    if (ecosystemsError) {
+      throw new Error(`Unable to load ecosystem records: ${ecosystemsError}`);
+    }
+    const legalData = await refreshMpaLegalData(mpa.id);
+    const sourceIds = [...new Set(getMpaSpatialComponents(mpa)
+      .map((component) => component.establishingOrdinance?.id)
+      .filter((id): id is string => Boolean(id)))];
+    const ordinanceId = legalData.resolution.currentOrdinanceId
+      ?? (sourceIds.length === 1 ? sourceIds[0] : undefined);
+    const [ordinance, rules] = ordinanceId
+      ? await Promise.all([
+        refreshOrdinance(ordinanceId),
+        refreshRules(ordinanceId),
+      ])
+      : [undefined, []];
+    return manualMpaForEditing(mpa, ecosystemRecords, ordinance, rules);
+  };
+
+  const handleOpenMpaRecord = (mpa: MPA) => {
+    const request = ++recordLoadSequence.current;
+    setSelectedMpa(mpa.id);
+    void loadManualMpaRecord(mpa).then((record) => {
+      if (recordLoadSequence.current !== request) return;
+      setRecordMpaBeingEdited(record);
+      setRecordFormMode("view");
+      setNewMpaPreviewCoordinates(null);
+      setEditMode(false);
+      setGeometryEditMode(false);
+      setRecordModalOpen(true);
+    }).catch((error: unknown) => {
+      if (recordLoadSequence.current !== request) return;
+      toast.error(`Unable to load the complete MPA record: ${getApiErrorMessage(error)}`);
+    });
+  };
+
+  const handleOpenStructuredEdit = (mpa: MPA) => {
+    if (mpa.archived || mpa.status !== "active") {
+      toast.error("Only active MPAs can be edited. Reactivate this MPA through its lifecycle workflow first.");
+      return;
+    }
+    setMetadataTarget(mpa);
+    setRecordFormMode("edit");
+    setPendingDraftMpa(null);
+    setEditMode(false);
+    setGeometryEditMode(false);
+  };
+
   const resetNewMpaForm = () => {
-    setShowNewMpaForm(false);
+    recordLoadSequence.current += 1;
+    setRecordModalOpen(false);
     setRecordMpaBeingEdited(null);
+    setRecordFormMode("create");
     setNewMpaPreviewCoordinates(null);
     setPendingDraftMpa(null);
+  };
+
+  const returnToMpaRecordView = () => {
+    if (!recordMpaBeingEdited) return;
+    setRecordFormMode("view");
   };
 
   const handleSaveNewMpa = (newMpa: MPA) => {
@@ -740,10 +937,16 @@ export function MapEditor() {
   };
 
   const handleSaveManualMpaRecord = async (mpa: MPA) => {
+    if (recordMpaBeingEdited && hasUnsupportedManualEditChanges(recordMpaBeingEdited, mpa)) {
+      toast.error("No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.");
+      return;
+    }
     try {
       await saveMpaMetadata({
         name: mpa.name,
-        mpaType: mpa.managementType || "locally-managed",
+        mpaType: recordMpaBeingEdited && mpa.managementType === recordMpaBeingEdited.managementType
+          ? recordMpaBeingEdited.type
+          : mpa.managementType || "locally-managed",
         barangay: mpa.barangay === "Unknown" ? null : mpa.barangay || null,
         locationDescription: [mpa.sitio, mpa.municipality, mpa.province]
           .filter((part) => part?.trim())
@@ -894,6 +1097,101 @@ export function MapEditor() {
     }
   };
 
+  if (!mpaWritesEnabled && !showAdvancedSpatialManagement) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold text-slate-950">Map Editor</h1>
+            <p className="mt-1 text-sm text-slate-600">Explore marine protected areas and their current spatial information.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {isAdmin && (
+              <Button onClick={handleStartNewMpa}>
+                <Plus className="mr-2 size-4" />
+                Add MPA Record
+              </Button>
+            )}
+            {(isAdmin || isStaff) && (
+              <Button type="button" variant="outline" onClick={() => setShowAdvancedSpatialManagement(true)}>
+                Advanced spatial management
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <Card className="h-[calc(100vh-12rem)] min-h-[420px]">
+            <CardContent className="map-light-surface relative h-full p-0">
+              <SimpleMapView
+                mpas={spatialMpas}
+                selectedMpaId={mapSelectedMpa?.id}
+                focusMpaId={mapSelectedMpa?.id}
+                onMpaSelect={(mpa) => void handleOpenMpaRecord(mpa)}
+                hideLegend
+                usePublicGeometryEligibility={false}
+              />
+            </CardContent>
+          </Card>
+          <div className="space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg">All MPAs ({spatialMpas.length})</CardTitle>
+                <CardDescription>Click to view on map</CardDescription>
+              </CardHeader>
+              <CardContent className="max-h-64 space-y-1 overflow-y-auto pt-0">
+                {spatialMpas.length === 0 ? (
+                  <p className="py-2 text-sm text-slate-600">
+                    {allMpas.length === 0 ? "No MPA records are currently available." : "Loading MPA boundaries…"}
+                  </p>
+                ) : spatialMpas.map((mpa) => {
+                  const extent = analyzeMpaSpatialExtent(getMpaSpatialComponents(mpa));
+                  return (
+                    <button
+                      type="button"
+                      key={mpa.id}
+                      aria-pressed={mapSelectedMpa?.id === mpa.id}
+                      onClick={() => void handleOpenMpaRecord(mpa)}
+                      className={`w-full rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                        mapSelectedMpa?.id === mpa.id
+                          ? "border-blue-300 bg-blue-700 text-white hover:bg-blue-700"
+                          : "border-slate-700 bg-slate-900 text-white hover:border-slate-500 hover:bg-slate-800"
+                      }`}
+                    >
+                      <span className="block font-medium">{mpa.name}</span>
+                      <span className={`mt-1 block text-xs ${mapSelectedMpa?.id === mpa.id ? "text-blue-100" : "text-slate-300"}`}>
+                        {extent.areaHa === undefined ? "Area unavailable" : `${formatArea(extent.areaHa)} ha`}
+                        {" · "}
+                        {mpa.barangay || mpa.locationDescription || "Location not recorded"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+        {recordModalOpen && (
+          <ManualMpaEntryForm
+            mode={recordFormMode}
+            existingMpa={recordFormMode === "create" ? undefined : recordMpaBeingEdited ?? undefined}
+            onRequestEdit={isAdmin && recordMpaBeingEdited ? () => void handleOpenStructuredEdit(recordMpaBeingEdited) : undefined}
+            editDisabled={Boolean(recordMpaBeingEdited?.archived) || recordMpaBeingEdited?.status !== "active"}
+            onCancelEdit={returnToMpaRecordView}
+            isStaff={isStaffOnly}
+            role={user?.role || "staff"}
+            actorId={user?.id}
+            calculateArea={calculatePolygonArea}
+            onPreviewChange={setNewMpaPreviewCoordinates}
+            onSaveDraft={handleSaveNewMpa}
+            onSaveMpa={handleSaveManualMpaRecord}
+            onSubmitForApproval={handleSendNewMpaRequest}
+            onCancel={resetNewMpaForm}
+          />
+        )}
+      </div>
+    );
+  }
+
   if (!mpaWritesEnabled) {
     return (
       <div className="space-y-4">
@@ -906,13 +1204,13 @@ export function MapEditor() {
             {isAdmin && (
               <Button onClick={() => {
                 setMetadataTarget(null);
-                setShowNewMpaForm(true);
+                setRecordModalOpen(true);
               }}>
                 <Plus className="mr-2 size-4" />
                 Add MPA Record
               </Button>
             )}
-            <Button variant="outline" onClick={() => navigate("/dashboard/map")}>Return to MPA map</Button>
+            <Button variant="outline" onClick={() => setShowAdvancedSpatialManagement(false)}>Return to map editor</Button>
           </div>
         </div>
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
@@ -1106,7 +1404,7 @@ export function MapEditor() {
           onOpenChange={setMetadataDialogOpen}
           onSave={saveMpaMetadata}
         />
-        {showNewMpaForm && (
+        {recordModalOpen && (
           <ManualMpaEntryForm
             mode="create"
             isStaff={isStaffOnly}
@@ -1176,7 +1474,7 @@ export function MapEditor() {
             )}
             {fullscreenMode ? "Exit Full Screen" : "Full Screen"}
           </Button>
-          {!showNewMpaForm && (
+          {!recordModalOpen && (
             <Button
               onClick={handleStartNewMpa}
               className="rounded-sm bg-blue-700 text-white hover:bg-blue-800"
@@ -1205,7 +1503,7 @@ export function MapEditor() {
                   setGeometryEditMode(false);
                 }}
                 previewCoordinates={
-                  showNewMpaForm
+                  recordModalOpen
                     ? newMpaPreviewCoordinates
                     : editMode
                       ? editData.coordinates ? [editData.coordinates] : undefined
@@ -1244,7 +1542,7 @@ export function MapEditor() {
         {/* Sidebar */}
         <div className="space-y-6">
           {/* New MPA Form */}
-          {showNewMpaForm && (
+          {recordModalOpen && (
             <ManualMpaEntryForm
               key={recordMpaBeingEdited?.id || pendingDraftMpa?.id || "create-mpa-record"}
               mode={recordMpaBeingEdited ? "edit" : "create"}
@@ -1263,7 +1561,7 @@ export function MapEditor() {
           )}
 
           {/* Selected MPA Details */}
-          {selectedMpaData && !showNewMpaForm && (
+          {selectedMpaData && !recordModalOpen && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between">
                 {/* LEFT: TITLE */}
@@ -1793,7 +2091,7 @@ export function MapEditor() {
           )}
 
           {/* Help Card */}
-          {!selectedMpaData && !showNewMpaForm && (
+          {!selectedMpaData && !recordModalOpen && (
             <Card className="border-blue-200 bg-blue-50">
               <CardContent className="pt-6">
                 <div className="flex items-start gap-3">

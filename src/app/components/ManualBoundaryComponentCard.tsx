@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { ManualBoundaryComponentDraft, ManualBoundaryComponentEvaluation } from "../lib/manualMpaSpatial";
 import { decimalToDdm, decimalToDms, formatDdm, formatDms, hasManualCoordinateInput, type CoordinateDisplayFormat, type ManualCoordinateFormat, type ProjectedCoordinateSettings } from "../lib/manualCoordinates";
@@ -18,6 +18,7 @@ interface ManualBoundaryComponentCardProps {
   hasChildren: boolean;
   blockingChildNames?: string[];
   revisionOnly?: boolean;
+  readOnly?: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
   inputClass: string;
@@ -54,6 +55,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   hasChildren,
   blockingChildNames = [],
   revisionOnly = false,
+  readOnly = false,
   canMoveUp,
   canMoveDown,
   inputClass,
@@ -65,6 +67,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   onRequestRemove,
 }: ManualBoundaryComponentCardProps) {
   const { coordinateFormat, coordinateRows, projectedSettings, rawCoordinateText } = component;
+  const [coordinateDisplayFormat, setCoordinateDisplayFormat] = useState<CoordinateDisplayFormat>("decimal");
   const availableParents = parentComponents.filter((parent) => parent.id !== component.id);
   const hasEntries = Boolean(rawCoordinateText.trim())
     || Boolean(projectedSettings.datum || projectedSettings.projection || projectedSettings.gridZone || projectedSettings.hemisphere || projectedSettings.epsgCode)
@@ -79,6 +82,73 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   const updateProjected = (field: keyof ProjectedCoordinateSettings, value: string) => {
     onChange(component.id, { projectedSettings: { ...projectedSettings, [field]: value } });
   };
+
+  if (readOnly) {
+    const source = component.originalComponent?.coordinateSource
+      || component.originalComponent?.compatibility?.inheritedCoordinateSource;
+    const hasOriginalCoordinates = Boolean(source?.rawCoordinateText || source?.points.length);
+    const hasVerifiedProjectedSource = source?.coordinateSourceType === "projected-xy"
+      && source.crsVerification === "verified"
+      && source.verification === "verified";
+    const currentBoundary = component.originalComponent?.boundaryVersions?.find((version) =>
+      version.status === "current" && version.geometry.polygons.length > 0,
+    );
+    const coordinates = currentBoundary?.geometry.polygons.flatMap((polygon) => {
+      const ring = polygon.exterior;
+      const isClosed = ring.length > 1
+        && ring[0][0] === ring[ring.length - 1][0]
+        && ring[0][1] === ring[ring.length - 1][1];
+      return (isClosed ? ring.slice(0, -1) : ring).map(([longitude, latitude]) => ({
+        longitude,
+        latitude,
+      }));
+    }) ?? [];
+
+    return (
+      <article className="space-y-3 rounded-sm border border-slate-300 bg-slate-50 p-3" aria-label={`Boundary component ${index + 1}`}>
+        <header className="border-b border-slate-300 pb-2">
+          <h4 className="text-sm font-bold text-slate-900">{component.name || component.componentType || `Boundary component ${index + 1}`}</h4>
+          {component.componentType && <p className="text-xs text-slate-600">{component.componentType}</p>}
+        </header>
+        <section aria-label={`Current boundary coordinates for component ${index + 1}`} className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h5 className="text-xs font-semibold text-slate-700">Coordinates</h5>
+            <div className="flex items-center gap-2">
+              <Label htmlFor={`${component.id}-read-only-display-format`} className="text-xs text-slate-600">Display As</Label>
+              <Select value={coordinateDisplayFormat} onValueChange={(value) => setCoordinateDisplayFormat(value as CoordinateDisplayFormat)}>
+                <SelectTrigger id={`${component.id}-read-only-display-format`} className="h-8 w-36"><SelectValue /></SelectTrigger>
+                <SelectContent className="manual-mpa-select-content">
+                  <SelectItem value="decimal">DD</SelectItem>
+                  <SelectItem value="dms">DMS</SelectItem>
+                  <SelectItem value="ddm">DDM</SelectItem>
+                  {hasOriginalCoordinates && <SelectItem value="original">Original</SelectItem>}
+                  {hasVerifiedProjectedSource && <SelectItem value="projected">UTM / Projected</SelectItem>}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {coordinateDisplayFormat === "original" && source?.rawCoordinateText
+            ? <p className="whitespace-pre-wrap font-mono text-xs text-slate-800">{source.rawCoordinateText}</p>
+            : coordinates.length > 0 ? coordinates.map((point, pointIndex) => (
+            <p key={`${component.id}-${pointIndex}`} className="font-mono text-xs text-slate-800">
+              {coordinateDisplayFormat === "dms"
+                ? `${pointIndex + 1}. ${formatDms(decimalToDms(point.latitude, "latitude"))}, ${formatDms(decimalToDms(point.longitude, "longitude"))}`
+                : coordinateDisplayFormat === "ddm"
+                  ? `${pointIndex + 1}. ${formatDdm(decimalToDdm(point.latitude, "latitude"))}, ${formatDdm(decimalToDdm(point.longitude, "longitude"))}`
+                  : coordinateDisplayFormat === "original"
+                    ? `${pointIndex + 1}. ${source?.points[pointIndex]?.sourceLatitude || "Not recorded"}, ${source?.points[pointIndex]?.sourceLongitude || "Not recorded"}`
+                    : coordinateDisplayFormat === "projected"
+                      ? `${pointIndex + 1}. Easting ${source?.points[pointIndex]?.rawX ?? source?.points[pointIndex]?.x ?? "Not recorded"} · Northing ${source?.points[pointIndex]?.rawY ?? source?.points[pointIndex]?.y ?? "Not recorded"}`
+                      : `${pointIndex + 1}. ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`}
+            </p>
+          )) : <p className="text-sm text-slate-600">No current boundary coordinates.</p>}
+        </section>
+        {component.declaredAreaHa !== "" && (
+          <p className="text-xs text-slate-700">Declared area: {formatArea(Number(component.declaredAreaHa))} ha</p>
+        )}
+      </article>
+    );
+  }
 
   return (
     <article className="space-y-3 rounded-sm border border-slate-300 bg-slate-50 p-3" aria-label={`Boundary component ${index + 1}`}>
