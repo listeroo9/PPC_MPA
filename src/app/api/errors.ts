@@ -72,8 +72,8 @@ export function apiErrorFromResponse(
     : status === 403
       ? "You do not have permission to perform this action."
       : status >= 500
-        ? "The server is temporarily unavailable. Please try again later."
-        : "The request could not be completed. Check the information and try again.";
+        ? `The server returned an error (HTTP ${status}). Please try again later.`
+        : `The request could not be completed (HTTP ${status}). Check the information and try again.`;
   return new ApiError(message, {
     status,
     code: `HTTP_${status}`,

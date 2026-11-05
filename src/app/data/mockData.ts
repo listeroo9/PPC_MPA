@@ -151,6 +151,7 @@ export interface OrdinanceRuleEntry {
   offense?: string;
   description: string;
   amount?: number;
+  penaltyCurrency?: string;
   scopeType?: "mpa" | "component";
   spatialComponentId?: string;
 }

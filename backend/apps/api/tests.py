@@ -2,12 +2,13 @@ import os
 import unittest
 import uuid
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.cache import cache
 from django.db import connection, transaction
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -16,6 +17,8 @@ from apps.domain.models import User
 from apps.identity.services import issue_login_tokens
 from apps.domain.selectors.legal import resolve_legal_state
 from apps.domain.services.publication import project_public_mpa
+from apps.domain.services.errors import DomainValidationError
+from apps.domain.services.ordinance_commands import _validate_rule_penalty_fields
 from apps.api.approval_serializers import ApprovalRequestSerializer
 from apps.api.incident_serializers import IncidentCreateSerializer, IncidentUpdateSerializer
 from apps.api.meat_serializers import (
@@ -27,6 +30,10 @@ from apps.api.system_settings import _changed_setting_paths
 from apps.api.serializers import (
     EcosystemRecordCreateSerializer,
     EcosystemRecordUpdateSerializer,
+    MpaListSerializer,
+    OrdinanceRuleSerializer,
+    OrdinanceRuleUpdateSerializer,
+    OrdinanceRuleWriteSerializer,
 )
 
 
@@ -47,6 +54,220 @@ def _relationship(source_id, target_id, relationship_type, **extra):
         "relationship_type": relationship_type,
         **extra,
     }
+
+
+class MpaListSerializerTests(SimpleTestCase):
+    def test_list_response_includes_existing_location_description(self):
+        mpa = SimpleNamespace(
+            mpa_id=uuid.uuid4(),
+            name="Read API MPA",
+            mpa_type="marine sanctuary",
+            barangay="Poblacion",
+            location_description="Coastal waters near Poblacion",
+            status="active",
+            date_established=None,
+            archived_at=None,
+            component_count=1,
+        )
+
+        self.assertEqual(
+            MpaListSerializer(mpa).data["location_description"],
+            "Coastal waters near Poblacion",
+        )
+
+
+class OrdinanceRuleStructuredFieldTests(SimpleTestCase):
+    def setUp(self):
+        self.payload = {
+            "rule_type": "permitted",
+            "description": "A longer rule explanation.",
+            "scope_type": "entire_mpa",
+        }
+
+    def test_legacy_rule_fields_remain_optional_and_serialize_as_null(self):
+        serializer = OrdinanceRuleWriteSerializer(data=self.payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertNotIn("rule_label", serializer.validated_data)
+        self.assertNotIn("penalty_amount", serializer.validated_data)
+        self.assertNotIn("penalty_currency", serializer.validated_data)
+
+        instance = SimpleNamespace(
+            rule_id=uuid.uuid4(),
+            rule_type="permitted",
+            rule_label=None,
+            description="A longer rule explanation.",
+            scope=None,
+            spatial_component_id=None,
+            spatial_component=None,
+            icon_key=None,
+            penalty_amount=None,
+            penalty_currency=None,
+            section=None,
+        )
+        result = OrdinanceRuleSerializer(instance).data
+        self.assertIsNone(result["rule_label"])
+        self.assertIsNone(result["penalty_amount"])
+        self.assertIsNone(result["penalty_currency"])
+
+    def test_labels_are_supported_for_permitted_prohibited_and_conditional_rules(self):
+        for rule_type, label in (
+            ("permitted", "Fishing for subsistence"),
+            ("prohibited", "Blast fishing"),
+            ("conditional", "Seasonal access restriction"),
+        ):
+            with self.subTest(rule_type=rule_type):
+                serializer = OrdinanceRuleWriteSerializer(
+                    data={**self.payload, "rule_type": rule_type, "rule_label": label}
+                )
+                self.assertTrue(serializer.is_valid(), serializer.errors)
+                self.assertEqual(serializer.validated_data["rule_label"], label)
+
+    def test_penalty_label_amount_zero_and_currency_are_supported(self):
+        amount_without_currency = OrdinanceRuleWriteSerializer(data={
+            **self.payload,
+            "rule_type": "penalty",
+            "penalty_amount": "12.50",
+        })
+        self.assertTrue(amount_without_currency.is_valid(), amount_without_currency.errors)
+        self.assertIsNone(amount_without_currency.validated_data.get("penalty_currency"))
+
+        serializer = OrdinanceRuleWriteSerializer(data={
+            **self.payload,
+            "rule_type": "penalty",
+            "rule_label": "First offense",
+            "penalty_amount": "0.00",
+            "penalty_currency": "PHP",
+        })
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["rule_label"], "First offense")
+        self.assertEqual(serializer.validated_data["penalty_amount"], Decimal("0.00"))
+        self.assertEqual(serializer.validated_data["penalty_currency"], "PHP")
+
+        instance = SimpleNamespace(
+            rule_id=uuid.uuid4(),
+            rule_type="penalty",
+            rule_label="First offense",
+            description="Penalty explanation.",
+            scope=None,
+            spatial_component_id=None,
+            spatial_component=None,
+            icon_key=None,
+            penalty_amount=Decimal("12.50"),
+            penalty_currency="PHP",
+            section=None,
+        )
+        result = OrdinanceRuleSerializer(instance).data
+        self.assertEqual(result["rule_label"], "First offense")
+        self.assertEqual(result["penalty_amount"], "12.50")
+        self.assertEqual(result["penalty_currency"], "PHP")
+
+    def test_penalty_fields_are_rejected_for_non_penalty_rules(self):
+        for field_value in (
+            {"penalty_amount": "1.00"},
+            {"penalty_currency": "PHP"},
+            {"penalty_amount": "1.00", "penalty_currency": "PHP"},
+        ):
+            with self.subTest(fields=field_value):
+                serializer = OrdinanceRuleWriteSerializer(data={
+                    **self.payload,
+                    "rule_type": "prohibited",
+                    **field_value,
+                })
+                self.assertFalse(serializer.is_valid())
+
+    def test_negative_amount_currency_without_amount_and_bad_currency_are_rejected(self):
+        cases = (
+            {"penalty_amount": "-0.01"},
+            {"penalty_currency": "PHP"},
+            {"penalty_amount": "1.00", "penalty_currency": "php"},
+            {"penalty_amount": "1.00", "penalty_currency": "US"},
+        )
+        for fields in cases:
+            with self.subTest(fields=fields):
+                serializer = OrdinanceRuleWriteSerializer(data={
+                    **self.payload,
+                    "rule_type": "penalty",
+                    **fields,
+                })
+                self.assertFalse(serializer.is_valid())
+
+    def test_partial_update_checks_explicit_penalty_fields(self):
+        valid = OrdinanceRuleUpdateSerializer(data={
+            "penalty_amount": "25.00",
+            "penalty_currency": "PHP",
+        })
+        self.assertTrue(valid.is_valid(), valid.errors)
+        invalid = OrdinanceRuleUpdateSerializer(data={"penalty_currency": "PHP"})
+        self.assertFalse(invalid.is_valid())
+
+    def test_domain_service_validates_penalty_constraints_independently(self):
+        _validate_rule_penalty_fields(
+            rule_type="penalty",
+            penalty_amount=Decimal("0.00"),
+            penalty_currency="PHP",
+        )
+        for rule_type, amount, currency in (
+            ("penalty", Decimal("-0.01"), None),
+            ("permitted", Decimal("1.00"), None),
+            ("conditional", None, "PHP"),
+            ("penalty", Decimal("1.00"), "php"),
+            ("penalty", Decimal("1.001"), None),
+        ):
+            with self.subTest(rule_type=rule_type, amount=amount, currency=currency):
+                with self.assertRaises(DomainValidationError):
+                    _validate_rule_penalty_fields(
+                        rule_type=rule_type,
+                        penalty_amount=amount,
+                        penalty_currency=currency,
+                    )
+
+    def test_legacy_ordinance_mutation_services_require_correction_endpoint(self):
+        from apps.domain.services import ordinance_commands
+
+        ordinance_id = uuid.uuid4()
+        mpa_id = uuid.uuid4()
+        rule_id = uuid.uuid4()
+        section_id = uuid.uuid4()
+        relationship_id = uuid.uuid4()
+        legacy_writes = (
+            lambda: ordinance_commands.update_ordinance(
+                ordinance_id=ordinance_id, actor=None, title="Changed"
+            ),
+            lambda: ordinance_commands.associate_ordinance_with_mpa(
+                ordinance_id=ordinance_id, mpa_id=mpa_id, actor=None
+            ),
+            lambda: ordinance_commands.update_ordinance_mpa_association(
+                ordinance_id=ordinance_id, mpa_id=mpa_id, actor=None,
+                relationship_scope="changed",
+            ),
+            lambda: ordinance_commands.create_ordinance_section(
+                ordinance_id=ordinance_id, actor=None,
+                section_label="Section", sequence_number=1, content="Changed",
+            ),
+            lambda: ordinance_commands.update_ordinance_section(
+                ordinance_id=ordinance_id, section_id=section_id,
+                actor=None, content="Changed",
+            ),
+            lambda: ordinance_commands.create_ordinance_rule(
+                ordinance_id=ordinance_id, actor=None,
+                rule_type="permitted", description="Changed",
+            ),
+            lambda: ordinance_commands.update_ordinance_rule(
+                ordinance_id=ordinance_id, rule_id=rule_id,
+                actor=None, description="Changed",
+            ),
+            lambda: ordinance_commands.create_ordinance_relationship(
+                ordinance_id=ordinance_id, actor=None,
+                target_ordinance_id=uuid.uuid4(), relationship_type="amends",
+            ),
+            lambda: ordinance_commands.update_ordinance_relationship(
+                relationship_id=relationship_id, actor=None, note="Changed"
+            ),
+        )
+        for legacy_write in legacy_writes:
+            with self.subTest(legacy_write=legacy_write):
+                with self.assertRaises(DomainValidationError):
+                    legacy_write()
 
 
 def _session_access_token(user_or_id):
@@ -393,6 +614,233 @@ class LegalResolverTests(SimpleTestCase):
 
         self.assertEqual(
             result["latest_amendment_context"]["ordinance_id"], first_id
+        )
+
+    def test_as_of_date_controls_future_amendments_and_reports_scheduled_context(self):
+        base_id, amendment_id = [uuid.uuid4() for _ in range(2)]
+        records = [
+            _ordinance(base_id, "amended"),
+            _ordinance(amendment_id, date_enacted=date(2026, 12, 1)),
+        ]
+        relations = [
+            _relationship(
+                amendment_id,
+                base_id,
+                "amends",
+                effective_date=date(2027, 1, 1),
+            )
+        ]
+
+        before = resolve_legal_state(
+            records, relations, as_of=date(2026, 12, 31)
+        )
+        on_date = resolve_legal_state(
+            records, relations, as_of=date(2027, 1, 1)
+        )
+
+        self.assertEqual(before["state"], "current")
+        self.assertEqual(before["current_ordinance_id"], base_id)
+        self.assertEqual(before["as_of"], "2026-12-31")
+        self.assertIsNone(before["latest_amendment_context"])
+        self.assertEqual(len(before["scheduled_relationships"]), 1)
+        self.assertEqual(on_date["state"], "amended")
+        self.assertEqual(
+            on_date["latest_amendment_context"]["ordinance_id"], amendment_id
+        )
+
+    def test_future_replacement_does_not_make_its_source_current_early(self):
+        base_id, successor_id = [uuid.uuid4() for _ in range(2)]
+        records = [
+            _ordinance(base_id, "replaced"),
+            _ordinance(successor_id),
+        ]
+        relations = [
+            _relationship(
+                successor_id,
+                base_id,
+                "replaces",
+                effective_date=date(2027, 1, 1),
+            )
+        ]
+
+        before = resolve_legal_state(
+            records, relations, as_of=date(2026, 12, 31)
+        )
+        on_date = resolve_legal_state(
+            records, relations, as_of=date(2027, 1, 1)
+        )
+
+        self.assertEqual(before["state"], "current")
+        self.assertEqual(before["current_ordinance_id"], base_id)
+        self.assertEqual(on_date["state"], "current")
+        self.assertEqual(on_date["current_ordinance_id"], successor_id)
+
+    def test_future_repeal_leaves_old_ordinance_current_until_effective(self):
+        base_id, repeal_id = [uuid.uuid4() for _ in range(2)]
+        records = [_ordinance(base_id, "repealed"), _ordinance(repeal_id)]
+        relation = _relationship(
+            repeal_id,
+            base_id,
+            "repeals",
+            effective_date=date(2027, 1, 1),
+        )
+
+        before = resolve_legal_state(
+            records, [relation], as_of=date(2026, 12, 31)
+        )
+        on_date = resolve_legal_state(
+            records, [relation], as_of=date(2027, 1, 1)
+        )
+
+        self.assertEqual(before["state"], "current")
+        self.assertEqual(before["current_ordinance_id"], base_id)
+        self.assertEqual(on_date["state"], "repealed")
+        self.assertIsNone(on_date["current_ordinance_id"])
+
+    def test_relationship_date_fallback_order(self):
+        base_id, relation_source_id = [uuid.uuid4() for _ in range(2)]
+        records = [
+            _ordinance(base_id, "amended"),
+            _ordinance(
+                relation_source_id,
+                effectivity_date=date(2027, 2, 1),
+                date_enacted=date(2026, 1, 1),
+            ),
+        ]
+        explicit = _relationship(
+            relation_source_id,
+            base_id,
+            "amends",
+            effective_date=date(2028, 3, 1),
+        )
+        from_effectivity = _relationship(
+            relation_source_id,
+            base_id,
+            "amends",
+            effective_date=None,
+        )
+        from_enactment = _relationship(
+            relation_source_id,
+            base_id,
+            "amends",
+            effective_date=None,
+        )
+
+        explicit_result = resolve_legal_state(
+            records, [explicit], as_of=date(2028, 2, 28)
+        )
+        effectivity_result = resolve_legal_state(
+            records, [from_effectivity], as_of=date(2027, 1, 31)
+        )
+        effectivity_on_date = resolve_legal_state(
+            records, [from_effectivity], as_of=date(2027, 2, 1)
+        )
+        enactment_records = [
+            _ordinance(base_id, "amended"),
+            _ordinance(relation_source_id, date_enacted=date(2026, 1, 1)),
+        ]
+        enactment_result = resolve_legal_state(
+            enactment_records, [from_enactment], as_of=date(2025, 12, 31)
+        )
+
+        self.assertEqual(explicit_result["state"], "current")
+        self.assertEqual(
+            explicit_result["scheduled_relationships"][0]["effective_date"],
+            "2028-03-01",
+        )
+        self.assertEqual(effectivity_result["state"], "current")
+        self.assertEqual(effectivity_on_date["state"], "amended")
+        self.assertEqual(enactment_result["state"], "current")
+
+    def test_retired_ordinances_remain_in_legal_history(self):
+        base_id, amendment_id = [uuid.uuid4() for _ in range(2)]
+        records = [
+            _ordinance(base_id, "amended", lifecycle_status="retired"),
+            _ordinance(amendment_id, date_enacted=date(2024, 1, 1)),
+        ]
+        result = resolve_legal_state(
+            records, [_relationship(amendment_id, base_id, "amends")]
+        )
+
+        self.assertEqual(result["state"], "amended")
+        self.assertEqual(result["current_ordinance_id"], base_id)
+
+    def test_multiple_amendments_with_indeterminate_order_are_ambiguous(self):
+        base_id, first_id, second_id = [uuid.uuid4() for _ in range(3)]
+        result = resolve_legal_state(
+            [
+                _ordinance(base_id, "amended"),
+                _ordinance(first_id),
+                _ordinance(second_id),
+            ],
+            [
+                _relationship(first_id, base_id, "amends"),
+                _relationship(second_id, base_id, "amends"),
+            ],
+            as_of=date(2026, 1, 1),
+        )
+
+        self.assertEqual(result["state"], "ambiguous")
+        self.assertEqual(
+            result["ambiguity_reason"], "amendment_order_indeterminate"
+        )
+
+    def test_conflicting_replacement_and_repeal_are_ambiguous(self):
+        base_id, replacement_id, repeal_id = [uuid.uuid4() for _ in range(3)]
+        result = resolve_legal_state(
+            [
+                _ordinance(base_id),
+                _ordinance(replacement_id),
+                _ordinance(repeal_id),
+            ],
+            [
+                _relationship(
+                    replacement_id,
+                    base_id,
+                    "replaces",
+                    effective_date=date(2025, 1, 1),
+                ),
+                _relationship(
+                    repeal_id,
+                    base_id,
+                    "repeals",
+                    effective_date=date(2026, 1, 1),
+                ),
+            ],
+            as_of=date(2026, 1, 1),
+        )
+
+        self.assertEqual(result["state"], "ambiguous")
+        self.assertEqual(
+            result["ambiguity_reason"], "conflicting_terminal_relationships"
+        )
+
+    def test_reference_only_cycles_do_not_change_legal_resolution(self):
+        first_id, second_id = [uuid.uuid4() for _ in range(2)]
+        result = resolve_legal_state(
+            [_ordinance(first_id), _ordinance(second_id, "repealed")],
+            [
+                _relationship(first_id, second_id, "references"),
+                _relationship(second_id, first_id, "references"),
+            ],
+        )
+
+        self.assertEqual(result["state"], "current")
+        self.assertEqual(result["current_ordinance_id"], first_id)
+
+    def test_effect_bearing_cycle_in_existing_history_is_ambiguous(self):
+        first_id, second_id = [uuid.uuid4() for _ in range(2)]
+        result = resolve_legal_state(
+            [_ordinance(first_id), _ordinance(second_id)],
+            [
+                _relationship(first_id, second_id, "amends"),
+                _relationship(second_id, first_id, "replaces"),
+            ],
+        )
+
+        self.assertEqual(result["state"], "ambiguous")
+        self.assertEqual(
+            result["ambiguity_reason"], "effect_relationship_cycle"
         )
 
     def test_amendment_chain_resolves_to_latest_amendment_context(self):
@@ -1128,7 +1576,7 @@ class MeatAssessmentWorkflowIntegrationTests(unittest.TestCase):
     os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
     "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
 )
-class OperationalReadApiIntegrationTests(unittest.TestCase):
+class OperationalReadApiIntegrationTests(TestCase):
     def setUp(self):
         self.atomic = transaction.atomic()
         self.atomic.__enter__()
@@ -1178,10 +1626,10 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
             )
             cursor.execute(
                 "INSERT INTO mpas "
-                "(mpa_id, name, mpa_type, barangay, status, date_established, archived_at) "
+                "(mpa_id, name, mpa_type, barangay, location_description, status, date_established, archived_at) "
                 "VALUES (%s, 'Read API MPA', 'marine sanctuary', 'Poblacion', "
-                "'active', DATE '2020-01-01', NULL), "
-                "(%s, 'Archived API MPA', 'marine reserve', 'San Isidro', "
+                "'Coastal waters near Poblacion', 'active', DATE '2020-01-01', NULL), "
+                "(%s, 'Archived API MPA', 'marine reserve', 'San Isidro', NULL, "
                 "'archived', DATE '2010-01-01', %s)",
                 [self.mpa_id, self.archived_mpa_id, now],
             )
@@ -1300,6 +1748,31 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
                 ],
             )
 
+    def _create_correction_ordinance(self, *, number_suffix):
+        from apps.domain.models import Ordinance, User
+
+        now = timezone.now()
+        return Ordinance.objects.create(
+            ordinance_id=uuid.uuid4(),
+            ordinance_number=f"CORR-{number_suffix}",
+            title=f"Correction Test {number_suffix}",
+            summary=None,
+            date_enacted=date(2020, 1, 1),
+            effectivity_date=None,
+            issuing_body="Correction Test Council",
+            source_reference=None,
+            legal_status="active",
+            lifecycle_status="active",
+            retired_at=None,
+            retired_by=None,
+            retirement_reason=None,
+            is_active=True,
+            created_by=User.objects.get(user_id=self.admin_id),
+            created_at=now,
+            updated_at=now,
+            deleted_at=None,
+        )
+
     def _authenticate(self, user_id):
         token = _session_access_token(user_id)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
@@ -1393,16 +1866,17 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/v1/mpas/{self.mpa_id}/").status_code, 405)
 
     def test_admin_ordinance_commands_persist_metadata_rules_associations_and_lifecycle(self):
-        from apps.domain.models import AuditLog, Ordinance, OrdinanceRule
+        from apps.domain.models import AuditLog, Ordinance
 
         payload = {
-            "ordinance_number": "ORD-CMD-1",
-            "title": "Command Test Ordinance",
-            "issuing_body": "Municipal Council",
-            "legal_status": "repealed",
-            "summary": "Initial summary",
-            "date_enacted": "2024-01-02",
-            "source_reference": "Municipal archive, Book 3",
+            "metadata": {
+                "ordinance_number": "ORD-CMD-1",
+                "title": "Command Test Ordinance",
+                "issuing_body": "Municipal Council",
+                "summary": "Initial summary",
+                "date_enacted": "2024-01-02",
+                "source_reference": "Municipal archive, Book 3",
+            },
         }
         self._authenticate(self.staff_id)
         self.assertEqual(
@@ -1414,9 +1888,12 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
         created = self.client.post("/api/v1/ordinances/", payload, format="json")
         self.assertEqual(created.status_code, 201, created.content)
         ordinance_id = uuid.UUID(created.json()["ordinance_id"])
-        self.assertEqual(created.json()["legal_status"], "repealed")
+        self.assertEqual(created.json()["legal_status"], "active")
         self.assertEqual(created.json()["lifecycle_status"], "active")
-        self.assertEqual(created.json()["source_reference"], payload["source_reference"])
+        self.assertEqual(
+            created.json()["source_reference"],
+            payload["metadata"]["source_reference"],
+        )
 
         record = Ordinance.objects.get(ordinance_id=ordinance_id)
         self.assertEqual(record.created_by_id, self.admin_id)
@@ -1426,6 +1903,10 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
                 action="ordinance_created",
                 actor_user_id=self.admin_id,
             ).count(),
+            1,
+        )
+        self.assertEqual(
+            AuditLog.objects.filter(ordinance_id=ordinance_id).count(),
             1,
         )
 
@@ -1438,19 +1919,7 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
             },
             format="json",
         )
-        self.assertEqual(association.status_code, 201, association.content)
-        self.assertEqual(association.json()["mpa"]["mpa_id"], str(self.mpa_id))
-        self.assertEqual(
-            self.client.post(
-                f"/api/v1/ordinances/{ordinance_id}/mpas/",
-                {
-                    "mpa_id": str(self.mpa_id),
-                    "relationship_scope": "entire_mpa",
-                },
-                format="json",
-            ).status_code,
-            409,
-        )
+        self.assertEqual(association.status_code, 410)
 
         section = self.client.post(
             f"/api/v1/ordinances/{ordinance_id}/sections/",
@@ -1461,34 +1930,26 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
             },
             format="json",
         )
-        self.assertEqual(section.status_code, 201, section.content)
+        self.assertEqual(section.status_code, 410)
         rule = self.client.post(
             f"/api/v1/ordinances/{ordinance_id}/rules/",
             {
                 "rule_type": "prohibited",
                 "description": "Fishing is prohibited.",
                 "scope_type": "entire_mpa",
-                "section_id": section.json()["section_id"],
+                "section_id": str(uuid.uuid4()),
                 "icon_key": "no-fishing",
             },
             format="json",
         )
-        self.assertEqual(rule.status_code, 201, rule.content)
-        self.assertEqual(rule.json()["icon_key"], "no-fishing")
-        self.assertEqual(
-            OrdinanceRule.objects.get(rule_id=rule.json()["rule_id"]).section_id,
-            uuid.UUID(section.json()["section_id"]),
-        )
+        self.assertEqual(rule.status_code, 410)
 
         updated = self.client.patch(
             f"/api/v1/ordinances/{ordinance_id}/",
             {"legal_status": "amended", "summary": "Updated summary"},
             format="json",
         )
-        self.assertEqual(updated.status_code, 200, updated.content)
-        self.assertEqual(updated.json()["legal_status"], "amended")
-        self.assertEqual(updated.json()["lifecycle_status"], "active")
-        self.assertEqual(updated.json()["summary"], "Updated summary")
+        self.assertEqual(updated.status_code, 410)
 
         retired = self.client.post(
             f"/api/v1/ordinances/{ordinance_id}/retire/",
@@ -1499,7 +1960,19 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
         self.assertEqual(retired.json()["lifecycle_status"], "retired")
         self.assertEqual(
             self.client.get(f"/api/v1/ordinances/{ordinance_id}/").json()["legal_status"],
-            "amended",
+            "active",
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/ordinances/{ordinance_id}/corrections/",
+                {
+                    "correction_reason": "Verify restriction",
+                    "source_reference": "Municipal archive",
+                    "metadata": {"summary": "Cannot update retired record."},
+                },
+                format="json",
+            ).status_code,
+            404,
         )
         reactivated = self.client.post(
             f"/api/v1/ordinances/{ordinance_id}/reactivate/",
@@ -1516,6 +1989,1108 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
             ).count(),
             1,
         )
+
+    def test_aggregate_create_supports_metadata_only_and_rejects_legal_status(self):
+        from apps.domain.models import AuditLog, Ordinance, OrdinanceMpa
+
+        self._authenticate(self.admin_id)
+        payload = {
+            "metadata": {
+                "ordinance_number": "ORD-AGG-META",
+                "title": "Metadata-only Ordinance",
+                "issuing_body": "Municipal Council",
+            }
+        }
+        created = self.client.post("/api/v1/ordinances/", payload, format="json")
+        self.assertEqual(created.status_code, 201, created.content)
+        ordinance_id = uuid.UUID(created.json()["ordinance_id"])
+        ordinance = Ordinance.objects.get(ordinance_id=ordinance_id)
+        self.assertEqual(ordinance.legal_status, "active")
+        self.assertEqual(ordinance.lifecycle_status, "active")
+        self.assertIsNone(ordinance.date_enacted)
+        self.assertIsNone(ordinance.effectivity_date)
+        self.assertFalse(ordinance.mpa_links.exists())
+        self.assertEqual(
+            AuditLog.objects.filter(ordinance_id=ordinance_id).count(),
+            1,
+        )
+
+        invalid = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                **payload,
+                "metadata": {
+                    **payload["metadata"],
+                    "ordinance_number": "ORD-AGG-STATUS",
+                    "legal_status": "repealed",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(
+            Ordinance.objects.filter(ordinance_number="ORD-AGG-STATUS").exists()
+        )
+
+        one_mpa = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-ONE-MPA",
+                    "title": "Single-MPA Ordinance",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [
+                    {
+                        "mpa_id": str(self.mpa_id),
+                        "relationship_scope": "entire_mpa",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(one_mpa.status_code, 201, one_mpa.content)
+        self.assertEqual(
+            OrdinanceMpa.objects.filter(
+                ordinance_id=one_mpa.json()["ordinance_id"]
+            ).count(),
+            1,
+        )
+
+        injected_id = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-INJECTED-ID",
+                    "title": "Reject nested ownership injection",
+                    "issuing_body": "Municipal Council",
+                },
+                "sections": [
+                    {
+                        "section_id": str(uuid.uuid4()),
+                        "section_label": "Section 1",
+                        "sequence_number": 1,
+                        "content": "Injected database ID.",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(injected_id.status_code, 400)
+        self.assertFalse(
+            Ordinance.objects.filter(
+                ordinance_number="ORD-AGG-INJECTED-ID"
+            ).exists()
+        )
+
+    def test_aggregate_create_persists_associations_sections_and_structured_rules(self):
+        from apps.domain.models import (
+            Mpa,
+            Ordinance,
+            OrdinanceMpa,
+            OrdinanceRule,
+            OrdinanceSection,
+        )
+
+        now = timezone.now()
+        second_mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="Aggregate Create MPA",
+            mpa_type="marine reserve",
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+        self._authenticate(self.admin_id)
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-CHILDREN",
+                    "title": "Structured Ordinance",
+                    "issuing_body": "Municipal Council",
+                    "source_reference": "Municipal archive, Book 8",
+                },
+                "mpa_associations": [
+                    {
+                        "mpa_id": str(self.mpa_id),
+                        "relationship_scope": "entire_mpa",
+                        "is_primary": True,
+                    },
+                    {
+                        "mpa_id": str(second_mpa.mpa_id),
+                        "relationship_scope": "applicable",
+                    },
+                ],
+                "sections": [
+                    {
+                        "client_key": "establishment",
+                        "section_label": "Section 1",
+                        "sequence_number": 1,
+                        "content": "The protected area is established.",
+                        "source_page": 2,
+                        "source_reference": "Page 2",
+                        "provenance": {"checked": True},
+                    },
+                ],
+                "rules": [
+                    {
+                        "rule_type": "penalty",
+                        "rule_label": "First offense",
+                        "description": "A first offense is subject to a fine.",
+                        "scope_type": "component",
+                        "spatial_component_id": str(self.parent_component_id),
+                        "section_key": "establishment",
+                        "icon_key": "warning",
+                        "penalty_amount": "0.00",
+                        "penalty_currency": "PHP",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        ordinance_id = uuid.UUID(response.json()["ordinance_id"])
+        ordinance = Ordinance.objects.get(ordinance_id=ordinance_id)
+        self.assertEqual(ordinance.source_reference, "Municipal archive, Book 8")
+        self.assertEqual(
+            set(
+                OrdinanceMpa.objects.filter(ordinance_id=ordinance_id)
+                .values_list("mpa_id", flat=True)
+            ),
+            {self.mpa_id, second_mpa.mpa_id},
+        )
+        self.assertEqual(
+            OrdinanceMpa.objects.get(
+                ordinance_id=ordinance_id, is_primary=True
+            ).mpa_id,
+            self.mpa_id,
+        )
+        section = OrdinanceSection.objects.get(ordinance_id=ordinance_id)
+        rule = OrdinanceRule.objects.get(ordinance_id=ordinance_id)
+        self.assertEqual(rule.section_id, section.section_id)
+        self.assertEqual(rule.rule_label, "First offense")
+        self.assertEqual(rule.penalty_amount, Decimal("0.00"))
+        self.assertEqual(rule.penalty_currency, "PHP")
+        self.assertEqual(rule.spatial_component_id, self.parent_component_id)
+
+    def test_aggregate_create_rolls_back_all_rows_when_a_child_is_invalid(self):
+        from apps.domain.models import AuditLog, Ordinance, OrdinanceMpa, OrdinanceSection
+
+        self._authenticate(self.admin_id)
+        number = "ORD-AGG-ROLLBACK"
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": number,
+                    "title": "Must Roll Back",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [
+                    {
+                        "mpa_id": str(self.mpa_id),
+                        "relationship_scope": "entire_mpa",
+                    },
+                ],
+                "sections": [
+                    {
+                        "client_key": "section-a",
+                        "section_label": "Section A",
+                        "sequence_number": 1,
+                        "content": "Initial legal text.",
+                    },
+                ],
+                "rules": [
+                    {
+                        "rule_type": "permitted",
+                        "rule_label": "Invalid component scope",
+                        "description": "This references an unassociated component.",
+                        "scope_type": "component",
+                        "spatial_component_id": str(uuid.uuid4()),
+                        "section_key": "section-a",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(Ordinance.objects.filter(ordinance_number=number).exists())
+        self.assertFalse(OrdinanceMpa.objects.filter(
+            ordinance__ordinance_number=number
+        ).exists())
+        self.assertFalse(OrdinanceSection.objects.filter(
+            ordinance__ordinance_number=number
+        ).exists())
+        self.assertFalse(AuditLog.objects.filter(
+            target_label__contains=number
+        ).exists())
+
+    def test_amend_creates_new_layer_with_future_effect_and_keeps_target_intact(self):
+        from apps.domain.models import (
+            AuditLog,
+            Ordinance,
+            OrdinanceMpa,
+            OrdinanceRelationship,
+            OrdinanceRule,
+            OrdinanceSection,
+        )
+
+        self._authenticate(self.admin_id)
+        target_section = OrdinanceSection.objects.create(
+            section_id=uuid.uuid4(),
+            ordinance_id=self.base_ordinance_id,
+            source_document=None,
+            section_label="Untouched Section",
+            sequence_number=9,
+            title="Original section",
+            content="Original legal text.",
+            category=None,
+            source_page=None,
+            source_reference=None,
+            verification_status="unreviewed",
+            provenance=None,
+            created_at=timezone.now(),
+            updated_at=timezone.now(),
+        )
+        prior_rule_count = OrdinanceRule.objects.filter(
+            ordinance_id=self.base_ordinance_id
+        ).count()
+        prior_association_count = OrdinanceMpa.objects.filter(
+            ordinance_id=self.base_ordinance_id
+        ).count()
+        response = self.client.post(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/amendments/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-AMEND",
+                    "title": "Future Amendment",
+                    "issuing_body": "Municipal Council",
+                    "date_enacted": "2029-01-01",
+                },
+                "mpa_associations": [
+                    {
+                        "mpa_id": str(self.mpa_id),
+                        "relationship_scope": "applicable",
+                    },
+                ],
+                "rules": [
+                    {
+                        "rule_type": "prohibited",
+                        "rule_label": "New amendment restriction",
+                        "description": "The new instrument's own rule.",
+                        "scope_type": "entire_mpa",
+                    },
+                ],
+                "effective_date": "2030-01-01",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        new_id = uuid.UUID(response.json()["ordinance_id"])
+        self.assertNotEqual(new_id, self.base_ordinance_id)
+        self.assertEqual(
+            Ordinance.objects.get(ordinance_id=self.base_ordinance_id).title,
+            "Sanctuary Establishment",
+        )
+        self.assertEqual(
+            OrdinanceRule.objects.filter(
+                ordinance_id=self.base_ordinance_id
+            ).count(),
+            prior_rule_count,
+        )
+        self.assertEqual(
+            OrdinanceMpa.objects.filter(
+                ordinance_id=self.base_ordinance_id
+            ).count(),
+            prior_association_count,
+        )
+        target_section.refresh_from_db()
+        self.assertEqual(target_section.content, "Original legal text.")
+        self.assertEqual(
+            Ordinance.objects.get(ordinance_id=self.base_ordinance_id).legal_status,
+            "amended",
+        )
+        new_rule = OrdinanceRule.objects.get(ordinance_id=new_id)
+        self.assertEqual(new_rule.rule_label, "New amendment restriction")
+        relation = OrdinanceRelationship.objects.get(
+            source_ordinance_id=new_id,
+            target_ordinance_id=self.base_ordinance_id,
+        )
+        self.assertEqual(relation.relationship_type, "amends")
+        self.assertEqual(relation.effective_date, date(2030, 1, 1))
+        self.assertEqual(Ordinance.objects.get(ordinance_id=new_id).legal_status, "active")
+        self.assertEqual(
+            AuditLog.objects.filter(
+                ordinance_id=new_id, action="ordinance_amended"
+            ).count(),
+            1,
+        )
+
+        self._authenticate(self.staff_id)
+        before = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2029-12-31"
+        ).json()["legal_resolution"][str(self.mpa_id)]
+        on_date = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2030-01-01"
+        ).json()["legal_resolution"][str(self.mpa_id)]
+        self.assertEqual(
+            before["current_ordinance_id"], str(self.base_ordinance_id)
+        )
+        self.assertEqual(
+            before["scheduled_relationships"][0]["effective_date"], "2030-01-01"
+        )
+        self.assertEqual(
+            str(on_date["latest_amendment_context"]["ordinance_id"]), str(new_id)
+        )
+
+    def test_amend_does_not_silently_copy_target_mpa_associations(self):
+        from apps.domain.models import Ordinance, OrdinanceMpa, OrdinanceRelationship
+
+        self._authenticate(self.admin_id)
+        response = self.client.post(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/amendments/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-UNLINKED-AMENDMENT",
+                    "title": "Explicitly Unlinked Amendment",
+                    "issuing_body": "Municipal Council",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        new_id = uuid.UUID(response.json()["ordinance_id"])
+        self.assertFalse(
+            OrdinanceMpa.objects.filter(ordinance_id=new_id).exists()
+        )
+        self.assertEqual(
+            Ordinance.objects.get(ordinance_id=new_id).legal_status, "active"
+        )
+        self.assertTrue(
+            OrdinanceRelationship.objects.filter(
+                source_ordinance_id=new_id,
+                target_ordinance_id=self.base_ordinance_id,
+                relationship_type="amends",
+            ).exists()
+        )
+
+    def test_replace_future_effect_conflict_and_rollback(self):
+        from apps.domain.models import (
+            AuditLog,
+            Ordinance,
+            OrdinanceRelationship,
+        )
+
+        self._authenticate(self.admin_id)
+        endpoint = f"/api/v1/ordinances/{self.base_ordinance_id}/replacements/"
+        payload = {
+            "metadata": {
+                "ordinance_number": "ORD-AGG-REPLACE",
+                "title": "Future Replacement",
+                "issuing_body": "Municipal Council",
+            },
+            "mpa_associations": [
+                {
+                    "mpa_id": str(self.mpa_id),
+                    "relationship_scope": "applicable",
+                },
+            ],
+            "effective_date": "2035-01-01",
+        }
+        response = self.client.post(endpoint, payload, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        new_id = uuid.UUID(response.json()["ordinance_id"])
+        relation = OrdinanceRelationship.objects.get(
+            source_ordinance_id=new_id,
+            target_ordinance_id=self.base_ordinance_id,
+        )
+        self.assertEqual(relation.relationship_type, "replaces")
+        self.assertEqual(relation.effective_date, date(2035, 1, 1))
+        self.assertEqual(
+            Ordinance.objects.get(ordinance_id=self.base_ordinance_id).title,
+            "Sanctuary Establishment",
+        )
+
+        conflict = self.client.post(
+            endpoint,
+            {
+                **payload,
+                "metadata": {
+                    **payload["metadata"],
+                    "ordinance_number": "ORD-AGG-REPLACE-CONFLICT",
+                },
+                "effective_date": "2040-01-01",
+            },
+            format="json",
+        )
+        self.assertEqual(conflict.status_code, 400, conflict.content)
+        self.assertFalse(
+            Ordinance.objects.filter(
+                ordinance_number="ORD-AGG-REPLACE-CONFLICT"
+            ).exists()
+        )
+        self.assertEqual(
+            AuditLog.objects.filter(
+                action="ordinance_replaced",
+                metadata__target_ordinance_id=str(self.base_ordinance_id),
+            ).count(),
+            1,
+        )
+
+        self._authenticate(self.staff_id)
+        before = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2034-12-31"
+        ).json()["legal_resolution"][str(self.mpa_id)]
+        after = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2035-01-01"
+        ).json()["legal_resolution"][str(self.mpa_id)]
+        self.assertEqual(
+            before["current_ordinance_id"], str(self.base_ordinance_id)
+        )
+        self.assertEqual(after["current_ordinance_id"], str(new_id))
+
+    def test_repeal_creates_own_instrument_without_becoming_successor(self):
+        from apps.domain.models import Ordinance, OrdinanceRelationship, OrdinanceRule
+
+        self._authenticate(self.admin_id)
+        response = self.client.post(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/repeals/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-REPEAL",
+                    "title": "Future Repeal Instrument",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [
+                    {
+                        "mpa_id": str(self.mpa_id),
+                        "relationship_scope": "applicable",
+                    },
+                ],
+                "rules": [
+                    {
+                        "rule_type": "management",
+                        "rule_label": "Transition",
+                        "description": "A transitional provision in the repeal act.",
+                        "scope_type": "entire_mpa",
+                    },
+                ],
+                "effective_date": "2040-01-01",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        repealer_id = uuid.UUID(response.json()["ordinance_id"])
+        relation = OrdinanceRelationship.objects.get(
+            source_ordinance_id=repealer_id,
+            target_ordinance_id=self.base_ordinance_id,
+        )
+        self.assertEqual(relation.relationship_type, "repeals")
+        self.assertEqual(relation.effective_date, date(2040, 1, 1))
+        self.assertTrue(OrdinanceRule.objects.filter(
+            ordinance_id=repealer_id,
+            rule_label="Transition",
+        ).exists())
+        self.assertEqual(
+            Ordinance.objects.get(ordinance_id=self.base_ordinance_id).legal_status,
+            "amended",
+        )
+
+        self._authenticate(self.staff_id)
+        before = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2039-12-31"
+        ).json()["legal_resolution"][str(self.mpa_id)]
+        after = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2040-01-01"
+        ).json()["legal_resolution"][str(self.mpa_id)]
+        self.assertEqual(
+            before["current_ordinance_id"], str(self.base_ordinance_id)
+        )
+        self.assertIsNone(after["current_ordinance_id"])
+        self.assertNotEqual(after["current_ordinance_id"], repealer_id)
+
+    def test_legal_layer_invalid_graph_or_mpa_context_rolls_back_everything(self):
+        from apps.domain.models import (
+            AuditLog,
+            Mpa,
+            Ordinance,
+            OrdinanceMpa,
+            OrdinanceSection,
+        )
+
+        self._authenticate(self.admin_id)
+        other_mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="Unrelated active MPA",
+            mpa_type="marine reserve",
+            status="active",
+            created_at=timezone.now(),
+            updated_at=timezone.now(),
+        )
+        number = "ORD-AGG-MPA-MISMATCH"
+        invalid_mpa = self.client.post(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/amendments/",
+            {
+                "metadata": {
+                    "ordinance_number": number,
+                    "title": "Incompatible amendment",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [
+                    {
+                        "mpa_id": str(other_mpa.mpa_id),
+                        "relationship_scope": "applicable",
+                    },
+                ],
+                "sections": [
+                    {
+                        "section_label": "Section 1",
+                        "sequence_number": 1,
+                        "content": "This must be rolled back.",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(invalid_mpa.status_code, 400, invalid_mpa.content)
+        self.assertFalse(Ordinance.objects.filter(ordinance_number=number).exists())
+        self.assertFalse(OrdinanceMpa.objects.filter(
+            ordinance__ordinance_number=number
+        ).exists())
+        self.assertFalse(OrdinanceSection.objects.filter(
+            ordinance__ordinance_number=number
+        ).exists())
+        self.assertFalse(AuditLog.objects.filter(
+            target_label__contains=number
+        ).exists())
+
+        cycle_number = "ORD-AGG-GRAPH-ROLLBACK"
+        with patch(
+            "apps.domain.services.ordinance_commands.validate_ordinance_relationship",
+            side_effect=DomainValidationError(
+                self._invalid_relationship_result()
+            ),
+        ):
+            invalid_graph = self.client.post(
+                f"/api/v1/ordinances/{self.base_ordinance_id}/amendments/",
+                {
+                    "metadata": {
+                        "ordinance_number": cycle_number,
+                        "title": "Rejected graph operation",
+                        "issuing_body": "Municipal Council",
+                    },
+                    "mpa_associations": [
+                        {
+                            "mpa_id": str(self.mpa_id),
+                            "relationship_scope": "applicable",
+                        },
+                    ],
+                    "sections": [
+                        {
+                            "section_label": "Section 1",
+                            "sequence_number": 1,
+                            "content": "This must also be rolled back.",
+                        },
+                    ],
+                },
+                format="json",
+            )
+        self.assertEqual(invalid_graph.status_code, 400, invalid_graph.content)
+        self.assertFalse(
+            Ordinance.objects.filter(ordinance_number=cycle_number).exists()
+        )
+        self.assertFalse(
+            OrdinanceMpa.objects.filter(
+                ordinance__ordinance_number=cycle_number
+            ).exists()
+        )
+        self.assertFalse(
+            OrdinanceSection.objects.filter(
+                ordinance__ordinance_number=cycle_number
+            ).exists()
+        )
+        self.assertFalse(
+            AuditLog.objects.filter(target_label__contains=cycle_number).exists()
+        )
+
+    @staticmethod
+    def _invalid_relationship_result():
+        from apps.domain.services.errors import ValidationResult
+
+        result = ValidationResult()
+        result.add_error(
+            "ordinance_relationship_cycle",
+            "This legal relationship would create a cycle in the legal history.",
+        )
+        return result
+
+    def test_correction_contract_requires_admin_reason_evidence_and_allowed_fields(self):
+        self._authenticate(self.staff_id)
+        payload = {
+            "correction_reason": "Correct transcription",
+            "source_reference": "Municipal archive, page 2",
+            "metadata": {"title": "Corrected title"},
+        }
+        response = self.client.patch(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/corrections/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+        self._authenticate(self.admin_id)
+        endpoint = (
+            f"/api/v1/ordinances/{self.base_ordinance_id}/corrections/"
+        )
+        for invalid_payload, expected_field in (
+            (
+                {
+                    "correction_reason": " ",
+                    "source_reference": "Archive",
+                    "metadata": {"title": "Corrected title"},
+                },
+                "correction_reason",
+            ),
+            (
+                {
+                    "correction_reason": "Correct transcription",
+                    "metadata": {"title": "Corrected title"},
+                },
+                "source_reference",
+            ),
+            (
+                {
+                    "correction_reason": "Correct transcription",
+                    "source_reference": "Archive",
+                    "metadata": {"legal_status": "active"},
+                },
+                "metadata",
+            ),
+            (
+                {
+                    "correction_reason": "Correct transcription",
+                    "source_reference": "Archive",
+                    "metadata": {"lifecycle_status": "active"},
+                },
+                "metadata",
+            ),
+        ):
+            with self.subTest(expected_field=expected_field):
+                invalid = self.client.patch(
+                    endpoint, invalid_payload, format="json"
+                )
+                self.assertEqual(invalid.status_code, 400)
+                self.assertIn(expected_field, invalid.json())
+
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/ordinances/{self.base_ordinance_id}/",
+                {"legal_status": "repealed"},
+                format="json",
+            ).status_code,
+            410,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/ordinances/{self.base_ordinance_id}/rules/"
+                f"{self.global_rule_id}/",
+                {"description": "Unverified legal change"},
+                format="json",
+            ).status_code,
+            410,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/ordinances/{self.base_ordinance_id}/mpas/"
+                f"{self.mpa_id}/",
+                {"relationship_scope": "changed"},
+                format="json",
+            ).status_code,
+            410,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/ordinances/{self.base_ordinance_id}/sections/"
+                f"{uuid.uuid4()}/",
+                {"content": "Unverified legal text"},
+                format="json",
+            ).status_code,
+            410,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/ordinances/{self.base_ordinance_id}/relationships/",
+                {
+                    "target_ordinance_id": str(self.amendment_id),
+                    "relationship_type": "amends",
+                },
+                format="json",
+            ).status_code,
+            410,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/relationships/{self.relationship_id}/",
+                {"note": "Unverified relationship change"},
+                format="json",
+            ).status_code,
+            410,
+        )
+
+    def test_verified_correction_updates_metadata_rule_and_section_with_snapshots(self):
+        from apps.domain.models import (
+            AuditLog,
+            Ordinance,
+            OrdinanceRule,
+            OrdinanceSection,
+            SourceDocument,
+        )
+
+        now = timezone.now()
+        ordinance = Ordinance.objects.get(ordinance_id=self.base_ordinance_id)
+        source = SourceDocument.objects.create(
+            source_document_id=uuid.uuid4(),
+            ordinance=ordinance,
+            file_name="verified-ordinance.pdf",
+            document_type="ordinance",
+            mime_type="application/pdf",
+            storage_key="test/verified-ordinance.pdf",
+            page_count=3,
+            checksum="verified-checksum",
+            uploaded_by_id=self.admin_id,
+            uploaded_at=now,
+            verification_status="verified",
+            metadata={"test_fixture": True},
+        )
+        section_id = uuid.uuid4()
+        section = OrdinanceSection.objects.create(
+            section_id=section_id,
+            ordinance=ordinance,
+            source_document=None,
+            section_label="Section 1",
+            sequence_number=1,
+            title="Old title",
+            content="Original section transcription.",
+            category="general",
+            source_page=None,
+            source_reference=None,
+            verification_status="unreviewed",
+            provenance=None,
+            created_at=now,
+            updated_at=now,
+        )
+        rule = OrdinanceRule.objects.get(rule_id=self.global_rule_id)
+
+        self._authenticate(self.admin_id)
+        response = self.client.patch(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/corrections/",
+            {
+                "correction_reason": "Corrected transcription against verified scan.",
+                "source_document_id": str(source.source_document_id),
+                "metadata": {
+                    "ordinance_number": "ORD-101-CORRECTED",
+                    "title": "Corrected establishment title",
+                    "issuing_body": "Correct Municipal Council",
+                    "summary": "Corrected summary",
+                    "date_enacted": "2021-02-03",
+                },
+                "rules": [{
+                    "rule_id": str(rule.rule_id),
+                    "rule_label": "Swimming",
+                    "description": "Swimming is permitted in the MPA.",
+                    "icon_key": "swimming",
+                }],
+                "sections": [{
+                    "section_id": str(section_id),
+                    "title": "Correct section title",
+                    "content": "Corrected section transcription.",
+                    "category": "establishment",
+                    "source_page": 2,
+                    "source_reference": "Page 2, Section 1",
+                    "verification_status": "verified",
+                    "provenance": {"checked_against": "page 2"},
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            response.json()["ordinance_id"], str(self.base_ordinance_id)
+        )
+        ordinance.refresh_from_db()
+        rule.refresh_from_db()
+        section.refresh_from_db()
+        self.assertEqual(ordinance.ordinance_id, self.base_ordinance_id)
+        self.assertEqual(ordinance.title, "Corrected establishment title")
+        self.assertEqual(ordinance.date_enacted, date(2021, 2, 3))
+        self.assertEqual(rule.rule_type, "permitted")
+        self.assertEqual(rule.rule_label, "Swimming")
+        self.assertEqual(rule.icon_key, "swimming")
+        self.assertEqual(section.section_label, "Section 1")
+        self.assertEqual(section.sequence_number, 1)
+        self.assertEqual(section.content, "Corrected section transcription.")
+
+        audit = AuditLog.objects.get(
+            ordinance_id=self.base_ordinance_id,
+            action="ordinance_corrected",
+        )
+        metadata = audit.metadata
+        self.assertEqual(
+            metadata["correction_reason"],
+            "Corrected transcription against verified scan.",
+        )
+        self.assertEqual(
+            metadata["source_document_id"], str(source.source_document_id)
+        )
+        self.assertEqual(
+            metadata["metadata"]["before"]["title"],
+            "Sanctuary Establishment",
+        )
+        self.assertEqual(
+            metadata["metadata"]["after"]["title"],
+            "Corrected establishment title",
+        )
+        self.assertEqual(
+            metadata["rules"][0]["before"]["rule_id"], str(rule.rule_id)
+        )
+        self.assertEqual(
+            metadata["sections"][0]["after"]["content"],
+            "Corrected section transcription.",
+        )
+
+    def test_correction_rejects_rule_type_penalty_and_cross_ordinance_mutations(self):
+        self._authenticate(self.admin_id)
+        endpoint = (
+            f"/api/v1/ordinances/{self.base_ordinance_id}/corrections/"
+        )
+        base = {
+            "correction_reason": "Correct verified transcription.",
+            "source_reference": "Municipal archive, page 4",
+        }
+        invalid_rule_type = self.client.patch(
+            endpoint,
+            {
+                **base,
+                "rules": [{
+                    "rule_id": str(self.global_rule_id),
+                    "rule_type": "prohibited",
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(invalid_rule_type.status_code, 400)
+        self.assertIn(
+            "unsupported_fields",
+            invalid_rule_type.json()["rules"][0],
+        )
+
+        invalid_penalty = self.client.patch(
+            endpoint,
+            {
+                **base,
+                "rules": [{
+                    "rule_id": str(self.global_rule_id),
+                    "penalty_amount": "20.00",
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(invalid_penalty.status_code, 400)
+
+        cross_ordinance = self.client.patch(
+            f"/api/v1/ordinances/{self.amendment_id}/corrections/",
+            {
+                **base,
+                "rules": [{
+                    "rule_id": str(self.global_rule_id),
+                    "rule_label": "Cross-Ordinance rule",
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(cross_ordinance.status_code, 400)
+        self.assertIn("correction_rule_not_found", str(cross_ordinance.json()))
+
+    def test_correction_association_add_update_replace_remove_and_dependency_guard(self):
+        from apps.domain.models import Mpa, OrdinanceMpa
+
+        now = timezone.now()
+        first_mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="Correction MPA A",
+            mpa_type="marine sanctuary",
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+        second_mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="Correction MPA B",
+            mpa_type="marine reserve",
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+        ordinance = self._create_correction_ordinance(number_suffix="MPA")
+        endpoint = f"/api/v1/ordinances/{ordinance.ordinance_id}/corrections/"
+        evidence = {
+            "correction_reason": "Corrected omitted MPA association.",
+            "source_reference": "Verified ordinance schedule, page 1",
+        }
+        self._authenticate(self.admin_id)
+        added = self.client.patch(
+            endpoint,
+            {
+                **evidence,
+                "mpa_associations": [{
+                    "action": "add",
+                    "mpa_id": str(first_mpa.mpa_id),
+                    "relationship_scope": "entire_mpa",
+                    "is_primary": True,
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(added.status_code, 200, added.content)
+
+        updated = self.client.patch(
+            endpoint,
+            {
+                **evidence,
+                "mpa_associations": [{
+                    "action": "update",
+                    "mpa_id": str(first_mpa.mpa_id),
+                    "relationship_scope": "applicable",
+                    "is_primary": False,
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+
+        replaced = self.client.patch(
+            endpoint,
+            {
+                **evidence,
+                "mpa_associations": [{
+                    "action": "replace",
+                    "mpa_id": str(first_mpa.mpa_id),
+                    "replacement_mpa_id": str(second_mpa.mpa_id),
+                    "relationship_scope": "entire_mpa",
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(replaced.status_code, 200, replaced.content)
+        self.assertFalse(
+            OrdinanceMpa.objects.filter(
+                ordinance_id=ordinance.ordinance_id,
+                mpa_id=first_mpa.mpa_id,
+            ).exists()
+        )
+        self.assertTrue(
+            OrdinanceMpa.objects.filter(
+                ordinance_id=ordinance.ordinance_id,
+                mpa_id=second_mpa.mpa_id,
+            ).exists()
+        )
+
+        removed = self.client.patch(
+            endpoint,
+            {
+                **evidence,
+                "mpa_associations": [{
+                    "action": "remove",
+                    "mpa_id": str(second_mpa.mpa_id),
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(removed.status_code, 200, removed.content)
+        self.assertFalse(
+            OrdinanceMpa.objects.filter(
+                ordinance_id=ordinance.ordinance_id
+            ).exists()
+        )
+
+        dependency = self.client.patch(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/corrections/",
+            {
+                **evidence,
+                "mpa_associations": [{
+                    "action": "remove",
+                    "mpa_id": str(self.mpa_id),
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(dependency.status_code, 400)
+        self.assertIn(
+            "correction_mpa_association_dependency",
+            str(dependency.json()),
+        )
+
+    def test_correction_rolls_back_metadata_and_audit_when_child_fails(self):
+        from apps.domain.models import AuditLog, Ordinance
+
+        ordinance = Ordinance.objects.get(ordinance_id=self.amendment_id)
+        original_title = ordinance.title
+        self._authenticate(self.admin_id)
+        response = self.client.patch(
+            f"/api/v1/ordinances/{self.amendment_id}/corrections/",
+            {
+                "correction_reason": "Correct a title and rule transcription.",
+                "source_reference": "Verified archive, page 3",
+                "metadata": {"title": "Must roll back"},
+                "rules": [{
+                    "rule_id": str(self.global_rule_id),
+                    "rule_label": "Wrong Ordinance",
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        ordinance.refresh_from_db()
+        self.assertEqual(ordinance.title, original_title)
+        self.assertFalse(
+            AuditLog.objects.filter(
+                ordinance_id=self.amendment_id,
+                action="ordinance_corrected",
+            ).exists()
+        )
+
+    def test_retired_and_deleted_ordinances_cannot_be_corrected(self):
+        from apps.domain.models import Ordinance
+
+        self._authenticate(self.admin_id)
+        retired = self.client.post(
+            f"/api/v1/ordinances/{self.amendment_id}/retire/",
+            {"reason": "Administrative historical record"},
+            format="json",
+        )
+        self.assertEqual(retired.status_code, 200)
+        payload = {
+            "correction_reason": "Verified correction",
+            "source_reference": "Archive page 1",
+            "metadata": {"title": "Not editable while retired"},
+        }
+        retired_correction = self.client.patch(
+            f"/api/v1/ordinances/{self.amendment_id}/corrections/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(retired_correction.status_code, 404)
+
+        Ordinance.objects.filter(ordinance_id=self.base_ordinance_id).update(
+            deleted_at=timezone.now()
+        )
+        deleted_correction = self.client.patch(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/corrections/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(deleted_correction.status_code, 404)
 
     def test_admin_can_create_and_update_mpa_metadata_with_audit_and_readback(self):
         from apps.domain.models import AuditLog, Mpa
@@ -1647,6 +3222,11 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
         self.assertEqual(payload["count"], 2)
         self.assertEqual(len(payload["results"]), 1)
         self.assertNotIn("geometry", payload["results"][0])
+        read_mpa = self.client.get("/api/v1/mpas/?search=Read%20API").json()["results"][0]
+        self.assertEqual(
+            read_mpa["location_description"],
+            "Coastal waters near Poblacion",
+        )
         self.assertEqual(
             self.client.get(
                 "/api/v1/mpas/?lifecycle_status=archived"
@@ -2237,6 +3817,47 @@ class OperationalReadApiIntegrationTests(unittest.TestCase):
                 f"{self.base_ordinance_id}/rules/?spatial_component_id={uuid.uuid4()}"
             ).status_code,
             404,
+        )
+
+    def test_legal_resolution_api_accepts_as_of_and_reports_scheduled_effects(self):
+        self._authenticate(self.staff_id)
+        before = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2021-12-31"
+        )
+        self.assertEqual(before.status_code, 200, before.content)
+        before_resolution = before.json()["legal_resolution"][str(self.mpa_id)]
+        self.assertEqual(before_resolution["state"], "current")
+        self.assertEqual(before_resolution["as_of"], "2021-12-31")
+        self.assertEqual(len(before_resolution["scheduled_relationships"]), 1)
+
+        effective = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2022-01-01"
+        )
+        self.assertEqual(effective.status_code, 200, effective.content)
+        effective_resolution = effective.json()["legal_resolution"][str(self.mpa_id)]
+        self.assertEqual(effective_resolution["state"], "amended")
+        self.assertEqual(effective_resolution["as_of"], "2022-01-01")
+
+        invalid = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=not-a-date"
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("as_of", invalid.json())
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE ordinances SET lifecycle_status = 'retired', "
+                "retired_at = %s, retirement_reason = 'Resolver history test' "
+                "WHERE ordinance_id = %s",
+                [timezone.now(), self.base_ordinance_id],
+            )
+        retired_history = self.client.get(
+            f"/api/v1/ordinances/{self.base_ordinance_id}/?as_of=2022-01-01"
+        )
+        self.assertEqual(retired_history.status_code, 200)
+        self.assertEqual(
+            retired_history.json()["legal_resolution"][str(self.mpa_id)]["state"],
+            "amended",
         )
 
     def test_current_boundary_does_not_fall_back_when_none_exists(self):

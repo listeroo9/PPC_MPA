@@ -2,21 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ImagePlus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import type { UserRole } from "../contexts/AuthContext";
+import type { OrdinanceRelationship as OrdinanceApiRelationship } from "../api/ordinances.ts";
 import type {
   MPA,
   Ordinance,
   OrdinanceRelationship,
-  OrdinanceRelationshipDraft,
-  OrdinanceRelationshipType,
   OrdinanceRuleEntry,
   OrdinanceStatus,
 } from "../data/mockData";
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
 import {
   currentOrdinanceStatusForMpa,
-  ordinanceRelationshipTargets,
   resolveCurrentOrdinanceForMpa,
-  validateOrdinanceRelationship,
 } from "../lib/ordinanceRelationships";
 import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import { loadOrdinanceIconLibrary, type OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
@@ -30,11 +27,9 @@ import { OrdinanceIconSelector } from "./OrdinanceIconSelector";
 import { SimpleMapView } from "./SimpleMapView";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Textarea } from "./ui/textarea";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
@@ -46,6 +41,7 @@ export interface OrdinanceRuleDraft {
   name: string;
   description: string;
   amount?: number;
+  penaltyCurrency?: string;
   iconKey?: string;
   scopeType?: "mpa" | "component";
   spatialComponentId?: string;
@@ -60,6 +56,7 @@ type LooseRule = {
   text?: string;
   description?: string;
   amount?: number;
+  penaltyCurrency?: string;
   iconKey?: string;
   icon?: string;
   scopeType?: "mpa" | "component";
@@ -74,6 +71,7 @@ function toRuleDraft(rule: LooseRule): OrdinanceRuleDraft {
     name: rule.name || rule.offense || rule.text || "",
     description: rule.description || "",
     amount: rule.amount,
+    penaltyCurrency: rule.penaltyCurrency,
     iconKey: rule.iconKey || rule.icon,
     scopeType: rule.scopeType,
     spatialComponentId: rule.spatialComponentId,
@@ -147,8 +145,6 @@ function useIconUrls(open: boolean) {
   return iconUrls;
 }
 
-type OperationalStatus = "active" | "repealed";
-
 const statusLabel: Record<OrdinanceStatus, string> = {
   active: "Active",
   amended: "Amended",
@@ -159,15 +155,6 @@ const statusLabel: Record<OrdinanceStatus, string> = {
 function currentStatus(ordinance: Ordinance): OrdinanceStatus {
   return ordinance.legalStatus
     || (ordinance.isRepealed ? "repealed" : ordinance.isReplaced ? "replaced" : ordinance.isAmended ? "amended" : "active");
-}
-
-function operationalStatus(ordinance: Ordinance): OperationalStatus {
-  return ordinance.isRepealed
-    || ordinance.isReplaced
-    || ordinance.legalStatus === "repealed"
-    || ordinance.legalStatus === "replaced"
-    ? "repealed"
-    : "active";
 }
 
 function ActivityIcon({ iconKey, iconUrls }: { iconKey?: string; iconUrls: Record<string, string> }) {
@@ -185,6 +172,7 @@ function RuleList({
   onChange,
   onChooseIcon,
   mpa,
+  allowStructureChanges = true,
 }: {
   group: OrdinanceRuleGroup;
   label: string;
@@ -193,6 +181,7 @@ function RuleList({
   onChange: (rows: OrdinanceRuleDraft[]) => void;
   onChooseIcon: (group: "permittedActivities" | "prohibitedActivities", rowId: string) => void;
   mpa?: MPA;
+  allowStructureChanges?: boolean;
 }) {
   const hasIcons = group === "permittedActivities" || group === "prohibitedActivities";
   const primaryLabel = group === "restrictions" ? "Restriction / condition" : group === "penalties" ? "Offense / violation" : "Activity";
@@ -202,9 +191,9 @@ function RuleList({
     <section className="space-y-3 rounded-md border border-slate-700 bg-slate-900 p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-bold uppercase tracking-wide text-slate-100">{label}</h3>
-        <Button type="button" variant="outline" size="sm" className="h-9 border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white focus-visible:ring-sky-400" onClick={() => onChange([...rows, { id: makeId(), name: "", description: "" }])}>
+        {allowStructureChanges && <Button type="button" variant="outline" size="sm" className="h-9 border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white focus-visible:ring-sky-400" onClick={() => onChange([...rows, { id: makeId(), name: "", description: "" }])}>
           <Plus className="mr-1 size-4" /> Add
-        </Button>
+        </Button>}
       </div>
       {rows.map((row, index) => (
         <div key={row.id} className="rounded-md border border-slate-700 bg-slate-800/80 p-3 sm:p-4">
@@ -246,10 +235,16 @@ function RuleList({
                 <Textarea className="min-h-20 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" rows={3} value={row.description} onChange={(event) => update(index, { description: event.target.value })} />
               </div>
               {group === "penalties" && (
-                <div className="space-y-1.5">
-                  <Label className="text-slate-200">Amount (optional)</Label>
-                  <Input className="h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" type="number" min="0" step="any" value={row.amount ?? ""} onChange={(event) => update(index, { amount: event.target.value === "" ? undefined : Number(event.target.value) })} />
-                </div>
+                <>
+                  <div className="space-y-1.5">
+                    <Label className="text-slate-200">Penalty amount (optional)</Label>
+                    <Input className="h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" type="number" min="0" step="0.01" value={row.amount ?? ""} onChange={(event) => update(index, { amount: event.target.value === "" ? undefined : Number(event.target.value) })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-slate-200">Currency code (optional)</Label>
+                    <Input className="h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" maxLength={3} value={row.penaltyCurrency || ""} onChange={(event) => update(index, { penaltyCurrency: event.target.value.toUpperCase() })} />
+                  </div>
+                </>
               )}
               {hasIcons && (
                 <Button type="button" variant="outline" className="h-10 justify-start self-end border-slate-600 bg-slate-950 text-slate-100 hover:!bg-slate-700 hover:!text-white focus-visible:ring-sky-400" onClick={() => onChooseIcon(group, row.id)}>
@@ -257,13 +252,198 @@ function RuleList({
                 </Button>
               )}
             </div>
-            <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${primaryLabel.toLowerCase()} ${index + 1}`} className="size-9 shrink-0 text-slate-300 hover:!bg-red-950 hover:!text-red-200 focus-visible:ring-sky-400" onClick={() => onChange(rows.filter((_, rowIndex) => rowIndex !== index))}>
+            {allowStructureChanges && <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${primaryLabel.toLowerCase()} ${index + 1}`} className="size-9 shrink-0 text-slate-300 hover:!bg-red-950 hover:!text-red-200 focus-visible:ring-sky-400" onClick={() => onChange(rows.filter((_, rowIndex) => rowIndex !== index))}>
               <X className="size-4" />
-            </Button>
+            </Button>}
           </div>
         </div>
       ))}
       {rows.length === 0 && <p className="text-sm text-slate-400">No {label.toLowerCase()} recorded.</p>}
+    </section>
+  );
+}
+
+type OrdinanceEditorMode = "view" | "create" | "correct" | "amend" | "replace" | "repeal";
+
+function OrdinanceInformationSection({
+  ordinance,
+  mpas,
+  selectedMpa,
+  linkedMpaName,
+  mode,
+  onChange,
+  legalStatus,
+}: {
+  ordinance: Ordinance;
+  mpas: MPA[];
+  selectedMpa?: MPA;
+  linkedMpaName?: string;
+  mode: OrdinanceEditorMode;
+  onChange?: (changes: Partial<Ordinance>) => void;
+  legalStatus?: OrdinanceStatus;
+}) {
+  const readOnly = mode === "view";
+  const inputClass = "h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400";
+  const labelClass = readOnly ? "text-slate-700" : "text-slate-200";
+  const readonlyValueClass = "min-h-10 rounded border border-slate-300 bg-white px-3 py-2 text-slate-900";
+  const sourceReference = (
+    <div className="space-y-1.5">
+      <Label htmlFor="ordinance-related-legal-reference" className={labelClass}>Source Reference / Citation</Label>
+      {readOnly
+        ? <p className={readonlyValueClass}>{ordinance.sourceReference || "Not recorded"}</p>
+        : <Input id="ordinance-related-legal-reference" className={inputClass} value={ordinance.sourceReference || ""} onChange={(event) => onChange?.({ sourceReference: event.target.value })} />}
+      {mode === "correct" && <p className="text-xs text-slate-400">A verified source reference is required to save a correction.</p>}
+    </div>
+  );
+  const relatedMpa = (
+    <div className="space-y-1.5">
+      <Label className={labelClass}>Related MPA</Label>
+      {readOnly
+        ? <p className={readonlyValueClass}>{linkedMpaName || selectedMpa?.name || "Not linked"}</p>
+        : <>
+          <Select
+            disabled={["amend", "replace", "repeal"].includes(mode)}
+            value={ordinance.mpaId || "none"}
+            onValueChange={(value) => onChange?.({ mpaId: value === "none" ? undefined : value })}
+          >
+            <SelectTrigger aria-label="Related MPA" className={inputClass}><SelectValue placeholder="Select related MPA" /></SelectTrigger>
+            <SelectContent className="z-[80] border-slate-700 bg-slate-900 text-slate-100">
+              <SelectItem className="text-slate-100 focus:bg-slate-700 focus:text-white data-[disabled]:text-slate-500" value="none">None</SelectItem>
+              {mpas.map((mpa) => <SelectItem className="text-slate-100 focus:bg-slate-700 focus:text-white data-[disabled]:text-slate-500" key={mpa.id} value={mpa.id}>{mpa.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {mode === "correct" && <p className="text-xs text-slate-400">Changing the linked MPA changes this Ordinance’s legal applicability and requires the correction reason and verified source above.</p>}
+          {["amend", "replace", "repeal"].includes(mode) && <p className="text-xs text-slate-400">The prior Ordinance’s primary MPA association is inherited and locked for this legal-layer operation.</p>}
+        </>}
+    </div>
+  );
+  const field = (label: string, value: string | null | undefined) => (
+    <div className="space-y-1.5">
+      <Label className={labelClass}>{label}</Label>
+      {readOnly
+        ? <p className={readonlyValueClass}>{value || "Not recorded"}</p>
+        : <Input
+          aria-label={label}
+          type={label === "Date Enacted / Approved" || label === "Effectivity Date" ? "date" : "text"}
+          className={`${inputClass}${label === "Date Enacted / Approved" || label === "Effectivity Date" ? " [color-scheme:dark]" : ""}`}
+          value={value || ""}
+          onChange={(event) => onChange?.(
+            label === "Ordinance Number" ? { number: event.target.value }
+              : label === "Ordinance Title" ? { title: event.target.value }
+                : label === "Issuing Body" ? { issuingBody: event.target.value }
+                  : label === "Date Enacted / Approved" ? { dateEnacted: event.target.value }
+                    : { effectivity: event.target.value },
+          )}
+        />}
+    </div>
+  );
+  return (
+    <section className={`space-y-4 rounded-md border p-4 sm:p-5 ${readOnly ? "border-slate-300 bg-slate-50" : "border-slate-700 bg-slate-900"}`}>
+      <h3 className={`border-b pb-3 text-sm font-bold uppercase tracking-wide ${readOnly ? "border-slate-300 text-slate-900" : "border-slate-700 text-slate-100"}`}>A. Ordinance Information</h3>
+      <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">
+        {field("Ordinance Number", ordinance.number)}
+        {field("Ordinance Title", ordinance.title)}
+        {field("Issuing Body", ordinance.issuingBody)}
+        {field("Date Enacted / Approved", ordinance.dateEnacted)}
+        {field("Effectivity Date", ordinance.effectivity)}
+        {sourceReference}
+        {relatedMpa}
+        <div className="space-y-1.5 md:col-span-2">
+          <Label htmlFor="ordinance-summary" className={labelClass}>Summary / Purpose</Label>
+          {readOnly
+            ? <p className={`${readonlyValueClass} whitespace-pre-wrap`}>{ordinance.summary || "Not recorded"}</p>
+            : <Textarea id="ordinance-summary" rows={3} className={`${inputClass} h-auto min-h-24`} value={ordinance.summary} onChange={(event) => onChange?.({ summary: event.target.value })} />}
+        </div>
+        {readOnly && legalStatus && (
+          <div className="space-y-1.5">
+            <Label className={labelClass}>Legal Status</Label>
+            <p className={readonlyValueClass}><Badge variant={legalStatus === "active" || legalStatus === "amended" ? "default" : "destructive"}>{statusLabel[legalStatus]}</Badge></p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SubjectAreaSection({
+  mode,
+  ordinance,
+  selectedMpa,
+  targetOrdinance,
+  relationships,
+}: {
+  mode: OrdinanceEditorMode;
+  ordinance: Ordinance;
+  selectedMpa?: MPA;
+  targetOrdinance?: Ordinance;
+  relationships: OrdinanceApiRelationship[];
+}) {
+  const readOnly = mode === "view";
+  const sectionClass = readOnly ? "border-slate-300 bg-slate-50" : "border-slate-700 bg-slate-900";
+  const headingClass = readOnly ? "border-slate-300 text-slate-900" : "border-slate-700 text-slate-100";
+  const labelClass = readOnly ? "font-medium text-slate-800" : "font-medium text-slate-200";
+  const valueClass = readOnly ? "text-slate-700" : "text-slate-100";
+  const modeAction: Partial<Record<OrdinanceEditorMode, string>> = {
+    create: "Independent Ordinance registration. This does not amend, replace, or repeal another Ordinance.",
+    correct: "Correcting the stored representation of this same Ordinance; no new legal layer is created.",
+    amend: "Amends the selected prior Ordinance through a new legal instrument.",
+    replace: "Replaces the selected prior Ordinance through a new legal instrument.",
+    repeal: "Repeals the selected prior Ordinance through a new legal instrument.",
+  };
+  const outgoingRelationship = relationships.find((relationship) => relationship.sourceOrdinance.id === ordinance.id);
+  const relationshipAction = outgoingRelationship
+    ? `${outgoingRelationship.type === "amends" ? "Amends" : outgoingRelationship.type === "replaces" ? "Replaces" : "Repeals"} ${outgoingRelationship.targetOrdinance.number} — ${outgoingRelationship.targetOrdinance.title}.`
+    : "No outgoing legal relationship is recorded for this Ordinance.";
+  const declaredAreas = [
+    ...(typeof selectedMpa?.declaredAreaHa === "number"
+      ? [{ label: "Declared MPA area", area: selectedMpa.declaredAreaHa }]
+      : []),
+    ...(selectedMpa?.spatialComponents ?? [])
+      .flatMap((component) => component.status !== "retired" && typeof component.declaredAreaHa === "number"
+        ? [{
+          label: `Declared area${component.name ? ` — ${component.name}` : ""}`,
+          area: component.declaredAreaHa,
+        }]
+        : []),
+  ];
+  const localities = [
+    ["Sitio", selectedMpa?.sitio],
+    ["Barangay", selectedMpa?.barangay],
+    ["Municipality / City", selectedMpa?.municipality],
+    ["Province", selectedMpa?.province],
+  ] as const;
+  return (
+    <section className={`space-y-4 rounded-md border p-4 sm:p-5 ${sectionClass}`}>
+      <h3 className={`border-b pb-3 text-sm font-bold uppercase tracking-wide ${headingClass}`}>B. Subject / Area Covered</h3>
+      <div className="space-y-3">
+        <p><span className={labelClass}>Legal Action / Purpose:</span> <span className={valueClass}>{mode === "view" ? relationshipAction : modeAction[mode]}</span></p>
+        {["amend", "replace", "repeal"].includes(mode) && targetOrdinance && (
+          <div className={`rounded border p-3 ${readOnly ? "border-sky-300 bg-sky-50 text-slate-800" : "border-sky-700 bg-sky-950/60 text-slate-100"}`} role="note">
+            <span className="font-semibold">{mode === "amend" ? "Amending" : mode === "replace" ? "Replacing" : "Repealing"} Ordinance:</span>{" "}
+            {targetOrdinance.number} — {targetOrdinance.title}. The legal target is locked.
+          </div>
+        )}
+        {!selectedMpa ? (
+          <p className={`rounded border p-3 ${readOnly ? "border-slate-300 bg-white text-slate-700" : "border-slate-700 bg-slate-800 text-slate-300"}`}>
+            {mode === "create"
+              ? "No related MPA selected. This ordinance can be registered first and linked to an MPA later."
+              : mode === "view"
+                ? "No MPA is linked to this Ordinance."
+                : "No related MPA is linked to this Ordinance; no MPA context is available."}
+          </p>
+        ) : (
+          <div className={`grid gap-x-5 gap-y-3 rounded border p-3 sm:grid-cols-2 ${readOnly ? "border-slate-300 bg-white" : "border-slate-700 bg-slate-800"}`}>
+            <p className="sm:col-span-2"><span className={labelClass}>MPA / Area Name:</span> <span className={valueClass}>{selectedMpa.name}</span></p>
+            {localities.map(([label, value]) => (
+              <p key={label}><span className={labelClass}>{label}:</span> <span className={valueClass}>{value || (label === "Barangay" ? "Not recorded" : "Not available in the current MPA record")}</span></p>
+            ))}
+            {selectedMpa.locationDescription && <p className="sm:col-span-2"><span className={labelClass}>Location Description:</span> <span className={valueClass}>{selectedMpa.locationDescription}</span></p>}
+            {declaredAreas.length
+              ? declaredAreas.map(({ label, area }) => <p key={label}><span className={labelClass}>{label}:</span> <span className={valueClass}>{area.toLocaleString()} ha</span></p>)
+              : <p className={`sm:col-span-2 text-sm ${readOnly ? "text-slate-600" : "text-slate-400"}`}>Declared area is not recorded for this MPA or its current boundaries.</p>}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -274,9 +454,18 @@ export function OrdinanceRecordEditor({
   mpas,
   ordinances,
   relationships,
+  legalRelationships = [],
   role,
   actorId,
-  mode = "edit",
+  mode = "create",
+  targetOrdinance,
+  saving = false,
+  linkedMpa,
+  boundaryMpa,
+  linkedMpaName,
+  resolutionState,
+  onRequestCorrect,
+  onCancelEdit,
   onClose,
   onSave,
 }: {
@@ -285,43 +474,72 @@ export function OrdinanceRecordEditor({
   mpas: MPA[];
   ordinances: Ordinance[];
   relationships: OrdinanceRelationship[];
+  legalRelationships?: OrdinanceApiRelationship[];
   role: UserRole;
   actorId?: string;
-  mode?: "create" | "edit";
+  mode?: "view" | "create" | "correct" | "amend" | "replace" | "repeal";
+  targetOrdinance?: Ordinance;
+  saving?: boolean;
+  linkedMpa?: MPA;
+  boundaryMpa?: MPA;
+  linkedMpaName?: string;
+  resolutionState?: string;
+  onRequestCorrect?: () => void;
+  onCancelEdit?: () => void;
   onClose: () => void;
-  onSave: (ordinance: Ordinance, relationship?: OrdinanceRelationshipDraft) => void;
+  onSave: (ordinance: Ordinance, correctionReason: string, effectiveDate: string, relationshipNote: string) => void;
 }) {
   const [form, setForm] = useState<Ordinance | null>(null);
   const [rules, setRules] = useState<OrdinanceRulesDraft | null>(null);
-  const [relationshipDraft, setRelationshipDraft] = useState<OrdinanceRelationshipDraft | null>(null);
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [effectiveDate, setEffectiveDate] = useState("");
+  const [relationshipNote, setRelationshipNote] = useState("");
   const [baseline, setBaseline] = useState("");
   const [discardOpen, setDiscardOpen] = useState(false);
   const [iconTarget, setIconTarget] = useState<{ group: "permittedActivities" | "prohibitedActivities"; rowId: string } | null>(null);
   const nestedPortalDismissRef = useRef(false);
   const iconUrls = useIconUrls(open);
-  const snapshot = useMemo(() => JSON.stringify({ form, rules, relationship: relationshipDraft }), [form, rules, relationshipDraft]);
+  const snapshot = useMemo(
+    () => JSON.stringify({ form, rules, correctionReason, effectiveDate, relationshipNote }),
+    [form, rules, correctionReason, effectiveDate, relationshipNote],
+  );
   const isDirty = Boolean(baseline && snapshot !== baseline);
 
   useEffect(() => {
-    if (!open || !ordinance) return;
-    const initial = { ...ordinance };
-    const initialRules = ordinanceRulesDraft(ordinance);
-    const outgoing = relationships.filter((relationship) => relationship.sourceOrdinanceId === ordinance.id);
-    const initialRelationship = outgoing.length === 1
-      ? {
-          relationshipId: outgoing[0].id,
-          type: outgoing[0].type,
-          targetOrdinanceId: outgoing[0].targetOrdinanceId,
-        }
-      : outgoing.length > 1
-        ? null
-        : { type: null };
+    if (!open) return;
+    const viewingOrCorrecting = mode === "view" || mode === "correct";
+    const initial = viewingOrCorrecting && ordinance
+      ? { ...ordinance }
+      : {
+        id: `draft-${crypto.randomUUID()}`,
+        number: "",
+        title: "",
+        dateEnacted: "",
+        effectivity: "",
+        mpaId: mode === "create" ? undefined : targetOrdinance?.mpaId,
+        sourceReference: "",
+        issuingBody: "",
+        summary: "",
+        isActive: true,
+        isAmended: false,
+        isRepealed: false,
+        isReplaced: false,
+      };
     setForm(initial);
+    const initialRules = ordinanceRulesDraft(viewingOrCorrecting && ordinance ? ordinance : initial);
     setRules(initialRules);
-    setRelationshipDraft(initialRelationship);
-    setBaseline(JSON.stringify({ form: initial, rules: initialRules, relationship: initialRelationship }));
+    setCorrectionReason("");
+    setEffectiveDate(initial.effectivity || "");
+    setRelationshipNote("");
+    setBaseline(JSON.stringify({
+      form: initial,
+      rules: initialRules,
+      correctionReason: "",
+      effectiveDate: initial.effectivity || "",
+      relationshipNote: "",
+    }));
     setDiscardOpen(false);
-  }, [open, ordinance, relationships]);
+  }, [open, ordinance, mode, targetOrdinance]);
 
   const requestClose = () => {
     if (iconTarget || document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length > 1) return;
@@ -329,7 +547,13 @@ export function OrdinanceRecordEditor({
       setDiscardOpen(true);
       return;
     }
-    onClose();
+    if (mode === "correct" && onCancelEdit) onCancelEdit();
+    else onClose();
+  };
+  const discardChanges = () => {
+    setDiscardOpen(false);
+    if (mode === "correct" && onCancelEdit) onCancelEdit();
+    else onClose();
   };
 
   useEffect(() => {
@@ -369,7 +593,7 @@ export function OrdinanceRecordEditor({
       document.removeEventListener("keydown", handleEscape, true);
       document.removeEventListener("pointerdown", handleBackdrop, true);
     };
-  }, [open, discardOpen, iconTarget, isDirty, baseline, snapshot]);
+  }, [open, discardOpen, iconTarget, isDirty, baseline, snapshot, mode, onCancelEdit, onClose]);
 
   const handlePointerDownOutside = (event: CustomEvent<{ originalEvent: PointerEvent }>) => {
     if (
@@ -400,43 +624,11 @@ export function OrdinanceRecordEditor({
   };
 
   if (!form || !rules) return null;
-  const setField = <K extends keyof Ordinance>(key: K, value: Ordinance[K]) => setForm((current) => current ? { ...current, [key]: value } : current);
-  const setOperationalStatus = (status: OperationalStatus) => setForm((current) => current ? {
-    ...current,
-    legalStatus: status,
-    isActive: status === "active",
-    isRepealed: status === "repealed",
-    isReplaced: status === "active" ? false : current.isReplaced,
-  } : current);
+  const updateInformation = (changes: Partial<Ordinance>) => setForm((current) => current ? { ...current, ...changes } : current);
   const updateRules = (group: OrdinanceRuleGroup, rows: OrdinanceRuleDraft[]) => setRules((current) => current ? { ...current, [group]: rows } : current);
-  const selectedOperationalStatus = operationalStatus(form);
-  const outgoingRelationships = relationships.filter((relationship) => relationship.sourceOrdinanceId === form.id);
-  const relationshipEditBlocked = outgoingRelationships.length > 1;
-  const relationshipCandidates = ordinanceRelationshipTargets(form, ordinances)
-    .sort((a, b) => {
-      return a.number.localeCompare(b.number) || a.title.localeCompare(b.title);
-    });
-  const existingRelationship = relationshipDraft?.relationshipId
-    ? relationships.find((relationship) => relationship.id === relationshipDraft.relationshipId)
-    : undefined;
-  const existingCrossMpaTarget = existingRelationship
-    ? ordinances.find((candidate) => candidate.id === existingRelationship.targetOrdinanceId)
-    : undefined;
-  const setRelationshipType = (value: string) => {
-    setRelationshipDraft((current) => current ? {
-      ...current,
-      type: value === "none" ? null : value as OrdinanceRelationshipType,
-      targetOrdinanceId: value === "none" ? undefined : current.targetOrdinanceId,
-    } : current);
-  };
-  const setRelationshipTarget = (value: string) => {
-    setRelationshipDraft((current) => current ? {
-      ...current,
-      targetOrdinanceId: value === "none" ? undefined : value,
-    } : current);
-  };
   const selectedMpaForRules = mpas.find((mpa) => mpa.id === form.mpaId);
   const save = () => {
+    if (mode === "view") return;
     if (!form.number.trim() || !form.title.trim()) {
       toast.error("Ordinance number and title are required.");
       return;
@@ -466,41 +658,28 @@ export function OrdinanceRecordEditor({
       toast.error("Penalty amounts must be zero or greater.");
       return;
     }
-    if (!relationshipDraft) {
-      onSave(ordinanceWithRules(form, rules));
+    if (rules.penalties.some((rule) => rule.penaltyCurrency && rule.amount === undefined)) {
+      toast.error("A penalty amount is required when a currency code is provided.");
       return;
     }
-    if (relationshipDraft.type && !relationshipDraft.targetOrdinanceId) {
-      toast.error("Select the target ordinance for this legal relationship.");
+    if (rules.penalties.some((rule) => rule.penaltyCurrency && !/^[A-Z]{3}$/.test(rule.penaltyCurrency))) {
+      toast.error("Currency codes must contain three uppercase letters.");
       return;
     }
-    if (relationshipDraft.type && relationshipDraft.targetOrdinanceId) {
-      const targetOrdinanceId = relationshipDraft.targetOrdinanceId;
-      const target = ordinances.find((candidate) => candidate.id === targetOrdinanceId);
-      const preservingCrossMpaRelationship = Boolean(
-        existingRelationship
-        && existingRelationship.sourceOrdinanceId === form.id
-        && existingRelationship.targetOrdinanceId === targetOrdinanceId
-        && existingRelationship.type === relationshipDraft.type,
-      );
-      if (target?.mpaId !== form.mpaId && !preservingCrossMpaRelationship) {
-        toast.error("Legal relationships can only be created between ordinances linked to the same MPA.");
-        return;
-      }
-      const validation = validateOrdinanceRelationship(
-        relationships,
-        [...ordinances.filter((item) => item.id !== form.id), ordinanceWithRules(form, rules)],
-        form.id,
-        relationshipDraft.type,
-        targetOrdinanceId,
-        relationshipDraft.relationshipId,
-      );
-      if (!validation.valid) {
-        toast.error(validation.reason);
-        return;
-      }
+    if (["create", "amend", "replace", "repeal"].includes(mode)
+      && Object.values(rules).flat().some((rule) => !rule.name.trim() || !rule.description.trim())) {
+      toast.error("Each rule needs a label and description before it can be saved.");
+      return;
     }
-    onSave(ordinanceWithRules(form, rules), relationshipDraft);
+    if (mode === "correct" && (!correctionReason.trim() || !form.sourceReference?.trim())) {
+      toast.error("A correction reason and verified source reference are required.");
+      return;
+    }
+    if (["amend", "replace", "repeal"].includes(mode) && !targetOrdinance) {
+      toast.error("Select an existing Ordinance as the legal-operation target.");
+      return;
+    }
+    onSave(ordinanceWithRules(form, rules), correctionReason.trim(), effectiveDate, relationshipNote.trim());
   };
 
   return (
@@ -512,90 +691,72 @@ export function OrdinanceRecordEditor({
           onEscapeKeyDown={handleDialogEscape}
         >
           <DialogHeader className="shrink-0 border-b border-slate-700 bg-slate-900 px-5 py-4 pr-14 text-left sm:px-7">
-            <DialogTitle className="text-lg font-bold text-slate-100">{mode === "create" ? "Add Ordinance" : "Edit Ordinance"}</DialogTitle>
-            <DialogDescription className="mt-1 text-sm text-slate-300">{mode === "create" ? "Create a structured ordinance record and link it to an existing MPA." : "Update the structured ordinance record and its MPA link."}</DialogDescription>
+            <DialogTitle className="text-lg font-bold text-slate-100">
+              {mode === "view" ? "Ordinance details"
+                : mode === "create" ? "Register Ordinance"
+                  : mode === "correct" ? "Correct Ordinance record"
+                    : `${mode[0].toUpperCase()}${mode.slice(1)} Ordinance`}
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-sm text-slate-300">
+              {mode === "view" ? "Registered Ordinance information, the area covered, and linked MPA boundary."
+                : mode === "correct" ? "Correct the stored representation of this same legal instrument."
+                  : ["amend", "replace", "repeal"].includes(mode)
+                    ? `Create a new legal instrument linked to ${targetOrdinance?.number || "the selected prior Ordinance"}.`
+                    : "Encode an existing ordinance and its legal, geographic, and management information."}
+            </DialogDescription>
           </DialogHeader>
+          {mode === "view" ? (
+            <div className="min-h-0 flex-1 overflow-y-auto bg-white">
+              <OrdinanceRecordDetails
+                ordinance={form}
+                linkedMpa={linkedMpa}
+                boundaryMpa={boundaryMpa}
+                linkedMpaName={linkedMpaName}
+                resolutionState={resolutionState}
+                ordinances={ordinances}
+                relationships={relationships}
+                legalRelationships={legalRelationships}
+                showLegalHistory={false}
+                showRuleScope={false}
+                showMissingRuleNames={false}
+                mode={mode}
+                targetOrdinance={targetOrdinance}
+                boundaryHeading="G. Linked MPA Boundary"
+              />
+            </div>
+          ) : (
           <div className="manual-mpa-modal manual-mpa-dark min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5 sm:px-8">
-            <section className="space-y-4 rounded-md border border-slate-700 bg-slate-900 p-4 sm:p-5">
-              <h3 className="border-b border-slate-700 pb-3 text-sm font-bold uppercase tracking-wide text-slate-100">A. Ordinance Information</h3>
-              <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">
-                <div className="space-y-1.5"><Label htmlFor="ordinance-number" className="text-slate-200">Ordinance Number</Label><Input id="ordinance-number" className="h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" value={form.number} onChange={(event) => setField("number", event.target.value)} /></div>
-                <div className="space-y-1.5"><Label htmlFor="ordinance-title" className="text-slate-200">Ordinance Title</Label><Input id="ordinance-title" className="h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" value={form.title} onChange={(event) => setField("title", event.target.value)} /></div>
-                <div className="space-y-1.5"><Label htmlFor="ordinance-issuing-body" className="text-slate-200">Issuing Body</Label><Input id="ordinance-issuing-body" className="h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" value={form.issuingBody || ""} onChange={(event) => setField("issuingBody", event.target.value)} /></div>
-                <div className="space-y-1.5"><Label htmlFor="ordinance-date" className="text-slate-200">Date Enacted / Approved</Label><Input id="ordinance-date" type="date" className="h-10 border-slate-600 bg-slate-950 text-slate-100 [color-scheme:dark] hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" value={form.dateEnacted || ""} onChange={(event) => setField("dateEnacted", event.target.value)} /></div>
-                <div className="space-y-1.5"><Label htmlFor="ordinance-related-legal-reference" className="text-slate-200">Related Legal Reference</Label><Input id="ordinance-related-legal-reference" className="h-10 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" value={form.sourceReference || ""} onChange={(event) => setField("sourceReference", event.target.value)} /></div>
-                <div className="space-y-1.5"><Label className="text-slate-200">Related MPA</Label><Select value={form.mpaId || (mode === "create" ? "" : "none")} onValueChange={(value) => setField("mpaId", value === "none" ? undefined : value)}><SelectTrigger className="h-10 border-slate-600 bg-slate-950 text-slate-100 hover:bg-slate-800 focus-visible:border-sky-400 focus-visible:ring-sky-400/40"><SelectValue placeholder="Select related MPA" /></SelectTrigger><SelectContent className="z-[80] border-slate-700 bg-slate-900 text-slate-100">{mode === "edit" && <SelectItem className="text-slate-100 focus:bg-slate-700 focus:text-white data-[disabled]:text-slate-500" value="none">None</SelectItem>}{mpas.map((mpa) => <SelectItem className="text-slate-100 focus:bg-slate-700 focus:text-white data-[disabled]:text-slate-500" key={mpa.id} value={mpa.id}>{mpa.name}</SelectItem>)}</SelectContent></Select></div>
-                <div className="space-y-1.5 md:col-span-2"><Label htmlFor="ordinance-summary" className="text-slate-200">Summary / Purpose</Label><Textarea id="ordinance-summary" rows={3} className="min-h-24 border-slate-600 bg-slate-950 text-slate-100 placeholder:text-slate-400 hover:border-slate-500 focus-visible:border-sky-400 focus-visible:ring-sky-400/40 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-400" value={form.summary} onChange={(event) => setField("summary", event.target.value)} /></div>
-                <div className="grid gap-4 border-t border-slate-700 pt-4 md:col-span-2 md:grid-cols-2">
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-semibold text-slate-200">Ordinance Status</legend>
-                    <RadioGroup aria-label="Ordinance Status" value={selectedOperationalStatus} onValueChange={(value) => setOperationalStatus(value as OperationalStatus)} className="grid gap-2">
-                      {([["active", "Active"], ["repealed", "Repealed"]] as const).map(([value, label]) => (
-                        <label key={value} htmlFor={`ordinance-status-${value}`} className="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
-                          <RadioGroupItem id={`ordinance-status-${value}`} value={value} className="border-slate-400 text-sky-400 focus-visible:ring-sky-400 data-[state=checked]:border-sky-400" />
-                          {label}
-                        </label>
-                      ))}
-                    </RadioGroup>
-                  </fieldset>
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-semibold text-slate-200">Relationship to Previous Ordinance</legend>
-                    {relationshipEditBlocked ? (
-                      <p className="text-sm text-amber-300">This ordinance has multiple outgoing legal relationships. Existing relationships are preserved; edit the relationship records through the legal-history workflow.</p>
-                    ) : relationshipDraft ? (
-                      <div className="space-y-2">
-                        <Select value={relationshipDraft.type || "none"} onValueChange={setRelationshipType}>
-                          <SelectTrigger aria-label="Relationship type" className="h-10 border-slate-600 bg-slate-950 text-slate-100"><SelectValue /></SelectTrigger>
-                          <SelectContent className="z-[80] border-slate-700 bg-slate-900 text-slate-100">
-                            <SelectItem value="none">Original / independent for this MPA</SelectItem>
-                            <SelectItem value="amends">Amends another ordinance</SelectItem>
-                            <SelectItem value="replaces">Replaces another ordinance</SelectItem>
-                            <SelectItem value="repeals">Repeals another ordinance</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        {relationshipDraft.type && (
-                          <div className="space-y-1.5">
-                            <Label htmlFor="ordinance-relationship-target" className="text-slate-300">Target Ordinance</Label>
-                            <Select value={relationshipDraft.targetOrdinanceId || "none"} onValueChange={setRelationshipTarget}>
-                              <SelectTrigger id="ordinance-relationship-target" className="h-10 border-slate-600 bg-slate-950 text-slate-100"><SelectValue placeholder="Select target ordinance" /></SelectTrigger>
-                              <SelectContent className="z-[80] border-slate-700 bg-slate-900 text-slate-100">
-                                <SelectItem value="none">Select target ordinance</SelectItem>
-                                {relationshipCandidates.map((candidate) => (
-                                  <SelectItem key={candidate.id} value={candidate.id}>{candidate.number} — {candidate.title} (same MPA)</SelectItem>
-                                ))}
-                                {existingCrossMpaTarget && !relationshipCandidates.some((candidate) => candidate.id === existingCrossMpaTarget.id) && (
-                                  <SelectItem key={existingCrossMpaTarget.id} value={existingCrossMpaTarget.id} disabled>
-                                    {existingCrossMpaTarget.number} — {existingCrossMpaTarget.title} (existing cross-MPA link)
-                                  </SelectItem>
-                                )}
-                              </SelectContent>
-                            </Select>
-                            {relationshipCandidates.length === 0
-                              ? <p className="text-xs text-slate-400">No other eligible ordinance records exist yet. Save this record without a relationship or add the target later.</p>
-                              : <p className="text-xs text-slate-400">Only ordinances linked to this MPA can be selected. Operational status remains separate from this legal relationship.</p>}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <ul className="space-y-1 text-sm text-slate-300">
-                        {outgoingRelationships.map((relationship) => {
-                          const target = ordinances.find((candidate) => candidate.id === relationship.targetOrdinanceId);
-                          return <li key={relationship.id}>{relationship.type} {target ? `${target.number} — ${target.title}` : "(missing target)"}</li>;
-                        })}
-                      </ul>
-                    )}
-                  </fieldset>
+            <OrdinanceInformationSection ordinance={form} mpas={mpas} selectedMpa={selectedMpaForRules} linkedMpaName={linkedMpaName} mode={mode} onChange={updateInformation} />
+            <SubjectAreaSection mode={mode} ordinance={form} selectedMpa={selectedMpaForRules} targetOrdinance={targetOrdinance} relationships={legalRelationships} />
+            {["amend", "replace", "repeal"].includes(mode) && (
+              <section className="grid gap-4 rounded-md border border-sky-800 bg-sky-950/50 p-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ordinance-relationship-effective-date" className="text-slate-200">Legal relationship effective date</Label>
+                  <Input id="ordinance-relationship-effective-date" type="date" className="h-10 border-slate-600 bg-slate-900 text-slate-100 [color-scheme:dark]" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} />
                 </div>
-              </div>
-            </section>
-            <RuleList group="permittedActivities" label="B. Permitted / Allowed Activities" rows={rules.permittedActivities} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("permittedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} />
-            <RuleList group="prohibitedActivities" label="C. Prohibited Activities" rows={rules.prohibitedActivities} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("prohibitedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} />
-            <RuleList group="restrictions" label="D. Restrictions / Conditions" rows={rules.restrictions} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("restrictions", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} />
-            <RuleList group="penalties" label="E. Penalties / Fines" rows={rules.penalties} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("penalties", rows)} onChooseIcon={() => undefined} />
+                <div className="space-y-1.5">
+                  <Label htmlFor="ordinance-relationship-note" className="text-slate-200">Relationship note (optional)</Label>
+                  <Textarea id="ordinance-relationship-note" rows={2} className="border-slate-600 bg-slate-900 text-slate-100" value={relationshipNote} onChange={(event) => setRelationshipNote(event.target.value)} />
+                </div>
+              </section>
+            )}
+            {mode === "correct" && (
+              <section className="space-y-1.5 rounded-md border border-slate-700 bg-slate-900 p-4">
+                <Label htmlFor="ordinance-correction-reason" className="text-slate-200">Reason for correction (required)</Label>
+                <Textarea id="ordinance-correction-reason" rows={2} className="border-slate-600 bg-slate-950 text-slate-100" value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} />
+              </section>
+            )}
+            <RuleList group="permittedActivities" label="C. Permitted / Allowed Activities" rows={rules.permittedActivities} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("permittedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} allowStructureChanges={mode !== "correct"} />
+            <RuleList group="prohibitedActivities" label="D. Prohibited Activities" rows={rules.prohibitedActivities} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("prohibitedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} allowStructureChanges={mode !== "correct"} />
+            <RuleList group="restrictions" label="E. Restrictions / Conditions" rows={rules.restrictions} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("restrictions", rows)} onChooseIcon={() => undefined} allowStructureChanges={mode !== "correct"} />
+            <RuleList group="penalties" label="F. Penalties / Fines" rows={rules.penalties} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("penalties", rows)} onChooseIcon={() => undefined} allowStructureChanges={mode !== "correct"} />
           </div>
+          )}
           <DialogFooter className="sticky bottom-0 shrink-0 border-t border-slate-700 bg-slate-900 px-5 py-4 sm:px-8">
-            <Button type="button" variant="outline" className="border-slate-600 bg-slate-800 text-slate-100 hover:!border-slate-500 hover:!bg-slate-700 hover:!text-white focus-visible:ring-sky-400" onClick={requestClose}>Cancel</Button>
-            <Button type="button" className="bg-sky-600 text-white hover:!bg-sky-500 hover:!text-white focus-visible:ring-sky-300" onClick={save}>{mode === "create" ? "Add Ordinance" : "Save Changes"}</Button>
+            <Button type="button" variant="outline" className="border-slate-600 bg-slate-800 text-slate-100 hover:!border-slate-500 hover:!bg-slate-700 hover:!text-white focus-visible:ring-sky-400" onClick={requestClose}>{mode === "view" ? "Close" : "Cancel"}</Button>
+            {mode === "view"
+              ? onRequestCorrect && <Button type="button" className="bg-sky-600 text-white hover:!bg-sky-500 hover:!text-white focus-visible:ring-sky-300" onClick={onRequestCorrect}>Edit / Correct</Button>
+              : <Button type="button" disabled={saving} className="bg-sky-600 text-white hover:!bg-sky-500 hover:!text-white focus-visible:ring-sky-300" onClick={save}>{saving ? "Saving…" : mode === "create" ? "Register Ordinance" : mode === "correct" ? "Save Correction" : `${mode[0].toUpperCase()}${mode.slice(1)} Ordinance`}</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -607,7 +768,7 @@ export function OrdinanceRecordEditor({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white">Keep Editing</AlertDialogCancel>
-            <AlertDialogAction className="bg-red-700 text-white hover:!bg-red-600 hover:!text-white" onClick={(event) => { event.preventDefault(); setDiscardOpen(false); onClose(); }}>Discard and Exit</AlertDialogAction>
+            <AlertDialogAction className="bg-red-700 text-white hover:!bg-red-600 hover:!text-white" onClick={(event) => { event.preventDefault(); discardChanges(); }}>{mode === "correct" ? "Discard and Return to View" : "Discard and Exit"}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -630,19 +791,39 @@ export function OrdinanceRecordEditor({
 export function OrdinanceRecordDetails({
   ordinance,
   linkedMpa,
+  boundaryMpa = linkedMpa,
+  linkedMpaName = linkedMpa?.name,
+  resolutionState,
   ordinances,
   relationships,
+  legalRelationships = [],
+  showLegalHistory = true,
+  showRuleScope = true,
+  showMissingRuleNames = true,
+  boundaryHeading = "G. Linked MPA Boundary",
+  mode = "view",
+  targetOrdinance,
 }: {
   ordinance: Ordinance;
   linkedMpa?: MPA;
+  boundaryMpa?: MPA;
+  linkedMpaName?: string;
+  resolutionState?: string;
   ordinances: Ordinance[];
   relationships: OrdinanceRelationship[];
+  legalRelationships?: OrdinanceApiRelationship[];
+  showLegalHistory?: boolean;
+  showRuleScope?: boolean;
+  showMissingRuleNames?: boolean;
+  boundaryHeading?: string;
+  mode?: OrdinanceEditorMode;
+  targetOrdinance?: Ordinance;
 }) {
   const iconUrls = useIconUrls(true);
   const rules = ordinanceRulesDraft(ordinance);
   const status = currentStatus(ordinance);
-  const previewMpas = useMemo(() => linkedMpa ? [linkedMpa] : [], [linkedMpa]);
-  const showMapBoundary = !!linkedMpa && hasValidPublishedPolygon(linkedMpa);
+  const previewMpas = useMemo(() => boundaryMpa ? [boundaryMpa] : [], [boundaryMpa]);
+  const showMapBoundary = !!boundaryMpa && hasValidPublishedPolygon(boundaryMpa);
   const outgoingRelationships = relationships.filter((relationship) => relationship.sourceOrdinanceId === ordinance.id);
   const incomingRelationships = relationships.filter((relationship) => relationship.targetOrdinanceId === ordinance.id);
   const currentStatusForMpa = currentOrdinanceStatusForMpa(ordinance, ordinances, relationships);
@@ -665,13 +846,13 @@ export function OrdinanceRecordDetails({
   };
   const ruleSection = (title: string, entries: OrdinanceRuleDraft[], showIcons = false) => {
     if (entries.length === 0) {
-      const emptyLabel = title === "B. Permitted / Allowed Activities"
+      const emptyLabel = title === "C. Permitted / Allowed Activities"
         ? "No permitted activities recorded."
-        : title === "C. Prohibited Activities"
+        : title === "D. Prohibited Activities"
           ? "No prohibited activities recorded."
-          : title === "D. Restrictions / Conditions"
+          : title === "E. Restrictions / Conditions"
             ? "No restrictions / conditions recorded."
-            : title === "E. Penalties / Fines"
+            : title === "F. Penalties / Fines"
               ? "No penalties / fines recorded."
               : "No records available.";
       return <section className="rounded-md border border-slate-300 bg-slate-50 p-4"><h3 className="border-b border-slate-300 pb-3 text-sm font-bold uppercase tracking-wide text-slate-900">{title}</h3><p className="mt-3 text-sm text-slate-600">{emptyLabel}</p></section>;
@@ -684,10 +865,10 @@ export function OrdinanceRecordDetails({
             <li key={entry.id} className="flex items-start gap-3 rounded-md border border-slate-300 bg-white p-3">
               {showIcons && <ActivityIcon iconKey={entry.iconKey} iconUrls={iconUrls} />}
               <div className="min-w-0 text-sm text-slate-700">
-                <p className="font-semibold text-slate-900">{entry.name || "Not specified"}</p>
-                <p className="mt-1 text-xs text-slate-600">Applies to: {ruleScopeDisplayLabel(entry, linkedMpa)}</p>
-                {entry.description && <p className="mt-1 whitespace-pre-wrap text-slate-700">{entry.description}</p>}
-                {title === "E. Penalties / Fines" && entry.amount !== undefined && <p className="mt-1 font-medium text-slate-900">Amount: PHP {entry.amount.toLocaleString()}</p>}
+                {(entry.name || showMissingRuleNames) && <p className="font-semibold text-slate-900">{entry.name || "Not specified"}</p>}
+                {showRuleScope && <p className="mt-1 text-xs text-slate-600">Applies to: {ruleScopeDisplayLabel(entry, linkedMpa)}</p>}
+                {entry.description && <p className={`${entry.name || showMissingRuleNames || showRuleScope ? "mt-1 " : ""}whitespace-pre-wrap text-slate-700`}>{entry.description}</p>}
+                {title === "F. Penalties / Fines" && entry.amount !== undefined && <p className="mt-1 font-medium text-slate-900">Amount: {entry.penaltyCurrency ? `${entry.penaltyCurrency} ` : ""}{entry.amount.toLocaleString()}</p>}
               </div>
             </li>
           ))}
@@ -697,20 +878,17 @@ export function OrdinanceRecordDetails({
   };
   return (
     <div className="space-y-4 bg-white p-5 text-sm text-slate-700">
-      <section className="rounded-md border border-slate-300 bg-slate-50 p-4">
-        <h3 className="border-b border-slate-300 pb-3 text-sm font-bold uppercase tracking-wide text-slate-900">A. Ordinance / Legal Information</h3>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <p><span className="text-slate-700">Ordinance Number:</span> <span className="font-medium text-slate-900">{ordinance.number}</span></p>
-          <p><span className="text-slate-700">Legal Status:</span> <Badge variant={status === "active" || status === "amended" ? "default" : "destructive"}>{statusLabel[status]}</Badge></p>
-          <p><span className="text-slate-700">Ordinance Title:</span> <span className="font-medium text-slate-900">{ordinance.title}</span></p>
-          <p><span className="text-slate-700">Issuing Body:</span> <span className="font-medium text-slate-900">{ordinance.issuingBody || "Not available"}</span></p>
-          <p><span className="text-slate-700">Date / Year Approved:</span> <span className="font-medium text-slate-900">{ordinance.dateEnacted || "Not available"}</span></p>
-          <p><span className="text-slate-700">Related MPA:</span> <span className="font-medium text-slate-900">{linkedMpa?.name || "Not linked"}</span></p>
-          {ordinance.sourceReference && <p className="sm:col-span-2"><span className="text-slate-700">Related Legal Reference:</span> <span className="font-medium text-slate-900">{ordinance.sourceReference}</span></p>}
-        </div>
-        {ordinance.summary && <p className="mt-3 whitespace-pre-wrap text-slate-700">{ordinance.summary}</p>}
-      </section>
-      <section className="rounded-md border border-slate-300 bg-slate-50 p-4">
+      <OrdinanceInformationSection
+        ordinance={ordinance}
+        mpas={linkedMpa ? [linkedMpa] : []}
+        selectedMpa={linkedMpa}
+        linkedMpaName={linkedMpaName}
+        mode={mode}
+        legalStatus={status}
+      />
+      {resolutionState && <p className="rounded-md border border-slate-300 bg-slate-50 p-4"><span className="font-medium text-slate-900">Effective resolution:</span> <span className="capitalize text-slate-700">{resolutionState}</span></p>}
+      <SubjectAreaSection mode={mode} ordinance={ordinance} selectedMpa={linkedMpa} targetOrdinance={targetOrdinance} relationships={legalRelationships} />
+      {showLegalHistory && <section className="rounded-md border border-slate-300 bg-slate-50 p-4">
         <h3 className="border-b border-slate-300 pb-3 text-sm font-bold uppercase tracking-wide text-slate-900">F. Legal Relationship / Ordinance History</h3>
         <div className="mt-3 space-y-2">
           <p>
@@ -756,16 +934,16 @@ export function OrdinanceRecordDetails({
             <p className="text-slate-600">No explicit relationship is recorded; legacy legal history is unknown.</p>
           )}
         </div>
-      </section>
-      {ruleSection("B. Permitted / Allowed Activities", rules.permittedActivities, true)}
-      {ruleSection("C. Prohibited Activities", rules.prohibitedActivities, true)}
-      {ruleSection("D. Restrictions / Conditions", rules.restrictions)}
-      {ruleSection("E. Penalties / Fines", rules.penalties)}
+      </section>}
+      {ruleSection("C. Permitted / Allowed Activities", rules.permittedActivities, true)}
+      {ruleSection("D. Prohibited Activities", rules.prohibitedActivities, true)}
+      {ruleSection("E. Restrictions / Conditions", rules.restrictions)}
+      {ruleSection("F. Penalties / Fines", rules.penalties)}
       <section className="rounded-md border border-slate-300 bg-slate-50 p-4">
-        <h3 className="border-b border-slate-300 pb-3 text-sm font-bold uppercase tracking-wide text-slate-900">G. Linked MPA Boundary</h3>
-        {showMapBoundary && linkedMpa ? (
+        <h3 className="border-b border-slate-300 pb-3 text-sm font-bold uppercase tracking-wide text-slate-900">{boundaryHeading}</h3>
+        {showMapBoundary && boundaryMpa ? (
           <div className="relative mt-3 h-[300px] overflow-hidden rounded-md border border-slate-300 bg-white">
-            <SimpleMapView mpas={previewMpas} focusMpaId={linkedMpa.id} hideLegend hideBaseMapControls interactive={false} />
+            <SimpleMapView mpas={previewMpas} focusMpaId={boundaryMpa.id} hideLegend hideBaseMapControls interactive={false} />
           </div>
         ) : (
           <p className="mt-3 text-sm text-slate-600">No verified map boundary is available for the linked MPA.</p>

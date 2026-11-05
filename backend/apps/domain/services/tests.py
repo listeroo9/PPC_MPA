@@ -5,9 +5,14 @@ from decimal import Decimal
 
 from django.contrib.gis.geos import GEOSGeometry
 from django.db import connection, transaction
+from django.test import TestCase
 from django.utils import timezone
 
-from apps.domain.models import MpaComponentBoundaryVersion, MpaSpatialComponent
+from apps.domain.models import (
+    MpaComponentBoundaryVersion,
+    MpaSpatialComponent,
+    Ordinance,
+)
 from apps.domain.services.errors import SpatialValidationError, ValidationResult
 from apps.domain.services.legal import validate_ordinance_relationship
 from apps.domain.services.lifecycle import (
@@ -234,7 +239,7 @@ class DomainServiceGeometryTests(unittest.TestCase):
     os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
     "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
 )
-class DomainServicePostGISTests(unittest.TestCase):
+class DomainServicePostGISTests(TestCase):
     def setUp(self):
         self.atomic = transaction.atomic()
         self.atomic.__enter__()
@@ -726,6 +731,99 @@ class DomainServicePostGISTests(unittest.TestCase):
                 ).errors
             },
         )
+
+    def test_relationship_graph_rejects_cycles_and_duplicates_but_allows_reference_cycles(self):
+        node_c_id, node_d_id, node_e_id, node_f_id = [
+            uuid.uuid4() for _ in range(4)
+        ]
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ordinances "
+                "(ordinance_id, ordinance_number, title, issuing_body) "
+                "VALUES (%s, 'SVC-3', 'Third Ordinance', 'Test Council'), "
+                "(%s, 'SVC-4', 'Fourth Ordinance', 'Test Council'), "
+                "(%s, 'SVC-5', 'Fifth Ordinance', 'Test Council'), "
+                "(%s, 'SVC-6', 'Sixth Ordinance', 'Test Council')",
+                [node_c_id, node_d_id, node_e_id, node_f_id],
+            )
+            cursor.execute(
+                "INSERT INTO ordinance_relationships "
+                "(relationship_id, source_ordinance_id, target_ordinance_id, "
+                "relationship_type, verification_status, created_at) "
+                "VALUES (%s, %s, %s, 'amends', 'unreviewed', %s), "
+                "(%s, %s, %s, 'replaces', 'unreviewed', %s)",
+                [
+                    uuid.uuid4(),
+                    self.ordinance_id,
+                    self.other_ordinance_id,
+                    timezone.now(),
+                    uuid.uuid4(),
+                    self.other_ordinance_id,
+                    node_c_id,
+                    timezone.now(),
+                ],
+            )
+
+        source = Ordinance.objects.get(ordinance_id=node_c_id)
+        base = Ordinance.objects.get(ordinance_id=self.ordinance_id)
+        cycle = validate_ordinance_relationship(
+            source, base, "repeals"
+        )
+        self.assertIn(
+            "ordinance_relationship_cycle",
+            {issue.code for issue in cycle.errors},
+        )
+
+        first = Ordinance.objects.get(ordinance_id=self.ordinance_id)
+        second = Ordinance.objects.get(ordinance_id=self.other_ordinance_id)
+        duplicate = validate_ordinance_relationship(first, second, "amends")
+        self.assertIn(
+            "ordinance_relationship_duplicate",
+            {issue.code for issue in duplicate.errors},
+        )
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ordinance_relationships "
+                "(relationship_id, source_ordinance_id, target_ordinance_id, "
+                "relationship_type, verification_status, created_at) "
+                "VALUES (%s, %s, %s, 'amends', 'unreviewed', %s)",
+                [uuid.uuid4(), node_e_id, node_f_id, timezone.now()],
+            )
+        two_node_cycle = validate_ordinance_relationship(
+            Ordinance.objects.get(ordinance_id=node_f_id),
+            Ordinance.objects.get(ordinance_id=node_e_id),
+            "replaces",
+        )
+        self.assertIn(
+            "ordinance_relationship_cycle",
+            {issue.code for issue in two_node_cycle.errors},
+        )
+
+        terminal_target = validate_ordinance_relationship(
+            Ordinance.objects.get(ordinance_id=node_d_id),
+            Ordinance.objects.get(ordinance_id=node_c_id),
+            "repeals",
+        )
+        self.assertIn(
+            "ordinance_relationship_target_terminal",
+            {issue.code for issue in terminal_target.errors},
+        )
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ordinance_relationships "
+                "(relationship_id, source_ordinance_id, target_ordinance_id, "
+                "relationship_type, verification_status, created_at) "
+                "VALUES (%s, %s, %s, 'references', 'unreviewed', %s)",
+                [uuid.uuid4(), node_c_id, node_d_id, timezone.now()],
+            )
+        reference_cycle = validate_ordinance_relationship(
+            Ordinance.objects.get(ordinance_id=node_d_id),
+            Ordinance.objects.get(ordinance_id=node_c_id),
+            "references",
+        )
+        self.assertTrue(reference_cycle.valid, reference_cycle.errors)
 
     def test_publication_requires_eligible_version_and_falls_back_to_history(self):
         component = self._component(

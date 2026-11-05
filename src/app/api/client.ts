@@ -34,6 +34,7 @@ async function responseBody(response: Response): Promise<unknown> {
   try {
     return JSON.parse(text) as unknown;
   } catch {
+    if (!response.ok) return undefined;
     throw new ApiError("The server returned an invalid response.", {
       status: response.status,
       code: "INVALID_RESPONSE",

@@ -1,14 +1,16 @@
 import json
+import re
 from collections.abc import Mapping
+from decimal import Decimal
 
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
 from apps.domain.models.enums import (
     EcosystemRecordKind,
-    OrdinanceLegalStatus,
     OrdinanceRelationshipType,
     OrdinanceRuleType,
+    VerificationStatus,
 )
 from apps.domain.services.ecosystems import SUPPORTED_ECOSYSTEM_TYPES
 from apps.core.request_limits import validate_boundary_geojson
@@ -19,6 +21,7 @@ class MpaListSerializer(serializers.Serializer):
     name = serializers.CharField()
     mpa_type = serializers.CharField()
     barangay = serializers.CharField(allow_null=True)
+    location_description = serializers.CharField(allow_null=True)
     status = serializers.CharField()
     date_established = serializers.DateField(allow_null=True)
     archived = serializers.SerializerMethodField()
@@ -30,7 +33,6 @@ class MpaListSerializer(serializers.Serializer):
 
 
 class MpaDetailSerializer(MpaListSerializer):
-    location_description = serializers.CharField(allow_null=True)
     public_description = serializers.CharField(allow_null=True)
     public_history = serializers.CharField(allow_null=True)
     archive_reason = serializers.CharField(allow_null=True)
@@ -325,15 +327,10 @@ class OrdinanceListSerializer(serializers.Serializer):
     effectivity_date = serializers.DateField(allow_null=True)
 
 
-class OrdinanceWriteSerializer(StrictMetadataSerializer):
+class OrdinanceAggregateMetadataSerializer(StrictMetadataSerializer):
     ordinance_number = serializers.CharField(max_length=100, trim_whitespace=True)
     title = serializers.CharField(trim_whitespace=True)
     issuing_body = serializers.CharField(max_length=255, trim_whitespace=True)
-    legal_status = serializers.ChoiceField(
-        choices=OrdinanceLegalStatus.choices,
-        required=False,
-        default="active",
-    )
     summary = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     date_enacted = serializers.DateField(required=False, allow_null=True)
     effectivity_date = serializers.DateField(required=False, allow_null=True)
@@ -342,22 +339,367 @@ class OrdinanceWriteSerializer(StrictMetadataSerializer):
     )
 
 
-class OrdinanceUpdateSerializer(OrdinanceWriteSerializer):
-    ordinance_number = serializers.CharField(
-        max_length=100, trim_whitespace=True, required=False
+class OrdinanceAggregateMpaSerializer(StrictMetadataSerializer):
+    mpa_id = serializers.UUIDField()
+    relationship_scope = serializers.CharField(max_length=64, trim_whitespace=True)
+    is_primary = serializers.BooleanField(required=False, default=False)
+
+    def validate_relationship_scope(self, value):
+        if not value:
+            raise serializers.ValidationError("Association scope is required.")
+        return value
+
+
+class OrdinanceAggregateSectionSerializer(StrictMetadataSerializer):
+    client_key = serializers.CharField(
+        max_length=100, required=False, trim_whitespace=True
     )
-    title = serializers.CharField(trim_whitespace=True, required=False)
-    issuing_body = serializers.CharField(
-        max_length=255, trim_whitespace=True, required=False
+    section_label = serializers.CharField(max_length=100, trim_whitespace=True)
+    sequence_number = serializers.IntegerField(min_value=0)
+    title = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    content = serializers.CharField(trim_whitespace=False)
+    category = serializers.CharField(
+        max_length=80, required=False, allow_null=True, allow_blank=True
     )
-    legal_status = serializers.ChoiceField(
-        choices=OrdinanceLegalStatus.choices,
+    source_page = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    source_reference = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True
+    )
+    provenance = serializers.JSONField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if not attrs["section_label"].strip():
+            raise serializers.ValidationError({
+                "section_label": "Section label cannot be empty."
+            })
+        if not attrs["content"].strip():
+            raise serializers.ValidationError({
+                "content": "Section content cannot be empty."
+            })
+        if "client_key" in attrs and not attrs["client_key"]:
+            raise serializers.ValidationError({
+                "client_key": "Client section key cannot be empty."
+            })
+        return attrs
+
+
+class OrdinanceAggregateRuleSerializer(StrictMetadataSerializer):
+    rule_type = serializers.ChoiceField(choices=OrdinanceRuleType.choices)
+    rule_label = serializers.CharField(trim_whitespace=True)
+    description = serializers.CharField(trim_whitespace=True)
+    scope_type = serializers.ChoiceField(
+        choices=(("entire_mpa", "Entire MPA"), ("component", "Component"))
+    )
+    scope = serializers.CharField(
+        max_length=80, required=False, allow_null=True, allow_blank=True
+    )
+    spatial_component_id = serializers.UUIDField(required=False, allow_null=True)
+    section_key = serializers.CharField(
+        max_length=100, required=False, allow_null=True, trim_whitespace=True
+    )
+    icon_key = serializers.CharField(
+        max_length=100, required=False, allow_null=True, allow_blank=True
+    )
+    penalty_amount = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        min_value=Decimal("0"),
         required=False,
+        allow_null=True,
+    )
+    penalty_currency = serializers.CharField(
+        max_length=3, required=False, allow_null=True
+    )
+    source_page = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    provenance = serializers.JSONField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if not attrs["rule_label"].strip():
+            raise serializers.ValidationError({
+                "rule_label": "Structured rules require a user-facing label."
+            })
+        if not attrs["description"].strip():
+            raise serializers.ValidationError({
+                "description": "Rule description cannot be empty."
+            })
+        OrdinanceRuleWriteSerializer._validate_penalty_fields(attrs)
+        scope_type = attrs["scope_type"]
+        component_id = attrs.get("spatial_component_id")
+        if scope_type == "component" and component_id is None:
+            raise serializers.ValidationError({
+                "spatial_component_id": "A component ID is required for component scope."
+            })
+        if scope_type == "entire_mpa" and component_id is not None:
+            raise serializers.ValidationError({
+                "spatial_component_id": (
+                    "Entire MPA rules cannot include a component ID."
+                )
+            })
+        if "section_key" in attrs and not attrs["section_key"]:
+            raise serializers.ValidationError({
+                "section_key": "Section key cannot be empty."
+            })
+        return attrs
+
+
+class OrdinanceAggregateWriteSerializer(StrictMetadataSerializer):
+    metadata = OrdinanceAggregateMetadataSerializer()
+    mpa_associations = OrdinanceAggregateMpaSerializer(many=True, required=False)
+    sections = OrdinanceAggregateSectionSerializer(many=True, required=False)
+    rules = OrdinanceAggregateRuleSerializer(many=True, required=False)
+
+    def validate(self, attrs):
+        mpa_ids = [item["mpa_id"] for item in attrs.get("mpa_associations", [])]
+        if len(mpa_ids) != len(set(mpa_ids)):
+            raise serializers.ValidationError({
+                "mpa_associations": "An MPA may be associated only once."
+            })
+        primary_count = sum(
+            item["is_primary"] for item in attrs.get("mpa_associations", [])
+        )
+        if primary_count > 1:
+            raise serializers.ValidationError({
+                "mpa_associations": "At most one association may be primary."
+            })
+
+        section_keys = [
+            item["client_key"]
+            for item in attrs.get("sections", [])
+            if "client_key" in item
+        ]
+        if len(section_keys) != len(set(section_keys)):
+            raise serializers.ValidationError({
+                "sections": "Client section keys must be unique."
+            })
+        section_labels = [
+            item["section_label"].casefold()
+            for item in attrs.get("sections", [])
+        ]
+        if len(section_labels) != len(set(section_labels)):
+            raise serializers.ValidationError({
+                "sections": "Section labels must be unique within the instrument."
+            })
+        section_sequences = [
+            item["sequence_number"] for item in attrs.get("sections", [])
+        ]
+        if len(section_sequences) != len(set(section_sequences)):
+            raise serializers.ValidationError({
+                "sections": "Section sequence numbers must be unique."
+            })
+        section_key_set = set(section_keys)
+        for index, rule in enumerate(attrs.get("rules", [])):
+            section_key = rule.get("section_key")
+            if section_key is not None and section_key not in section_key_set:
+                raise serializers.ValidationError({
+                    "rules": {
+                        index: {
+                            "section_key": (
+                                "Rule section_key must identify a section in this submission."
+                            )
+                        }
+                    }
+                })
+        return attrs
+
+
+class OrdinanceLegalLayerWriteSerializer(OrdinanceAggregateWriteSerializer):
+    effective_date = serializers.DateField(required=False, allow_null=True)
+    relationship_note = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True
+    )
+
+
+class OrdinanceCorrectionMetadataSerializer(StrictMetadataSerializer):
+    ordinance_number = serializers.CharField(
+        max_length=100, required=False, trim_whitespace=True
+    )
+    title = serializers.CharField(required=False, trim_whitespace=True)
+    issuing_body = serializers.CharField(
+        max_length=255, required=False, trim_whitespace=True
+    )
+    summary = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True
+    )
+    date_enacted = serializers.DateField(required=False, allow_null=True)
+    effectivity_date = serializers.DateField(required=False, allow_null=True)
+    source_reference = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True
     )
 
     def validate(self, attrs):
         if not attrs:
-            raise serializers.ValidationError("Provide at least one ordinance field to update.")
+            raise serializers.ValidationError(
+                "Provide at least one Ordinance metadata correction."
+            )
+        return attrs
+
+
+class OrdinanceRuleCorrectionSerializer(StrictMetadataSerializer):
+    rule_id = serializers.UUIDField()
+    rule_label = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True, trim_whitespace=True
+    )
+    description = serializers.CharField(required=False, trim_whitespace=True)
+    scope_type = serializers.ChoiceField(
+        choices=(("entire_mpa", "Entire MPA"), ("component", "Component")),
+        required=False,
+    )
+    scope = serializers.CharField(
+        max_length=80, required=False, allow_null=True, allow_blank=True
+    )
+    spatial_component_id = serializers.UUIDField(required=False, allow_null=True)
+    icon_key = serializers.CharField(
+        max_length=100, required=False, allow_null=True, allow_blank=True
+    )
+    penalty_amount = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        min_value=Decimal("0"),
+        required=False,
+        allow_null=True,
+    )
+    penalty_currency = serializers.CharField(
+        max_length=3, required=False, allow_null=True
+    )
+
+    def validate(self, attrs):
+        if len(attrs) == 1:
+            raise serializers.ValidationError(
+                "Provide at least one rule field to correct."
+            )
+        if "scope_type" in attrs and "spatial_component_id" not in attrs:
+            raise serializers.ValidationError({
+                "spatial_component_id": (
+                    "Provide the component ID (or null for entire-MPA scope) "
+                    "when changing scope_type."
+                )
+            })
+        if attrs.get("scope_type") == "component" and not attrs.get(
+            "spatial_component_id"
+        ):
+            raise serializers.ValidationError({
+                "spatial_component_id": "Component scope requires a component ID."
+            })
+        if attrs.get("scope_type") == "entire_mpa" and attrs.get(
+            "spatial_component_id"
+        ) is not None:
+            raise serializers.ValidationError({
+                "spatial_component_id": (
+                    "Entire-MPA scope cannot include a component ID."
+                )
+            })
+        currency = attrs.get("penalty_currency")
+        if currency is not None and re.fullmatch(r"[A-Z]{3}", currency) is None:
+            raise serializers.ValidationError({
+                "penalty_currency": "Use an uppercase three-letter currency code."
+            })
+        return attrs
+
+
+class OrdinanceSectionCorrectionSerializer(StrictMetadataSerializer):
+    section_id = serializers.UUIDField()
+    title = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    content = serializers.CharField(required=False, trim_whitespace=False)
+    category = serializers.CharField(
+        max_length=80, required=False, allow_null=True, allow_blank=True
+    )
+    source_document_id = serializers.UUIDField(required=False, allow_null=True)
+    source_page = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    source_reference = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True
+    )
+    verification_status = serializers.ChoiceField(
+        required=False, choices=VerificationStatus.choices
+    )
+    provenance = serializers.JSONField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if len(attrs) == 1:
+            raise serializers.ValidationError(
+                "Provide at least one section field to correct."
+            )
+        return attrs
+
+
+class OrdinanceAssociationCorrectionSerializer(StrictMetadataSerializer):
+    action = serializers.ChoiceField(
+        choices=(("add", "Add"), ("remove", "Remove"), ("update", "Update"), ("replace", "Replace"))
+    )
+    mpa_id = serializers.UUIDField()
+    replacement_mpa_id = serializers.UUIDField(required=False)
+    relationship_scope = serializers.CharField(
+        max_length=64, required=False, trim_whitespace=True
+    )
+    is_primary = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        action = attrs["action"]
+        if action in {"add", "replace"} and "relationship_scope" not in attrs:
+            raise serializers.ValidationError({
+                "relationship_scope": "Association scope is required."
+            })
+        if action == "replace" and "replacement_mpa_id" not in attrs:
+            raise serializers.ValidationError({
+                "replacement_mpa_id": "Choose the replacement MPA."
+            })
+        if action != "replace" and "replacement_mpa_id" in attrs:
+            raise serializers.ValidationError({
+                "replacement_mpa_id": "Only replace accepts replacement_mpa_id."
+            })
+        if action == "update" and not {
+            "relationship_scope",
+            "is_primary",
+        }.intersection(attrs):
+            raise serializers.ValidationError(
+                "Provide association fields to correct."
+            )
+        if action == "remove" and {
+            "relationship_scope",
+            "is_primary",
+        }.intersection(attrs):
+            raise serializers.ValidationError(
+                "Remove does not accept association field values."
+            )
+        return attrs
+
+
+class OrdinanceCorrectionSerializer(StrictMetadataSerializer):
+    correction_reason = serializers.CharField(
+        max_length=2000, trim_whitespace=True
+    )
+    source_document_id = serializers.UUIDField(required=False)
+    source_reference = serializers.CharField(
+        required=False, allow_blank=True, trim_whitespace=True
+    )
+    metadata = OrdinanceCorrectionMetadataSerializer(required=False)
+    rules = OrdinanceRuleCorrectionSerializer(many=True, required=False)
+    sections = OrdinanceSectionCorrectionSerializer(many=True, required=False)
+    mpa_associations = OrdinanceAssociationCorrectionSerializer(
+        many=True, required=False
+    )
+
+    def validate(self, attrs):
+        if not attrs["correction_reason"].strip():
+            raise serializers.ValidationError({
+                "correction_reason": "A non-empty correction reason is required."
+            })
+        source_reference = attrs.get("source_reference")
+        source_document_id = attrs.get("source_document_id")
+        if not source_document_id and not (
+            isinstance(source_reference, str) and source_reference.strip()
+        ):
+            raise serializers.ValidationError({
+                "source_reference": (
+                    "Provide a verified source document or source reference."
+                )
+            })
+        if not any(
+            attrs.get(key)
+            for key in ("metadata", "rules", "sections", "mpa_associations")
+        ):
+            raise serializers.ValidationError(
+                "Provide at least one correction to apply."
+            )
         return attrs
 
 
@@ -414,14 +756,48 @@ class OrdinanceSectionReadSerializer(serializers.Serializer):
 
 class OrdinanceRuleWriteSerializer(StrictMetadataSerializer):
     rule_type = serializers.ChoiceField(choices=OrdinanceRuleType.choices)
+    rule_label = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True, trim_whitespace=True
+    )
     description = serializers.CharField(trim_whitespace=True)
     scope_type = serializers.ChoiceField(choices=(("entire_mpa", "Entire MPA"), ("component", "Component")))
     scope = serializers.CharField(max_length=80, required=False, allow_null=True, allow_blank=True)
     spatial_component_id = serializers.UUIDField(required=False, allow_null=True)
     section_id = serializers.UUIDField(required=False, allow_null=True)
     icon_key = serializers.CharField(max_length=100, required=False, allow_null=True, allow_blank=True)
+    penalty_amount = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        min_value=Decimal("0"),
+        required=False,
+        allow_null=True,
+    )
+    penalty_currency = serializers.CharField(
+        max_length=3, required=False, allow_null=True
+    )
+
+    @staticmethod
+    def _validate_penalty_fields(attrs):
+        rule_type = attrs.get("rule_type")
+        amount = attrs.get("penalty_amount")
+        currency = attrs.get("penalty_currency")
+        if currency is not None and amount is None:
+            raise serializers.ValidationError({
+                "penalty_currency": "Penalty currency requires a penalty amount."
+            })
+        if rule_type is not None and rule_type != "penalty" and (
+            amount is not None or currency is not None
+        ):
+            raise serializers.ValidationError({
+                "penalty_amount": "Penalty fields are only valid for penalty rules."
+            })
+        if currency is not None and re.fullmatch(r"[A-Z]{3}", currency) is None:
+            raise serializers.ValidationError({
+                "penalty_currency": "Use an uppercase three-letter currency code."
+            })
 
     def validate(self, attrs):
+        self._validate_penalty_fields(attrs)
         scope_type = attrs["scope_type"]
         component_id = attrs.get("spatial_component_id")
         if scope_type == "component" and component_id is None:
@@ -437,6 +813,9 @@ class OrdinanceRuleWriteSerializer(StrictMetadataSerializer):
 
 class OrdinanceRuleUpdateSerializer(OrdinanceRuleWriteSerializer):
     rule_type = serializers.ChoiceField(choices=OrdinanceRuleType.choices, required=False)
+    rule_label = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True, trim_whitespace=True
+    )
     description = serializers.CharField(trim_whitespace=True, required=False)
     scope_type = serializers.ChoiceField(
         choices=(("entire_mpa", "Entire MPA"), ("component", "Component")),
@@ -444,6 +823,7 @@ class OrdinanceRuleUpdateSerializer(OrdinanceRuleWriteSerializer):
     )
 
     def validate(self, attrs):
+        self._validate_penalty_fields(attrs)
         if not attrs:
             raise serializers.ValidationError("Provide at least one rule field to update.")
         if attrs.get("scope_type") == "component" and attrs.get("spatial_component_id") is None:
@@ -533,12 +913,17 @@ class OrdinanceRelationshipSerializer(serializers.Serializer):
 class OrdinanceRuleSerializer(serializers.Serializer):
     rule_id = serializers.UUIDField()
     rule_type = serializers.CharField()
+    rule_label = serializers.CharField(allow_null=True)
     description = serializers.CharField()
     scope_type = serializers.SerializerMethodField()
     scope = serializers.CharField(allow_null=True)
     spatial_component_id = serializers.UUIDField(allow_null=True)
     component = serializers.SerializerMethodField()
     icon_key = serializers.CharField(allow_null=True)
+    penalty_amount = serializers.DecimalField(
+        max_digits=14, decimal_places=2, allow_null=True
+    )
+    penalty_currency = serializers.CharField(allow_null=True)
     section_reference = serializers.SerializerMethodField()
 
     def get_scope_type(self, instance):

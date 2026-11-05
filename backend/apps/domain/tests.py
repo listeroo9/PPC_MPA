@@ -4,7 +4,7 @@ import uuid
 
 from django.contrib.gis.db import models as gis_models
 from django.db import connection, models, transaction
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from .models import (
     MAPPED_MODELS,
@@ -39,6 +39,7 @@ from .models.mpa import (
 )
 from .models.ordinance import (
     Ordinance,
+    OrdinanceRule,
     OrdinanceSpatialSource,
     OrdinanceSpatialPoint,
 )
@@ -225,6 +226,19 @@ class DomainModelMappingTests(SimpleTestCase):
             "numeric",
         )
 
+    def test_ordinance_rule_structured_fields_are_nullable_unmanaged_columns(self):
+        self.assertFalse(OrdinanceRule._meta.managed)
+        self.assertTrue(OrdinanceRule._meta.get_field("rule_label").null)
+        self.assertEqual(
+            (
+                OrdinanceRule._meta.get_field("penalty_amount").max_digits,
+                OrdinanceRule._meta.get_field("penalty_amount").decimal_places,
+                OrdinanceRule._meta.get_field("penalty_currency").max_length,
+                OrdinanceRule._meta.get_field("penalty_currency").null,
+            ),
+            (14, 2, 3, True),
+        )
+
     def test_user_display_does_not_expose_password_hash(self):
         user = User(display_name="Test Staff", password_hash="sensitive-hash")
         self.assertEqual(str(user), "Test Staff")
@@ -235,7 +249,7 @@ class DomainModelMappingTests(SimpleTestCase):
     os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
     "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
 )
-class ExistingDomainSchemaTests(unittest.TestCase):
+class ExistingDomainSchemaTests(TestCase):
     def test_tables_columns_counts_and_spatial_orm_traversal(self):
         table_names = set(connection.introspection.table_names())
         expected_tables = {model._meta.db_table for model in MAPPED_MODELS}

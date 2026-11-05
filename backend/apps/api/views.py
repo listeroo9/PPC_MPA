@@ -48,19 +48,14 @@ from apps.domain.services.ecosystems import (
 )
 from apps.domain.services.ordinance_commands import (
     OrdinanceCommandConflict,
-    associate_ordinance_with_mpa,
+    amend_ordinance,
+    correct_ordinance,
     create_ordinance,
-    create_ordinance_relationship,
-    create_ordinance_rule,
-    create_ordinance_section,
     list_ordinance_sections,
     reactivate_ordinance,
+    repeal_ordinance,
+    replace_ordinance,
     retire_ordinance,
-    update_ordinance,
-    update_ordinance_mpa_association,
-    update_ordinance_relationship,
-    update_ordinance_rule,
-    update_ordinance_section,
 )
 from apps.identity.permissions import IsAdmin, IsAdminOrStaff
 
@@ -83,11 +78,11 @@ from .serializers import (
     EcosystemRecordReadSerializer,
     EcosystemRecordUpdateSerializer,
     OrdinanceDetailSerializer,
+    OrdinanceAggregateWriteSerializer,
+    OrdinanceLegalLayerWriteSerializer,
     OrdinanceListSerializer,
     OrdinanceRelationshipSerializer,
     OrdinanceRuleSerializer,
-    OrdinanceWriteSerializer,
-    OrdinanceUpdateSerializer,
     OrdinanceAssociationWriteSerializer,
     OrdinanceAssociationUpdateSerializer,
     OrdinanceSectionReadSerializer,
@@ -95,11 +90,22 @@ from .serializers import (
     OrdinanceSectionUpdateSerializer,
     OrdinanceRuleWriteSerializer,
     OrdinanceRuleUpdateSerializer,
+    OrdinanceCorrectionSerializer,
     OrdinanceRelationshipWriteSerializer,
     OrdinanceRelationshipUpdateSerializer,
     OrdinanceRetirementSerializer,
     OrdinanceMpaLinkSerializer,
 )
+
+
+def _legal_resolution_as_of(request):
+    value = request.query_params.get("as_of")
+    if value is None:
+        return None
+    try:
+        return serializers.DateField().run_validation(value)
+    except ValidationError as exc:
+        raise ValidationError({"as_of": exc.detail}) from exc
 
 
 class MpaListFilters(serializers.Serializer):
@@ -546,7 +552,7 @@ class OrdinanceListView(PaginatedOperationalListView):
         return super().get_permissions()
 
     def post(self, request):
-        serializer = OrdinanceWriteSerializer(data=request.data)
+        serializer = OrdinanceAggregateWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
             created = create_ordinance(actor=request.user, **serializer.validated_data)
@@ -584,31 +590,83 @@ class OrdinanceDetailView(APIView):
         return super().get_permissions()
 
     def patch(self, request, ordinance_id):
-        serializer = OrdinanceUpdateSerializer(data=request.data)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "Generic Ordinance PATCH is deprecated. Use the corrections "
+                    "endpoint with a reason and verified source."
+                ),
+            },
+            status=410,
+        )
+
+    def get(self, request, ordinance_id):
+        instance = get_object_or_404(
+            ordinance_selectors.get_ordinance(ordinance_id)
+        )
+        linked_mpa_ids = [link.mpa_id for link in instance.api_mpa_links]
+        resolution = legal.legal_resolutions_for_mpas(
+            linked_mpa_ids, as_of=_legal_resolution_as_of(request)
+        )
+        return Response(
+            OrdinanceDetailSerializer(
+                instance,
+                context={"legal_resolution": resolution},
+            ).data
+        )
+
+
+class OrdinanceCorrectionView(APIView):
+    permission_classes = [IsAdmin]
+
+    def patch(self, request, ordinance_id):
+        serializer = OrdinanceCorrectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            updated = update_ordinance(
+            corrected = correct_ordinance(
                 ordinance_id=ordinance_id,
                 actor=request.user,
                 **serializer.validated_data,
             )
         except (OrdinanceCommandConflict, DomainValidationError) as exc:
             _ordinance_command_error(exc)
-        if updated is None:
+        if corrected is None:
             raise Http404
         instance = get_object_or_404(
-            ordinance_selectors.get_ordinance(updated.ordinance_id)
+            ordinance_selectors.get_ordinance(corrected.ordinance_id)
         )
         linked_mpa_ids = [link.mpa_id for link in instance.api_mpa_links]
-        resolution = legal.legal_resolutions_for_mpas(linked_mpa_ids)
-        return Response(OrdinanceDetailSerializer(
-            instance,
-            context={"legal_resolution": resolution},
-        ).data)
+        resolution = legal.legal_resolutions_for_mpas(
+            linked_mpa_ids, as_of=_legal_resolution_as_of(request)
+        )
+        return Response(
+            OrdinanceDetailSerializer(
+                instance,
+                context={"legal_resolution": resolution},
+            ).data
+        )
 
-    def get(self, request, ordinance_id):
+
+class OrdinanceLegalLayerView(APIView):
+    permission_classes = [IsAdmin]
+    command = None
+
+    def post(self, request, target_ordinance_id):
+        serializer = OrdinanceLegalLayerWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            created = self.command(
+                target_ordinance_id=target_ordinance_id,
+                actor=request.user,
+                **serializer.validated_data,
+            )
+        except (OrdinanceCommandConflict, DomainValidationError) as exc:
+            _ordinance_command_error(exc)
+        if created is None:
+            raise Http404
         instance = get_object_or_404(
-            ordinance_selectors.get_ordinance(ordinance_id)
+            ordinance_selectors.get_ordinance(created.ordinance_id)
         )
         linked_mpa_ids = [link.mpa_id for link in instance.api_mpa_links]
         resolution = legal.legal_resolutions_for_mpas(linked_mpa_ids)
@@ -616,8 +674,21 @@ class OrdinanceDetailView(APIView):
             OrdinanceDetailSerializer(
                 instance,
                 context={"legal_resolution": resolution},
-            ).data
+            ).data,
+            status=201,
         )
+
+
+class OrdinanceAmendmentView(OrdinanceLegalLayerView):
+    command = staticmethod(amend_ordinance)
+
+
+class OrdinanceReplacementView(OrdinanceLegalLayerView):
+    command = staticmethod(replace_ordinance)
+
+
+class OrdinanceRepealView(OrdinanceLegalLayerView):
+    command = staticmethod(repeal_ordinance)
 
 
 class OrdinanceRelationshipListView(PaginatedOperationalListView):
@@ -627,24 +698,15 @@ class OrdinanceRelationshipListView(PaginatedOperationalListView):
         return super().get_permissions()
 
     def post(self, request, ordinance_id):
-        serializer = OrdinanceRelationshipWriteSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            created = create_ordinance_relationship(
-                ordinance_id=ordinance_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if created is None:
-            raise Http404
         return Response(
-            OrdinanceRelationshipSerializer(
-                created,
-                context={"ordinance_id": ordinance_id},
-            ).data,
-            status=201,
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "Relationship creation is unavailable outside a legal-layer "
+                    "operation."
+                ),
+            },
+            status=410,
         )
 
     def get(self, request, ordinance_id):
@@ -667,19 +729,15 @@ class OrdinanceRuleListView(PaginatedOperationalListView):
         return super().get_permissions()
 
     def post(self, request, ordinance_id):
-        serializer = OrdinanceRuleWriteSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            created = create_ordinance_rule(
-                ordinance_id=ordinance_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if created is None:
-            raise Http404
-        return Response(OrdinanceRuleSerializer(created).data, status=201)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "Rules cannot be appended through the legacy child endpoint."
+                ),
+            },
+            status=410,
+        )
 
     def get(self, request, ordinance_id):
         if not Ordinance.objects.filter(
@@ -718,39 +776,32 @@ class OrdinanceMpaAssociationListView(APIView):
     permission_classes = [IsAdmin]
 
     def post(self, request, ordinance_id):
-        serializer = OrdinanceAssociationWriteSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            created = associate_ordinance_with_mpa(
-                ordinance_id=ordinance_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if created is None:
-            raise Http404
-        return Response(OrdinanceMpaLinkSerializer(created).data, status=201)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "MPA associations must be changed through the audited "
+                    "correction workflow."
+                ),
+            },
+            status=410,
+        )
 
 
 class OrdinanceMpaAssociationDetailView(APIView):
     permission_classes = [IsAdmin]
 
     def patch(self, request, ordinance_id, mpa_id):
-        serializer = OrdinanceAssociationUpdateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            updated = update_ordinance_mpa_association(
-                ordinance_id=ordinance_id,
-                mpa_id=mpa_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if updated is None:
-            raise Http404
-        return Response(OrdinanceMpaLinkSerializer(updated).data)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "MPA associations must be changed through the audited "
+                    "correction workflow."
+                ),
+            },
+            status=410,
+        )
 
 
 class OrdinanceSectionListView(PaginatedOperationalListView):
@@ -771,81 +822,63 @@ class OrdinanceSectionListView(PaginatedOperationalListView):
         )
 
     def post(self, request, ordinance_id):
-        serializer = OrdinanceSectionWriteSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            created = create_ordinance_section(
-                ordinance_id=ordinance_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if created is None:
-            raise Http404
-        return Response(OrdinanceSectionReadSerializer(created).data, status=201)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "Sections cannot be appended through the legacy child endpoint."
+                ),
+            },
+            status=410,
+        )
 
 
 class OrdinanceSectionDetailView(APIView):
     permission_classes = [IsAdmin]
 
     def patch(self, request, ordinance_id, section_id):
-        serializer = OrdinanceSectionUpdateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            updated = update_ordinance_section(
-                ordinance_id=ordinance_id,
-                section_id=section_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if updated is None:
-            raise Http404
-        return Response(OrdinanceSectionReadSerializer(updated).data)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "Sections must be corrected through the audited aggregate "
+                    "correction workflow."
+                ),
+            },
+            status=410,
+        )
 
 
 class OrdinanceRuleDetailView(APIView):
     permission_classes = [IsAdmin]
 
     def patch(self, request, ordinance_id, rule_id):
-        serializer = OrdinanceRuleUpdateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            updated = update_ordinance_rule(
-                ordinance_id=ordinance_id,
-                rule_id=rule_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if updated is None:
-            raise Http404
-        return Response(OrdinanceRuleSerializer(updated).data)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "Rules must be corrected through the audited aggregate "
+                    "correction workflow."
+                ),
+            },
+            status=410,
+        )
 
 
 class OrdinanceRelationshipDetailView(APIView):
     permission_classes = [IsAdmin]
 
     def patch(self, request, relationship_id):
-        serializer = OrdinanceRelationshipUpdateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            updated = update_ordinance_relationship(
-                relationship_id=relationship_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
-        except (OrdinanceCommandConflict, DomainValidationError) as exc:
-            _ordinance_command_error(exc)
-        if updated is None:
-            raise Http404
-        return Response(OrdinanceRelationshipSerializer(
-            updated,
-            context={"ordinance_id": str(updated.source_ordinance_id)},
-        ).data)
+        return Response(
+            {
+                "code": "ordinance_correction_endpoint_required",
+                "detail": (
+                    "Legal relationships can only change through a legal-layer "
+                    "operation."
+                ),
+            },
+            status=410,
+        )
 
 
 class OrdinanceRetirementView(APIView):

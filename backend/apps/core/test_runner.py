@@ -14,6 +14,11 @@ _SQL_SCHEMA_FILES = (
     "migrations/005_meat_catalog_seed.sql",
     "migrations/006_field_incident_workflow.sql",
     "migrations/007_user_identity_management.sql",
+    "migrations/008_ordinance_rule_structured_fields.sql",
+)
+_SQL_VALIDATION_FILES = (
+    "migrations/008_ordinance_rule_structured_fields_validation.sql",
+    "ppc_mpa_schema_validation.sql",
 )
 _SQL_OWNED_TABLES = (
     "roles",
@@ -99,5 +104,12 @@ class AuthoritativeSchemaDiscoverRunner(DiscoverRunner):
                 if not sql_path.is_file():
                     raise RuntimeError(
                         f"Required authoritative SQL schema file is missing: {relative_path}"
+                    )
+                cursor.execute(sql_path.read_text(encoding="utf-8"), prepare=False)
+            for relative_path in _SQL_VALIDATION_FILES:
+                sql_path = database_dir / relative_path
+                if not sql_path.is_file():
+                    raise RuntimeError(
+                        f"Required SQL validation file is missing: {relative_path}"
                     )
                 cursor.execute(sql_path.read_text(encoding="utf-8"), prepare=False)

@@ -230,9 +230,14 @@ class OrdinanceRule(models.Model):
         blank=True,
     )
     rule_type = models.CharField(max_length=16, choices=OrdinanceRuleType.choices)
+    rule_label = models.TextField(null=True, blank=True)
     description = models.TextField()
     scope = models.CharField(max_length=80, null=True, blank=True)
     icon_key = models.CharField(max_length=100, null=True, blank=True)
+    penalty_amount = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    penalty_currency = models.CharField(max_length=3, null=True, blank=True)
     source_page = models.IntegerField(null=True, blank=True)
     verification_status = models.CharField(
         max_length=16, choices=VerificationStatus.choices

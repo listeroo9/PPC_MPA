@@ -1,5 +1,5 @@
 -- Read-only backend-readiness diagnostics.
--- Run only after ppc_mpa_schema.sql and migrations 001-004.
+-- Run only after ppc_mpa_schema.sql and all numbered SQL migrations.
 -- Returned rows are review candidates, not automatic data-cleanup instructions.
 
 SELECT
@@ -19,6 +19,68 @@ JOIN pg_namespace AS schema_row
 WHERE schema_row.nspname = current_schema()
   AND NOT constraint_row.convalidated
 ORDER BY relation.relname, constraint_row.conname;
+
+WITH expected_columns(column_name, data_type, numeric_precision, numeric_scale, character_length, is_nullable) AS (
+  VALUES
+    ('rule_label', 'text', NULL::integer, NULL::integer, NULL::integer, 'YES'),
+    ('penalty_amount', 'numeric', 14, 2, NULL::integer, 'YES'),
+    ('penalty_currency', 'character', NULL::integer, NULL::integer, 3, 'YES')
+)
+SELECT
+  expected.column_name,
+  expected.data_type AS expected_data_type,
+  actual.data_type AS actual_data_type,
+  actual.numeric_precision,
+  actual.numeric_scale,
+  actual.character_maximum_length,
+  actual.is_nullable
+FROM expected_columns AS expected
+LEFT JOIN information_schema.columns AS actual
+  ON actual.table_schema = current_schema()
+ AND actual.table_name = 'ordinance_rules'
+ AND actual.column_name = expected.column_name
+WHERE actual.column_name IS NULL
+   OR actual.data_type IS DISTINCT FROM expected.data_type
+   OR (expected.numeric_precision IS NOT NULL
+       AND actual.numeric_precision IS DISTINCT FROM expected.numeric_precision)
+   OR (expected.numeric_scale IS NOT NULL
+       AND actual.numeric_scale IS DISTINCT FROM expected.numeric_scale)
+   OR (expected.character_length IS NOT NULL
+       AND actual.character_maximum_length IS DISTINCT FROM expected.character_length)
+   OR actual.is_nullable IS DISTINCT FROM expected.is_nullable
+ORDER BY expected.column_name;
+
+SELECT
+  expected.constraint_name,
+  constraint_row.convalidated
+FROM (
+  VALUES
+    ('ck_ordinance_rules_penalty_amount_valid'),
+    ('ck_ordinance_rules_penalty_currency_valid')
+) AS expected(constraint_name)
+LEFT JOIN pg_constraint AS constraint_row
+  ON constraint_row.conrelid = 'ordinance_rules'::regclass
+ AND constraint_row.conname = expected.constraint_name
+ AND constraint_row.contype = 'c'
+WHERE constraint_row.oid IS NULL
+   OR NOT constraint_row.convalidated
+ORDER BY expected.constraint_name;
+
+SELECT
+  rule.rule_id::text AS record_id,
+  rule.rule_type,
+  rule.penalty_amount,
+  rule.penalty_currency
+FROM ordinance_rules AS rule
+WHERE (rule.penalty_amount IS NOT NULL
+       AND (rule.penalty_amount < 0 OR rule.rule_type <> 'penalty'))
+   OR (rule.penalty_currency IS NOT NULL
+       AND (
+         rule.rule_type <> 'penalty'
+         OR rule.penalty_amount IS NULL
+         OR rule.penalty_currency !~ '^[A-Z]{3}$'
+       ))
+ORDER BY rule.rule_id;
 
 SELECT
   'scoped_rule_without_linked_mpa' AS issue,

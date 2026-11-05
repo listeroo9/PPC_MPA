@@ -291,12 +291,13 @@ Do not run `migrate` against the domain database as part of this phase.
 
 The configured Django test runner creates the isolated test database, runs
 Django-managed migrations, then bootstraps the SQL-owned schema using
-`database/ppc_mpa_schema.sql` followed by SQL migrations `001` through `007`.
-It refuses bootstrap unless the active database matches Django's configured
-`test_` database name and has no SQL-owned domain tables. Validation and
-readiness SQL files are not part of this creation sequence. Domain role rows
-come from the base schema seed; Django remains responsible for identity,
-refresh-session, and MFA tables.
+`database/ppc_mpa_schema.sql` followed by SQL migrations `001` through `008`.
+It then runs the focused migration 008 validation and the schema validation
+SQL. It refuses bootstrap unless the active database matches Django's
+configured `test_` database name and has no SQL-owned domain tables. Readiness
+SQL is not part of this creation sequence. Domain role rows come from the base
+schema seed; Django remains responsible for identity, refresh-session, and MFA
+tables.
 
 `mpa_component_boundary_versions.geometry` is the authoritative source
 for component geometry. `mpa_spatial_components.boundary` and `mpa_geometries`
@@ -396,7 +397,7 @@ capped at 100.
 | `GET /api/v1/components/{id}/current-boundary/` | The exact `status=current` operational version | — |
 | `GET /api/v1/boundaries/{id}/` | One boundary version, including geometry | — |
 | `GET /api/v1/ordinances/` | Ordinance summaries | `legal_status`, `lifecycle_status`, `search`, `mpa_id` |
-| `GET /api/v1/ordinances/{id}/` | Ordinance metadata, linked MPAs, relationship counts, and per-MPA legal resolution | — |
+| `GET /api/v1/ordinances/{id}/` | Ordinance metadata, linked MPAs, relationship counts, and per-MPA legal resolution | `as_of` (`YYYY-MM-DD`; defaults to current local date) |
 | `GET /api/v1/ordinances/{id}/relationships/` | Incoming and outgoing relationships with explicit direction | — |
 | `GET /api/v1/ordinances/{id}/rules/` | This ordinance's rules and their exact scope | `spatial_component_id` returns MPA-wide plus exact-component rules |
 
@@ -410,6 +411,15 @@ longitude/latitude in SRID 4326, sourced only from
 error. Boundary-history list rows omit geometry. Declared area remains separate
 from geometry-derived area; this phase does not implement MPA union-area
 calculation.
+
+Ordinance legal resolution is read-only and date-aware. Relationship effect
+dates take precedence over source Ordinance effectivity and enactment dates;
+future effects are returned as scheduled context without changing current
+resolution. Retired Ordinances remain in legal history, while command services
+continue to require active lifecycle state for writes. Effect-bearing
+relationship cycles and duplicate relationship triples are rejected; legacy
+terminal conflicts and indeterminately ordered amendments resolve as
+ambiguous.
 
 Component create/update accepts name, component type, same-MPA parent,
 non-negative display order, zone/site labels, and boundary description. Only
@@ -432,6 +442,47 @@ related component, ordinance, relationship, and rule summaries use eager
 loading. MPA search uses name/barangay and ordinance search uses number/title/
 issuing body; no arbitrary ordering or database query expressions are accepted.
 `/api/v1/public/` and `/api/v1/research/` remain reserved and have no endpoints.
+
+Ordinance rules keep the longer `description` separate from the optional
+`rule_label`. Penalty rules may store a nonnegative `numeric(14,2)` amount and
+an optional three-character uppercase currency code; a currency requires an
+amount, and neither penalty field is valid on non-penalty rules. Existing rows
+are not backfilled, and the currency code is format-checked rather than checked
+against an ISO-4217 registry.
+
+### Ordinance correction workflow
+
+`PATCH /api/v1/ordinances/{id}/corrections/` is the Admin-only path for
+correcting the stored representation of the same Ordinance. Each request
+requires a reason and either a verified source document belonging to that
+Ordinance or a source reference. Metadata, selected rule and section fields,
+and MPA associations are updated atomically with an audit snapshot of the
+before and after values. Retired and deleted Ordinances cannot be corrected.
+
+Generic Ordinance PATCH and legacy rule, section, MPA-association, and legal
+relationship write routes return `410 Gone`; use the correction endpoint for
+same-instrument corrections. This endpoint does not create legal layers or
+change legal status, and it does not replace future Amend/Replace/Repeal
+operations.
+
+`POST /api/v1/ordinances/` creates an independent active-baseline Ordinance
+with optional MPA associations, sections, and structured rules in one
+transaction. Aggregate Create does not accept a legal-status override.
+`POST /api/v1/ordinances/{target_id}/amendments/`,
+`/replacements/`, and `/repeals/` each create a new instrument and its
+children, then add a source-to-target legal relationship atomically. Target
+records and their children are not rewritten; the stored legal status remains
+unchanged, and future effects are resolved by the existing `as_of` reader.
+
+At most one supplied MPA association may be marked primary; zero is valid.
+Rules must have a label in aggregate submissions, and component scopes must
+match an MPA explicitly associated with the new instrument. A section may
+include a request-local `client_key`, which a rule can reference as
+`section_key`; these keys are not persisted. Source citations can be supplied
+through Ordinance metadata or section references. File upload/source-document
+ingestion is not part of this API. Each aggregate operation records one
+intent-specific audit event with stable child IDs and relationship context,
+rather than emitting separate child-create audits.
 
 ## Production runtime (Render)
 

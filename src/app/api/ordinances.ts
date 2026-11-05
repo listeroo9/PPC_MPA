@@ -86,6 +86,7 @@ export interface OrdinanceRelationshipDto {
 export interface OrdinanceRuleDto {
   rule_id: string;
   rule_type: OrdinanceRuleType;
+  rule_label: string | null;
   description: string;
   scope_type: "entire_mpa" | "component";
   scope: string | null;
@@ -96,6 +97,8 @@ export interface OrdinanceRuleDto {
     status: string;
   } | null;
   icon_key: string | null;
+  penalty_amount: string | null;
+  penalty_currency: string | null;
   section_reference: {
     section_id: string;
     section_label: string;
@@ -172,6 +175,7 @@ export interface OrdinanceRelationship {
 export interface OrdinanceRule {
   id: string;
   type: OrdinanceRuleType;
+  label: string | null;
   description: string;
   scopeType: "entire_mpa" | "component";
   scope: string | null;
@@ -182,6 +186,8 @@ export interface OrdinanceRule {
     status: string;
   } | null;
   iconKey: string | null;
+  penaltyAmount: string | null;
+  penaltyCurrency: string | null;
   sectionReference: {
     id: string;
     label: string;
@@ -207,12 +213,55 @@ export interface OrdinanceAssociationWriteInput {
 
 export interface OrdinanceRuleWriteInput {
   type: OrdinanceRuleType;
+  label?: string | null;
   description: string;
   scopeType: "entire_mpa" | "component";
   scope?: string | null;
   spatialComponentId?: string | null;
   sectionId?: string | null;
   iconKey?: string | null;
+  penaltyAmount?: string | number | null;
+  penaltyCurrency?: string | null;
+}
+
+export interface OrdinanceAggregateInput {
+  metadata: OrdinanceWriteInput;
+  mpaAssociations?: Array<{ mpaId: string; relationshipScope: string; isPrimary: boolean }>;
+  rules?: Array<{
+    type: OrdinanceRuleType;
+    label: string;
+    description: string;
+    scopeType: "entire_mpa" | "component";
+    scope?: string | null;
+    spatialComponentId?: string | null;
+    iconKey?: string | null;
+    penaltyAmount?: string | number | null;
+    penaltyCurrency?: string | null;
+  }>;
+  effectiveDate?: string | null;
+  relationshipNote?: string | null;
+}
+
+export interface OrdinanceCorrectionInput {
+  correctionReason: string;
+  sourceReference: string;
+  metadata?: Partial<OrdinanceWriteInput>;
+  rules?: Array<{
+    ruleId: string;
+    label?: string | null;
+    description?: string;
+    scopeType?: "entire_mpa" | "component";
+    scope?: string | null;
+    spatialComponentId?: string | null;
+    iconKey?: string | null;
+    penaltyAmount?: string | number | null;
+    penaltyCurrency?: string | null;
+  }>;
+  mpaAssociations?: Array<
+    | { action: "add"; mpaId: string; relationshipScope: string; isPrimary: boolean }
+    | { action: "remove"; mpaId: string }
+    | { action: "replace"; mpaId: string; replacementMpaId: string; relationshipScope: string; isPrimary: boolean }
+  >;
 }
 
 export interface OrdinanceRelationshipWriteInput {
@@ -380,12 +429,15 @@ function assertRule(value: unknown): asserts value is OrdinanceRuleDto {
     || typeof value.rule_id !== "string"
     || typeof value.rule_type !== "string"
     || !RULE_TYPES.includes(value.rule_type as OrdinanceRuleType)
+    || !isNullableString(value.rule_label)
     || typeof value.description !== "string"
     || (value.scope_type !== "entire_mpa" && value.scope_type !== "component")
     || !isNullableString(value.scope)
     || !isNullableString(value.spatial_component_id)
     || !isNullableRecord(value.component, ["component_id", "name", "status"])
     || !isNullableString(value.icon_key)
+    || !isNullableString(value.penalty_amount)
+    || !isNullableString(value.penalty_currency)
     || !isNullableRecord(value.section_reference, ["section_id", "section_label"])
     || (value.scope_type === "entire_mpa" && value.spatial_component_id !== null)
     || (value.scope_type === "component" && value.spatial_component_id === null)
@@ -496,6 +548,7 @@ export function mapOrdinanceRule(dto: OrdinanceRuleDto): OrdinanceRule {
   return {
     id: dto.rule_id,
     type: dto.rule_type,
+    label: dto.rule_label,
     description: dto.description,
     scopeType: dto.scope_type,
     scope: dto.scope,
@@ -506,6 +559,8 @@ export function mapOrdinanceRule(dto: OrdinanceRuleDto): OrdinanceRule {
       status: dto.component.status,
     } : null,
     iconKey: dto.icon_key,
+    penaltyAmount: dto.penalty_amount,
+    penaltyCurrency: dto.penalty_currency,
     sectionReference: dto.section_reference ? {
       id: dto.section_reference.section_id,
       label: dto.section_reference.section_label,
@@ -582,6 +637,111 @@ export async function listOrdinances(
   });
   const response = await listAll("/ordinances/", query, assertOrdinanceSummary, signal);
   return { count: response.count, results: response.results.map(mapOrdinanceSummary) };
+}
+
+function aggregatePayload(input: OrdinanceAggregateInput): Record<string, unknown> {
+  return {
+    metadata: {
+      ordinance_number: input.metadata.number,
+      title: input.metadata.title,
+      issuing_body: input.metadata.issuingBody,
+      summary: input.metadata.summary ?? null,
+      date_enacted: input.metadata.dateEnacted ?? null,
+      effectivity_date: input.metadata.effectivityDate ?? null,
+      source_reference: input.metadata.sourceReference ?? null,
+    },
+    ...(input.mpaAssociations ? {
+      mpa_associations: input.mpaAssociations.map((association) => ({
+        mpa_id: association.mpaId,
+        relationship_scope: association.relationshipScope,
+        is_primary: association.isPrimary,
+      })),
+    } : {}),
+    ...(input.rules ? {
+      rules: input.rules.map((rule) => ({
+        rule_type: rule.type,
+        rule_label: rule.label,
+        description: rule.description,
+        scope_type: rule.scopeType,
+        scope: rule.scope ?? null,
+        spatial_component_id: rule.spatialComponentId ?? null,
+        icon_key: rule.iconKey ?? null,
+        penalty_amount: rule.penaltyAmount ?? null,
+        penalty_currency: rule.penaltyCurrency ?? null,
+      })),
+    } : {}),
+    ...("effectiveDate" in input ? { effective_date: input.effectiveDate ?? null } : {}),
+    ...("relationshipNote" in input ? { relationship_note: input.relationshipNote ?? null } : {}),
+  };
+}
+
+export async function createOrdinanceAggregate(input: OrdinanceAggregateInput): Promise<OrdinanceDetail> {
+  const response = await api.post<unknown>("/ordinances/", aggregatePayload(input));
+  assertOrdinanceDetail(response);
+  return mapOrdinanceDetail(response);
+}
+
+export async function createOrdinanceLegalLayer(
+  targetId: string,
+  operation: "amendments" | "replacements" | "repeals",
+  input: OrdinanceAggregateInput,
+): Promise<OrdinanceDetail> {
+  if (!targetId.trim()) throw invalidResponse("An ordinance ID is required.", "INVALID_ORDINANCE_ID");
+  const response = await api.post<unknown>(
+    `/ordinances/${encodeURIComponent(targetId)}/${operation}/`,
+    aggregatePayload(input),
+  );
+  assertOrdinanceDetail(response);
+  return mapOrdinanceDetail(response);
+}
+
+export async function correctOrdinance(
+  ordinanceId: string,
+  input: OrdinanceCorrectionInput,
+): Promise<OrdinanceDetail> {
+  if (!ordinanceId.trim()) throw invalidResponse("An ordinance ID is required.", "INVALID_ORDINANCE_ID");
+  const response = await api.patch<unknown>(`/ordinances/${encodeURIComponent(ordinanceId)}/corrections/`, {
+    correction_reason: input.correctionReason,
+    source_reference: input.sourceReference,
+    ...(input.metadata ? {
+      metadata: {
+        ...(input.metadata.number !== undefined ? { ordinance_number: input.metadata.number } : {}),
+        ...(input.metadata.title !== undefined ? { title: input.metadata.title } : {}),
+        ...(input.metadata.issuingBody !== undefined ? { issuing_body: input.metadata.issuingBody } : {}),
+        ...("summary" in input.metadata ? { summary: input.metadata.summary ?? null } : {}),
+        ...("dateEnacted" in input.metadata ? { date_enacted: input.metadata.dateEnacted ?? null } : {}),
+        ...("effectivityDate" in input.metadata ? { effectivity_date: input.metadata.effectivityDate ?? null } : {}),
+        ...("sourceReference" in input.metadata ? { source_reference: input.metadata.sourceReference ?? null } : {}),
+      },
+    } : {}),
+    ...(input.rules ? {
+      rules: input.rules.map((rule) => ({
+        rule_id: rule.ruleId,
+        ...(rule.label !== undefined ? { rule_label: rule.label } : {}),
+        ...(rule.description !== undefined ? { description: rule.description } : {}),
+        ...(rule.scopeType !== undefined ? { scope_type: rule.scopeType } : {}),
+        ...("scope" in rule ? { scope: rule.scope ?? null } : {}),
+        ...("spatialComponentId" in rule ? { spatial_component_id: rule.spatialComponentId ?? null } : {}),
+        ...("iconKey" in rule ? { icon_key: rule.iconKey ?? null } : {}),
+        ...("penaltyAmount" in rule ? { penalty_amount: rule.penaltyAmount ?? null } : {}),
+        ...("penaltyCurrency" in rule ? { penalty_currency: rule.penaltyCurrency ?? null } : {}),
+      })),
+    } : {}),
+    ...(input.mpaAssociations ? {
+      mpa_associations: input.mpaAssociations.map((association) => ({
+        action: association.action,
+        mpa_id: association.mpaId,
+        ...("replacementMpaId" in association ? { replacement_mpa_id: association.replacementMpaId } : {}),
+        ...("relationshipScope" in association ? { relationship_scope: association.relationshipScope } : {}),
+        ...("isPrimary" in association ? { is_primary: association.isPrimary } : {}),
+      })),
+    } : {}),
+  });
+  assertOrdinanceDetail(response);
+  if (response.ordinance_id !== ordinanceId) {
+    throw invalidResponse("The server returned a different ordinance.", "INVALID_ORDINANCE");
+  }
+  return mapOrdinanceDetail(response);
 }
 
 export async function getOrdinance(id: string, signal?: AbortSignal): Promise<OrdinanceDetail> {
@@ -776,12 +936,15 @@ export async function updateOrdinanceMpaAssociation(
 function ruleWritePayload(input: Partial<OrdinanceRuleWriteInput>): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   if ("type" in input) payload.rule_type = input.type;
+  if ("label" in input) payload.rule_label = input.label ?? null;
   if ("description" in input) payload.description = input.description;
   if ("scopeType" in input) payload.scope_type = input.scopeType;
   if ("scope" in input) payload.scope = input.scope ?? null;
   if ("spatialComponentId" in input) payload.spatial_component_id = input.spatialComponentId ?? null;
   if ("sectionId" in input) payload.section_id = input.sectionId ?? null;
   if ("iconKey" in input) payload.icon_key = input.iconKey ?? null;
+  if ("penaltyAmount" in input) payload.penalty_amount = input.penaltyAmount ?? null;
+  if ("penaltyCurrency" in input) payload.penalty_currency = input.penaltyCurrency ?? null;
   return payload;
 }
 
