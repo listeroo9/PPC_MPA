@@ -417,3 +417,48 @@ def legal_resolutions_for_mpas(mpa_ids, as_of: date | None = None):
             scoped_records, scoped_relationships, as_of=as_of
         )
     return result
+
+
+def primary_ordinance_status_for_mpas(mpa_ids, as_of: date | None = None):
+    mpa_ids = list(mpa_ids)
+    if not mpa_ids:
+        return {}
+
+    resolutions = legal_resolutions_for_mpas(mpa_ids, as_of=as_of)
+    current_ids = {
+        str(resolution["current_ordinance_id"])
+        for resolution in resolutions.values()
+        if resolution["current_ordinance_id"] is not None
+    }
+    primary_links = {
+        (str(link.mpa_id), str(link.ordinance_id)): link
+        for link in OrdinanceMpa.objects.filter(
+            mpa_id__in=mpa_ids,
+            ordinance_id__in=current_ids,
+            is_primary=True,
+        ).select_related("ordinance")
+    }
+
+    result = {}
+    for mpa_id in mpa_ids:
+        key = str(mpa_id)
+        resolution = resolutions[key]
+        if resolution["state"] == "ambiguous":
+            result[key] = {"status": "ambiguous", "ordinance": None}
+            continue
+
+        current_id = resolution["current_ordinance_id"]
+        link = primary_links.get((key, str(current_id))) if current_id else None
+        if link is None:
+            result[key] = {"status": "available", "ordinance": None}
+            continue
+
+        result[key] = {
+            "status": "linked",
+            "ordinance": {
+                "id": str(link.ordinance_id),
+                "number": link.ordinance.ordinance_number,
+                "title": link.ordinance.title,
+            },
+        }
+    return result

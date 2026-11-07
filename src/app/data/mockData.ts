@@ -126,6 +126,8 @@ export interface MPA {
   sitio?: string;
   municipality?: string;
   province?: string;
+  primaryOrdinanceStatus?: "available" | "linked" | "ambiguous" | "unknown";
+  primaryOrdinance?: MpaOrdinanceReference;
   legislation?: string;
   evaluationDate?: string;
   ecosystemsProtected?: string[];
@@ -163,10 +165,13 @@ export interface OrdinanceRuleScope {
 
 export interface MpaOrdinanceDetails {
   ordinanceId?: string;
+  confirmDistinctInstrument?: boolean;
   relatedLegalBasis?: string;
   ordinanceNumber?: string;
   title?: string;
   issuingBody?: string;
+  adoptionDate?: string;
+  approvalDate?: string;
   dateApproved?: string;
   legalStatus?: OrdinanceStatus;
   permittedActivities: OrdinanceRuleEntry[];
@@ -197,6 +202,8 @@ export interface Ordinance {
   number: string;
   title: string;
   dateEnacted: string;
+  adoptionDate?: string;
+  approvalDate?: string;
   effectivity?: string;
   mpaId?: string;
   sourceReference?: string;

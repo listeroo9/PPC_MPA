@@ -8,14 +8,20 @@ from django.utils import timezone
 
 from apps.domain.models import (
     AuditLog,
+    ApprovalRequest,
     Mpa,
+    MpaComponentBoundaryVersion,
     MpaSpatialComponent,
+    Notification,
     Ordinance,
+    OrdinanceDate,
     OrdinanceDeclaredArea,
+    OrdinanceMapReference,
     OrdinanceMpa,
     OrdinanceRelationship,
     OrdinanceRule,
     OrdinanceSection,
+    OrdinanceSpatialPoint,
     OrdinanceSpatialSource,
     SourceDocument,
 )
@@ -712,7 +718,28 @@ def _create_ordinance_record(*, actor, metadata):
     )
 
 
-def _create_aggregate_mpa_associations(*, ordinance, associations):
+def _create_aggregate_dates(*, ordinance, date_roles):
+    return [
+        OrdinanceDate.objects.create(
+            ordinance_date_id=uuid.uuid4(),
+            ordinance=ordinance,
+            date_role=item["date_role"],
+            date_value=item["date_value"],
+            source_document=None,
+            source_page=None,
+            verification_status="unreviewed",
+            provenance=None,
+        )
+        for item in date_roles
+    ]
+
+
+def _create_aggregate_mpa_associations(
+    *,
+    ordinance,
+    associations,
+    enforce_active_primary_guard=False,
+):
     result = ValidationResult()
     mpa_ids = [item["mpa_id"] for item in associations]
     if len(mpa_ids) != len(set(mpa_ids)):
@@ -760,6 +787,42 @@ def _create_aggregate_mpa_associations(*, ordinance, associations):
             mpa_ids=ineligible,
         )
         result.raise_if_invalid()
+
+    if enforce_active_primary_guard:
+        primary_mpa_ids = [
+            association["mpa_id"]
+            for association in associations
+            if association.get("is_primary", False)
+        ]
+        if primary_mpa_ids:
+            from apps.domain.selectors.legal import (
+                primary_ordinance_status_for_mpas,
+            )
+
+            primary_statuses = primary_ordinance_status_for_mpas(primary_mpa_ids)
+            for mpa_id in primary_mpa_ids:
+                status = primary_statuses[str(mpa_id)]
+                if status["status"] == "ambiguous":
+                    result = ValidationResult()
+                    result.add_error(
+                        "ordinance_mpa_primary_status_ambiguous",
+                        "The MPA's current primary Ordinance could not be determined. "
+                        "Resolve its legal history before registering another primary association.",
+                        mpa_id=str(mpa_id),
+                    )
+                    result.raise_if_invalid()
+                if status["status"] == "linked":
+                    ordinance_number = status["ordinance"]["number"]
+                    result = ValidationResult()
+                    result.add_error(
+                        "ordinance_mpa_primary_conflict",
+                        f"This MPA already has a primary Ordinance association with "
+                        f"Ordinance {ordinance_number}. Use Amend, Replace, or Repeal "
+                        "if the new legal instrument changes that Ordinance.",
+                        mpa_id=str(mpa_id),
+                        ordinance_number=ordinance_number,
+                    )
+                    result.raise_if_invalid()
 
     now = timezone.now()
     created = []
@@ -910,6 +973,7 @@ def _create_aggregate_rules(*, ordinance, rules, section_by_key):
 
 def _create_ordinance_aggregate(*, actor, payload, relationship=None):
     metadata = dict(payload.get("metadata") or {})
+    date_roles = list(payload.get("date_roles") or [])
     associations = list(payload.get("mpa_associations") or [])
     sections = list(payload.get("sections") or [])
     rules = list(payload.get("rules") or [])
@@ -937,9 +1001,11 @@ def _create_ordinance_aggregate(*, actor, payload, relationship=None):
                 )
 
             ordinance = _create_ordinance_record(actor=actor, metadata=metadata)
+            _create_aggregate_dates(ordinance=ordinance, date_roles=date_roles)
             created_associations = _create_aggregate_mpa_associations(
                 ordinance=ordinance,
                 associations=associations,
+                enforce_active_primary_guard=relationship is None,
             )
             created_sections, section_by_key = _create_aggregate_sections(
                 ordinance=ordinance,
@@ -1196,6 +1262,57 @@ def associate_ordinance_with_mpa(
                 "mpa_id": str(mpa.mpa_id),
                 "relationship_scope": link.relationship_scope,
                 "is_primary": link.is_primary,
+            },
+        )
+        return link
+
+
+def associate_ordinance_with_mpa_from_manual_entry(
+    *, ordinance_id, mpa_id, actor, relationship_scope="primary", is_primary=True
+):
+    if not relationship_scope.strip():
+        result = ValidationResult()
+        result.add_error("association_scope_required", "Association scope is required.")
+        result.raise_if_invalid()
+    with transaction.atomic():
+        ordinance = _active_ordinance(ordinance_id, lock=True)
+        mpa = Mpa.objects.select_for_update().filter(
+            mpa_id=mpa_id,
+            deleted_at__isnull=True,
+        ).first()
+        if ordinance is None or mpa is None or mpa.status != "active":
+            return None
+        if OrdinanceMpa.objects.select_for_update().filter(
+            ordinance_id=ordinance_id,
+            mpa_id=mpa_id,
+        ).exists():
+            raise OrdinanceCommandConflict(
+                "This Ordinance is already associated with that MPA."
+            )
+        try:
+            link = OrdinanceMpa.objects.create(
+                ordinance=ordinance,
+                mpa=mpa,
+                relationship_scope=relationship_scope.strip(),
+                is_primary=is_primary,
+                created_at=timezone.now(),
+            )
+        except IntegrityError as exc:
+            raise OrdinanceCommandConflict(
+                "This Ordinance cannot be linked with the requested primary association."
+            ) from exc
+        _record_audit(
+            actor=actor,
+            ordinance=ordinance,
+            action="ordinance_mpa_associated",
+            entity_type="ordinance_mpa",
+            entity_id=ordinance.ordinance_id,
+            mpa=mpa,
+            metadata={
+                "mpa_id": str(mpa.mpa_id),
+                "relationship_scope": link.relationship_scope,
+                "is_primary": link.is_primary,
+                "source": "manual_mpa_entry",
             },
         )
         return link
@@ -1627,3 +1744,404 @@ def reactivate_ordinance(*, ordinance_id, actor):
             metadata={},
         )
         return ordinance
+
+
+def force_delete_ordinance(*, ordinance_id, actor, reason):
+    if reason not in {"erroneous", "test", "duplicate"}:
+        raise ValueError("Deletion reason must identify an erroneous, test, or duplicate record.")
+
+    with transaction.atomic():
+        ordinance = Ordinance.objects.select_for_update().filter(
+            ordinance_id=ordinance_id,
+            deleted_at__isnull=True,
+        ).first()
+        if ordinance is None:
+            return None
+
+        dependency_counts = {
+            "dates": OrdinanceDate.objects.filter(ordinance_id=ordinance_id).count(),
+            "sections": OrdinanceSection.objects.filter(ordinance_id=ordinance_id).count(),
+            "rules": OrdinanceRule.objects.filter(ordinance_id=ordinance_id).count(),
+            "declared_areas": OrdinanceDeclaredArea.objects.filter(ordinance_id=ordinance_id).count(),
+            "map_references": OrdinanceMapReference.objects.filter(ordinance_id=ordinance_id).count(),
+            "spatial_sources": OrdinanceSpatialSource.objects.filter(ordinance_id=ordinance_id).count(),
+            "spatial_points": OrdinanceSpatialPoint.objects.filter(spatial_source__ordinance_id=ordinance_id).count(),
+            "source_documents": SourceDocument.objects.filter(ordinance_id=ordinance_id).count(),
+            "relationship_links": OrdinanceRelationship.objects.filter(
+                Q(source_ordinance_id=ordinance_id) | Q(target_ordinance_id=ordinance_id)
+            ).count(),
+            "mpa_links": OrdinanceMpa.objects.filter(ordinance_id=ordinance_id).count(),
+        }
+
+        snapshot = {
+            "ordinance_id": str(ordinance.ordinance_id),
+            "ordinance_number": ordinance.ordinance_number,
+            "title": ordinance.title,
+            "issuing_body": ordinance.issuing_body,
+            "legal_status": ordinance.legal_status,
+            "lifecycle_status": ordinance.lifecycle_status,
+            "created_at": ordinance.created_at.isoformat(),
+            "deleted_by": str(actor.user_id),
+            "reason": reason,
+            "force_deleted": True,
+            "dependencies": dependency_counts,
+        }
+
+        try:
+            AuditLog.objects.create(
+                audit_log_id=uuid.uuid4(),
+                actor_user=actor,
+                action="ordinance_force_deleted",
+                entity_type="ordinance",
+                entity_id=ordinance.ordinance_id,
+                ordinance=ordinance,
+                status="Success",
+                module="Ordinance System",
+                target_label=f"Ordinance No. {ordinance.ordinance_number}",
+                details=(
+                    f"Administrative force delete of Ordinance {ordinance.ordinance_number}: {reason}."
+                ),
+                metadata=snapshot,
+                created_at=timezone.now(),
+            )
+
+            OrdinanceRelationship.objects.filter(
+                Q(source_ordinance_id=ordinance_id) | Q(target_ordinance_id=ordinance_id)
+            ).delete()
+            ApprovalRequest.objects.filter(
+                Q(target_ordinance_id=ordinance_id) | Q(result_ordinance_id=ordinance_id)
+            ).delete()
+            OrdinanceMpa.objects.filter(ordinance_id=ordinance_id).delete()
+            MpaSpatialComponent.objects.filter(
+                Q(ordinance_id=ordinance_id) | Q(source_ordinance_id=ordinance_id)
+            ).update(ordinance_id=None, source_ordinance_id=None)
+            MpaComponentBoundaryVersion.objects.filter(
+                source_ordinance_id=ordinance_id
+            ).update(source_ordinance_id=None)
+            OrdinanceSpatialPoint.objects.filter(
+                spatial_source__ordinance_id=ordinance_id,
+            ).delete()
+            OrdinanceSpatialSource.objects.filter(ordinance_id=ordinance_id).delete()
+            OrdinanceRule.objects.filter(ordinance_id=ordinance_id).delete()
+            OrdinanceSection.objects.filter(ordinance_id=ordinance_id).delete()
+            OrdinanceDate.objects.filter(ordinance_id=ordinance_id).delete()
+            OrdinanceDeclaredArea.objects.filter(ordinance_id=ordinance_id).delete()
+            OrdinanceMapReference.objects.filter(ordinance_id=ordinance_id).delete()
+            SourceDocument.objects.filter(ordinance_id=ordinance_id).delete()
+            Notification.objects.filter(ordinance_id=ordinance_id).delete()
+            ordinance.delete()
+        except IntegrityError as exc:
+            raise OrdinanceCommandConflict(
+                "The Ordinance has an unrecognized dependency and was not force-deleted."
+            ) from exc
+        return snapshot
+
+
+def delete_ordinance(
+    *, ordinance_id, actor, reason, merge_into_ordinance_id=None
+):
+    if reason not in {"erroneous", "test", "duplicate"}:
+        raise ValueError("Deletion reason must identify an erroneous, test, or duplicate record.")
+
+    with transaction.atomic():
+        ordinance = Ordinance.objects.select_for_update().filter(
+            ordinance_id=ordinance_id,
+            deleted_at__isnull=True,
+        ).first()
+        if ordinance is None:
+            return None
+
+        merge_target = None
+        if merge_into_ordinance_id is not None:
+            merge_target = Ordinance.objects.select_for_update().filter(
+                ordinance_id=merge_into_ordinance_id,
+                deleted_at__isnull=True,
+                lifecycle_status="active",
+                legal_status="active",
+            ).first()
+            if (
+                merge_target is None
+                or merge_target.ordinance_id == ordinance.ordinance_id
+                or " ".join(merge_target.ordinance_number.casefold().split())
+                != " ".join(ordinance.ordinance_number.casefold().split())
+            ):
+                raise OrdinanceCommandConflict(
+                    "Choose a different active Ordinance with the same number to preserve this record's links."
+                )
+
+        blockers = []
+        if ordinance.legal_status != "active" or ordinance.lifecycle_status != "active":
+            blockers.append("non-active legal status or lifecycle")
+        if OrdinanceRelationship.objects.filter(
+            Q(source_ordinance_id=ordinance_id)
+            | Q(target_ordinance_id=ordinance_id)
+        ).exists():
+            blockers.append("legal relationships")
+        if ApprovalRequest.objects.filter(
+            Q(target_ordinance_id=ordinance_id)
+            | Q(result_ordinance_id=ordinance_id)
+        ).exists():
+            blockers.append("approval history")
+        if merge_target is None:
+            if OrdinanceMpa.objects.filter(ordinance_id=ordinance_id).exists():
+                blockers.append("MPA associations")
+            if MpaSpatialComponent.objects.filter(
+                Q(ordinance_id=ordinance_id) | Q(source_ordinance_id=ordinance_id)
+            ).exists():
+                blockers.append("spatial component provenance")
+            if MpaComponentBoundaryVersion.objects.filter(
+                source_ordinance_id=ordinance_id
+            ).exists():
+                blockers.append("boundary provenance")
+            if OrdinanceDate.objects.filter(
+                ordinance_id=ordinance_id,
+                verification_status="verified",
+            ).exists():
+                blockers.append("verified legal dates")
+            if SourceDocument.objects.filter(
+                ordinance_id=ordinance_id,
+                verification_status__in={"reviewed", "verified"},
+            ).exists():
+                blockers.append("reviewed source documents")
+            if OrdinanceSection.objects.filter(
+                ordinance_id=ordinance_id,
+                verification_status="verified",
+            ).exists():
+                blockers.append("verified legal sections")
+            if OrdinanceRule.objects.filter(
+                ordinance_id=ordinance_id,
+                verification_status="verified",
+            ).exists():
+                blockers.append("verified legal rules")
+            if OrdinanceRule.objects.filter(
+                ordinance_id=ordinance_id,
+                spatial_component_id__isnull=False,
+            ).exists():
+                blockers.append("rules linked to spatial components")
+            if OrdinanceDeclaredArea.objects.filter(
+                ordinance_id=ordinance_id,
+            ).filter(
+                Q(spatial_component_id__isnull=False)
+                | Q(verification_status="verified")
+            ).exists():
+                blockers.append("verified or component-linked declared areas")
+            if OrdinanceMapReference.objects.filter(
+                ordinance_id=ordinance_id,
+                verification_status="verified",
+            ).exists():
+                blockers.append("verified map references")
+            if OrdinanceSpatialSource.objects.filter(
+                ordinance_id=ordinance_id,
+            ).filter(
+                Q(boundary_version_id__isnull=False)
+                | Q(spatial_component_id__isnull=False)
+                | Q(verification_status="verified")
+            ).exists():
+                blockers.append("verified or boundary/component-linked spatial sources")
+            if OrdinanceSpatialPoint.objects.filter(
+                spatial_source__ordinance_id=ordinance_id,
+                verification_status="verified",
+            ).exists():
+                blockers.append("verified spatial points")
+        else:
+            transferable_groups = (
+                (OrdinanceSection, "sections"),
+                (OrdinanceRule, "rules"),
+                (SourceDocument, "source documents"),
+                (OrdinanceDeclaredArea, "declared areas"),
+                (OrdinanceMapReference, "map references"),
+                (OrdinanceSpatialSource, "spatial sources"),
+            )
+            for model, label in transferable_groups:
+                if (
+                    model.objects.filter(ordinance_id=ordinance_id).exists()
+                    and model.objects.filter(
+                        ordinance_id=merge_target.ordinance_id
+                    ).exists()
+                ):
+                    blockers.append(
+                        f"both records contain {label}; they cannot be merged unambiguously"
+                    )
+
+            target_links = {
+                link.mpa_id: link
+                for link in OrdinanceMpa.objects.filter(
+                    ordinance_id=merge_target.ordinance_id
+                )
+            }
+            for source_link in OrdinanceMpa.objects.filter(
+                ordinance_id=ordinance_id
+            ):
+                target_link = target_links.get(source_link.mpa_id)
+                if target_link and (
+                    target_link.relationship_scope != source_link.relationship_scope
+                    or target_link.is_primary != source_link.is_primary
+                ):
+                    blockers.append(
+                        "the canonical record has a conflicting MPA association"
+                    )
+                    break
+
+            role_aliases = {"adopted": "adoption", "approved": "approval"}
+            target_dates = {}
+            for row in OrdinanceDate.objects.filter(
+                ordinance_id=merge_target.ordinance_id
+            ):
+                role = role_aliases.get(row.date_role, row.date_role)
+                target_dates.setdefault(role, set()).add(row.date_value)
+            for row in OrdinanceDate.objects.filter(ordinance_id=ordinance_id):
+                role = role_aliases.get(row.date_role, row.date_role)
+                values = target_dates.get(role, set())
+                if values and values != {row.date_value}:
+                    blockers.append(
+                        f"the canonical record has conflicting {role} dates"
+                    )
+                    break
+        if blockers:
+            raise OrdinanceCommandConflict(
+                "This Ordinance cannot be deleted because it has "
+                + ", ".join(blockers)
+                + (
+                    ". Preserve the legal history or resolve those dependencies first."
+                    if merge_target is None
+                    else ". Resolve the conflicting records before retrying."
+                )
+            )
+
+        dependency_counts = {
+            "dates": OrdinanceDate.objects.filter(ordinance_id=ordinance_id).count(),
+            "sections": OrdinanceSection.objects.filter(ordinance_id=ordinance_id).count(),
+            "rules": OrdinanceRule.objects.filter(ordinance_id=ordinance_id).count(),
+            "declared_areas": OrdinanceDeclaredArea.objects.filter(
+                ordinance_id=ordinance_id
+            ).count(),
+            "map_references": OrdinanceMapReference.objects.filter(
+                ordinance_id=ordinance_id
+            ).count(),
+            "spatial_sources": OrdinanceSpatialSource.objects.filter(
+                ordinance_id=ordinance_id
+            ).count(),
+            "spatial_points": OrdinanceSpatialPoint.objects.filter(
+                spatial_source__ordinance_id=ordinance_id
+            ).count(),
+            "source_documents": SourceDocument.objects.filter(
+                ordinance_id=ordinance_id
+            ).count(),
+            "notifications_retained": Notification.objects.filter(
+                ordinance_id=ordinance_id
+            ).count(),
+            "audit_events_retained": AuditLog.objects.filter(
+                ordinance_id=ordinance_id
+            ).count(),
+        }
+        snapshot = {
+            "ordinance_id": str(ordinance.ordinance_id),
+            "ordinance_number": ordinance.ordinance_number,
+            "title": ordinance.title,
+            "issuing_body": ordinance.issuing_body,
+            "legal_status": ordinance.legal_status,
+            "lifecycle_status": ordinance.lifecycle_status,
+            "created_at": ordinance.created_at.isoformat(),
+            "deleted_by": str(actor.user_id),
+            "reason": reason,
+            "merged_into_ordinance_id": (
+                str(merge_target.ordinance_id) if merge_target is not None else None
+            ),
+            "dependencies": dependency_counts,
+        }
+        try:
+            AuditLog.objects.create(
+                audit_log_id=uuid.uuid4(),
+                actor_user=actor,
+                action="ordinance_deleted",
+                entity_type="ordinance",
+                entity_id=ordinance.ordinance_id,
+                ordinance=ordinance,
+                status="Success",
+                module="Ordinance System",
+                target_label=f"Ordinance No. {ordinance.ordinance_number}",
+                details=(
+                    f"Administrative deletion of Ordinance "
+                    f"{ordinance.ordinance_number}: {reason}."
+                ),
+                metadata=snapshot,
+                created_at=timezone.now(),
+            )
+            if merge_target is not None:
+                target_links = {
+                    link.mpa_id: link
+                    for link in OrdinanceMpa.objects.filter(
+                        ordinance_id=merge_target.ordinance_id
+                    )
+                }
+                for source_link in OrdinanceMpa.objects.filter(
+                    ordinance_id=ordinance_id
+                ):
+                    if source_link.mpa_id in target_links:
+                        source_link.delete()
+                    else:
+                        OrdinanceMpa.objects.filter(
+                            ordinance_id=ordinance_id,
+                            mpa_id=source_link.mpa_id,
+                        ).update(ordinance_id=merge_target.ordinance_id)
+
+                MpaSpatialComponent.objects.filter(
+                    ordinance_id=ordinance_id
+                ).update(ordinance_id=merge_target.ordinance_id)
+                MpaSpatialComponent.objects.filter(
+                    source_ordinance_id=ordinance_id
+                ).update(source_ordinance_id=merge_target.ordinance_id)
+                MpaComponentBoundaryVersion.objects.filter(
+                    source_ordinance_id=ordinance_id
+                ).update(source_ordinance_id=merge_target.ordinance_id)
+
+                canonical_roles = {"adopted": "adoption", "approved": "approval"}
+                target_dates = {}
+                for row in OrdinanceDate.objects.filter(
+                    ordinance_id=merge_target.ordinance_id
+                ):
+                    role = canonical_roles.get(row.date_role, row.date_role)
+                    target_dates.setdefault(role, set()).add(row.date_value)
+                for row in OrdinanceDate.objects.filter(
+                    ordinance_id=ordinance_id
+                ):
+                    role = canonical_roles.get(row.date_role, row.date_role)
+                    if row.date_value in target_dates.get(role, set()):
+                        row.delete()
+                    else:
+                        row.ordinance = merge_target
+                        row.save(update_fields=["ordinance"])
+
+                for model in (
+                    OrdinanceSection,
+                    OrdinanceRule,
+                    SourceDocument,
+                    OrdinanceDeclaredArea,
+                    OrdinanceMapReference,
+                    OrdinanceSpatialSource,
+                ):
+                    model.objects.filter(ordinance_id=ordinance_id).update(
+                        ordinance_id=merge_target.ordinance_id
+                    )
+            else:
+                spatial_source_ids = OrdinanceSpatialSource.objects.filter(
+                    ordinance_id=ordinance_id
+                ).values_list("spatial_source_id", flat=True)
+                OrdinanceSpatialPoint.objects.filter(
+                    spatial_source_id__in=spatial_source_ids
+                ).delete()
+                OrdinanceSpatialSource.objects.filter(
+                    ordinance_id=ordinance_id
+                ).delete()
+                OrdinanceRule.objects.filter(ordinance_id=ordinance_id).delete()
+                OrdinanceSection.objects.filter(ordinance_id=ordinance_id).delete()
+                OrdinanceDate.objects.filter(ordinance_id=ordinance_id).delete()
+                OrdinanceDeclaredArea.objects.filter(ordinance_id=ordinance_id).delete()
+                OrdinanceMapReference.objects.filter(ordinance_id=ordinance_id).delete()
+                SourceDocument.objects.filter(ordinance_id=ordinance_id).delete()
+            ordinance.delete()
+        except IntegrityError as exc:
+            raise OrdinanceCommandConflict(
+                "The Ordinance has an unrecognized dependency and was not deleted."
+            ) from exc
+        return snapshot

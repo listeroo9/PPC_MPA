@@ -6,6 +6,17 @@ import type {
 
 export type ApprovalRequestTypeFilter = ApprovalRequestType | "all" | "other";
 
+export function canDecideApprovalRequest(
+  request: Pick<ApprovalRequestSummary, "requestType" | "action" | "status">,
+  isAdmin: boolean,
+): boolean {
+  if (!isAdmin || request.status !== "pending") return false;
+  if (request.requestType === "mpa_boundary") return request.action === "update";
+  if (request.requestType === "mpa") return ["archive", "reactivate"].includes(request.action);
+  if (request.requestType === "mpa_component") return ["retire", "reactivate"].includes(request.action);
+  return false;
+}
+
 export function getPendingApprovalRequests(
   requests: readonly ApprovalRequestSummary[],
 ): ApprovalRequestSummary[] {

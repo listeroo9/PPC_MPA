@@ -19,9 +19,13 @@ interface BackendBoundaryDraftDialogProps {
   component: MpaSpatialComponent;
   currentBoundary: MpaBoundaryVersion | null;
   draft: MpaBoundaryVersion | null;
+  canApply?: boolean;
+  /** Parent-first prerequisite: when set, Apply Boundary is unavailable and this explains why. */
+  applyBlockedReason?: string;
   onOpenChange: (open: boolean) => void;
   onSave: (input: BoundaryDraftInput, draftId?: string) => Promise<MpaBoundaryVersion>;
   onSubmit: (draftId: string) => Promise<void>;
+  onApply?: (input: BoundaryDraftInput, draftId?: string) => Promise<MpaBoundaryVersion>;
   onDraftSaved: (draft: MpaBoundaryVersion) => void;
 }
 
@@ -36,9 +40,12 @@ export function BackendBoundaryDraftDialog({
   component,
   currentBoundary,
   draft,
+  canApply = false,
+  applyBlockedReason,
   onOpenChange,
   onSave,
   onSubmit,
+  onApply,
   onDraftSaved,
 }: BackendBoundaryDraftDialogProps) {
   const [geometry, setGeometry] = useState("");
@@ -50,6 +57,7 @@ export function BackendBoundaryDraftDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [dirty, setDirty] = useState(false);
 
   const sourceOrdinanceOptions = useMemo(() => {
@@ -75,9 +83,10 @@ export function BackendBoundaryDraftDialog({
     if (!open) return;
     const seedVersion = draft ?? currentBoundary;
     setGeometry(geometryText(seedVersion));
-    setSourceOrdinanceId(draft?.sourceOrdinanceId ?? "");
-    setEffectiveDate(draft?.effectiveDate ?? "");
-    setDeclaredAreaHa(draft?.declaredAreaHa === undefined ? "" : String(draft.declaredAreaHa));
+    setSourceOrdinanceId(draft?.sourceOrdinanceId ?? currentBoundary?.sourceOrdinanceId ?? "");
+    setEffectiveDate(draft?.effectiveDate ?? currentBoundary?.effectiveDate ?? "");
+    const declaredArea = draft?.declaredAreaHa ?? currentBoundary?.declaredAreaHa;
+    setDeclaredAreaHa(declaredArea === undefined ? "" : String(declaredArea));
     setError(null);
     setDirty(false);
     setOrdinanceError(null);
@@ -106,6 +115,7 @@ export function BackendBoundaryDraftDialog({
         sourceOrdinanceId: sourceOrdinanceId || null,
         effectiveDate: effectiveDate || null,
         declaredAreaHa: declaredAreaHa || null,
+        coordinateSource: draft?.coordinateSource ?? currentBoundary?.coordinateSource ?? null,
       };
       setSaving(true);
       const saved = await onSave(payload, draft?.id);
@@ -132,13 +142,44 @@ export function BackendBoundaryDraftDialog({
     }
   };
 
+  const handleApply = async () => {
+    if (!canApply || !onApply || applyBlockedReason) return;
+    setError(null);
+    setApplying(true);
+    try {
+      const parsedGeometry = parseGeoJsonGeometry(JSON.parse(geometry));
+      const payload: BoundaryDraftInput = {
+        geometry: parsedGeometry,
+        sourceOrdinanceId: sourceOrdinanceId || null,
+        effectiveDate: effectiveDate || null,
+        declaredAreaHa: declaredAreaHa || null,
+        coordinateSource: draft?.coordinateSource ?? currentBoundary?.coordinateSource ?? null,
+      };
+      const applied = await onApply(payload, draft?.id);
+      onDraftSaved(applied);
+      onOpenChange(false);
+    } catch (cause) {
+      setError(getApiErrorMessage(cause));
+    } finally {
+      setApplying(false);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+      <DialogContent
+        overlayClassName="!z-[2100] bg-black/60"
+        className="!z-[2110] max-h-[90vh] max-w-3xl overflow-y-auto"
+      >
         <DialogHeader>
-          <DialogTitle>{draft ? "Edit boundary draft" : "Propose boundary revision"}</DialogTitle>
+          <DialogTitle>
+            {draft
+              ? canApply ? "Edit boundary" : "Edit boundary draft"
+              : canApply ? "Create boundary" : "Propose boundary revision"}
+          </DialogTitle>
           <DialogDescription>
             {mpa.name} · {component.name || "Unnamed component"}. Geometry is stored as GeoJSON in longitude, latitude order; polygon parts and holes are preserved.
+            {canApply && " Apply Boundary makes this geometry Current / Verified immediately without creating an approval request."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -201,18 +242,34 @@ export function BackendBoundaryDraftDialog({
           </div>
           {draft && <p className="text-xs text-muted-foreground">Draft ID: {draft.id}</p>}
           {dirty && draft && <p className="text-xs text-amber-700" role="status">Save changes before submitting for approval.</p>}
+          {canApply && applyBlockedReason && (
+            <p id="boundary-apply-blocked-reason" className="text-xs text-amber-800" role="status">
+              {applyBlockedReason} You can still Save Draft.
+            </p>
+          )}
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         </div>
         <DialogFooter className="gap-2 sm:gap-0">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving || submitting}>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving || submitting || applying}>
             Close
           </Button>
-          <Button type="button" variant="outline" onClick={() => void handleSave()} disabled={saving || submitting || !geometry.trim()}>
+          <Button type="button" variant="outline" onClick={() => void handleSave()} disabled={saving || submitting || applying || !geometry.trim()}>
             {saving ? "Saving…" : "Save Draft"}
           </Button>
-          <Button type="button" onClick={() => void handleSubmit()} disabled={!draft || dirty || saving || submitting}>
-            {submitting ? "Submitting…" : "Submit for Approval"}
-          </Button>
+          {canApply ? (
+            <Button
+              type="button"
+              onClick={() => void handleApply()}
+              disabled={saving || submitting || applying || !geometry.trim() || Boolean(applyBlockedReason)}
+              aria-describedby={applyBlockedReason ? "boundary-apply-blocked-reason" : undefined}
+            >
+              {applying ? "Applying…" : "Apply Boundary"}
+            </Button>
+          ) : (
+            <Button type="button" onClick={() => void handleSubmit()} disabled={!draft || dirty || saving || submitting || applying}>
+              {submitting ? "Submitting…" : "Submit for Approval"}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

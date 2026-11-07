@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 import { usePublicMpas } from '../hooks/usePublicMpas';
 import { useSystemSettings } from '../lib/systemSettings';
 import { formatArea } from '../lib/formatArea';
+import { getMpaClassificationStyle } from '../lib/mpaClassificationStyle.ts';
 
 export default function PublicMapViewerPage() {
   const navigate = useNavigate();
@@ -16,18 +17,7 @@ export default function PublicMapViewerPage() {
   const typeLabel = (type: string) =>
     type.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-  const typeColor = (type: string) => {
-    switch (type) {
-      case 'core':
-        return 'text-blue-600';
-      case 'buffer':
-        return 'text-teal-600';
-      case 'multiple-use':
-        return 'text-green-600';
-      default:
-        return 'text-yellow-600';
-    }
-  };
+  const typeColor = (type: string) => ({ color: getMpaClassificationStyle(type).color });
 
   return (
     <div className="space-y-6">
@@ -99,7 +89,7 @@ export default function PublicMapViewerPage() {
                   className="flex items-center justify-between p-3 rounded-lg bg-gray-50"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <MapPin className={`h-5 w-5 shrink-0 ${typeColor(mpa.type)}`} />
+                    <MapPin className="h-5 w-5 shrink-0" style={typeColor(mpa.type)} />
                     <div className="min-w-0">
                       <p className="font-medium truncate">{mpa.name}</p>
                       <p className="text-sm text-gray-600">
@@ -107,7 +97,7 @@ export default function PublicMapViewerPage() {
                       </p>
                     </div>
                   </div>
-                  <Badge variant="outline" className={`shrink-0 capitalize ${typeColor(mpa.type)}`}>
+                  <Badge variant="outline" className="shrink-0 capitalize" style={typeColor(mpa.type)}>
                     {typeLabel(mpa.type)}
                   </Badge>
                 </div>

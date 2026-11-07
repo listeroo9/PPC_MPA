@@ -142,6 +142,13 @@
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
 }
 
+/* Selected MPA component: subtle light halo so the (same-hue, deeper) outline
+   reads clearly over neighbouring polygons. Fill/hue come from classification. */
+.leaflet-interactive.mpa-component-path--selected,
+path.mpa-component-path--selected {
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95));
+}
+
 .spatial-component-map-label {
   border: 0;
   background: transparent;
@@ -150,10 +157,12 @@
 
 .spatial-component-map-label span {
   display: flex;
-  width: 24px;
+  width: max-content;
+  min-width: 24px;
   height: 24px;
   align-items: center;
   justify-content: center;
+  padding: 0 7px;
   border: 2px solid white;
   border-radius: 9999px;
   background: #0f172a;
@@ -162,6 +171,7 @@
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .field-incident-map-count {

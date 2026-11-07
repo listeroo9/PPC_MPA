@@ -5,8 +5,13 @@ import type { MPA } from "../data/mockData.ts";
 export interface BackendMpaDto {
   id: string;
   name: string;
+  short_name?: string | null;
   mpa_type: string;
+  sitio?: string | null;
   barangay: string | null;
+  municipality?: string | null;
+  province?: string | null;
+  declared_area_ha?: string | number | null;
   status: "active" | "pending" | "review" | "archived";
   date_established: string | null;
   archived: boolean;
@@ -18,6 +23,12 @@ export interface BackendMpaDto {
   archive_reason?: string | null;
   created_at?: string;
   updated_at?: string;
+  primary_ordinance_status?: "available" | "linked" | "ambiguous";
+  primary_ordinance?: {
+    id: string;
+    number: string;
+    title: string;
+  } | null;
 }
 
 export interface PaginatedMpaResponse {
@@ -52,7 +63,12 @@ export const SUPPORTED_MPA_TYPES = [
 export interface MpaMetadataInput {
   name: string;
   mpaType: string;
+  shortName?: string | null;
+  sitio?: string | null;
   barangay?: string | null;
+  municipality?: string | null;
+  province?: string | null;
+  declaredAreaHa?: number | null;
   locationDescription?: string | null;
   dateEstablished?: string | null;
   publicDescription?: string | null;
@@ -71,7 +87,33 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+function isPrimaryOrdinance(value: unknown): value is NonNullable<BackendMpaDto["primary_ordinance"]> {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "number" in value &&
+    typeof value.number === "string" &&
+    "title" in value &&
+    typeof value.title === "string",
+  );
+}
+
 function assertBackendMpaDto(dto: unknown): asserts dto is BackendMpaDto {
+  const objectDto = dto && typeof dto === "object" ? dto : undefined;
+  const hasPrimaryOrdinanceStatus = Boolean(
+    objectDto && "primary_ordinance_status" in objectDto,
+  );
+  const hasPrimaryOrdinance = Boolean(
+    objectDto && "primary_ordinance" in objectDto,
+  );
+  const primaryOrdinanceStatus = objectDto && "primary_ordinance_status" in objectDto
+    ? objectDto.primary_ordinance_status
+    : undefined;
+  const primaryOrdinance = objectDto && "primary_ordinance" in objectDto
+    ? objectDto.primary_ordinance
+    : undefined;
   if (
     !dto ||
     typeof dto !== "object" ||
@@ -79,8 +121,10 @@ function assertBackendMpaDto(dto: unknown): asserts dto is BackendMpaDto {
     typeof dto.id !== "string" ||
     !("name" in dto) ||
     typeof dto.name !== "string" ||
+    ("short_name" in dto && !isOptionalNullableString(dto.short_name)) ||
     !("mpa_type" in dto) ||
     typeof dto.mpa_type !== "string" ||
+    ("sitio" in dto && !isOptionalNullableString(dto.sitio)) ||
     !("status" in dto) ||
     typeof dto.status !== "string" ||
     !["active", "pending", "review", "archived"].includes(dto.status) ||
@@ -96,12 +140,30 @@ function assertBackendMpaDto(dto: unknown): asserts dto is BackendMpaDto {
     !isNullableString(dto.date_established) ||
     !("archived_at" in dto) ||
     !isNullableString(dto.archived_at) ||
+    ("municipality" in dto && !isOptionalNullableString(dto.municipality)) ||
+    ("province" in dto && !isOptionalNullableString(dto.province)) ||
+    ("declared_area_ha" in dto
+      && dto.declared_area_ha !== null
+      && ((typeof dto.declared_area_ha !== "number"
+        && typeof dto.declared_area_ha !== "string")
+        || !Number.isFinite(Number(dto.declared_area_ha)))) ||
     ("archive_reason" in dto && !isOptionalNullableString(dto.archive_reason)) ||
     ("location_description" in dto && !isOptionalNullableString(dto.location_description)) ||
     ("public_description" in dto && !isOptionalNullableString(dto.public_description)) ||
     ("public_history" in dto && !isOptionalNullableString(dto.public_history)) ||
     ("created_at" in dto && !isOptionalString(dto.created_at)) ||
     ("updated_at" in dto && !isOptionalString(dto.updated_at))
+    || (hasPrimaryOrdinanceStatus
+      && !["available", "linked", "ambiguous"].includes(String(primaryOrdinanceStatus)))
+    || (hasPrimaryOrdinance
+      && primaryOrdinance !== null
+      && !isPrimaryOrdinance(primaryOrdinance))
+    || (primaryOrdinanceStatus === "linked"
+      && !isPrimaryOrdinance(primaryOrdinance))
+    || ((primaryOrdinanceStatus === "available"
+      || primaryOrdinanceStatus === "ambiguous")
+      && primaryOrdinance !== null
+      && primaryOrdinance !== undefined)
   ) {
     throw new ApiError("The server returned an invalid MPA response.", {
       code: "INVALID_MPA_RESPONSE",
@@ -115,12 +177,19 @@ export function mapBackendMpa(dto: BackendMpaDto): MPA {
   return {
     id: dto.id,
     name: dto.name,
+    shortName: dto.short_name ?? undefined,
     type: dto.mpa_type,
     ordinanceNumber: "",
     dateEstablished: dto.date_established ?? "",
     area: Number.NaN,
     coordinates: [],
     barangay: dto.barangay ?? "",
+    sitio: dto.sitio ?? undefined,
+    municipality: dto.municipality ?? undefined,
+    province: dto.province ?? undefined,
+    declaredAreaHa: dto.declared_area_ha == null
+      ? undefined
+      : Number(dto.declared_area_ha),
     status: dto.status,
     archived: dto.archived,
     archivedAt: dto.archived_at ?? undefined,
@@ -129,6 +198,8 @@ export function mapBackendMpa(dto: BackendMpaDto): MPA {
     locationDescription: dto.location_description ?? undefined,
     publicDescription: dto.public_description ?? undefined,
     publicHistory: dto.public_history ?? undefined,
+    primaryOrdinanceStatus: dto.primary_ordinance_status ?? "unknown",
+    primaryOrdinance: dto.primary_ordinance ?? undefined,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
     ecosystems: {
@@ -241,7 +312,12 @@ function mapMpaMetadataInput(
     mpa_type: input.mpaType,
   };
   const optionalFields: [keyof MpaMetadataInput, string][] = [
+    ["shortName", "short_name"],
+    ["sitio", "sitio"],
     ["barangay", "barangay"],
+    ["municipality", "municipality"],
+    ["province", "province"],
+    ["declaredAreaHa", "declared_area_ha"],
     ["locationDescription", "location_description"],
     ["dateEstablished", "date_established"],
     ["publicDescription", "public_description"],

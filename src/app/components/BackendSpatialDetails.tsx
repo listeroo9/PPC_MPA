@@ -2,18 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { useSpatial } from "../contexts/SpatialContext";
 import type { MPA, MpaSpatialComponent } from "../data/mockData";
+import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
+import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
 
 interface BackendSpatialDetailsProps {
   mpa: MPA;
   selectedComponentId?: string | null;
   onComponentSelect?: (componentId: string) => void;
   onEditDraft?: (boundaryVersionId: string) => void;
+  showAdminMapBoundaryStatus?: boolean;
 }
 
 function verificationLabel(status: string | null | undefined): string {
-  if (status === null || status === undefined) return "Verification unknown";
-  if (status === "unreviewed") return "Unverified";
-  return status.replace(/_/g, " ");
+  return verificationStatusLabel(status);
 }
 
 function sourceCheckLabel(sourceChecked: boolean | null | undefined): string {
@@ -27,6 +28,7 @@ export function BackendSpatialDetails({
   selectedComponentId,
   onComponentSelect,
   onEditDraft,
+  showAdminMapBoundaryStatus = false,
 }: BackendSpatialDetailsProps) {
   const {
     componentsByMpaId,
@@ -36,6 +38,7 @@ export function BackendSpatialDetails({
     boundaryLoading,
     boundaryErrors,
     boundaryHistory,
+    adminDisplayBoundaries,
     historyLoading,
     historyErrors,
     componentDetails,
@@ -87,6 +90,7 @@ export function BackendSpatialDetails({
     const cycle = ancestors.has(component.id);
     const nextAncestors = new Set(ancestors).add(component.id);
     const boundary = currentBoundaries[component.id];
+    const adminMapBoundary = adminDisplayBoundaries[component.id];
     return (
       <li key={component.id} className="space-y-1">
         <div className="flex items-start gap-2" style={{ paddingLeft: `${depth * 12}px` }}>
@@ -101,7 +105,7 @@ export function BackendSpatialDetails({
               <span>
                 <span className="block font-medium">{component.name || "Unnamed component"}</span>
                 <span className="block text-xs text-slate-500">
-                  {component.componentType || "Type not specified"} · {component.status || "Lifecycle unknown"}
+                  {component.componentType ? spatialComponentTypeLabel(component.componentType) : "Type not specified"} · {component.status || "Lifecycle unknown"}
                 </span>
               </span>
             </Button>
@@ -131,6 +135,14 @@ export function BackendSpatialDetails({
             <p>Source ordinance: {boundary.sourceOrdinance.number} — {boundary.sourceOrdinance.title}</p>
           )}
         </div>
+        )}
+        {showAdminMapBoundaryStatus && adminMapBoundary && adminMapBoundary.status !== "current" && (
+          <div className="pl-2 text-xs text-amber-900">
+            <p>Boundary shown on Admin map: {boundaryStatusLabel(adminMapBoundary.status)} (not current)</p>
+            {adminMapBoundary.calculatedAreaHa !== undefined && (
+              <p>Calculated Recorded Boundary Area: {adminMapBoundary.calculatedAreaHa} ha</p>
+            )}
+          </div>
         )}
         {!cycle && (childrenByParent.get(component.id) ?? []).length > 0 && (
           <ul className="space-y-1">{(childrenByParent.get(component.id) ?? []).map((child) =>
@@ -170,7 +182,7 @@ export function BackendSpatialDetails({
     <section className="space-y-3 rounded-md border border-slate-200 p-3" aria-label="Backend spatial data">
       <div>
         <h3 className="text-sm font-semibold">Spatial Components &amp; Boundary History</h3>
-        <p className="text-xs text-slate-500">Component lifecycle, current boundaries, and version history are read from the management service.</p>
+        <p className="text-xs text-slate-500">Review each component, its recorded boundary versions, and the current authoritative boundary.</p>
       </div>
       {componentLoading[mpa.id] && <p className="text-sm text-slate-500" role="status">Loading backend components…</p>}
       {!componentLoading[mpa.id] && componentErrors[mpa.id] && (
@@ -228,11 +240,15 @@ export function BackendSpatialDetails({
             <p className="text-xs text-slate-600">Current-boundary lookup is not requested for retired components.</p>
           )}
           {!boundaryLoading[selectedComponentId] && !boundaryErrors[selectedComponentId] && !selectedCurrentBoundary && selectedComponent?.status === "active" && (
-            <p className="text-xs text-slate-600">No current boundary available</p>
+            <p className="text-xs text-slate-600">
+              {selectedHistory?.some((version) => version.status === "draft")
+                ? "No current authoritative boundary yet. A recorded draft is listed below."
+                : "No current authoritative boundary available."}
+            </p>
           )}
           {selectedCurrentBoundary && (
             <div className="text-xs text-slate-600">
-              <p>Current boundary {selectedCurrentBoundary.id} · Verification: {verificationLabel(selectedCurrentBoundary.verificationStatus)}</p>
+              <p>Current Authoritative Boundary {selectedCurrentBoundary.id} · {boundaryStatusLabel("current")} · Verification: {verificationLabel(selectedCurrentBoundary.verificationStatus)}</p>
               {selectedCurrentBoundary.effectiveDate && <p>Effective: {selectedCurrentBoundary.effectiveDate}</p>}
               <p>{sourceCheckLabel(selectedCurrentBoundary.sourceChecked)}</p>
               {selectedCurrentBoundary.sourceOrdinance && (
@@ -253,7 +269,7 @@ export function BackendSpatialDetails({
               {selectedHistory.map((version) => (
                 <li key={version.boundary_version_id} className="rounded bg-slate-50 p-2 text-xs">
                   <p className="font-medium">
-                    {version.status} · Verification: {verificationLabel(version.verification_status)}
+                    {boundaryStatusLabel(version.status)} · Verification: {verificationLabel(version.verification_status)}
                   </p>
                   {version.effective_date && <p>Effective: {version.effective_date}</p>}
                   {version.declared_area_ha !== null && <p>Declared area: {version.declared_area_ha} ha</p>}
@@ -282,7 +298,7 @@ export function BackendSpatialDetails({
                       className="ml-3 h-auto px-0 py-1"
                       onClick={() => onEditDraft(version.boundary_version_id)}
                     >
-                      Continue draft
+                      Submit Boundary for Approval
                     </Button>
                   )}
                 </li>

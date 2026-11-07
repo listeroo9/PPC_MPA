@@ -63,11 +63,37 @@ test("maps backend MPA DTO fields without fabricating spatial or ecosystem data"
   assert.equal(mapped.dateEstablished, "");
   assert.equal(mapped.barangay, "");
   assert.equal(mapped.componentCount, 0);
+  assert.equal(mapped.primaryOrdinanceStatus, "unknown");
   assert.equal(Number.isNaN(mapped.area), true);
   assert.deepEqual(mapped.coordinates, []);
   assert.ok(Number.isNaN(mapped.ecosystems.mangrove));
   assert.ok(Number.isNaN(mapped.ecosystems.seagrass));
   assert.ok(Number.isNaN(mapped.ecosystems.coralReef));
+});
+
+test("maps the backend primary Ordinance availability context without exposing it as a label", () => {
+  const mapped = mapBackendMpa(fixture({
+    primary_ordinance_status: "linked",
+    primary_ordinance: {
+      id: "internal-ordinance-id",
+      number: "325",
+      title: "St. Paul Bay Marine Reserve",
+    },
+  }));
+  assert.equal(mapped.primaryOrdinanceStatus, "linked");
+  assert.equal(mapped.primaryOrdinance?.number, "325");
+  assert.equal(mapped.primaryOrdinance?.title, "St. Paul Bay Marine Reserve");
+});
+
+test("stored location fields round-trip without renaming the compatible barangay API field", () => {
+  const mapped = mapBackendMpa(fixture({
+    sitio: "Sitio Maligaya",
+    barangay: "Honda Bay, Tanabag",
+    location_description: "Coastal waters in the bay",
+  }));
+  assert.equal(mapped.sitio, "Sitio Maligaya");
+  assert.equal(mapped.barangay, "Honda Bay, Tanabag");
+  assert.equal(mapped.locationDescription, "Coastal waters in the bay");
 });
 
 test("listMpas maps filter values and returns the paginated envelope", async () => {
@@ -248,7 +274,12 @@ test("createMpa posts only editable metadata and validates the backend response"
   assert.deepEqual(JSON.parse(String(request?.body)), {
     name: "New Sanctuary",
     mpa_type: "marine sanctuary",
+    short_name: null,
+    sitio: null,
     barangay: "San Isidro",
+    municipality: null,
+    province: null,
+    declared_area_ha: null,
     location_description: "North coast",
     date_established: "2024-06-01",
     public_description: "Protected waters",
@@ -298,6 +329,31 @@ test("updateMpa patches metadata by stable ID and propagates not-found errors", 
       name: "Updated Sanctuary",
       mpa_type: "marine sanctuary",
       date_established: null,
+    });
+  });
+
+  await t.test("updates sitio and broad location using existing backend columns", async () => {
+    let request: RequestInit | undefined;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      request = init;
+      return jsonResponse(fixture({
+        sitio: "Sitio Maligaya",
+        barangay: "Honda Bay, Tanabag",
+      }));
+    }) as typeof fetch;
+
+    await updateMpa("stable-id", {
+      name: "Updated Sanctuary",
+      mpaType: "marine sanctuary",
+      sitio: "Sitio Maligaya",
+      barangay: "Honda Bay, Tanabag",
+    });
+
+    assert.deepEqual(JSON.parse(String(request?.body)), {
+      name: "Updated Sanctuary",
+      mpa_type: "marine sanctuary",
+      sitio: "Sitio Maligaya",
+      barangay: "Honda Bay, Tanabag",
     });
   });
 

@@ -2,6 +2,7 @@ import { api, apiBaseUrl } from "./client.ts";
 import { ApiError } from "./errors.ts";
 import type {
   MpaBoundaryVersion,
+  MpaCoordinateSource,
   MpaOrdinanceReference,
   MpaSpatialComponent,
   MpaSpatialGeometry,
@@ -60,6 +61,7 @@ export interface BoundaryHistoryDto {
   effective_date: string | null;
   source_ordinance: OrdinanceReferenceDto | null;
   declared_area_ha: string | null;
+  coordinate_source?: MpaCoordinateSource | null;
   reviewer_id: string | null;
   reviewer_name: string | null;
   reviewed_at: string | null;
@@ -82,6 +84,7 @@ export interface BoundaryDraftInput {
   sourceOrdinanceId?: string | null;
   effectiveDate?: string | null;
   declaredAreaHa?: string | null;
+  coordinateSource?: MpaCoordinateSource | null;
 }
 
 export interface PaginatedSpatialResponse<T> {
@@ -122,6 +125,16 @@ function isOrdinanceReference(value: unknown): value is OrdinanceReferenceDto | 
     && typeof value.ordinance_number === "string"
     && typeof value.title === "string"
   );
+}
+
+function isCoordinateSource(value: unknown): value is MpaCoordinateSource | null {
+  if (value === null) return true;
+  return isRecord(value)
+    && typeof value.coordinateSourceType === "string"
+    && typeof value.crsVerification === "string"
+    && typeof value.verification === "string"
+    && Array.isArray(value.points)
+    && value.points.every(isRecord);
 }
 
 function assertComponentDto(value: unknown): asserts value is SpatialComponentDto {
@@ -172,6 +185,7 @@ function assertBoundaryHistoryDto(value: unknown): asserts value is BoundaryHist
     || !isNullableString(value.effective_date)
     || !isOrdinanceReference(value.source_ordinance)
     || !isNullableString(value.declared_area_ha)
+    || ("coordinate_source" in value && !isCoordinateSource(value.coordinate_source))
     || !isNullableString(value.reviewer_id)
     || !isNullableString(value.reviewer_name)
     || !isNullableString(value.reviewed_at)
@@ -379,6 +393,7 @@ export function mapBoundaryDetail(dto: BoundaryDetailDto): MpaBoundaryVersion {
     id: dto.boundary_version_id,
     spatialComponentId: dto.spatial_component_id,
     geometry: mapGeometry(dto.geometry ?? null),
+    coordinateSource: dto.coordinate_source ?? undefined,
     declaredAreaHa: dto.declared_area_ha === null ? undefined : Number(dto.declared_area_ha),
     sourceOrdinanceId: dto.source_ordinance?.ordinance_id,
     sourceOrdinance,
@@ -514,6 +529,28 @@ export async function getBoundaryVersion(
   return response;
 }
 
+export async function listMpaComponentsWithBoundaryVersions(
+  mpaId: string,
+  signal?: AbortSignal,
+): Promise<MpaSpatialComponent[]> {
+  const componentDtos = await listMpaComponents(mpaId, { signal });
+  return Promise.all(componentDtos.map(async (componentDto) => {
+    const component = mapSpatialComponent(componentDto);
+    const history = await listBoundaryVersions(component.id, signal);
+    const boundaryVersions = await Promise.all(history.map(async (version) => {
+      const detail = await getBoundaryVersion(version.boundary_version_id, signal);
+      if (detail.spatial_component_id !== component.id) {
+        throw invalidResponse(
+          "The server returned a boundary version for a different component.",
+          "INVALID_BOUNDARY_VERSION",
+        );
+      }
+      return mapBoundaryDetail(detail);
+    }));
+    return { ...component, boundaryVersions };
+  }));
+}
+
 function mapBoundaryDraftInput(input: BoundaryDraftInput): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   if (input.geometry !== undefined) payload.geometry = input.geometry;
@@ -523,6 +560,9 @@ function mapBoundaryDraftInput(input: BoundaryDraftInput): Record<string, unknow
   if ("effectiveDate" in input) payload.effective_date = input.effectiveDate ?? null;
   if ("declaredAreaHa" in input) {
     payload.declared_area_ha = input.declaredAreaHa ?? null;
+  }
+  if ("coordinateSource" in input) {
+    payload.coordinate_source = input.coordinateSource ?? null;
   }
   return payload;
 }
@@ -561,6 +601,55 @@ export async function updateBoundaryDraft(
   assertBoundaryDetailDto(response);
   if (response.boundary_version_id !== boundaryVersionId || response.status !== "draft") {
     throw invalidResponse("The server returned a non-editable boundary version.", "INVALID_BOUNDARY_VERSION");
+  }
+  return response;
+}
+
+function assertAppliedBoundary(
+  response: unknown,
+  componentId?: string,
+): asserts response is BoundaryDetailDto {
+  assertBoundaryDetailDto(response);
+  if (
+    response.status !== "current"
+    || response.verification_status !== "verified"
+    || !response.geometry
+    || (componentId && response.spatial_component_id !== componentId)
+  ) {
+    throw invalidResponse(
+      "The server did not return the applied current boundary.",
+      "INVALID_APPLIED_BOUNDARY",
+    );
+  }
+}
+
+export async function applyBoundaryAsAdmin(
+  componentId: string,
+  input: BoundaryDraftInput & { geometry: GeoJsonGeometryDto },
+): Promise<BoundaryDetailDto> {
+  if (!componentId.trim()) throw invalidResponse("A component ID is required.", "INVALID_COMPONENT_ID");
+  const response = await api.post<unknown>(
+    `/components/${encodeURIComponent(componentId)}/boundaries/apply/`,
+    mapBoundaryDraftInput(input),
+  );
+  assertAppliedBoundary(response, componentId);
+  return response;
+}
+
+export async function applyBoundaryDraftAsAdmin(
+  boundaryVersionId: string,
+  input: BoundaryDraftInput,
+): Promise<BoundaryDetailDto> {
+  if (!boundaryVersionId.trim()) {
+    throw invalidResponse("A boundary version ID is required.", "INVALID_BOUNDARY_VERSION_ID");
+  }
+  const response = await api.post<unknown>(
+    `/boundaries/${encodeURIComponent(boundaryVersionId)}/apply/`,
+    mapBoundaryDraftInput(input),
+  );
+  assertAppliedBoundary(response);
+  if (response.boundary_version_id !== boundaryVersionId) {
+    throw invalidResponse("The server applied a different boundary version.", "INVALID_APPLIED_BOUNDARY");
   }
   return response;
 }

@@ -103,7 +103,7 @@ export function SubmitMpaRequestDialog({
                 <p className="font-medium">{Number.isFinite(mpa.area) ? `${formatArea(mpa.area)} hectares` : "Calculated area unavailable"}</p>
               </div>
               <div>
-                <p className="text-gray-500">Barangay</p>
+                <p className="text-gray-500">Location / Area Covered</p>
                 <p className="font-medium">{mpa.barangay}</p>
               </div>
               <div>

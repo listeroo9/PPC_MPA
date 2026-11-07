@@ -18,7 +18,9 @@ import {
   createManualBoundaryComponentDraft,
   createManualCoordinateRow,
   evaluateManualBoundaryComponent,
+  getParentBoundaryAvailability,
   getManualBoundaryPreviewCoordinates,
+  hasManualBoundaryInput,
   hydrateManualBoundaryComponentDrafts,
   reactivateManualBoundaryComponent,
   removeManualBoundaryComponent,
@@ -37,6 +39,7 @@ import { validateBoundaryVersions } from "../lib/mpaBoundaryVersions";
 import { ManualBoundaryComponentCard } from "./ManualBoundaryComponentCard";
 import { formatArea } from "../lib/formatArea";
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
+import { listOrdinances, type OrdinanceSummary } from "../api/ordinances.ts";
 import "../../styles/manual-mpa-modal.css";
 
 type ActivityRow = { id: string; name: string; description: string; iconKey?: string; iconName?: string; iconUrl?: string };
@@ -56,10 +59,11 @@ interface ManualMpaFormState {
   ordinanceNumber: string;
   ordinanceTitle: string;
   issuingBody: string;
-  dateApproved: string;
+  existingOrdinanceId: string;
+  confirmDistinctInstrument: boolean;
+  adoptionDate: string;
+  approvalDate: string;
   legalStatus: OrdinanceStatus;
-  dateEstablished: string;
-  zoneType: MPA["type"];
   declaredAreaHa: string;
   ecosystemsProtected: string[];
   mangrove: string;
@@ -80,8 +84,11 @@ interface ManualMpaEntryFormProps {
   calculateArea: (coordinates: [number, number][]) => number;
   onPreviewChange: (components: [number, number][][] | null) => void;
   onSaveDraft: (mpa: MPA) => void;
-  onSaveMpa: (mpa: MPA) => void;
+  onSaveMpa: (mpa: MPA, applyImmediatelyComponentIds?: string[]) => void;
   onSubmitForApproval: (mpa: MPA) => void;
+  onEditBoundaryDraft?: (componentId: string, versionId: string) => void;
+  onSubmitBoundaryDraft?: (componentId: string, versionId: string) => void;
+  onApplyBoundaryDraft?: (componentId: string, versionId: string) => void;
   onCancel: () => void;
 }
 
@@ -89,6 +96,7 @@ const createId = () => `${Date.now().toString(36)}-${Math.random().toString(36).
 const createActivityRow = (): ActivityRow => ({ id: createId(), name: "", description: "" });
 const createRestrictionRow = (): RestrictionRow => ({ id: createId(), restriction: "", description: "" });
 const createPenaltyRow = (): PenaltyRow => ({ id: createId(), offense: "", description: "", amount: "" });
+const normalizedLegalIdentity = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 
 const initialForm: ManualMpaFormState = {
   managementType: "locally-managed",
@@ -102,10 +110,11 @@ const initialForm: ManualMpaFormState = {
   ordinanceNumber: "",
   ordinanceTitle: "",
   issuingBody: "",
-  dateApproved: "",
+  existingOrdinanceId: "",
+  confirmDistinctInstrument: false,
+  adoptionDate: "",
+  approvalDate: "",
   legalStatus: "active",
-  dateEstablished: "",
-  zoneType: "core",
   declaredAreaHa: "",
   ecosystemsProtected: [],
   mangrove: "",
@@ -128,10 +137,13 @@ function formStateFromMpa(existingMpa: MPA | undefined, mode: "create" | "view" 
     ordinanceNumber: existingMpa.ordinanceDetails?.ordinanceNumber || existingMpa.ordinanceNumber || "",
     ordinanceTitle: existingMpa.ordinanceDetails?.title || "",
     issuingBody: existingMpa.ordinanceDetails?.issuingBody || "",
-    dateApproved: existingMpa.ordinanceDetails?.dateApproved || "",
+    existingOrdinanceId: existingMpa.ordinanceDetails?.ordinanceId || "",
+    confirmDistinctInstrument: existingMpa.ordinanceDetails?.confirmDistinctInstrument || false,
+    adoptionDate: existingMpa.ordinanceDetails?.adoptionDate || "",
+    approvalDate: existingMpa.ordinanceDetails?.approvalDate
+      || existingMpa.ordinanceDetails?.dateApproved
+      || "",
     legalStatus: existingMpa.ordinanceDetails?.legalStatus || "active",
-    dateEstablished: existingMpa.dateEstablished || "",
-    zoneType: existingMpa.type,
     declaredAreaHa: existingMpa.declaredAreaHa === undefined ? "" : String(existingMpa.declaredAreaHa),
     ecosystemsProtected: existingMpa.ecosystemsProtected || [
       ...(existingMpa.ecosystems.mangrove > 0 ? ["Mangrove"] : []),
@@ -221,6 +233,9 @@ export function ManualMpaEntryForm({
   onSaveDraft,
   onSaveMpa,
   onSubmitForApproval,
+  onEditBoundaryDraft,
+  onSubmitBoundaryDraft,
+  onApplyBoundaryDraft,
   onCancel,
 }: ManualMpaEntryFormProps) {
   const isViewMode = mode === "view";
@@ -240,6 +255,39 @@ export function ManualMpaEntryForm({
   const nestedPortalDismissRef = useRef(false);
   useEffect(() => () => iconPreviewUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
   const [validationMessage, setValidationMessage] = useState("");
+  const [ordinanceCandidates, setOrdinanceCandidates] = useState<OrdinanceSummary[]>([]);
+  const [ordinanceLookupError, setOrdinanceLookupError] = useState("");
+
+  useEffect(() => {
+    const number = form.ordinanceNumber.trim();
+    if (mode !== "create" || !number) {
+      setOrdinanceCandidates([]);
+      setOrdinanceLookupError("");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void listOrdinances({ search: number }, controller.signal)
+        .then(({ results }) => {
+          if (controller.signal.aborted) return;
+          const normalizedNumber = number.toLocaleLowerCase().replace(/\s+/g, " ");
+          setOrdinanceCandidates(results.filter((item) =>
+            item.number.trim().toLocaleLowerCase().replace(/\s+/g, " ") === normalizedNumber,
+          ));
+          setOrdinanceLookupError("");
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          console.error("Unable to search registered Ordinances.", error);
+          setOrdinanceCandidates([]);
+          setOrdinanceLookupError("Registered Ordinances could not be checked. Try again before saving.");
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [form.ordinanceNumber, mode]);
 
   const meaningfulSnapshot = useMemo(
     () => meaningfulFormSnapshot(form, boundaryComponents, permittedActivities, prohibitedActivities, restrictions, penalties),
@@ -249,10 +297,14 @@ export function ManualMpaEntryForm({
   const [baselineSnapshot, setBaselineSnapshot] = useState(meaningfulSnapshot);
   const isDirty = meaningfulSnapshot !== baselineSnapshot;
   const previousMode = useRef(mode);
+  const previousExistingMpa = useRef(existingMpa);
 
   useEffect(() => {
-    if (previousMode.current === mode) return;
+    const modeChanged = previousMode.current !== mode;
+    const recordChanged = previousExistingMpa.current !== existingMpa;
     previousMode.current = mode;
+    previousExistingMpa.current = existingMpa;
+    if (!modeChanged && !(mode === "view" && recordChanged)) return;
     const nextForm = formStateFromMpa(existingMpa, mode);
     const nextBoundaryComponents = existingMpa
       ? hydrateManualBoundaryComponentDrafts(existingMpa)
@@ -335,26 +387,71 @@ export function ManualMpaEntryForm({
   const ecosystemError = [form.mangrove, form.seagrass, form.coralReef].some(invalidAmount)
     ? "Ecosystem hectares must be zero or greater."
     : "";
+  const declaredAreaError = invalidAmount(form.declaredAreaHa)
+    ? "Declared total MPA area must be zero or greater, or left blank."
+    : "";
   const penaltyAmountError = penalties.some((row) => invalidAmount(row.amount))
     ? "Penalty amounts must be zero or greater, or left blank when no amount applies."
     : "";
-  const mayRemainUnlabeled = (evaluation: (typeof boundaryEvaluations)[number]) =>
-    mode === "edit" && Boolean(evaluation.draft.originalComponent && !evaluation.draft.originalComponent.name);
-  const boundaryCanSave = boundaryEvaluations.length > 0 && boundaryEvaluations.every((evaluation) =>
-    (Boolean(evaluation.draft.name.trim())
-      || mayRemainUnlabeled(evaluation))
-      && !evaluation.error
-      && (evaluation.parsed.status === "valid" || evaluation.isSourceOnly),
-  ) && hierarchyErrors.length === 0;
-  const boundaryError = boundaryEvaluations.find((evaluation) =>
-    !evaluation.draft.name.trim()
-    && !mayRemainUnlabeled(evaluation),
-  )
-    ? "Enter a name for every boundary component."
-    : boundaryEvaluations.find((evaluation) => evaluation.error)?.error
-    || hierarchyErrors[0]
-    || (boundaryCanSave ? "" : "Each boundary component needs at least three valid points or a source-only unresolved boundary.");
-  const canSave = Boolean(form.name.trim() && form.ordinanceNumber.trim() && boundaryCanSave && !ecosystemError && !penaltyAmountError);
+  const boundaryErrors = boundaryEvaluations.flatMap((evaluation, index) => {
+    const componentLabel = `Component ${index + 1}`;
+    if (!evaluation.draft.name.trim()) return [`${componentLabel} name is required.`];
+    if (!evaluation.draft.componentType.trim()) {
+      return [`${componentLabel}: Component Role / Zone Type is required.`];
+    }
+    if (evaluation.error) {
+      if (hasManualBoundaryInput(evaluation.draft)
+        && /at least three valid coordinate points/i.test(evaluation.error)) {
+        return [`${componentLabel} requires at least 3 valid boundary points.`];
+      }
+      return [`${componentLabel}: ${evaluation.error}`];
+    }
+    if (hasManualBoundaryInput(evaluation.draft)
+      && evaluation.parsed.status !== "valid"
+      && !evaluation.isSourceOnly) {
+      return [`${componentLabel} requires at least 3 valid boundary points.`];
+    }
+    return [];
+  });
+  const boundaryCanSave = boundaryEvaluations.length > 0
+    && boundaryErrors.length === 0
+    && hierarchyErrors.length === 0;
+  const boundaryError = boundaryErrors[0] || hierarchyErrors[0] || "";
+  const incompleteRule = mode === "create" && [
+    ...permittedActivities.map((row) => ({ label: row.name, description: row.description, hasValue: false })),
+    ...prohibitedActivities.map((row) => ({ label: row.name, description: row.description, hasValue: false })),
+    ...restrictions.map((row) => ({ label: row.restriction, description: row.description, hasValue: false })),
+    ...penalties.map((row) => ({
+      label: row.offense,
+      description: row.description,
+      hasValue: Boolean(row.amount.trim()),
+    })),
+  ].some((row) => Boolean(row.label.trim() || row.description.trim() || row.hasValue)
+    && (!row.label.trim() || !row.description.trim()));
+  const sameNumberOrdinances = ordinanceCandidates.filter((item) =>
+    normalizedLegalIdentity(item.number) === normalizedLegalIdentity(form.ordinanceNumber),
+  );
+  const exactIdentityOrdinances = sameNumberOrdinances.filter((item) =>
+    normalizedLegalIdentity(item.issuingBody) === normalizedLegalIdentity(form.issuingBody),
+  );
+  const requiresDistinctInstrumentConfirmation = sameNumberOrdinances.length > 0
+    && exactIdentityOrdinances.length === 0
+    && !form.existingOrdinanceId;
+  const saveBlockReason = !form.name.trim()
+    ? "MPA Name / Complete Name is required."
+    : mode === "create" && !form.ordinanceNumber.trim()
+      ? "Ordinance Number is required."
+      : mode === "create" && !form.ordinanceTitle.trim()
+        ? "Ordinance Title is required."
+        : mode === "create" && !form.issuingBody.trim()
+          ? "Issuing Body is required."
+          : mode === "create" && requiresDistinctInstrumentConfirmation && !form.confirmDistinctInstrument
+            ? "Confirm that the same-number Ordinance from another issuing body is legally distinct."
+            : !boundaryCanSave
+            ? boundaryError || "Resolve spatial component validation errors."
+            : declaredAreaError || ecosystemError || penaltyAmountError
+              || (incompleteRule ? "Each entered ordinance rule needs both a label and a description." : "");
+  const canSave = !saveBlockReason;
 
   useEffect(() => {
     onPreviewChange(previewCoordinates);
@@ -362,7 +459,13 @@ export function ManualMpaEntryForm({
   }, [onPreviewChange, previewCoordinates]);
 
   const updateForm = <K extends keyof ManualMpaFormState>(field: K, value: ManualMpaFormState[K]) => {
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm((current) => ({
+      ...current,
+      [field]: value,
+      ...(field === "ordinanceNumber" || field === "issuingBody"
+        ? { existingOrdinanceId: "", confirmDistinctInstrument: false }
+        : {}),
+    }));
     setValidationMessage("");
   };
 
@@ -419,17 +522,33 @@ export function ManualMpaEntryForm({
 
   const requestRemoveBoundaryComponent = useCallback((componentId: string) => setComponentToRemove(componentId), []);
 
-  const parentOptionsCache = useRef<{ signature: string; options: Array<{ id: string; name: string }> }>();
+  const parentOptionsCache = useRef<{
+    signature: string;
+    options: Array<{ id: string; name: string; boundaryStatus: string; hasCurrentBoundary: boolean }>;
+  }>();
   const parentComponentOptions = useMemo(() => {
     const signature = boundaryComponents
       .filter((component) => component.status !== "retired")
-      .map((component, index) => `${component.id}\u0000${component.name.trim() || `Component ${index + 1}`}`)
+      .map((component, index) => {
+        const availability = getParentBoundaryAvailability(component.originalComponent);
+        return [
+          component.id,
+          component.name.trim() || `Component ${index + 1}`,
+          availability.statusLabel,
+          availability.hasCurrentBoundary,
+        ].join("\u0000");
+      })
       .join("\u0001");
     if (parentOptionsCache.current?.signature === signature) return parentOptionsCache.current.options;
-    const options = boundaryComponents.filter((component) => component.status !== "retired").map((component, index) => ({
-      id: component.id,
-      name: component.name.trim() || `Component ${index + 1}`,
-    }));
+    const options = boundaryComponents.filter((component) => component.status !== "retired").map((component, index) => {
+      const availability = getParentBoundaryAvailability(component.originalComponent);
+      return {
+        id: component.id,
+        name: component.name.trim() || `Component ${index + 1}`,
+        boundaryStatus: availability.statusLabel,
+        hasCurrentBoundary: availability.hasCurrentBoundary,
+      };
+    });
     parentOptionsCache.current = { signature, options };
     return options;
   }, [boundaryComponents]);
@@ -558,16 +677,24 @@ export function ManualMpaEntryForm({
   };
 
   const createMpa = (): MPA | null => {
-    if (!form.name.trim() || (mode === "create" && !form.ordinanceNumber.trim())) {
-      setValidationMessage("Enter the complete MPA name and related ordinance / legal basis.");
+    if (!form.name.trim() || (mode === "create" && (
+      !form.ordinanceNumber.trim()
+      || !form.ordinanceTitle.trim()
+      || !form.issuingBody.trim()
+    ))) {
+      setValidationMessage("Enter the MPA name, Ordinance number, title, and issuing body.");
       return null;
     }
     if (!boundaryCanSave) {
       setValidationMessage(boundaryError);
       return null;
     }
-    if (ecosystemError || penaltyAmountError) {
-      setValidationMessage(ecosystemError || penaltyAmountError);
+    if (declaredAreaError || ecosystemError || penaltyAmountError) {
+      setValidationMessage(declaredAreaError || ecosystemError || penaltyAmountError);
+      return null;
+    }
+    if (incompleteRule) {
+      setValidationMessage("Each entered ordinance rule needs both a label and a description.");
       return null;
     }
     const mpaId = existingMpa?.id || draftId || `mpa-${Date.now()}`;
@@ -583,12 +710,15 @@ export function ManualMpaEntryForm({
       }));
     const ordinanceDetails: MpaOrdinanceDetails = {
       ...existingMpa?.ordinanceDetails,
-      ordinanceId: existingMpa?.ordinanceDetails?.ordinanceId,
       relatedLegalBasis: form.relatedLegalBasis.trim() || undefined,
       ordinanceNumber: form.ordinanceNumber.trim(),
       title: form.ordinanceTitle.trim() || undefined,
       issuingBody: form.issuingBody.trim() || undefined,
-      dateApproved: form.dateApproved || undefined,
+      ordinanceId: mode === "create" ? form.existingOrdinanceId || undefined : existingMpa?.ordinanceDetails?.ordinanceId,
+      confirmDistinctInstrument: mode === "create" ? form.confirmDistinctInstrument : false,
+      adoptionDate: form.adoptionDate || undefined,
+      approvalDate: form.approvalDate || undefined,
+      dateApproved: form.approvalDate || undefined,
       legalStatus: form.legalStatus,
       permittedActivities: toRuleEntries(permittedActivities, (row) => row.name),
       prohibitedActivities: toRuleEntries(prohibitedActivities, (row) => row.name),
@@ -608,10 +738,10 @@ export function ManualMpaEntryForm({
       name: form.name.trim(),
       shortName: form.shortName.trim() || undefined,
       managementType: form.managementType,
-      type: form.zoneType,
+      type: existingMpa?.type || form.managementType,
       ordinanceNumber: form.ordinanceNumber.trim(),
       legislation: form.ordinanceNumber.trim(),
-      dateEstablished: form.dateEstablished || "",
+      dateEstablished: existingMpa?.dateEstablished || "",
       area: spatialFields.area,
       declaredAreaHa: amountOrUndefined(form.declaredAreaHa),
       coordinates: spatialFields.coordinates,
@@ -626,13 +756,13 @@ export function ManualMpaEntryForm({
       status: existingMpa?.status || (isStaff ? "pending" : "active"),
       ecosystems: {
         mangrove: form.ecosystemsProtected.includes("Mangrove")
-          ? Number(form.mangrove) || 0
+          ? form.mangrove.trim() ? Number(form.mangrove) : Number.NaN
           : existingMpa && !Number.isFinite(existingMpa.ecosystems.mangrove) ? Number.NaN : 0,
         seagrass: form.ecosystemsProtected.includes("Seagrass")
-          ? Number(form.seagrass) || 0
+          ? form.seagrass.trim() ? Number(form.seagrass) : Number.NaN
           : existingMpa && !Number.isFinite(existingMpa.ecosystems.seagrass) ? Number.NaN : 0,
         coralReef: form.ecosystemsProtected.includes("Coral reef")
-          ? Number(form.coralReef) || 0
+          ? form.coralReef.trim() ? Number(form.coralReef) : Number.NaN
           : existingMpa && !Number.isFinite(existingMpa.ecosystems.coralReef) ? Number.NaN : 0,
       },
       ecosystemsProtected: form.ecosystemsProtected,
@@ -644,7 +774,14 @@ export function ManualMpaEntryForm({
     if (!mpa) return;
     if (action === "draft") onSaveDraft(mpa);
     else if (action === "approval") onSubmitForApproval(mpa);
-    else onSaveMpa(mpa);
+    else onSaveMpa(
+      mpa,
+      role === "admin"
+        ? boundaryComponents
+          .filter((component) => component.applyImmediately)
+          .map((component) => component.id)
+        : [],
+    );
     setBaselineSnapshot(meaningfulSnapshot);
   };
 
@@ -664,24 +801,12 @@ export function ManualMpaEntryForm({
   );
 
   const inputClass = "h-9 rounded-none border-slate-400 bg-white text-sm text-slate-900 shadow-none placeholder:text-slate-500 focus-visible:border-blue-700 focus-visible:ring-2 focus-visible:ring-blue-700/30";
-  const requiredFieldsMessage = !form.name.trim() || (mode === "create" && !form.ordinanceNumber.trim())
-    ? "Enter the complete MPA name and related ordinance / legal basis."
-    : "";
   const currentValidationMessage = isViewMode
     ? ""
-    : validationMessage || requiredFieldsMessage || boundaryError || ecosystemError || penaltyAmountError;
+    : saveBlockReason || validationMessage;
   const currentAreaHa = existingMpa
     ? analyzeMpaSpatialExtent(getMpaSpatialComponents(existingMpa)).areaHa
     : undefined;
-  const siteFieldLabel = existingMpa?.locationDescription && !existingMpa.sitio
-    ? "Location description"
-    : "Sitio";
-  const recordStatus = existingMpa?.archived
-    ? "Archived"
-    : existingMpa?.status
-      ? `${existingMpa.status[0].toLocaleUpperCase()}${existingMpa.status.slice(1)}`
-      : "Not recorded";
-
   return (
     <>
     <Dialog open modal onOpenChange={(open) => { if (!open) requestMainModalClose(); }}>
@@ -719,41 +844,84 @@ export function ManualMpaEntryForm({
         <section aria-labelledby="mpa-basic-information">
           <h3 id="mpa-basic-information" className="mb-2 border-b-2 border-slate-800 pb-2 text-sm font-bold text-slate-900">A. MPA BASIC INFORMATION</h3>
           <div className="grid gap-x-6 sm:grid-cols-2">
-            {isViewMode && fieldRow("mpa-status", "Status", null, false, "", recordStatus)}
             {fieldRow("management-type", "MPA Classification", <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="locally-managed">Locally-managed MPA</SelectItem><SelectItem value="nipas-seascape">NIPAS Seascape</SelectItem></SelectContent></Select>, false, "", form.managementType === "nipas-seascape" ? "NIPAS Seascape" : "Locally-managed MPA")}
-            {fieldRow("mpa-name", "MPA Name / Complete Name", <Input id="mpa-name" className={inputClass} value={form.name} onChange={(event) => updateForm("name", event.target.value)} />, true, "sm:col-span-2", form.name)}
+            {fieldRow("mpa-name", "MPA Name / Complete Name", <Input id="mpa-name" required className={inputClass} value={form.name} onChange={(event) => updateForm("name", event.target.value)} />, true, "sm:col-span-2", form.name)}
             {fieldRow("short-name", "Short Name", <Input id="short-name" className={inputClass} value={form.shortName} onChange={(event) => updateForm("shortName", event.target.value)} />, false, "", form.shortName || "Not recorded")}
-            {fieldRow("sitio", siteFieldLabel, <Input id="sitio" className={inputClass} value={form.sitio} onChange={(event) => updateForm("sitio", event.target.value)} />, false, "", form.sitio || "Not recorded")}
-            {fieldRow("barangay", "Barangay", <Input id="barangay" className={inputClass} value={form.barangay} onChange={(event) => updateForm("barangay", event.target.value)} />, false, "", form.barangay || "Not recorded")}
+            {fieldRow("sitio", "Sitio", <Input id="sitio" className={inputClass} value={form.sitio} onChange={(event) => updateForm("sitio", event.target.value)} />, false, "", form.sitio || "Not recorded")}
+            {fieldRow("barangay", "Location / Area Covered", <Input id="barangay" className={inputClass} value={form.barangay} onChange={(event) => updateForm("barangay", event.target.value)} />, false, "", form.barangay || "Not recorded")}
             {fieldRow("municipality", "Municipality / City", <Input id="municipality" className={inputClass} value={form.municipality} onChange={(event) => updateForm("municipality", event.target.value)} />, false, "", form.municipality || "Not recorded")}
             {fieldRow("province", "Province", <Input id="province" className={inputClass} value={form.province} onChange={(event) => updateForm("province", event.target.value)} />, false, "", form.province || "Not recorded")}
-            {fieldRow("date-established", "Year / Date Established", <Input id="date-established" type="date" className={inputClass} value={form.dateEstablished} onChange={(event) => updateForm("dateEstablished", event.target.value)} />, false, "", form.dateEstablished || "Not recorded")}
           </div>
         </section>
 
         <section aria-labelledby="legal-basis">
           <h3 id="legal-basis" className="mb-2 border-b-2 border-slate-800 pb-2 text-sm font-bold text-slate-900">B. LEGAL BASIS</h3>
           <div className="grid gap-x-6 sm:grid-cols-2">
-            {fieldRow("related-legal-basis", "Related Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Short legal instrument reference" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded")}
-            {fieldRow("ordinance-number", "Ordinance Number", <Input id="ordinance-number" className={inputClass} value={form.ordinanceNumber} onChange={(event) => updateForm("ordinanceNumber", event.target.value)} placeholder="Ordinance identifier" />, true, "", form.ordinanceNumber || "Not recorded")}
-            {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, false, "", form.ordinanceTitle || "Not recorded")}
-            {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, false, "", form.issuingBody || "Not recorded")}
-            {fieldRow("date-approved", "Date / Year Approved", <Input id="date-approved" type="date" className={inputClass} value={form.dateApproved} onChange={(event) => updateForm("dateApproved", event.target.value)} />, false, "", form.dateApproved || "Not recorded")}
-            {fieldRow("legal-status", "Legal Status", <Select value={form.legalStatus} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, false, "", form.legalStatus)}
+            {fieldRow("ordinance-number", "Ordinance Number", <Input id="ordinance-number" required={mode === "create"} className={inputClass} value={form.ordinanceNumber} onChange={(event) => updateForm("ordinanceNumber", event.target.value)} placeholder="Ordinance identifier" />, mode === "create", "", form.ordinanceNumber || "Not recorded")}
+            {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" required={mode === "create"} className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, mode === "create", "", form.ordinanceTitle || "Not recorded")}
+            {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" required={mode === "create"} className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, mode === "create", "", form.issuingBody || "Not recorded")}
+            {fieldRow("legal-status", "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, false, "", form.legalStatus)}
+            {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", form.adoptionDate || "Not recorded")}
+            {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", form.approvalDate || "Not recorded")}
+            {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Optional citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded")}
           </div>
+          {mode === "create" && ordinanceLookupError && (
+            <p role="alert" className="mt-3 rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">{ordinanceLookupError}</p>
+          )}
+          {mode === "create" && sameNumberOrdinances.length > 0 && (
+            <div className="mt-3 rounded-sm border border-blue-300 bg-blue-50 p-3 text-sm text-blue-950">
+              <p className="font-semibold">Existing Ordinance records use this number.</p>
+              <ul className="mt-2 space-y-2">
+                {sameNumberOrdinances.map((candidate) => (
+                  <li key={candidate.id} className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-blue-200 bg-white p-2">
+                    <span>{candidate.number} — {candidate.title}<span className="block text-xs text-slate-600">{candidate.issuingBody}</span></span>
+                    <Button type="button" size="sm" variant="outline" aria-pressed={form.existingOrdinanceId === candidate.id} onClick={() => updateForm("existingOrdinanceId", candidate.id)}>
+                      {form.existingOrdinanceId === candidate.id ? "Using existing Ordinance" : "Use existing Ordinance"}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs">Selecting an existing record links it to this MPA without changing its legal title, dates, source material, or rules.</p>
+              {form.existingOrdinanceId && !exactIdentityOrdinances.some((item) => item.id === form.existingOrdinanceId) && (
+                <p className="mt-2 text-xs font-medium">The selected record has a different issuing body. Confirm that it is the intended legal instrument; its registered issuing body will not be overwritten.</p>
+              )}
+              {form.existingOrdinanceId && (
+                <p role="status" className="mt-2 font-medium">The selected Ordinance’s legal information will remain unchanged.</p>
+              )}
+            </div>
+          )}
+          {mode === "create" && sameNumberOrdinances.length > 0 && !form.existingOrdinanceId && (
+            <div className="mt-3 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <p className="font-semibold">
+                {requiresDistinctInstrumentConfirmation
+                  ? "Another Ordinance uses this number under a different issuing body."
+                  : "Review the existing instrument before registering a separate legal record."}
+              </p>
+              <p className="mt-1 text-xs">If the entered title or dates conflict with an existing record, the system will require you to use it, correct it separately, or confirm that this is a distinct instrument.</p>
+              <label className="mt-3 flex items-start gap-2">
+                <Checkbox checked={form.confirmDistinctInstrument} onCheckedChange={(checked) => updateForm("confirmDistinctInstrument", checked === true)} />
+                <span>I confirm this is a legally distinct instrument and must be registered separately.</span>
+              </label>
+            </div>
+          )}
         </section>
 
-        <section aria-labelledby="boundary-coordinates">
+        <section aria-labelledby="spatial-components">
           <div className="mb-3 flex items-end justify-between gap-2 border-b-2 border-slate-800 pb-2">
             <div>
-              <h3 id="boundary-coordinates" className="text-sm font-bold text-slate-900">C. BOUNDARY COORDINATES</h3>
-              <p className="mt-1 text-xs text-slate-700">{isViewMode ? "Coordinates reflect current authoritative boundary geometry only." : "Add one or more distinct boundary components. Each component keeps its own coordinates and source details."}</p>
+              <h3 id="spatial-components" className="text-sm font-bold text-slate-900">C. SPATIAL COMPONENTS / BOUNDARIES</h3>
+              <p className="mt-1 text-xs text-slate-700">{isViewMode ? "Recorded boundaries are shown separately from current authoritative geometry. Draft boundaries remain unverified until the established review workflow." : "Add one or more distinct boundary components. Each component keeps its own coordinates and source details."}</p>
             </div>
             {!isViewMode && <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-sm border-slate-400 bg-white text-slate-900 hover:!bg-slate-100 hover:!text-slate-900" onClick={addBoundaryComponent}><Plus className="mr-1 size-3" />Add component</Button>}
           </div>
           {!isViewMode && <p className="manual-mpa-info-alert mt-3 px-3 py-2 text-xs">
-            Enter at least three valid coordinate points to form a boundary.
+            When entering boundary coordinates, provide at least three valid points.
           </p>}
+          {!isViewMode && mode === "create" && !isStaff && (
+            <p className="mt-2 rounded-sm border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950">
+              The MPA record will be saved immediately. For each boundary, choose whether to save it as a Draft or apply it directly as Current / Verified.
+            </p>
+          )}
           <div className="space-y-3">
             {activeBoundaryComponents.map((component, index) => {
             const evaluation = boundaryEvaluationById.get(component.id);
@@ -774,6 +942,8 @@ export function ManualMpaEntryForm({
               hasChildren={childComponents.length > 0}
               blockingChildNames={childComponents.map((child) => child.name || child.componentType || child.id)}
               readOnly={isViewMode}
+              isAdmin={role === "admin"}
+              allowDirectApply={role === "admin" && mode === "create" && evaluation.parsed.status === "valid"}
               canMoveUp={index > 0}
               canMoveDown={index < activeBoundaryComponents.length - 1}
                 inputClass={inputClass}
@@ -783,6 +953,9 @@ export function ManualMpaEntryForm({
                 onRemovePoint={removeBoundaryPoint}
                 onMove={moveBoundaryComponent}
                 onRequestRemove={requestRemoveBoundaryComponent}
+                onEditDraft={onEditBoundaryDraft}
+                onSubmitDraft={onSubmitBoundaryDraft}
+                onApplyDraft={onApplyBoundaryDraft}
               />;
             })}
           </div>
@@ -801,7 +974,6 @@ export function ManualMpaEntryForm({
                   <div>
                     <p className="font-semibold">{component.name || component.componentType || "Unnamed boundary area"} <span className="text-xs font-normal text-amber-800">Retired</span></p>
                     <p className="mt-1 text-xs text-slate-700">Last recorded boundary: {component.originalComponent?.boundaryVersions?.find((version) => version.status === "current")?.effectiveDate || "date not recorded"} · {component.originalComponent?.boundaryVersions?.filter((version) => version.status === "historical").length || 0} historical version(s)</p>
-                    {component.sourceOrdinanceId && <p className="text-xs text-slate-700">Establishing ordinance ID: {component.sourceOrdinanceId}</p>}
                     {!canReactivate && <p className="text-xs text-amber-900">Reactivate the parent component first.</p>}
                   </div>
                   <Button type="button" variant="outline" size="sm" disabled={!canReactivate} onClick={() => setBoundaryComponents((components) => reactivateManualBoundaryComponent(components, component.id))}>Reactivate</Button>
@@ -812,21 +984,19 @@ export function ManualMpaEntryForm({
         </section>
 
         <section aria-labelledby="area-ecosystems">
-          <h3 id="area-ecosystems" className="mb-2 border-b-2 border-slate-800 pb-2 text-sm font-bold text-slate-900">D. AREA AND CLASSIFICATION</h3>
+          <h3 id="area-ecosystems" className="mb-2 border-b-2 border-slate-800 pb-2 text-sm font-bold text-slate-900">D. MPA AREA AND ECOSYSTEM SUMMARY</h3>
           <div className="grid gap-x-6 sm:grid-cols-2">
-            {fieldRow("zone-type", "MPA Type / Zone Type", <Select value={form.zoneType} onValueChange={(value) => updateForm("zoneType", value as MPA["type"])}><SelectTrigger id="zone-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="core">Core Protection</SelectItem><SelectItem value="buffer">Buffer Zone</SelectItem><SelectItem value="multiple-use">Multiple Use</SelectItem><SelectItem value="fishery-reserve">Fishery Reserve</SelectItem><SelectItem value="unclassified">Unclassified</SelectItem></SelectContent></Select>, false, "", ({
-              core: "Core Protection",
-              buffer: "Buffer Zone",
-              "multiple-use": "Multiple Use",
-              "fishery-reserve": "Fishery Reserve",
-              unclassified: "Unclassified",
-            } as const)[form.zoneType])}
-            {fieldRow("declared-area", isViewMode ? "Calculated current area" : "Declared Size (hectares)", <Input id="declared-area" type="number" min="0" step="any" className={inputClass} value={form.declaredAreaHa} onChange={(event) => updateForm("declaredAreaHa", event.target.value)} />, false, "", isViewMode
-              ? currentAreaHa === undefined ? "Not available" : `${formatArea(currentAreaHa)} ha`
-              : form.declaredAreaHa ? `${formatArea(Number(form.declaredAreaHa))} ha` : "Not recorded")}
+            {isViewMode ? <>
+              {fieldRow("calculated-area", "Calculated current GIS area", null, false, "", currentAreaHa === undefined
+                ? "Not available — no current authoritative boundary"
+                : `${formatArea(currentAreaHa)} ha`)}
+              {fieldRow("declared-area", "Declared Total MPA Area (hectares)", null, false, "", existingMpa?.declaredAreaHa === undefined
+                ? "Not recorded"
+                : `${formatArea(existingMpa.declaredAreaHa)} ha`)}
+            </> : fieldRow("declared-area", "Declared Total MPA Area (hectares)", <Input id="declared-area" type="number" min="0" step="0.0001" className={inputClass} value={form.declaredAreaHa} onChange={(event) => updateForm("declaredAreaHa", event.target.value)} />, false, "", form.declaredAreaHa ? `${formatArea(Number(form.declaredAreaHa))} ha` : "Not recorded")}
           </div>
           <div className="border-b border-slate-200 py-3">
-            <Label className="text-sm font-semibold text-slate-800">Ecosystems Protected</Label>
+            <Label className="text-sm font-semibold text-slate-800">MPA-wide Ecosystem Summary</Label>
             <div className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-3">
               {([
                 ["Mangrove", "mangrove"],
@@ -946,13 +1116,13 @@ export function ManualMpaEntryForm({
         ))}
         </div>
         {!isViewMode && <div className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-300 bg-slate-100 px-5 py-3 sm:px-7">
-          <span className="text-xs text-slate-700">* Required fields. Boundary requires at least three valid points.</span>
+          <span className="text-xs text-slate-700">* Required fields. A submitted polygon requires at least three valid points.</span>
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" className="min-w-24 rounded-sm border-slate-500 bg-white text-slate-900 hover:!bg-slate-100 hover:!text-slate-900" onClick={mode === "edit" && onCancelEdit ? onCancelEdit : requestMainModalClose}>Cancel</Button>
             {isStaff ? <>
               <Button type="button" variant="outline" className="rounded-sm border-blue-800 bg-white text-blue-900 hover:!bg-blue-50 hover:!text-blue-900 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:!bg-slate-100 disabled:hover:!text-slate-400" disabled={!canSave} onClick={() => handleSubmit("draft")}><Save className="mr-2 size-4" />Save Draft</Button>
               <Button type="button" className="rounded-sm bg-blue-800 text-white hover:!bg-blue-900 hover:!text-white disabled:bg-blue-900 disabled:text-blue-100 disabled:hover:!bg-blue-900 disabled:hover:!text-blue-100" disabled={!canSave} onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
-            </> : <Button type="button" className="min-w-32 rounded-sm bg-blue-800 text-white hover:!bg-blue-900 hover:!text-white disabled:bg-blue-900 disabled:text-blue-100 disabled:hover:!bg-blue-900 disabled:hover:!text-blue-100" disabled={!canSave} onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA"}</Button>}
+            </> : <Button type="button" className="min-w-32 rounded-sm bg-blue-800 text-white hover:!bg-blue-900 hover:!text-white disabled:bg-blue-900 disabled:text-blue-100 disabled:hover:!bg-blue-900 disabled:hover:!text-blue-100" disabled={!canSave} onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
           </div>
         </div>}
       </DialogContent>

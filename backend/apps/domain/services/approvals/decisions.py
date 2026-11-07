@@ -66,15 +66,6 @@ def _locked_pending_request(request_id):
     return request
 
 
-def _verify_self_review(request, reviewer):
-    if request.requester_id == reviewer.user_id:
-        raise workflow_error(
-            ApprovalPermissionError,
-            "self_review_forbidden",
-            "A requester cannot approve or reject their own request.",
-        )
-
-
 def approve_request(
     request_id,
     reviewer,
@@ -109,7 +100,6 @@ def approve_request(
         with transaction.atomic():
             current_reviewer = _reviewer_for_update(reviewer)
             request = _locked_pending_request(request_id)
-            _verify_self_review(request, current_reviewer)
             if request.request_type != "mpa_boundary" and (
                 verification_note is not None or source_checked is not None
             ):
@@ -184,7 +174,6 @@ def reject_request(request_id, reviewer, reason):
         with transaction.atomic():
             current_reviewer = _reviewer_for_update(reviewer)
             request = _locked_pending_request(request_id)
-            _verify_self_review(request, current_reviewer)
             request.rejection_reason = normalized_reason
             if request.request_type == "mpa_boundary":
                 applied = reject_boundary_request(request, current_reviewer)

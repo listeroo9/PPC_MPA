@@ -1,8 +1,12 @@
 import { memo, useState } from "react";
 import { Plus, X } from "lucide-react";
-import type { ManualBoundaryComponentDraft, ManualBoundaryComponentEvaluation } from "../lib/manualMpaSpatial";
+import { preferredBoundaryVersionForDisplay, type ManualBoundaryComponentDraft, type ManualBoundaryComponentEvaluation } from "../lib/manualMpaSpatial";
 import { decimalToDdm, decimalToDms, formatDdm, formatDms, hasManualCoordinateInput, type CoordinateDisplayFormat, type ManualCoordinateFormat, type ProjectedCoordinateSettings } from "../lib/manualCoordinates";
 import { formatArea } from "../lib/formatArea";
+import { calculateMpaSpatialComponentAreaHa } from "../lib/mpaSpatialComponents";
+import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
+import { spatialComponentTypeLabel, SUPPORTED_SPATIAL_COMPONENT_TYPES } from "../lib/spatialComponentTypes.ts";
+import { getParentApplyDependency, type ParentBoundaryOption } from "../lib/parentApplyDependency.ts";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
@@ -12,13 +16,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 interface ManualBoundaryComponentCardProps {
   component: ManualBoundaryComponentDraft;
   evaluation: ManualBoundaryComponentEvaluation;
-  parentComponents: Array<{ id: string; name: string }>;
+  parentComponents: ParentBoundaryOption[];
   index: number;
   componentCount: number;
   hasChildren: boolean;
   blockingChildNames?: string[];
   revisionOnly?: boolean;
   readOnly?: boolean;
+  isAdmin?: boolean;
+  allowDirectApply?: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
   inputClass: string;
@@ -28,6 +34,9 @@ interface ManualBoundaryComponentCardProps {
   onRemovePoint: (componentId: string, rowId: string) => void;
   onMove: (componentId: string, direction: "up" | "down") => void;
   onRequestRemove: (componentId: string) => void;
+  onEditDraft?: (componentId: string, versionId: string) => void;
+  onSubmitDraft?: (componentId: string, versionId: string) => void;
+  onApplyDraft?: (componentId: string, versionId: string) => void;
 }
 
 const formatLabels: Record<ManualCoordinateFormat, string> = {
@@ -56,6 +65,8 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   blockingChildNames = [],
   revisionOnly = false,
   readOnly = false,
+  isAdmin = false,
+  allowDirectApply = false,
   canMoveUp,
   canMoveDown,
   inputClass,
@@ -65,6 +76,9 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   onRemovePoint,
   onMove,
   onRequestRemove,
+  onEditDraft,
+  onSubmitDraft,
+  onApplyDraft,
 }: ManualBoundaryComponentCardProps) {
   const { coordinateFormat, coordinateRows, projectedSettings, rawCoordinateText } = component;
   const [coordinateDisplayFormat, setCoordinateDisplayFormat] = useState<CoordinateDisplayFormat>("decimal");
@@ -72,28 +86,39 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   const hasEntries = Boolean(rawCoordinateText.trim())
     || Boolean(projectedSettings.datum || projectedSettings.projection || projectedSettings.gridZone || projectedSettings.hemisphere || projectedSettings.epsgCode)
     || coordinateRows.some((row) => hasManualCoordinateInput(row, coordinateFormat));
+  const hasBoundaryInput = coordinateFormat === "textual-boundary"
+    ? Boolean(rawCoordinateText.trim())
+    : coordinateRows.some((row) => hasManualCoordinateInput(row, coordinateFormat));
   const parsed = evaluation.parsed;
   const sourcePoints = parsed.sourcePoints;
   const displayAs = component.displayAs;
   const sourceOnly = evaluation.isSourceOnly;
-  const nameRequired = !(component.originalComponent && !component.originalComponent.name);
   const isPersistedComponent = Boolean(component.originalComponent && !component.originalComponent.compatibility);
+  const existingTypeIsLegacy = Boolean(component.componentType)
+    && !SUPPORTED_SPATIAL_COMPONENT_TYPES.includes(
+      component.componentType as typeof SUPPORTED_SPATIAL_COMPONENT_TYPES[number],
+    );
 
   const updateProjected = (field: keyof ProjectedCoordinateSettings, value: string) => {
     onChange(component.id, { projectedSettings: { ...projectedSettings, [field]: value } });
   };
 
   if (readOnly) {
-    const source = component.originalComponent?.coordinateSource
+    const preferredBoundary = component.originalComponent
+      ? preferredBoundaryVersionForDisplay(component.originalComponent)
+      : undefined;
+    const recordedBoundary = component.originalComponent?.boundaryVersions
+      ?.filter((version) => version.status === "draft")
+      .sort((left, right) => (right.createdAt || "").localeCompare(left.createdAt || ""))[0]
+      ?? preferredBoundary;
+    const source = recordedBoundary?.coordinateSource
+      || component.originalComponent?.coordinateSource
       || component.originalComponent?.compatibility?.inheritedCoordinateSource;
     const hasOriginalCoordinates = Boolean(source?.rawCoordinateText || source?.points.length);
     const hasVerifiedProjectedSource = source?.coordinateSourceType === "projected-xy"
       && source.crsVerification === "verified"
       && source.verification === "verified";
-    const currentBoundary = component.originalComponent?.boundaryVersions?.find((version) =>
-      version.status === "current" && version.geometry.polygons.length > 0,
-    );
-    const coordinates = currentBoundary?.geometry.polygons.flatMap((polygon) => {
+    const coordinates = recordedBoundary?.geometry.polygons.flatMap((polygon) => {
       const ring = polygon.exterior;
       const isClosed = ring.length > 1
         && ring[0][0] === ring[ring.length - 1][0]
@@ -103,14 +128,43 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         latitude,
       }));
     }) ?? [];
+    const pointCount = source?.points.length || coordinates.length;
+    const recordedAreaHa = recordedBoundary && component.originalComponent
+      ? calculateMpaSpatialComponentAreaHa({
+        ...component.originalComponent,
+        geometry: recordedBoundary.geometry,
+      })
+      : undefined;
+    const verificationLabel = verificationStatusLabel(recordedBoundary?.verificationStatus);
+    const statusLabel = recordedBoundary
+      ? `${boundaryStatusLabel(recordedBoundary.status)} / ${verificationLabel}`
+      : "No recorded boundary";
+    const currentBoundary = component.originalComponent?.boundaryVersions
+      ?.find((version) => version.status === "current");
+    const boundaryVersions = component.originalComponent?.boundaryVersions ?? [];
+    const parentDependency = getParentApplyDependency(component.parentComponentId, availableParents);
+    const applyBlockedMessageId = `${component.id}-apply-parent-dependency`;
 
     return (
       <article className="space-y-3 rounded-sm border border-slate-300 bg-slate-50 p-3" aria-label={`Boundary component ${index + 1}`}>
         <header className="border-b border-slate-300 pb-2">
           <h4 className="text-sm font-bold text-slate-900">{component.name || component.componentType || `Boundary component ${index + 1}`}</h4>
-          {component.componentType && <p className="text-xs text-slate-600">{component.componentType}</p>}
+          {component.componentType && <p className="text-xs text-slate-600">{spatialComponentTypeLabel(component.componentType)}</p>}
+          {parentDependency && (
+            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 text-xs text-slate-600" aria-label="Parent dependency">
+              <dt className="font-semibold">Parent Component</dt>
+              <dd>{parentDependency.parentName}</dd>
+              <dt className="font-semibold">Parent Boundary</dt>
+              <dd>{parentDependency.parentBoundaryStatus}</dd>
+            </dl>
+          )}
         </header>
-        <section aria-label={`Current boundary coordinates for component ${index + 1}`} className="space-y-1">
+        <section aria-label={`Recorded boundary for component ${index + 1}`} className="space-y-1">
+          <h5 className="text-xs font-semibold text-slate-700">Recorded Boundary</h5>
+          <p className="text-xs text-slate-700">Status: {statusLabel}</p>
+          {recordedBoundary && (
+            <p className="text-xs text-slate-700">{pointCount} recorded boundary points</p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h5 className="text-xs font-semibold text-slate-700">Coordinates</h5>
             <div className="flex items-center gap-2">
@@ -141,10 +195,60 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
                       ? `${pointIndex + 1}. Easting ${source?.points[pointIndex]?.rawX ?? source?.points[pointIndex]?.x ?? "Not recorded"} · Northing ${source?.points[pointIndex]?.rawY ?? source?.points[pointIndex]?.y ?? "Not recorded"}`
                       : `${pointIndex + 1}. ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`}
             </p>
-          )) : <p className="text-sm text-slate-600">No current boundary coordinates.</p>}
+          )) : <p className="text-sm text-slate-600">No recorded boundary coordinates.</p>}
         </section>
-        {component.declaredAreaHa !== "" && (
-          <p className="text-xs text-slate-700">Declared area: {formatArea(Number(component.declaredAreaHa))} ha</p>
+        <p className="text-xs text-slate-700">
+          Current Authoritative Boundary: {currentBoundary
+            ? `${boundaryStatusLabel(currentBoundary.status)} / ${verificationStatusLabel(currentBoundary.verificationStatus)}`
+            : "Not yet established"}
+        </p>
+        {boundaryVersions.length > 1 && (
+          <div className="text-xs text-slate-700">
+            <p className="font-semibold">Boundary History</p>
+            {boundaryVersions.map((version) => (
+              <p key={version.id}>
+                {boundaryStatusLabel(version.status)} / {verificationStatusLabel(version.verificationStatus)}
+              </p>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-slate-700">
+          Calculated Recorded Boundary Area: {recordedAreaHa === undefined ? "Not available" : `${formatArea(recordedAreaHa)} ha`}
+        </p>
+        {(recordedBoundary?.declaredAreaHa !== undefined || component.declaredAreaHa !== "") && (
+          <p className="text-xs text-slate-700">Declared Component Area: {recordedBoundary?.declaredAreaHa !== undefined
+            ? `${formatArea(recordedBoundary.declaredAreaHa)} ha`
+            : `${formatArea(Number(component.declaredAreaHa))} ha`}</p>
+        )}
+        {recordedBoundary?.status === "draft" && recordedBoundary.id && (
+          <div className="flex flex-wrap gap-2">
+            {onEditDraft && (
+              <Button type="button" size="sm" variant="outline" onClick={() => onEditDraft(component.id, recordedBoundary.id)}>
+                {isAdmin ? "Edit Boundary" : "Edit Draft Boundary"}
+              </Button>
+            )}
+            {isAdmin && onApplyDraft && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={parentDependency?.blocked}
+                aria-describedby={parentDependency?.blocked ? applyBlockedMessageId : undefined}
+                onClick={() => onApplyDraft(component.id, recordedBoundary.id)}
+              >
+                Apply Boundary
+              </Button>
+            )}
+            {!isAdmin && onSubmitDraft && (
+              <Button type="button" size="sm" onClick={() => onSubmitDraft(component.id, recordedBoundary.id)}>
+                Submit Boundary for Approval
+              </Button>
+            )}
+            {isAdmin && onApplyDraft && parentDependency?.blocked && (
+              <p id={applyBlockedMessageId} role="status" className="basis-full text-xs text-amber-800">
+                {parentDependency.message}
+              </p>
+            )}
+          </div>
         )}
       </article>
     );
@@ -193,15 +297,19 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         {!revisionOnly && (
           <>
             <div className="space-y-1">
-              <Label htmlFor={`${component.id}-name`}>Component name{ nameRequired ? " *" : " (optional for existing unnamed component)"}</Label>
-              <Input id={`${component.id}-name`} className={inputClass} value={component.name} onChange={(event) => onChange(component.id, { name: event.target.value })} placeholder="e.g. North reef" aria-required={nameRequired} />
+              <Label htmlFor={`${component.id}-name`}>Component Name *</Label>
+              <Input id={`${component.id}-name`} required className={inputClass} value={component.name} onChange={(event) => onChange(component.id, { name: event.target.value })} placeholder="e.g. North reef" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor={`${component.id}-type`}>Component type (optional)</Label>
-              <Input id={`${component.id}-type`} className={inputClass} value={component.componentType} onChange={(event) => onChange(component.id, { componentType: event.target.value })} placeholder="e.g. reef, island, buffer" />
+              <Label htmlFor={`${component.id}-type`}>Component Role / Zone Type *</Label>
+              <select id={`${component.id}-type`} required value={component.componentType} onChange={(event) => onChange(component.id, { componentType: event.target.value })} className={inputClass}>
+                {!component.componentType && <option value="">Select a role / zone type</option>}
+                {existingTypeIsLegacy && <option value={component.componentType}>{component.componentType} (existing type)</option>}
+                {SUPPORTED_SPATIAL_COMPONENT_TYPES.map((type) => <option key={type} value={type}>{spatialComponentTypeLabel(type)}</option>)}
+              </select>
             </div>
             <div className="space-y-1">
-              <Label htmlFor={`${component.id}-parent`}>Parent boundary (optional)</Label>
+              <Label htmlFor={`${component.id}-parent`}>Parent Boundary</Label>
               <Select value={component.parentComponentId || "none"} onValueChange={(value) => onChange(component.id, { parentComponentId: value === "none" ? "" : value })}>
                 <SelectTrigger id={`${component.id}-parent`} className={inputClass}><SelectValue /></SelectTrigger>
                 <SelectContent className="manual-mpa-select-content">
@@ -224,14 +332,20 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
           {hasEntries && <p className="text-xs text-slate-600">Clear this component's coordinate/source values before changing formats.</p>}
         </div>
         {!revisionOnly && <div className="space-y-1">
-          <Label htmlFor={`${component.id}-declared-area`}>Declared component area (ha, optional)</Label>
-          <Input id={`${component.id}-declared-area`} type="number" min="0" step="any" className={inputClass} value={component.declaredAreaHa} onChange={(event) => onChange(component.id, { declaredAreaHa: event.target.value })} />
-        </div>}
-        {!revisionOnly && <div className="space-y-1 sm:col-span-2">
-          <Label htmlFor={`${component.id}-source-ordinance`}>Source ordinance ID (optional)</Label>
-          <Input id={`${component.id}-source-ordinance`} className={inputClass} value={component.sourceOrdinanceId} onChange={(event) => onChange(component.id, { sourceOrdinanceId: event.target.value })} placeholder="Stable ordinance record ID, if known" />
+          <Label htmlFor={`${component.id}-declared-area`}>Declared Component Area (ha)</Label>
+          <Input id={`${component.id}-declared-area`} type="number" min="0" step="0.0001" className={inputClass} value={component.declaredAreaHa} onChange={(event) => onChange(component.id, { declaredAreaHa: event.target.value })} />
         </div>}
       </div>
+      {allowDirectApply && (
+        <label className="flex items-start gap-2 rounded-sm border border-blue-200 bg-blue-50 p-2 text-xs text-blue-950">
+          <Checkbox
+            checked={component.applyImmediately === true}
+            onCheckedChange={(checked) => onChange(component.id, { applyImmediately: checked === true })}
+            aria-label={`Apply ${component.name || "boundary"} as current when saving`}
+          />
+          <span>Apply Boundary as Current / Verified when saving this MPA. Leave unchecked to save it as a Draft.</span>
+        </label>
+      )}
 
       {coordinateFormat === "projected-xy" ? (
         <div className="grid gap-3 rounded-sm border border-slate-200 bg-white p-3 sm:grid-cols-3">
@@ -267,20 +381,20 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
                 <Button type="button" variant="ghost" size="icon" disabled={coordinateRows.length <= 3} aria-label={`Remove point ${rowIndex + 1}`} onClick={() => onRemovePoint(component.id, row.id)}><X className="size-3" /></Button>
               </div>
               {coordinateFormat === "geographic-decimal" && <div className="grid gap-2 sm:grid-cols-2">
-                <Input aria-label={`Point ${rowIndex + 1} longitude`} className={inputClass} inputMode="decimal" value={row.longitude} onChange={(event) => onCoordinateChange(component.id, row.id, "longitude", event.target.value)} placeholder="Longitude" />
-                <Input aria-label={`Point ${rowIndex + 1} latitude`} className={inputClass} inputMode="decimal" value={row.latitude} onChange={(event) => onCoordinateChange(component.id, row.id, "latitude", event.target.value)} placeholder="Latitude" />
+                <div className="space-y-1"><Label htmlFor={`${row.id}-latitude`}>Latitude</Label><Input id={`${row.id}-latitude`} aria-label={`Point ${rowIndex + 1} latitude`} className={inputClass} inputMode="decimal" value={row.latitude} onChange={(event) => onCoordinateChange(component.id, row.id, "latitude", event.target.value)} placeholder="Latitude" /></div>
+                <div className="space-y-1"><Label htmlFor={`${row.id}-longitude`}>Longitude</Label><Input id={`${row.id}-longitude`} aria-label={`Point ${rowIndex + 1} longitude`} className={inputClass} inputMode="decimal" value={row.longitude} onChange={(event) => onCoordinateChange(component.id, row.id, "longitude", event.target.value)} placeholder="Longitude" /></div>
               </div>}
               {coordinateFormat === "projected-xy" && <div className="grid gap-2 sm:grid-cols-2">
                 <Input aria-label={`Point ${rowIndex + 1} easting`} className={inputClass} inputMode="decimal" value={row.easting} onChange={(event) => onCoordinateChange(component.id, row.id, "easting", event.target.value)} placeholder="Easting" />
                 <Input aria-label={`Point ${rowIndex + 1} northing`} className={inputClass} inputMode="decimal" value={row.northing} onChange={(event) => onCoordinateChange(component.id, row.id, "northing", event.target.value)} placeholder="Northing" />
               </div>}
-              {(coordinateFormat === "geographic-dms" || coordinateFormat === "geographic-ddm") && (["longitude", "latitude"] as const).map((axis) => {
+              {(coordinateFormat === "geographic-dms" || coordinateFormat === "geographic-ddm") && (["latitude", "longitude"] as const).map((axis) => {
                 const isLongitude = axis === "longitude";
                 const fieldPrefix = coordinateFormat === "geographic-dms"
                   ? isLongitude ? "longitude" : "latitude"
                   : isLongitude ? "longitudeDdm" : "latitudeDdm";
-                const degreeField = `${fieldPrefix}${coordinateFormat === "geographic-dms" ? "Degrees" : "Degrees"}`;
-                const minuteField = `${fieldPrefix}${coordinateFormat === "geographic-dms" ? "Minutes" : "Minutes"}`;
+                const degreeField = `${fieldPrefix}Degrees`;
+                const minuteField = `${fieldPrefix}Minutes`;
                 const directionField = coordinateFormat === "geographic-dms"
                   ? isLongitude ? "longitudeDirection" : "latitudeDirection"
                   : isLongitude ? "longitudeDdmDirection" : "latitudeDdmDirection";
@@ -290,13 +404,14 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
                 const secondsField = `${fieldPrefix}Seconds`;
                 const secondsValue = coordinateFormat === "geographic-dms" ? row[secondsField as keyof typeof row] as string : "";
                 const directions = isLongitude ? ["E", "W"] : ["N", "S"];
-                return <div key={axis} className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
-                  <Input aria-label={`Point ${rowIndex + 1} ${axis} degrees`} className={inputClass} inputMode="decimal" value={degreeValue} onChange={(event) => onCoordinateChange(component.id, row.id, degreeField, event.target.value)} placeholder={`${axis} deg`} />
-                  <Input aria-label={`Point ${rowIndex + 1} ${axis} minutes`} className={inputClass} inputMode="decimal" value={minuteValue} onChange={(event) => onCoordinateChange(component.id, row.id, minuteField, event.target.value)} placeholder="Minutes" />
-                  {coordinateFormat === "geographic-dms"
-                    ? <Input aria-label={`Point ${rowIndex + 1} ${axis} seconds`} className={inputClass} inputMode="decimal" value={secondsValue} onChange={(event) => onCoordinateChange(component.id, row.id, secondsField, event.target.value)} placeholder="Seconds" />
-                    : <Select value={directionValue} onValueChange={(value) => onCoordinateChange(component.id, row.id, directionField, value)}><SelectTrigger aria-label={`Point ${rowIndex + 1} ${axis} direction`} className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content">{directions.map((direction) => <SelectItem key={direction} value={direction}>{direction}</SelectItem>)}</SelectContent></Select>}
-                  {coordinateFormat === "geographic-dms" && <Select value={directionValue} onValueChange={(value) => onCoordinateChange(component.id, row.id, directionField, value)}><SelectTrigger aria-label={`Point ${rowIndex + 1} ${axis} direction`} className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content">{directions.map((direction) => <SelectItem key={direction} value={direction}>{direction}</SelectItem>)}</SelectContent></Select>}
+                return <div key={axis} className="space-y-1">
+                  <p className="text-xs font-medium text-slate-700">{isLongitude ? "Longitude" : "Latitude"}</p>
+                  <div className={`grid ${coordinateFormat === "geographic-dms" ? "grid-cols-4" : "grid-cols-3"} gap-2`}>
+                    <Input aria-label={`Point ${rowIndex + 1} ${axis} degrees`} className={inputClass} inputMode="decimal" value={degreeValue} onChange={(event) => onCoordinateChange(component.id, row.id, degreeField, event.target.value)} placeholder="Degrees" />
+                    <Input aria-label={`Point ${rowIndex + 1} ${axis} ${coordinateFormat === "geographic-ddm" ? "decimal minutes" : "minutes"}`} className={inputClass} inputMode="decimal" value={minuteValue} onChange={(event) => onCoordinateChange(component.id, row.id, minuteField, event.target.value)} placeholder={coordinateFormat === "geographic-ddm" ? "Decimal minutes" : "Minutes"} />
+                    {coordinateFormat === "geographic-dms" && <Input aria-label={`Point ${rowIndex + 1} ${axis} seconds`} className={inputClass} inputMode="decimal" value={secondsValue} onChange={(event) => onCoordinateChange(component.id, row.id, secondsField, event.target.value)} placeholder="Seconds" />}
+                    <Select value={directionValue} onValueChange={(value) => onCoordinateChange(component.id, row.id, directionField, value)}><SelectTrigger aria-label={`Point ${rowIndex + 1} ${axis} direction`} className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content">{directions.map((direction) => <SelectItem key={direction} value={direction}>{direction}</SelectItem>)}</SelectContent></Select>
+                  </div>
                 </div>;
               })}
             </div>
@@ -305,7 +420,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
       )}
 
       {evaluation.error && <p role="alert" className="manual-mpa-alert p-2 text-sm">{evaluation.error}</p>}
-      {parsed.error && !evaluation.error && !sourceOnly && <p role="alert" className="manual-mpa-alert p-2 text-sm">{parsed.error}</p>}
+      {parsed.error && hasBoundaryInput && !evaluation.error && !sourceOnly && <p role="alert" className="manual-mpa-alert p-2 text-sm">{parsed.error}</p>}
       {(parsed.status === "valid" || sourceOnly) && (
         <div className="grid gap-2 rounded-sm border border-slate-200 bg-white p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
           <div className="space-y-1"><Label htmlFor={`${component.id}-display-format`}>Display as</Label><Select value={displayAs} onValueChange={(value) => onChange(component.id, { displayAs: value as CoordinateDisplayFormat })}><SelectTrigger id={`${component.id}-display-format`} className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content">{Object.entries(displayLabels).filter(([value]) => value !== "projected" || coordinateFormat === "projected-xy").map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>

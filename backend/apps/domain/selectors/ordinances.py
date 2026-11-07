@@ -1,6 +1,12 @@
 from django.db.models import Count, Prefetch, Q
 
-from apps.domain.models import Ordinance, OrdinanceMpa, OrdinanceRelationship, OrdinanceRule
+from apps.domain.models import (
+    Ordinance,
+    OrdinanceDate,
+    OrdinanceMpa,
+    OrdinanceRelationship,
+    OrdinanceRule,
+)
 
 
 def list_ordinances():
@@ -20,9 +26,13 @@ def list_ordinances():
 
 def get_ordinance(ordinance_id):
     links = OrdinanceMpa.objects.select_related("mpa").order_by("mpa__name")
+    dates = OrdinanceDate.objects.order_by("date_role", "date_value")
     return (
         Ordinance.objects.filter(deleted_at__isnull=True)
-        .prefetch_related(Prefetch("mpa_links", queryset=links, to_attr="api_mpa_links"))
+        .prefetch_related(
+            Prefetch("mpa_links", queryset=links, to_attr="api_mpa_links"),
+            Prefetch("dates", queryset=dates, to_attr="api_date_roles"),
+        )
         .annotate(
             incoming_relationship_count=Count(
                 "incoming_relationships", distinct=True

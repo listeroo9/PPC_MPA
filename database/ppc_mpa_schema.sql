@@ -59,8 +59,13 @@ CREATE TABLE IF NOT EXISTS mpas (
   mpa_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   legacy_mpa_id varchar(100) UNIQUE,
   name varchar(255) NOT NULL,
+  short_name varchar(255),
   mpa_type varchar(64) NOT NULL,
+  sitio varchar(255),
   barangay varchar(255),
+  municipality varchar(255),
+  province varchar(255),
+  declared_area_ha numeric(14, 4),
   location_description text,
   status mpa_status NOT NULL DEFAULT 'active',
   date_established date,
@@ -69,7 +74,9 @@ CREATE TABLE IF NOT EXISTS mpas (
   created_by uuid REFERENCES users(user_id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  deleted_at timestamptz
+  deleted_at timestamptz,
+  CONSTRAINT ck_mpas_declared_area_nonnegative
+    CHECK (declared_area_ha IS NULL OR declared_area_ha >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS ordinances (

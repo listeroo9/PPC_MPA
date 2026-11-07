@@ -36,6 +36,13 @@ function requestDto(overrides: Record<string, unknown> = {}) {
       verification_status: "unreviewed",
       effective_date: null,
       declared_area_ha: "12.5",
+      coordinate_source: {
+        coordinateSourceType: "geographic-ddm",
+        epsgCode: "4326",
+        datum: "WGS84",
+        verification: "verified",
+      },
+      calculated_area_ha: 12.75,
     },
     target_ordinance_id: null,
     result_mpa_id: null,
@@ -101,6 +108,13 @@ test("approval detail exposes backend payload, previous snapshot, and boundary g
         verification_status: "unreviewed",
         effective_date: "2026-10-01",
         declared_area_ha: "12.5000",
+        coordinate_source: {
+          coordinateSourceType: "geographic-ddm",
+          epsgCode: "4326",
+          datum: "WGS84",
+          verification: "verified",
+        },
+        calculated_area_ha: 12.75,
         geometry: { type: "MultiPolygon", coordinates: [] },
       },
     }),
@@ -115,6 +129,11 @@ test("approval detail exposes backend payload, previous snapshot, and boundary g
   assert.deepEqual(detail.proposedPayload, {});
   assert.deepEqual(detail.previousSnapshot, { status: "current", declared_area_ha: "10.0000" });
   assert.equal((detail.targetBoundary?.geometry as { type: string }).type, "MultiPolygon");
+  assert.equal(detail.targetBoundary?.calculatedAreaHa, 12.75);
+  assert.equal(
+    (detail.targetBoundary?.coordinateSource as { coordinateSourceType: string }).coordinateSourceType,
+    "geographic-ddm",
+  );
 });
 
 test("supported submissions send only typed target metadata and unsupported actions fail before network access", async (t) => {

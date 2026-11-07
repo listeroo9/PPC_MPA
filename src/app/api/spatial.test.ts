@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 import {
+  applyBoundaryAsAdmin,
+  applyBoundaryDraftAsAdmin,
   createBoundaryDraft,
   createComponent,
   getBoundaryVersion,
   getComponent,
   getCurrentBoundary,
+  listMpaComponentsWithBoundaryVersions,
   listBoundaryVersions,
   listMpaComponents,
   mapBoundaryDetail,
@@ -21,6 +24,38 @@ import {
   type SpatialComponentDto,
 } from "./spatial.ts";
 import { ApiError } from "./errors.ts";
+
+test("Admin boundary application uses direct apply endpoints and requires Current / Verified", async () => {
+  const requests: Array<{ url: URL; method: string; body: unknown }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const body = init?.body ? JSON.parse(String(init.body)) as unknown : null;
+    requests.push({ url, method: init?.method ?? "GET", body });
+    return jsonResponse(boundaryFixture({
+      status: "current",
+      verification_status: "verified",
+    }), url.pathname.endsWith("/boundaries/apply/") ? 201 : 200);
+  }) as typeof fetch;
+  const input: BoundaryDraftInput & { geometry: GeoJsonGeometryDto } = {
+    geometry: polygonWithHoleAndSecondPolygon,
+    sourceOrdinanceId: "ordinance-uuid",
+    declaredAreaHa: "18.2500",
+  };
+
+  await applyBoundaryAsAdmin("component-uuid-1", input);
+  await applyBoundaryDraftAsAdmin("boundary-uuid-1", input);
+
+  assert.deepEqual(requests.map(({ url, method }) => [url.pathname, method]), [
+    ["/api/v1/components/component-uuid-1/boundaries/apply/", "POST"],
+    ["/api/v1/boundaries/boundary-uuid-1/apply/", "POST"],
+  ]);
+  assert.deepEqual(requests[0].body, {
+    geometry: polygonWithHoleAndSecondPolygon,
+    source_ordinance_id: "ordinance-uuid",
+    declared_area_ha: "18.2500",
+  });
+  assert.deepEqual(requests[1].body, requests[0].body);
+});
 
 const originalFetch = globalThis.fetch;
 const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -423,6 +458,66 @@ test("boundary history preserves separate lifecycle and nullable verification st
   const result = await listBoundaryVersions("component-uuid-1");
   assert.deepEqual(result.map((version) => version.status), ["rejected", "historical", "pending"]);
   assert.equal(result[2].verification_status, null);
+});
+
+test("MPA record spatial readback loads draft geometry without promoting its lifecycle", async () => {
+  const requests: string[] = [];
+  const draftGeometry: GeoJsonGeometryDto = {
+    type: "Polygon",
+    coordinates: [[
+      [118.7, 9.7],
+      [118.71, 9.7],
+      [118.71, 9.71],
+      [118.705, 9.72],
+      [118.7, 9.7],
+    ]],
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    requests.push(url.pathname);
+    if (url.pathname === "/api/v1/mpas/mpa-uuid-1/components/") {
+      return jsonResponse(page([componentFixture()]));
+    }
+    if (url.pathname === "/api/v1/components/component-uuid-1/boundaries/") {
+      return jsonResponse(page([historyFixture({
+        boundary_version_id: "draft-version",
+        status: "draft",
+        verification_status: null,
+        created_at: "2025-02-01T00:00:00Z",
+        updated_at: "2025-02-01T00:00:00Z",
+      })]));
+    }
+    if (url.pathname === "/api/v1/boundaries/draft-version/") {
+      return jsonResponse(boundaryFixture({
+        boundary_version_id: "draft-version",
+        status: "draft",
+        verification_status: null,
+        geometry: draftGeometry,
+        coordinate_source: {
+          coordinateSourceType: "geographic-ddm",
+          crsVerification: "verified",
+          verification: "reviewed",
+          points: [{
+            sourceLatitude: "9° 59.15' N",
+            sourceLongitude: "118° 59.22' E",
+            latitude: 9.9858333333,
+            longitude: 118.987,
+          }],
+        },
+      }));
+    }
+    return jsonResponse({ detail: "Not found." }, 404);
+  }) as typeof fetch;
+
+  const [component] = await listMpaComponentsWithBoundaryVersions("mpa-uuid-1");
+  assert.equal(component.boundaryVersions?.length, 1);
+  assert.equal(component.boundaryVersions?.[0].status, "draft");
+  assert.equal(component.boundaryVersions?.[0].verificationStatus, null);
+  assert.equal(component.boundaryVersions?.[0].geometry.polygons[0].exterior.length, 5);
+  assert.equal(component.boundaryVersions?.[0].coordinateSource?.points[0].sourceLatitude, "9° 59.15' N");
+  assert.equal(component.boundaryVersions?.some((version) => version.status === "current"), false);
+  assert.equal(component.geometry.polygons.length, 0);
+  assert.equal(requests.some((path) => path.endsWith("/current-boundary/")), false);
 });
 
 test("current boundary preserves topology, ordinance provenance, source-check state, and lifecycle metadata", async () => {

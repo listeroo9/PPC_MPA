@@ -9,6 +9,7 @@ import {
   union,
 } from "@turf/turf";
 import type { MPA, MpaSpatialComponent, MpaSpatialGeometry, MpaSpatialPolygon, MpaSpatialPosition } from "../data/mockData";
+import { createClientKey } from "./clientKey.ts";
 
 type LegacyLatLng = [number, number];
 
@@ -147,8 +148,7 @@ export function componentLabelFromDisplayOrder(displayOrder: number): string | u
 }
 
 export function createMpaSpatialComponentId(): string {
-  const uuid = globalThis.crypto?.randomUUID?.();
-  return `mpa-component-${uuid || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}`;
+  return createClientKey("mpa-component");
 }
 
 export function validateMpaSpatialComponents(mpaId: string, components: MpaSpatialComponent[]): string[] {

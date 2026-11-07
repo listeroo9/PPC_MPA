@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes.ts";
 
 const formSource = readFileSync(new URL("./ManualMpaEntryForm.tsx", import.meta.url), "utf8");
 const boundarySource = readFileSync(new URL("./ManualBoundaryComponentCard.tsx", import.meta.url), "utf8");
+const metadataSource = readFileSync(new URL("./MpaMetadataDialog.tsx", import.meta.url), "utf8");
+const componentTypesSource = readFileSync(new URL("../lib/spatialComponentTypes.ts", import.meta.url), "utf8");
+const manualCoordinatesSource = readFileSync(new URL("../lib/manualCoordinates.ts", import.meta.url), "utf8");
 const modalStyles = readFileSync(new URL("../../styles/manual-mpa-modal.css", import.meta.url), "utf8");
 
 test("manual MPA entry restores the historical title and ordered sections", () => {
@@ -13,8 +17,8 @@ test("manual MPA entry restores the historical title and ordered sections", () =
   const sections = [
     "A. MPA BASIC INFORMATION",
     "B. LEGAL BASIS",
-    "C. BOUNDARY COORDINATES",
-    "D. AREA AND CLASSIFICATION",
+    "C. SPATIAL COMPONENTS / BOUNDARIES",
+    "D. MPA AREA AND ECOSYSTEM SUMMARY",
     "E. PERMITTED / ALLOWED ACTIVITIES",
     "F. PROHIBITED ACTIVITIES",
     "G. RESTRICTIONS / CONDITIONS",
@@ -29,13 +33,79 @@ test("manual MPA entry restores the historical title and ordered sections", () =
   }
 });
 
+test("manual MPA entry separates MPA identity from legal dates and provenance", () => {
+  const sectionA = formSource.slice(
+    formSource.indexOf('<section aria-labelledby="mpa-basic-information">'),
+    formSource.indexOf('<section aria-labelledby="legal-basis">'),
+  );
+  const sectionB = formSource.slice(
+    formSource.indexOf('<section aria-labelledby="legal-basis">'),
+    formSource.indexOf('<section aria-labelledby="spatial-components">'),
+  );
+
+  assert.doesNotMatch(sectionA, /Year \/ Date Established|date-established/);
+  assert.doesNotMatch(sectionA, /fieldRow\("mpa-status"/);
+  assert.match(sectionA, /Sitio/);
+  assert.match(sectionA, /Location \/ Area Covered/);
+  assert.doesNotMatch(sectionA, /Sitio \/ Location/);
+  assert.doesNotMatch(sectionA, /"Barangay"/);
+  assert.match(sectionA, /form\.barangay/);
+  assert.match(sectionA, /form\.sitio/);
+  assert.match(metadataSource, /Location \/ Area Covered/);
+  assert.match(metadataSource, /htmlFor="mpa-metadata-sitio">Sitio/);
+  assert.doesNotMatch(metadataSource, />Barangay</);
+  assert.match(metadataSource, /sitio: mpa\?\.sitio/);
+  assert.match(metadataSource, /sitio: form\.sitio\.trim\(\) \|\| null/);
+  assert.match(sectionB, /Ordinance Number/);
+  assert.match(sectionB, /Ordinance Title/);
+  assert.match(sectionB, /Issuing Body/);
+  assert.match(sectionB, /Existing Ordinance records use this number/);
+  assert.match(sectionB, /Use existing Ordinance/);
+  assert.match(sectionB, /legally distinct instrument/);
+  assert.match(sectionB, /adoption-date/);
+  assert.match(sectionB, /approval-date/);
+  assert.doesNotMatch(sectionB, /cannot be persisted|not editable here/);
+  assert.match(sectionB, /Source \/ Legal Reference"/);
+});
+
+test("manual MPA entry requires component identity and backend-supported role without exposing source UUID", () => {
+  assert.match(boundarySource, /Component Name \*/);
+  assert.match(boundarySource, /Component Role \/ Zone Type \*/);
+  assert.match(boundarySource, /required value=\{component\.componentType\}/);
+  assert.match(boundarySource, /SUPPORTED_SPATIAL_COMPONENT_TYPES\.map/);
+  assert.match(componentTypesSource, /"sanctuary"/);
+  assert.match(boundarySource, /Parent Boundary/);
+  assert.match(boundarySource, /Declared Component Area \(ha\)/);
+  assert.doesNotMatch(boundarySource, /Source ordinance ID|Stable ordinance record ID/);
+  assert.doesNotMatch(formSource, /Establishing ordinance ID:/);
+  assert.equal(spatialComponentTypeLabel("reserve"), "Reserve");
+  assert.equal(spatialComponentTypeLabel("sanctuary"), "Marine Sanctuary");
+  assert.equal(spatialComponentTypeLabel("buffer"), "Buffer Zone");
+});
+
+test("manual MPA section D is MPA-wide and keeps ecosystem coverage summary", () => {
+  const sectionD = formSource.slice(
+    formSource.indexOf('<section aria-labelledby="area-ecosystems">'),
+    formSource.indexOf('<section aria-labelledby="permitted-activities">'),
+  );
+
+  assert.match(sectionD, /Declared Total MPA Area \(hectares\)/);
+  assert.match(sectionD, /Calculated current GIS area/);
+  assert.doesNotMatch(sectionD, /MPA Type \/ Zone Type|zone-type/);
+  for (const ecosystem of ["Mangrove", "Seagrass", "Coral reef"]) {
+    assert.ok(sectionD.includes(ecosystem), `Missing ecosystem summary: ${ecosystem}`);
+  }
+});
+
 test("manual MPA entry keeps the dark scrollable shell and fixed action area", () => {
   assert.match(formSource, /manual-mpa-modal manual-mpa-dark[^"]*h-\[88vh\]/);
   assert.match(formSource, /shrink-0 border-b[^"]*bg-slate-100/);
   assert.match(formSource, /min-h-0 flex-1 space-y-6 overflow-y-auto/);
-  assert.match(formSource, /\* Required fields\. Boundary requires at least three valid points\./);
+  assert.match(formSource, /\* Required fields\. A submitted polygon requires at least three valid points\./);
   assert.match(formSource, />Cancel</);
-  assert.match(formSource, /Save MPA/);
+  assert.match(formSource, /Save MPA Record/);
+  assert.match(formSource, /The MPA record will be saved immediately/);
+  assert.match(formSource, /choose whether to save it as a Draft or apply it directly as Current \/ Verified/);
   assert.match(modalStyles, /\.manual-mpa-modal\.manual-mpa-dark/);
   assert.match(modalStyles, /background-color: var\(--input-bg\) !important/);
 });
@@ -48,7 +118,21 @@ test("manual MPA entry supports a read-only record view and Admin edit transitio
   assert.match(formSource, /isViewMode && onRequestEdit/);
   assert.match(formSource, /onCancelEdit \? onCancelEdit : requestMainModalClose/);
   assert.match(formSource, /readOnly=\{isViewMode\}/);
-  assert.match(formSource, /No current boundary coordinates\./);
+  assert.match(formSource, /Recorded boundaries are shown separately from current authoritative geometry/);
+  assert.match(formSource, /mode === "view" && recordChanged/);
+  assert.match(boundarySource, /No recorded boundary coordinates\./);
+  assert.match(boundarySource, /Recorded Boundary/);
+  assert.match(boundarySource, /Current Authoritative Boundary:/);
+  assert.match(boundarySource, /Calculated Recorded Boundary Area:/);
+  assert.match(boundarySource, /Apply Boundary/);
+  assert.match(boundarySource, /Parent Component<\/dt>/);
+  assert.match(boundarySource, /Parent Boundary<\/dt>/);
+  assert.match(boundarySource, /getParentApplyDependency\(component\.parentComponentId, availableParents\)/);
+  assert.match(boundarySource, /disabled=\{parentDependency\?\.blocked\}/);
+  assert.match(boundarySource, /isAdmin && onApplyDraft && parentDependency\?\.blocked/);
+  assert.match(boundarySource, /!isAdmin && onSubmitDraft/);
+  assert.match(boundarySource, /allowDirectApply/);
+  assert.match(formSource, /Not available — no current authoritative boundary/);
   assert.match(formSource, /!isViewMode && <Button[\s\S]*?Add Activity/);
   assert.match(formSource, /!isViewMode && <Button[\s\S]*?Add Prohibited Activity/);
   assert.match(formSource, /!isViewMode && <Button[\s\S]*?Add Restriction/);
@@ -69,9 +153,48 @@ test("manual boundary entry provides supported coordinate formats, row controls,
   assert.match(boundarySource, />Add row</);
   assert.match(boundarySource, /Point \{rowIndex \+ 1\}/);
   assert.match(boundarySource, /aria-label=\{`Remove point \$\{rowIndex \+ 1\}`\}/);
-  assert.match(formSource, /Enter at least three valid coordinate points to form a boundary\./);
+  assert.match(formSource, /When entering boundary coordinates, provide at least three valid points\./);
   assert.match(boundarySource, /Calculated boundary area:/);
   assert.match(boundarySource, /Not available until three valid points are entered/);
+});
+
+test("manual coordinate entry renders latitude first for DD, DDM, and DMS", () => {
+  const decimalStart = boundarySource.indexOf('coordinateFormat === "geographic-decimal" && <div');
+  const decimalInputs = boundarySource.slice(
+    decimalStart,
+    boundarySource.indexOf('{coordinateFormat === "projected-xy" && <div', decimalStart),
+  );
+  assert.ok(decimalInputs.indexOf("Point ${rowIndex + 1} latitude") < decimalInputs.indexOf("Point ${rowIndex + 1} longitude"));
+
+  const angularInputs = boundarySource.slice(
+    boundarySource.indexOf('(["latitude", "longitude"] as const)'),
+    boundarySource.indexOf("{evaluation.error"),
+  );
+  assert.match(angularInputs, /\["latitude", "longitude"\]/);
+  assert.match(angularInputs, /coordinateFormat === "geographic-dms" \? "grid-cols-4" : "grid-cols-3"/);
+  assert.match(angularInputs, /coordinateFormat === "geographic-ddm" \? "Decimal minutes" : "Minutes"/);
+  assert.match(angularInputs, /coordinateFormat === "geographic-dms" && <Input[^>]+seconds/);
+  assert.match(angularInputs, /const directions = isLongitude \? \["E", "W"\] : \["N", "S"\]/);
+  assert.ok(angularInputs.includes('coordinateFormat === "geographic-ddm" ? "decimal minutes" : "minutes"'));
+  assert.match(manualCoordinatesSource, /function ddmToDecimal\(degrees: number, decimalMinutes: number, hemisphere: Hemisphere\)[\s\S]*degrees \+ decimalMinutes \/ 60/);
+  assert.match(manualCoordinatesSource, /function dmsToDecimal\(degrees: number, minutes: number, seconds: number, hemisphere: Hemisphere\)[\s\S]*degrees \+ minutes \/ 60 \+ seconds \/ 3600/);
+});
+
+test("save eligibility reports required fields and permits blank optional form sections", () => {
+  assert.match(formSource, /const saveBlockReason = !form\.name\.trim\(\)/);
+  assert.match(formSource, /mode === "create" && !form\.ordinanceNumber\.trim\(\)/);
+  assert.match(formSource, /mode === "create" && !form\.ordinanceTitle\.trim\(\)/);
+  assert.match(formSource, /mode === "create" && !form\.issuingBody\.trim\(\)/);
+  assert.match(formSource, /const canSave = !saveBlockReason/);
+  assert.match(formSource, /hasManualBoundaryInput\(evaluation\.draft\)/);
+  assert.match(formSource, /\$\{componentLabel\} requires at least 3 valid boundary points\./);
+  assert.match(formSource, /role="status" className="manual-mpa-alert/);
+  assert.match(formSource, /incompleteRule[\s\S]*?Each entered ordinance rule needs both a label and a description/);
+  assert.match(formSource, /hasValue: Boolean\(row\.amount\.trim\(\)\)/);
+  assert.match(boundarySource, /parsed\.error && hasBoundaryInput/);
+  assert.match(formSource, /form\.mangrove\.trim\(\) \? Number\(form\.mangrove\) : Number\.NaN/);
+  assert.match(formSource, /form\.seagrass\.trim\(\) \? Number\(form\.seagrass\) : Number\.NaN/);
+  assert.match(formSource, /form\.coralReef\.trim\(\) \? Number\(form\.coralReef\) : Number\.NaN/);
 });
 
 test("manual activity, restriction, and penalty controls are repeatable local form state", () => {

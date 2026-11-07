@@ -193,9 +193,6 @@ class PublicMpaInvalidationWiringTests(SimpleTestCase):
                         return_value=request,
                     ),
                     patch(
-                        "apps.domain.services.approvals.decisions._verify_self_review"
-                    ),
-                    patch(
                         "apps.domain.services.approvals.decisions.apply_approval",
                         return_value=AppliedApproval(),
                     ),

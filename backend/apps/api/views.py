@@ -3,7 +3,7 @@ from django.conf import settings
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -30,14 +30,16 @@ from apps.domain.services.mpas import (
     create_mpa,
     update_mpa,
 )
-from apps.domain.services.errors import LifecycleValidationError
+from apps.domain.services.manual_mpa_entry import create_manual_mpa_entry
 from apps.domain.services.spatial_components import (
     ComponentMetadataConflict,
     create_spatial_component,
     update_spatial_component,
 )
 from apps.domain.services.boundary_versions import (
+    BoundaryApplicationPermissionError,
     BoundaryVersionConflict,
+    apply_boundary_as_admin,
     create_boundary_draft,
     update_boundary_draft,
 )
@@ -51,6 +53,8 @@ from apps.domain.services.ordinance_commands import (
     amend_ordinance,
     correct_ordinance,
     create_ordinance,
+    delete_ordinance,
+    force_delete_ordinance,
     list_ordinance_sections,
     reactivate_ordinance,
     repeal_ordinance,
@@ -58,6 +62,7 @@ from apps.domain.services.ordinance_commands import (
     retire_ordinance,
 )
 from apps.identity.permissions import IsAdmin, IsAdminOrStaff
+from apps.identity.passwords import verify_password
 
 from .pagination import OperationalPageNumberPagination
 from .serializers import (
@@ -71,6 +76,7 @@ from .serializers import (
     MpaListSerializer,
     MpaCreateSerializer,
     MpaUpdateSerializer,
+    ManualMpaEntryCreateSerializer,
     SpatialComponentCreateSerializer,
     SpatialComponentUpdateSerializer,
     EcosystemRecordCreateSerializer,
@@ -78,6 +84,8 @@ from .serializers import (
     EcosystemRecordReadSerializer,
     EcosystemRecordUpdateSerializer,
     OrdinanceDetailSerializer,
+    OrdinanceDeleteSerializer,
+    OrdinanceForceDeleteSerializer,
     OrdinanceAggregateWriteSerializer,
     OrdinanceLegalLayerWriteSerializer,
     OrdinanceListSerializer,
@@ -268,7 +276,16 @@ class MpaListView(PaginatedOperationalListView):
             )
         if filters.get("ordering") == "-name":
             queryset = queryset.order_by("-name", "mpa_id")
-        return self.respond_with_page(request, queryset, MpaListSerializer)
+        page = self.paginate_queryset(queryset)
+        page_items = list(page)
+        context = self.get_serializer_context()
+        context["primary_ordinance_status_by_mpa"] = (
+            legal.primary_ordinance_status_for_mpas(
+                [mpa.mpa_id for mpa in page_items]
+            )
+        )
+        serializer = MpaListSerializer(page_items, many=True, context=context)
+        return self.get_paginated_response(serializer.data)
 
     def post(self, request):
         serializer = MpaCreateSerializer(data=request.data)
@@ -278,7 +295,47 @@ class MpaListView(PaginatedOperationalListView):
         except DomainValidationError as exc:
             _mpa_command_validation_error(exc)
         instance = get_object_or_404(mpa_selectors.get_mpa(created.mpa_id))
-        return Response(MpaDetailSerializer(instance).data, status=201)
+        context = self.get_serializer_context()
+        context["primary_ordinance_status_by_mpa"] = (
+            legal.primary_ordinance_status_for_mpas([instance.mpa_id])
+        )
+        return Response(MpaDetailSerializer(instance, context=context).data, status=201)
+
+
+class ManualMpaEntryCreateView(APIView):
+    permission_classes = [IsAdmin]
+
+    def post(self, request):
+        serializer = ManualMpaEntryCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            result = create_manual_mpa_entry(
+                actor=request.user,
+                mpa_values=values["mpa"],
+                ordinance_values=values["ordinance"],
+                adoption_date=values.get("adoption_date"),
+                approval_date=values.get("approval_date"),
+                components=values["components"],
+                ecosystems=values.get("ecosystems", []),
+                rules=values.get("rules", []),
+            )
+        except DomainValidationError as exc:
+            _mpa_command_validation_error(exc)
+        except (OrdinanceCommandConflict, ComponentMetadataConflict, BoundaryVersionConflict, EcosystemRecordConflict) as exc:
+            error = APIException({"code": "manual_mpa_entry_conflict", "detail": str(exc)})
+            error.status_code = 409
+            raise error from exc
+        except ValueError as exc:
+            raise ValidationError({"detail": str(exc)}) from exc
+        return Response(
+            {
+                "mpa_id": result["mpa_id"],
+                "ordinance_id": result["ordinance_id"],
+                "component_ids": result["component_ids"],
+            },
+            status=201,
+        )
 
 
 class MpaDetailView(APIView):
@@ -291,7 +348,11 @@ class MpaDetailView(APIView):
 
     def get(self, request, mpa_id):
         instance = get_object_or_404(mpa_selectors.get_mpa(mpa_id))
-        return Response(MpaDetailSerializer(instance).data)
+        context = {"request": request}
+        context["primary_ordinance_status_by_mpa"] = (
+            legal.primary_ordinance_status_for_mpas([instance.mpa_id])
+        )
+        return Response(MpaDetailSerializer(instance, context=context).data)
 
     def patch(self, request, mpa_id):
         serializer = MpaUpdateSerializer(data=request.data)
@@ -314,7 +375,11 @@ class MpaDetailView(APIView):
         if updated is None:
             raise Http404
         instance = get_object_or_404(mpa_selectors.get_mpa(updated.mpa_id))
-        return Response(MpaDetailSerializer(instance).data)
+        context = {"request": request}
+        context["primary_ordinance_status_by_mpa"] = (
+            legal.primary_ordinance_status_for_mpas([instance.mpa_id])
+        )
+        return Response(MpaDetailSerializer(instance, context=context).data)
 
 
 class EcosystemRecordListView(PaginatedOperationalListView):
@@ -418,7 +483,7 @@ class MpaComponentListView(PaginatedOperationalListView):
             })
             error.status_code = 409
             raise error from exc
-        except LifecycleValidationError as exc:
+        except DomainValidationError as exc:
             _component_command_validation_error(exc)
         if created is None:
             raise Http404
@@ -456,7 +521,7 @@ class ComponentDetailView(APIView):
             })
             error.status_code = 409
             raise error from exc
-        except LifecycleValidationError as exc:
+        except DomainValidationError as exc:
             _component_command_validation_error(exc)
         if updated is None:
             raise Http404
@@ -497,6 +562,45 @@ class BoundaryHistoryView(PaginatedOperationalListView):
         return self.respond_with_page(
             request, queryset, BoundaryHistorySerializer
         )
+
+
+class BoundaryApplicationView(APIView):
+    permission_classes = [IsAdmin]
+
+    def post(self, request, component_id=None, boundary_version_id=None):
+        if component_id is not None:
+            serializer = BoundaryDraftCreateSerializer(data=request.data)
+            status_code = 201
+        else:
+            serializer = BoundaryDraftUpdateSerializer(data=request.data)
+            status_code = 200
+        serializer.is_valid(raise_exception=True)
+        try:
+            applied = apply_boundary_as_admin(
+                actor=request.user,
+                component_id=component_id,
+                boundary_version_id=boundary_version_id,
+                fields_present=set(serializer.validated_data),
+                **serializer.validated_data,
+            )
+        except BoundaryApplicationPermissionError as exc:
+            raise PermissionDenied(str(exc)) from exc
+        except BoundaryVersionConflict as exc:
+            error = APIException(
+                {"code": "boundary_application_conflict", "detail": str(exc)}
+            )
+            error.status_code = 409
+            raise error from exc
+        except ValueError as exc:
+            raise ValidationError({"geometry": str(exc)}) from exc
+        except DomainValidationError as exc:
+            _component_command_validation_error(exc)
+        if applied is None:
+            raise Http404
+        instance = get_object_or_404(
+            spatial_selectors.get_boundary_version(applied.boundary_version_id)
+        )
+        return Response(BoundaryDetailSerializer(instance).data, status=status_code)
 
 
 class BoundaryDetailView(APIView):
@@ -615,6 +719,69 @@ class OrdinanceDetailView(APIView):
                 context={"legal_resolution": resolution},
             ).data
         )
+
+
+class OrdinanceDeleteView(APIView):
+    permission_classes = [IsAdmin]
+
+    def delete(self, request, ordinance_id):
+        serializer = OrdinanceDeleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if not verify_password(
+            serializer.validated_data["current_password"],
+            request.user.password_hash,
+        ):
+            return Response(
+                {
+                    "code": "current_password_invalid",
+                    "detail": "The current Admin password is incorrect.",
+                },
+                status=403,
+            )
+        try:
+            deleted = delete_ordinance(
+                ordinance_id=ordinance_id,
+                actor=request.user,
+                reason=serializer.validated_data["reason"],
+                merge_into_ordinance_id=serializer.validated_data.get(
+                    "merge_into_ordinance_id"
+                ),
+            )
+        except OrdinanceCommandConflict as exc:
+            _ordinance_command_error(exc)
+        if deleted is None:
+            raise Http404
+        return Response(status=204)
+
+
+class OrdinanceForceDeleteView(APIView):
+    permission_classes = [IsAdmin]
+
+    def delete(self, request, ordinance_id):
+        serializer = OrdinanceForceDeleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if not verify_password(
+            serializer.validated_data["current_password"],
+            request.user.password_hash,
+        ):
+            return Response(
+                {
+                    "code": "current_password_invalid",
+                    "detail": "The current Admin password is incorrect.",
+                },
+                status=403,
+            )
+        try:
+            deleted = force_delete_ordinance(
+                ordinance_id=ordinance_id,
+                actor=request.user,
+                reason=serializer.validated_data["reason"],
+            )
+        except OrdinanceCommandConflict as exc:
+            _ordinance_command_error(exc)
+        if deleted is None:
+            raise Http404
+        return Response(status=204)
 
 
 class OrdinanceCorrectionView(APIView):

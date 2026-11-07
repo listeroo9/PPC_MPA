@@ -1,6 +1,17 @@
 import type { MPA, MpaBoundaryVersion, MpaSpatialComponent } from "../data/mockData.ts";
+import type { BoundaryHistoryDto } from "../api/spatial.ts";
 
 export type OperationalBoundaryCache = Record<string, MpaBoundaryVersion | null>;
+
+export function selectAdminDisplayBoundaryVersion<T extends Pick<BoundaryHistoryDto, "status">>(
+  versions: readonly T[],
+): T | null {
+  for (const status of ["current", "pending", "draft"] as const) {
+    const version = versions.find((candidate) => candidate.status === status);
+    if (version) return version;
+  }
+  return null;
+}
 
 export function projectMpaWithSpatialData(
   mpa: MPA,

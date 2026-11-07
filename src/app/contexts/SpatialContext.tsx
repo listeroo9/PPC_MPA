@@ -13,7 +13,7 @@ import {
   type SpatialComponentDetailDto,
 } from "../api/spatial.ts";
 import type { MPA, MpaBoundaryVersion, MpaSpatialComponent } from "../data/mockData.ts";
-import { projectMpaWithSpatialData } from "../lib/operationalSpatial.ts";
+import { projectMpaWithSpatialData, selectAdminDisplayBoundaryVersion } from "../lib/operationalSpatial.ts";
 import { useAuth } from "./AuthContext";
 import { useMpa } from "./MpaContext";
 
@@ -21,6 +21,7 @@ type KeyedState<T> = Record<string, T>;
 
 interface SpatialContextValue {
   spatialMpas: MPA[];
+  adminSpatialMpas: MPA[];
   componentsByMpaId: KeyedState<MpaSpatialComponent[]>;
   componentLoading: KeyedState<boolean>;
   componentErrors: KeyedState<string>;
@@ -30,6 +31,8 @@ interface SpatialContextValue {
   boundaryHistory: KeyedState<BoundaryHistoryDto[]>;
   historyLoading: KeyedState<boolean>;
   historyErrors: KeyedState<string>;
+  adminDisplayBoundaries: KeyedState<MpaBoundaryVersion | null>;
+  adminDisplayBoundaryErrors: KeyedState<string>;
   componentDetails: KeyedState<SpatialComponentDetailDto>;
   detailLoading: KeyedState<boolean>;
   detailErrors: KeyedState<string>;
@@ -65,7 +68,7 @@ async function forEachLimited<T>(
 }
 
 export function SpatialProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { allMpas, isLoadingMpas, mpaError } = useMpa();
   const [componentsByMpaId, setComponentsByMpaId] = useState<KeyedState<MpaSpatialComponent[]>>({});
   const [componentLoading, setComponentLoading] = useState<KeyedState<boolean>>({});
@@ -76,14 +79,89 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
   const [boundaryHistory, setBoundaryHistory] = useState<KeyedState<BoundaryHistoryDto[]>>({});
   const [historyLoading, setHistoryLoading] = useState<KeyedState<boolean>>({});
   const [historyErrors, setHistoryErrors] = useState<KeyedState<string>>({});
+  const [adminDisplayBoundaries, setAdminDisplayBoundaries] = useState<KeyedState<MpaBoundaryVersion | null>>({});
+  const [adminDisplayBoundaryErrors, setAdminDisplayBoundaryErrors] = useState<KeyedState<string>>({});
   const [componentDetails, setComponentDetails] = useState<KeyedState<SpatialComponentDetailDto>>({});
   const [detailLoading, setDetailLoading] = useState<KeyedState<boolean>>({});
   const [detailErrors, setDetailErrors] = useState<KeyedState<string>>({});
   const componentSequences = useRef(new Map<string, number>());
   const boundarySequences = useRef(new Map<string, number>());
   const historySequences = useRef(new Map<string, number>());
+  const adminBoundarySequences = useRef(new Map<string, number>());
   const detailSequences = useRef(new Map<string, number>());
   const componentIdsByMpa = useRef(new Map<string, string[]>());
+
+  const refreshAdminDisplayBoundary = useCallback(async (componentId: string, signal?: AbortSignal) => {
+    const sequence = (adminBoundarySequences.current.get(componentId) ?? 0) + 1;
+    adminBoundarySequences.current.set(componentId, sequence);
+    try {
+      const history = await listBoundaryVersions(componentId, signal);
+      let selectedVersion = selectAdminDisplayBoundaryVersion(history);
+      if (!selectedVersion) {
+        if (!signal?.aborted && adminBoundarySequences.current.get(componentId) === sequence) {
+          setAdminDisplayBoundaries((previous) => ({ ...previous, [componentId]: null }));
+          setAdminDisplayBoundaryErrors((previous) => {
+            const next = { ...previous };
+            delete next[componentId];
+            return next;
+          });
+        }
+        return null;
+      }
+
+      let dto = await fetchBoundaryVersion(selectedVersion.boundary_version_id, signal);
+      if (dto.spatial_component_id !== componentId) {
+        throw new ApiError("The server returned a boundary for a different component.", {
+          code: "INVALID_BOUNDARY_VERSION",
+        });
+      }
+      if (dto.status !== selectedVersion.status) {
+        const latestHistory = await listBoundaryVersions(componentId, signal);
+        selectedVersion = selectAdminDisplayBoundaryVersion(latestHistory);
+        if (!selectedVersion) {
+          if (!signal?.aborted && adminBoundarySequences.current.get(componentId) === sequence) {
+            setAdminDisplayBoundaries((previous) => ({ ...previous, [componentId]: null }));
+            setAdminDisplayBoundaryErrors((previous) => {
+              const next = { ...previous };
+              delete next[componentId];
+              return next;
+            });
+          }
+          return null;
+        }
+        dto = await fetchBoundaryVersion(selectedVersion.boundary_version_id, signal);
+        if (dto.spatial_component_id !== componentId || dto.status !== selectedVersion.status) {
+          throw new ApiError("The selected boundary changed while it was being loaded.", {
+            code: "STALE_BOUNDARY_VERSION",
+          });
+        }
+      }
+      if (!["current", "pending", "draft"].includes(dto.status)) {
+        throw new ApiError("The selected boundary is no longer available for Admin map display.", {
+          code: "INVALID_BOUNDARY_VERSION_STATUS",
+        });
+      }
+      const boundary = mapBoundaryDetail(dto);
+      if (!signal?.aborted && adminBoundarySequences.current.get(componentId) === sequence) {
+        setAdminDisplayBoundaries((previous) => ({ ...previous, [componentId]: boundary }));
+        setAdminDisplayBoundaryErrors((previous) => {
+          const next = { ...previous };
+          delete next[componentId];
+          return next;
+        });
+      }
+      return boundary;
+    } catch (error) {
+      if (!signal?.aborted && adminBoundarySequences.current.get(componentId) === sequence) {
+        setAdminDisplayBoundaries((previous) => ({ ...previous, [componentId]: null }));
+        setAdminDisplayBoundaryErrors((previous) => ({
+          ...previous,
+          [componentId]: getApiErrorMessage(error),
+        }));
+      }
+      return null;
+    }
+  }, []);
 
   const refreshBoundary = useCallback(async (componentId: string, signal?: AbortSignal) => {
     const sequence = (boundarySequences.current.get(componentId) ?? 0) + 1;
@@ -99,23 +177,37 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
       const boundary = mapBoundaryDetail(dto);
       if (!signal?.aborted && boundarySequences.current.get(componentId) === sequence) {
         setCurrentBoundaries((previous) => ({ ...previous, [componentId]: boundary }));
+        if (isAdmin) {
+          setAdminDisplayBoundaries((previous) => ({ ...previous, [componentId]: boundary }));
+          setAdminDisplayBoundaryErrors((previous) => {
+            const next = { ...previous };
+            delete next[componentId];
+            return next;
+          });
+        }
       }
       return boundary;
     } catch (error) {
       if (signal?.aborted || boundarySequences.current.get(componentId) !== sequence) return null;
       if (isMissingCurrentBoundary(error)) {
         setCurrentBoundaries((previous) => ({ ...previous, [componentId]: null }));
+        if (isAdmin) await refreshAdminDisplayBoundary(componentId, signal);
         return null;
       }
       setCurrentBoundaries((previous) => ({ ...previous, [componentId]: null }));
-      setBoundaryErrors((previous) => ({ ...previous, [componentId]: getApiErrorMessage(error) }));
+      const message = getApiErrorMessage(error);
+      setBoundaryErrors((previous) => ({ ...previous, [componentId]: message }));
+      if (isAdmin) {
+        setAdminDisplayBoundaries((previous) => ({ ...previous, [componentId]: null }));
+        setAdminDisplayBoundaryErrors((previous) => ({ ...previous, [componentId]: message }));
+      }
       throw error;
     } finally {
       if (!signal?.aborted && boundarySequences.current.get(componentId) === sequence) {
         setBoundaryLoading((previous) => ({ ...previous, [componentId]: false }));
       }
     }
-  }, []);
+  }, [isAdmin, refreshAdminDisplayBoundary]);
 
   const refreshComponents = useCallback(async (mpaId: string, signal?: AbortSignal) => {
     const sequence = (componentSequences.current.get(mpaId) ?? 0) + 1;
@@ -135,6 +227,16 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
       const previousIds = componentIdsByMpa.current.get(mpaId) ?? [];
       componentIdsByMpa.current.set(mpaId, components.map((component) => component.id));
       setCurrentBoundaries((previous) => {
+        const next = { ...previous };
+        previousIds.forEach((id) => delete next[id]);
+        return next;
+      });
+      setAdminDisplayBoundaries((previous) => {
+        const next = { ...previous };
+        previousIds.forEach((id) => delete next[id]);
+        return next;
+      });
+      setAdminDisplayBoundaryErrors((previous) => {
         const next = { ...previous };
         previousIds.forEach((id) => delete next[id]);
         return next;
@@ -232,6 +334,16 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
       components.forEach((component) => delete next[component.id]);
       return next;
     });
+    setAdminDisplayBoundaries((previous) => {
+      const next = { ...previous };
+      components.forEach((component) => delete next[component.id]);
+      return next;
+    });
+    setAdminDisplayBoundaryErrors((previous) => {
+      const next = { ...previous };
+      components.forEach((component) => delete next[component.id]);
+      return next;
+    });
     setBoundaryHistory((previous) => {
       const next = { ...previous };
       components.forEach((component) => delete next[component.id]);
@@ -246,6 +358,8 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
       setComponentLoading({});
       setComponentErrors({});
       setCurrentBoundaries({});
+      setAdminDisplayBoundaries({});
+      setAdminDisplayBoundaryErrors({});
       setBoundaryLoading({});
       setBoundaryErrors({});
       setBoundaryHistory({});
@@ -280,9 +394,20 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
     )),
     [allMpas, componentsByMpaId, currentBoundaries],
   );
+  const adminSpatialMpas = useMemo(
+    () => isAdmin
+      ? allMpas.map((mpa) => projectMpaWithSpatialData(
+        mpa,
+        componentsByMpaId[mpa.id] ?? [],
+        adminDisplayBoundaries,
+      ))
+      : spatialMpas,
+    [adminDisplayBoundaries, allMpas, componentsByMpaId, isAdmin, spatialMpas],
+  );
 
   const value = useMemo<SpatialContextValue>(() => ({
     spatialMpas,
+    adminSpatialMpas,
     componentsByMpaId,
     componentLoading,
     componentErrors,
@@ -292,6 +417,8 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
     boundaryHistory,
     historyLoading,
     historyErrors,
+    adminDisplayBoundaries,
+    adminDisplayBoundaryErrors,
     componentDetails,
     detailLoading,
     detailErrors,
@@ -303,6 +430,7 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
     invalidateSpatial,
   }), [
     spatialMpas,
+    adminSpatialMpas,
     componentsByMpaId,
     componentLoading,
     componentErrors,
@@ -312,6 +440,8 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
     boundaryHistory,
     historyLoading,
     historyErrors,
+    adminDisplayBoundaries,
+    adminDisplayBoundaryErrors,
     componentDetails,
     detailLoading,
     detailErrors,

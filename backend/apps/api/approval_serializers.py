@@ -4,6 +4,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
 from apps.domain.models.enums import ApprovalAction, ApprovalRequestType
+from apps.domain.services.spatial import calculate_geometry_area_hectares
 
 
 class ApprovalSubmissionSerializer(serializers.Serializer):
@@ -135,6 +136,13 @@ class ApprovalRequestSerializer(serializers.Serializer):
                     "Boundary geometry is not stored in SRID 4326."
                 )
             result["geometry"] = json.loads(boundary.geometry.geojson)
+        if self.context.get("include_geometry"):
+            result["coordinate_source"] = boundary.coordinate_source
+            result["calculated_area_ha"] = (
+                calculate_geometry_area_hectares(boundary.geometry)
+                if boundary.geometry is not None and boundary.geometry.valid
+                else None
+            )
         return result
 
     def get_fields(self):

@@ -7,7 +7,9 @@ import {
   projectSpatialComponentsToLegacyGeometry,
 } from "./mpaSpatialComponents.ts";
 import type { MpaSpatialComponentStatus } from "../data/mockData";
+import { boundaryStatusLabel, verificationStatusLabel } from "./boundaryStatusLabels.ts";
 import {
+  hasManualCoordinateInput,
   parseManualCoordinateRows,
   type CoordinateDisplayFormat,
   type ManualCoordinateFormat,
@@ -21,6 +23,7 @@ export interface ManualBoundaryComponentDraft {
   originalComponent?: MpaSpatialComponent;
   originalCoordinateInputSnapshot?: string;
   isCurrentVersionCorrection?: boolean;
+  applyImmediately?: boolean;
   coordinatesReconstructed?: boolean;
   name: string;
   componentType: string;
@@ -50,6 +53,42 @@ export interface ManualMpaSpatialFields {
   multiPolygonRings?: MPA["multiPolygonRings"];
   coordinateSource?: MPA["coordinateSource"];
   area: number;
+}
+
+export function preferredBoundaryVersionForDisplay(
+  component: Pick<MpaSpatialComponent, "boundaryVersions">,
+) {
+  const versions = [...(component.boundaryVersions ?? [])].sort((a, b) =>
+    (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
+  );
+  return versions.find((version) => version.status === "current") ?? versions[0];
+}
+
+export function getParentBoundaryAvailability(
+  component: Pick<MpaSpatialComponent, "boundaryVersions"> | undefined,
+): { hasCurrentBoundary: boolean; statusLabel: string } {
+  const currentBoundary = component?.boundaryVersions?.find((version) => version.status === "current");
+  if (currentBoundary) {
+    return {
+      hasCurrentBoundary: true,
+      statusLabel: `${boundaryStatusLabel(currentBoundary.status)} / ${verificationStatusLabel(currentBoundary.verificationStatus)}`,
+    };
+  }
+  const recordedBoundary = component ? preferredBoundaryVersionForDisplay(component) : undefined;
+  return {
+    hasCurrentBoundary: false,
+    statusLabel: recordedBoundary
+      ? `${boundaryStatusLabel(recordedBoundary.status)} / ${verificationStatusLabel(recordedBoundary.verificationStatus)}`
+      : "No recorded boundary",
+  };
+}
+
+export function hasManualBoundaryInput(
+  draft: Pick<ManualBoundaryComponentDraft, "coordinateFormat" | "coordinateRows" | "rawCoordinateText">,
+): boolean {
+  return draft.coordinateFormat === "textual-boundary"
+    ? Boolean(draft.rawCoordinateText.trim())
+    : draft.coordinateRows.some((row) => hasManualCoordinateInput(row, draft.coordinateFormat));
 }
 
 export const createManualCoordinateRow = (): ManualCoordinateRow => ({
@@ -281,6 +320,7 @@ export function evaluateManualBoundaryComponent(
       rawCoordinateText: draft.rawCoordinateText,
     },
   );
+  const hasBoundaryInput = hasManualBoundaryInput(draft);
   const isSourceOnly = parsed.status === "unresolved" && (
     (draft.coordinateFormat === "textual-boundary" && Boolean(draft.rawCoordinateText.trim()))
     || (draft.coordinateFormat === "projected-xy" && parsed.sourcePoints.length >= 3)
@@ -299,7 +339,9 @@ export function evaluateManualBoundaryComponent(
       error: "This component contains multiple polygons or holes. Its coordinates cannot be edited safely here; the original geometry will be preserved.",
     };
   }
-  if (parsed.error && !isSourceOnly) return { draft, parsed, isSourceOnly, error: parsed.error };
+  if (parsed.error && !isSourceOnly && hasBoundaryInput) {
+    return { draft, parsed, isSourceOnly, error: parsed.error };
+  }
 
   const sourceExterior = draft.originalComponent?.geometry.polygons[0]?.exterior
     .map(([longitude, latitude]) => [latitude, longitude] as [number, number]) || [];
@@ -445,7 +487,7 @@ export function buildMpaSpatialComponent(
     declaredAreaHa: declaredAreaText ? Number(declaredAreaText) : undefined,
     coordinateSource: sourceInputUnchanged && draft.originalComponent
       ? draft.originalComponent.coordinateSource || draft.originalComponent.compatibility?.inheritedCoordinateSource
-      : parsed.sourceMetadata,
+      : hasManualBoundaryInput(draft) ? parsed.sourceMetadata : undefined,
     geometryStatus: coordinatesUnchanged || preserveComplexGeometry
       ? draft.originalComponent?.geometryStatus
       : hasGeometry ? "candidate" : isSourceOnly ? "needs-review" : "none",

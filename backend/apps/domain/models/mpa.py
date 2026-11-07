@@ -13,8 +13,15 @@ class Mpa(models.Model):
     mpa_id = models.UUIDField(primary_key=True)
     legacy_mpa_id = models.CharField(max_length=100, null=True, blank=True, unique=True)
     name = models.CharField(max_length=255)
+    short_name = models.CharField(max_length=255, null=True, blank=True)
     mpa_type = models.CharField(max_length=64)
+    sitio = models.CharField(max_length=255, null=True, blank=True)
     barangay = models.CharField(max_length=255, null=True, blank=True)
+    municipality = models.CharField(max_length=255, null=True, blank=True)
+    province = models.CharField(max_length=255, null=True, blank=True)
+    declared_area_ha = models.DecimalField(
+        max_digits=14, decimal_places=4, null=True, blank=True
+    )
     location_description = models.TextField(null=True, blank=True)
     status = models.CharField(max_length=16, choices=MpaStatus.choices)
     date_established = models.DateField(null=True, blank=True)
@@ -214,6 +221,7 @@ class MpaComponentBoundaryVersion(models.Model):
     declared_area_ha = models.DecimalField(
         max_digits=14, decimal_places=4, null=True, blank=True
     )
+    coordinate_source = models.JSONField(null=True, blank=True)
 
     class Meta:
         managed = False

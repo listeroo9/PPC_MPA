@@ -2,11 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ApprovalRequestSummary } from "../api/approvals.ts";
 import {
+  canDecideApprovalRequest,
   filterApprovalRequests,
   getPendingApprovalCount,
   getPendingApprovalCountByType,
   getPendingApprovalRequests,
 } from "./approvalSelectors.ts";
+
+test("Admin decision controls do not depend on whether the Admin submitted the request", () => {
+  const pendingBoundary = {
+    requestType: "mpa_boundary",
+    action: "update",
+    status: "pending",
+  } as const;
+
+  assert.equal(canDecideApprovalRequest(pendingBoundary, true), true);
+  assert.equal(canDecideApprovalRequest(pendingBoundary, false), false);
+  assert.equal(canDecideApprovalRequest({ ...pendingBoundary, status: "approved" }, true), false);
+  assert.equal(canDecideApprovalRequest({ ...pendingBoundary, action: "delete" }, true), false);
+});
 
 function request(
   id: string,

@@ -11,6 +11,7 @@ import {
   validateMpaSpatialContainment,
   validateMpaSpatialGeometry,
 } from "./mpaSpatialComponents.ts";
+import { createClientKey } from "./clientKey.ts";
 
 export interface BoundaryRevisionInput {
   geometry: MpaSpatialGeometry;
@@ -31,8 +32,7 @@ export interface BoundaryVerificationReview {
 }
 
 function createVersionId(): string {
-  const uuid = globalThis.crypto?.randomUUID?.();
-  return `mpa-boundary-version-${uuid || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}`;
+  return createClientKey("mpa-boundary-version");
 }
 
 function cloneGeometry(geometry: MpaSpatialGeometry): MpaSpatialGeometry {

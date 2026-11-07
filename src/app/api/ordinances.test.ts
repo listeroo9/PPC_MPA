@@ -4,6 +4,8 @@ import {
   correctOrdinance,
   createOrdinanceAggregate,
   createOrdinanceLegalLayer,
+  deleteOrdinance,
+  forceDeleteOrdinance,
   getOrdinance,
   listOrdinanceRelationships,
   listOrdinanceRules,
@@ -84,6 +86,10 @@ test("ordinance detail maps backend association and per-MPA resolution", async (
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => jsonResponse({
     ...detail("ordinance-1"),
+    date_roles: [
+      { date_role: "adoption", date_value: "2007-04-16" },
+      { date_role: "approval", date_value: "2007-05-21" },
+    ],
     linked_mpas: [{
       mpa: {
         mpa_id: "mpa-1",
@@ -110,6 +116,10 @@ test("ordinance detail maps backend association and per-MPA resolution", async (
 
   const result = await getOrdinance("ordinance-1");
   assert.equal(result.linkedMpas[0].mpa.name, "Lacson Reef Marine Sanctuary");
+  assert.deepEqual(result.dateRoles, [
+    { role: "adoption", value: "2007-04-16" },
+    { role: "approval", value: "2007-05-21" },
+  ]);
   assert.equal(result.legalResolution["mpa-1"].state, "amended");
   assert.equal(result.legalResolution["mpa-1"].latestAmendmentContext?.ordinanceId, "amendment-1");
 });
@@ -206,6 +216,7 @@ test("aggregate create and legal-layer operations use their dedicated endpoint c
       method: init?.method ?? "GET",
       body: JSON.parse(String(init?.body)) as Record<string, unknown>,
     });
+
     return jsonResponse(detail(`saved-${requests.length}`));
   };
   t.after(() => { globalThis.fetch = originalFetch; });
@@ -215,9 +226,13 @@ test("aggregate create and legal-layer operations use their dedicated endpoint c
       number: "12-2025",
       title: "Fishing rules",
       issuingBody: "Council",
-      dateEnacted: "2025-01-01",
+      dateEnacted: null,
       effectivityDate: null,
     },
+    dateRoles: [
+      { role: "adoption", value: "2025-01-01" },
+      { role: "approval", value: "2025-02-01" },
+    ],
     mpaAssociations: [{ mpaId: "mpa-1", relationshipScope: "primary", isPrimary: true }],
     rules: [{
       type: "penalty",
@@ -230,6 +245,7 @@ test("aggregate create and legal-layer operations use their dedicated endpoint c
   });
   await createOrdinanceLegalLayer("old-1", "amendments", {
     metadata: { number: "13-2025", title: "Amendment", issuingBody: "Council" },
+    dateRoles: [{ role: "adoption", value: "2025-02-01" }],
     effectiveDate: "2025-02-01",
     relationshipNote: "Updates permitted activity.",
   });
@@ -244,10 +260,14 @@ test("aggregate create and legal-layer operations use their dedicated endpoint c
       title: "Fishing rules",
       issuing_body: "Council",
       summary: null,
-      date_enacted: "2025-01-01",
+      date_enacted: null,
       effectivity_date: null,
       source_reference: null,
     },
+    date_roles: [
+      { date_role: "adoption", date_value: "2025-01-01" },
+      { date_role: "approval", date_value: "2025-02-01" },
+    ],
     mpa_associations: [{ mpa_id: "mpa-1", relationship_scope: "primary", is_primary: true }],
     rules: [{
       rule_type: "penalty",
@@ -263,7 +283,61 @@ test("aggregate create and legal-layer operations use their dedicated endpoint c
   });
   assert.equal(requests[1].body.effective_date, "2025-02-01");
   assert.equal(requests[1].body.relationship_note, "Updates permitted activity.");
+  assert.equal(
+    (requests[1].body.metadata as Record<string, unknown>).effectivity_date,
+    null,
+  );
+  assert.deepEqual(requests[1].body.date_roles, [
+    { date_role: "adoption", date_value: "2025-02-01" },
+  ]);
   assert.equal("legal_status" in requests[0].body, false);
+});
+
+test("Ordinance deletion sends the current password and administrative reason", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl = "";
+  let request: RequestInit | undefined;
+  globalThis.fetch = async (input, init) => {
+    requestUrl = String(input);
+    request = init;
+    return new Response(null, { status: 204 });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await deleteOrdinance("ordinance-1", "current-secret", "duplicate", "canonical-1");
+
+  assert.equal(new URL(requestUrl).pathname, "/api/v1/ordinances/ordinance-1/delete/");
+  assert.equal(request?.method, "DELETE");
+  assert.deepEqual(JSON.parse(String(request?.body)), {
+    current_password: "current-secret",
+    reason: "duplicate",
+    merge_into_ordinance_id: "canonical-1",
+  });
+});
+
+test("force deletion sends the dedicated Admin-only endpoint and confirmation payload", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const requests: { method: string; url: string; body: Record<string, unknown> }[] = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push({
+      method: init?.method ?? "GET",
+      url: String(input),
+      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+    });
+    return new Response(null, { status: 204 });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await forceDeleteOrdinance("ordinance-1", "current-secret", "test");
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "DELETE");
+  assert.equal(new URL(requests[0].url).pathname, "/api/v1/ordinances/ordinance-1/force-delete/");
+  assert.deepEqual(requests[0].body, {
+    current_password: "current-secret",
+    reason: "test",
+    confirm_force_delete: true,
+  });
 });
 
 test("same-instrument correction sends reason, source, and changed fields only", async (t) => {

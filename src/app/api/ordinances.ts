@@ -58,6 +58,7 @@ export interface OrdinanceDetailDto extends OrdinanceSummaryDto {
   created_at: string;
   updated_at: string;
   linked_mpas: OrdinanceMpaLinkDto[];
+  date_roles?: Array<{ date_role: string; date_value: string }>;
   relationship_summary: {
     incoming: number;
     outgoing: number;
@@ -147,6 +148,7 @@ export interface OrdinanceDetail extends OrdinanceSummary {
   createdAt: string;
   updatedAt: string;
   linkedMpas: OrdinanceMpaLink[];
+  dateRoles?: Array<{ role: string; value: string }>;
   relationshipSummary: {
     incoming: number;
     outgoing: number;
@@ -227,6 +229,7 @@ export interface OrdinanceRuleWriteInput {
 export interface OrdinanceAggregateInput {
   metadata: OrdinanceWriteInput;
   mpaAssociations?: Array<{ mpaId: string; relationshipScope: string; isPrimary: boolean }>;
+  dateRoles?: Array<{ role: "adoption" | "approval"; value: string }>;
   rules?: Array<{
     type: OrdinanceRuleType;
     label: string;
@@ -380,6 +383,11 @@ function assertOrdinanceDetail(value: unknown): asserts value is OrdinanceDetail
     || typeof value.created_at !== "string"
     || typeof value.updated_at !== "string"
     || !Array.isArray(value.linked_mpas)
+    || ("date_roles" in value && (!Array.isArray(value.date_roles)
+      || !value.date_roles.every((item) =>
+        isRecord(item)
+        && typeof item.date_role === "string"
+        && typeof item.date_value === "string")))
     || !value.linked_mpas.every((link) =>
       isRecord(link)
       && isRecord(link.mpa)
@@ -514,6 +522,10 @@ export function mapOrdinanceDetail(dto: OrdinanceDetailDto): OrdinanceDetail {
       },
       relationshipScope: link.relationship_scope,
       isPrimary: link.is_primary,
+    })),
+    dateRoles: dto.date_roles?.map(({ date_role, date_value }) => ({
+      role: date_role,
+      value: date_value,
     })),
     relationshipSummary: { ...dto.relationship_summary },
     legalResolution: Object.fromEntries(
@@ -650,6 +662,12 @@ function aggregatePayload(input: OrdinanceAggregateInput): Record<string, unknow
       effectivity_date: input.metadata.effectivityDate ?? null,
       source_reference: input.metadata.sourceReference ?? null,
     },
+    ...(input.dateRoles ? {
+      date_roles: input.dateRoles.map(({ role, value }) => ({
+        date_role: role,
+        date_value: value,
+      })),
+    } : {}),
     ...(input.mpaAssociations ? {
       mpa_associations: input.mpaAssociations.map((association) => ({
         mpa_id: association.mpaId,
@@ -1085,4 +1103,41 @@ export async function retireOrdinance(ordinanceId: string, reason: string): Prom
 
 export async function reactivateOrdinance(ordinanceId: string): Promise<void> {
   await api.post(`/ordinances/${encodeURIComponent(ordinanceId)}/reactivate/`, {});
+}
+
+export type OrdinanceDeletionReason = "erroneous" | "test" | "duplicate";
+
+export async function deleteOrdinance(
+  ordinanceId: string,
+  currentPassword: string,
+  reason: OrdinanceDeletionReason,
+  mergeIntoOrdinanceId?: string,
+): Promise<void> {
+  if (!ordinanceId.trim()) throw invalidResponse("An ordinance ID is required.", "INVALID_ORDINANCE_ID");
+  if (!currentPassword) throw invalidResponse("The current Admin password is required.", "CURRENT_PASSWORD_REQUIRED");
+  await api.delete(
+    `/ordinances/${encodeURIComponent(ordinanceId)}/delete/`,
+    {
+      current_password: currentPassword,
+      reason,
+      ...(mergeIntoOrdinanceId ? { merge_into_ordinance_id: mergeIntoOrdinanceId } : {}),
+    },
+  );
+}
+
+export async function forceDeleteOrdinance(
+  ordinanceId: string,
+  currentPassword: string,
+  reason: OrdinanceDeletionReason,
+): Promise<void> {
+  if (!ordinanceId.trim()) throw invalidResponse("An ordinance ID is required.", "INVALID_ORDINANCE_ID");
+  if (!currentPassword) throw invalidResponse("The current Admin password is required.", "CURRENT_PASSWORD_REQUIRED");
+  await api.delete(
+    `/ordinances/${encodeURIComponent(ordinanceId)}/force-delete/`,
+    {
+      current_password: currentPassword,
+      reason,
+      confirm_force_delete: true,
+    },
+  );
 }

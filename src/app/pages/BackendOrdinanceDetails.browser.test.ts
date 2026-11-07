@@ -20,9 +20,19 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
     const context = await browser.newContext();
     await context.addInitScript(() => {
       sessionStorage.setItem("mpa_auth_refresh", "ordinance-details-browser-test");
+      Object.defineProperty(globalThis.crypto, "randomUUID", {
+        configurable: true,
+        value: undefined,
+      });
     });
     const page = await context.newPage();
     let failRuleReads = false;
+    let failMpaReads = false;
+    let failDelete = false;
+    let blockDelete = false;
+    let delayOrdinanceDetails = false;
+    let ordinanceListReads = 0;
+    const deletedOrdinanceIds = new Set<string>();
 
     await page.route("**/api/v1/**", async (route) => {
       const { pathname } = new URL(route.request().url());
@@ -41,26 +51,91 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
           mustChangePassword: false,
         };
       } else if (pathname === "/api/v1/mpas/") {
-        body = {
-          count: 1,
-          next: null,
-          previous: null,
-          results: [{
-            id: "mpa-1",
-            name: "Test MPA",
-            mpa_type: "marine sanctuary",
-            barangay: "Barangay A",
-            status: "active",
-            date_established: "2006-01-01",
-            archived: false,
-            archived_at: null,
-            component_count: 1,
-            location_description: "Coastal waters off Barangay A",
-            public_description: null,
-            public_history: null,
-            archive_reason: null,
-          }],
-        };
+        if (failMpaReads) {
+          status = 503;
+          body = { detail: "MPA list unavailable." };
+        } else {
+          body = {
+            count: 4,
+            next: null,
+            previous: null,
+            results: [{
+              id: "mpa-1",
+              name: "Test MPA",
+              mpa_type: "marine sanctuary",
+              barangay: "Barangay A",
+              declared_area_ha: "25.0000",
+              status: "active",
+              date_established: "2006-01-01",
+              archived: false,
+              archived_at: null,
+              component_count: 1,
+              location_description: "Coastal waters off Barangay A",
+              public_description: null,
+              public_history: null,
+              archive_reason: null,
+              primary_ordinance_status: "available",
+              primary_ordinance: null,
+            }, {
+              id: "mpa-2",
+              name: "St. Paul Bay Marine Reserve",
+              mpa_type: "marine reserve",
+              barangay: "Cabayugan, Marufinas, New Panggangan",
+              declared_area_ha: null,
+              status: "active",
+              date_established: "2008-01-01",
+              archived: false,
+              archived_at: null,
+              component_count: 1,
+              location_description: "St. Paul Bay, Puerto Princesa City; barangays of Cabayugan, Marufinas, and New Panggangan.",
+              public_description: null,
+              public_history: null,
+              archive_reason: null,
+              primary_ordinance_status: "linked",
+              primary_ordinance: {
+                id: "ordinance-325",
+                number: "325",
+                title: "Ordinance 325 Title",
+              },
+            }, {
+              id: "mpa-lacson",
+              name: "THE LACSON REEF MARINE SANCTUARY",
+              mpa_type: "marine sanctuary",
+              barangay: "HONDA BAY, TANABAG",
+              municipality: "Puerto Princesa City",
+              province: "Palawan",
+              declared_area_ha: "70.0000",
+              status: "active",
+              date_established: "2007-01-01",
+              archived: false,
+              archived_at: null,
+              component_count: 1,
+              location_description: "Puerto Princesa City, Palawan",
+              public_description: null,
+              public_history: null,
+              archive_reason: null,
+              primary_ordinance_status: "available",
+              primary_ordinance: null,
+            }, {
+              id: "mpa-archived",
+              name: "Archived MPA",
+              mpa_type: "marine reserve",
+              barangay: null,
+              declared_area_ha: null,
+              status: "archived",
+              date_established: null,
+              archived: true,
+              archived_at: "2025-01-01T00:00:00Z",
+              component_count: 0,
+              location_description: null,
+              public_description: null,
+              public_history: null,
+              archive_reason: "Archived for testing",
+              primary_ordinance_status: "available",
+              primary_ordinance: null,
+            }],
+          };
+        }
       } else if (pathname === "/api/v1/mpas/mpa-1/components/") {
         body = {
           count: 1,
@@ -79,6 +154,48 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
             establishing_ordinance: null,
           }],
         };
+      } else if (pathname === "/api/v1/mpas/mpa-lacson/components/") {
+        body = {
+          count: 1,
+          next: null,
+          previous: null,
+          results: [{
+            component_id: "lacson-reef-component",
+            mpa_id: "mpa-lacson",
+            name: "LACSON REEF",
+            component_type: "core",
+            parent_component_id: null,
+            display_order: 0,
+            status: "active",
+            retired_at: null,
+            retirement_reason: null,
+            establishing_ordinance: null,
+          }],
+        };
+      } else if (pathname === "/api/v1/mpas/mpa-2/components/") {
+        body = {
+          count: 1,
+          next: null,
+          previous: null,
+          results: [{
+            component_id: "st-paul-component",
+            mpa_id: "mpa-2",
+            name: "Main Reserve Boundary",
+            component_type: "reserve",
+            parent_component_id: null,
+            display_order: 0,
+            status: "active",
+            retired_at: null,
+            retirement_reason: null,
+            establishing_ordinance: null,
+          }],
+        };
+      } else if (pathname === "/api/v1/components/st-paul-component/current-boundary/") {
+        status = 404;
+        body = { detail: "No current boundary is available." };
+      } else if (pathname === "/api/v1/components/lacson-reef-component/current-boundary/") {
+        status = 404;
+        body = { detail: "No current boundary is available." };
       } else if (pathname === "/api/v1/components/component-1/current-boundary/") {
         body = {
           boundary_version_id: "boundary-1",
@@ -107,16 +224,45 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
           },
         };
       } else if (pathname === "/api/v1/ordinances/") {
+        if (route.request().method() === "GET") ordinanceListReads += 1;
+        const results = ["325", "345"]
+          .map(ordinanceSummary)
+          .filter((ordinance) => !deletedOrdinanceIds.has(ordinance.ordinance_id));
         body = {
-          count: 2,
+          count: results.length,
           next: null,
           previous: null,
-          results: ["325", "345"].map(ordinanceSummary),
+          results,
         };
+      } else if (/\/api\/v1\/ordinances\/ord-(325|345)\/delete\/$/.test(pathname)
+        && route.request().method() === "DELETE") {
+        const ordinanceId = pathname.match(/\/(ord-(?:325|345))\/delete\/$/)?.[1];
+        if (blockDelete) {
+          status = 409;
+          body = {
+            code: "ordinance_command_conflict",
+            detail: "This Ordinance cannot be deleted because it has MPA associations.",
+          };
+        } else if (failDelete) {
+          status = 403;
+          body = { detail: "The current Admin password is incorrect." };
+        } else if (ordinanceId) {
+          deletedOrdinanceIds.add(ordinanceId);
+          await route.fulfill({ status: 204, body: "" });
+          return;
+        }
       } else if (pathname === "/api/v1/ordinances/ord-325/" || pathname === "/api/v1/ordinances/ord-345/") {
+        if (delayOrdinanceDetails) await new Promise((resolve) => setTimeout(resolve, 200));
         const number = pathname.includes("ord-325") ? "325" : "345";
         body = {
           ...ordinanceSummary(number),
+          effectivity_date: number === "345" ? "2007-06-01" : null,
+          date_roles: number === "345"
+            ? [
+              { date_role: "adoption", date_value: "2007-04-16" },
+              { date_role: "approval", date_value: "2007-05-21" },
+            ]
+            : [{ date_role: "adoption", date_value: "2006-11-09" }],
           summary: "Marine protection summary.",
           source_reference: null,
           retired_at: null,
@@ -176,12 +322,25 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
     await page.route("https://*.tile.openstreetmap.org/**", (route) =>
       route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
 
-    await page.goto(`http://127.0.0.1:${address.port}/dashboard/ordinances`);
+    await page.goto(`http://127.0.0.1:${address.port}/dashboard/ordinances`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: "325", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => typeof globalThis.crypto.randomUUID), "undefined");
 
     await page.getByRole("button", { name: "Register Ordinance", exact: true }).click();
     const registerDialog = page.getByRole("dialog");
     await registerDialog.getByRole("heading", { name: "Register Ordinance", exact: true }).waitFor();
+    await registerDialog.getByLabel("Ordinance Number").waitFor();
+    for (const label of [
+      "Ordinance Title",
+      "Issuing Body",
+      "Adoption Date",
+      "Approval Date",
+      "Source / Legal Reference",
+      "Summary / Purpose",
+    ]) await registerDialog.getByLabel(label).waitFor();
+    assert.equal(await registerDialog.getByLabel("Effectivity Date").count(), 0);
+    assert.equal(await registerDialog.getByLabel("Date Enacted").count(), 0);
+    assert.equal(await registerDialog.getByText("Legal Status", { exact: true }).count(), 0);
     await registerDialog.getByText("Encode an existing ordinance and its legal, geographic, and management information.", { exact: true }).waitFor();
     for (const heading of [
       "A. Ordinance Information",
@@ -192,23 +351,53 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       "F. Penalties / Fines",
     ]) await registerDialog.getByRole("heading", { name: heading, exact: true }).waitFor();
     await registerDialog.getByText("Independent Ordinance registration. This does not amend, replace, or repeal another Ordinance.", { exact: true }).waitFor();
+    const relatedMpa = registerDialog.getByRole("combobox", { name: "Related MPA" });
+    await page.waitForFunction(() => {
+      const selector = document.querySelector('[aria-label="Related MPA"]');
+      return selector instanceof HTMLButtonElement && !selector.disabled;
+    });
     await registerDialog.getByText("No related MPA selected. This ordinance can be registered first and linked to an MPA later.", { exact: true }).waitFor();
-    await registerDialog.getByRole("combobox", { name: "Related MPA" }).click();
-    await page.getByRole("option", { name: "Test MPA", exact: true }).click();
+    const ordinanceInformation = registerDialog.getByRole("heading", { name: "A. Ordinance Information", exact: true }).locator("..");
+    assert.equal(await ordinanceInformation.getByText("Related MPA", { exact: false }).count(), 0);
+    await relatedMpa.click();
+    const dropdownLayer = await page.getByRole("listbox").evaluate((listbox) => ({
+      popup: Number(getComputedStyle(listbox.parentElement!).zIndex),
+      dialog: Number(getComputedStyle(document.querySelector('[role="dialog"]')!).zIndex),
+    }));
+    assert.ok(dropdownLayer.popup > dropdownLayer.dialog, "Related MPA options render above the editor dialog");
+    const stPaulOption = page.getByRole("option", { name: /St\. Paul Bay Marine Reserve.*Already linked to Ordinance 325/ });
+    await stPaulOption.waitFor();
+    assert.equal(await stPaulOption.isDisabled(), true);
+    await page.getByRole("option", { name: "THE LACSON REEF MARINE SANCTUARY", exact: true }).waitFor();
+    const lacsonOption = page.getByRole("option", { name: "THE LACSON REEF MARINE SANCTUARY", exact: true });
+    assert.equal(await lacsonOption.isDisabled(), false);
+    await page.keyboard.press("Escape");
+    await registerDialog.getByText("Already linked to Ordinance 325. Use Amend, Replace, or Repeal for legal changes.", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("option", { name: "Archived MPA", exact: true }).count(), 0);
+    await relatedMpa.click();
+    await lacsonOption.click();
     const registrationArea = registerDialog.getByRole("heading", { name: "B. Subject / Area Covered", exact: true }).locator("..");
-    await registrationArea.getByText("MPA / Area Name:", { exact: false }).waitFor();
-    await registrationArea.getByText("Test MPA", { exact: true }).waitFor();
+    await registrationArea.getByText("THE LACSON REEF MARINE SANCTUARY", { exact: true }).last().waitFor();
+    await registrationArea.getByText("HONDA BAY, TANABAG", { exact: true }).waitFor();
+    await registrationArea.getByText("70 ha", { exact: true }).waitFor();
+    await relatedMpa.click();
+    await page.getByRole("option", { name: "Test MPA", exact: true }).click();
+    await registrationArea.getByText("MPA Name:", { exact: false }).waitFor();
+    await registrationArea.getByText("Test MPA", { exact: true }).last().waitFor();
     await registrationArea.getByText("Barangay A", { exact: true }).waitFor();
     await registrationArea.getByText("Coastal waters off Barangay A", { exact: true }).waitFor();
+    await registrationArea.getByText("Declared Total MPA Area:", { exact: false }).waitFor();
+    await registrationArea.getByText("25 ha", { exact: true }).waitFor();
     await registrationArea.getByText("Declared area — Main boundary:", { exact: false }).waitFor();
     await registrationArea.getByText("1.2 ha", { exact: true }).waitFor();
-    await registerDialog.getByRole("combobox", { name: "Related MPA" }).click();
+    await relatedMpa.click();
     await page.getByRole("option", { name: "None", exact: true }).click();
     await registerDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await registerDialog.waitFor({ state: "detached" });
 
     for (const [index, number] of ["325", "345"].entries()) {
       const card = page.getByTestId("ordinance-summary-card").nth(index);
+      await card.evaluate((element) => element.setAttribute("data-card-identity-check", "retained"));
       for (const action of ["View Details", "Edit", "Amend Ordinance", "Replace Ordinance", "Repeal Ordinance"]) {
         await card.getByRole("button", { name: action, exact: true }).waitFor();
       }
@@ -216,9 +405,16 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       await card.getByText("Marine protection summary.", { exact: true }).waitFor();
       await card.getByText(`Ordinance ${number} Title`, { exact: true }).waitFor();
       await card.getByText(`Enacted: ${number === "325" ? "2006" : "2007"}-01-01`, { exact: true }).waitFor();
+      const listReadsBeforeView = ordinanceListReads;
+      delayOrdinanceDetails = true;
       await card.getByRole("button", { name: "View Details", exact: true }).click();
+      await card.getByText("Marine protection summary.", { exact: true }).waitFor();
+      assert.equal(await card.getByText("Loading ordinance summary…", { exact: true }).count(), 0);
+      assert.equal(await card.getAttribute("data-card-identity-check"), "retained");
       const dialog = page.getByRole("dialog");
       await page.getByRole("heading", { name: "Ordinance details" }).waitFor();
+      delayOrdinanceDetails = false;
+      assert.equal(ordinanceListReads, listReadsBeforeView, "opening details does not refetch the Ordinance registry");
       for (const heading of [
         "A. Ordinance Information",
         "B. Subject / Area Covered",
@@ -233,7 +429,14 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       const subjectArea = dialog.getByRole("heading", { name: "B. Subject / Area Covered", exact: true }).locator("..");
       await dialog.getByText(`Ordinance ${number} Title`, { exact: true }).waitFor();
       await dialog.getByText("City Council", { exact: true }).waitFor();
-      await dialog.getByText(`${number === "325" ? "2006" : "2007"}-01-01`, { exact: true }).waitFor();
+      const information = dialog.getByRole("heading", { name: "A. Ordinance Information", exact: true }).locator("..");
+      if (number === "345") {
+        await information.getByText("2007-04-16", { exact: true }).waitFor();
+        await information.getByText("2007-05-21", { exact: true }).waitFor();
+      } else {
+        await information.getByText("2006-11-09", { exact: true }).waitFor();
+      }
+      if (number === "345") await information.getByText("2007-06-01", { exact: true }).waitFor();
       await subjectArea.getByText("Test MPA", { exact: true }).waitFor();
       await subjectArea.getByText("Barangay A", { exact: true }).waitFor();
       await subjectArea.getByText("Coastal waters off Barangay A", { exact: true }).waitFor();
@@ -270,7 +473,8 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
         "F. Penalties / Fines",
       ]) await dialog.getByRole("heading", { name: heading, exact: true }).waitFor();
       const correctionArea = dialog.getByRole("heading", { name: "B. Subject / Area Covered", exact: true }).locator("..");
-      await correctionArea.getByText("Test MPA", { exact: true }).waitFor();
+      assert.equal(await dialog.getByLabel("Effectivity Date").count(), 0);
+      await correctionArea.getByText("Test MPA", { exact: true }).last().waitFor();
       await correctionArea.getByText("Barangay A", { exact: true }).waitFor();
       await correctionArea.getByText("Coastal waters off Barangay A", { exact: true }).waitFor();
       await correctionArea.getByText("1.2 ha", { exact: true }).waitFor();
@@ -281,8 +485,15 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
       await dialog.waitFor({ state: "detached" });
 
+      const listReadsBeforeEdit = ordinanceListReads;
+      delayOrdinanceDetails = true;
       await card.getByRole("button", { name: "Edit", exact: true }).click();
+      await card.getByText("Marine protection summary.", { exact: true }).waitFor();
+      assert.equal(await card.getByText("Loading ordinance summary…", { exact: true }).count(), 0);
+      assert.equal(await card.getAttribute("data-card-identity-check"), "retained");
       await page.getByRole("heading", { name: "Correct Ordinance record", exact: true }).waitFor();
+      delayOrdinanceDetails = false;
+      assert.equal(ordinanceListReads, listReadsBeforeEdit, "opening correction does not refetch the Ordinance registry");
       for (const heading of [
         "A. Ordinance Information",
         "B. Subject / Area Covered",
@@ -302,9 +513,16 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
         ["Replace Ordinance", "Replace Ordinance"],
         ["Repeal Ordinance", "Repeal Ordinance"],
       ]) {
+        const listReadsBeforeAction = ordinanceListReads;
+        delayOrdinanceDetails = true;
         await card.getByRole("button", { name: action, exact: true }).click();
+        await card.getByText("Marine protection summary.", { exact: true }).waitFor();
+        assert.equal(await card.getByText("Loading ordinance summary…", { exact: true }).count(), 0);
+        assert.equal(await card.getAttribute("data-card-identity-check"), "retained");
         const operationDialog = page.getByRole("dialog");
         await operationDialog.getByRole("heading", { name: title, exact: true }).waitFor();
+        delayOrdinanceDetails = false;
+        assert.equal(ordinanceListReads, listReadsBeforeAction, `opening ${action} does not refetch the Ordinance registry`);
         for (const heading of [
           "A. Ordinance Information",
           "B. Subject / Area Covered",
@@ -313,8 +531,19 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
           "E. Restrictions / Conditions",
           "F. Penalties / Fines",
         ]) await operationDialog.getByRole("heading", { name: heading, exact: true }).waitFor();
+        for (const label of [
+          "Ordinance Number",
+          "Ordinance Title",
+          "Issuing Body",
+          "Adoption Date",
+          "Approval Date",
+          "Source / Legal Reference",
+          "Summary / Purpose",
+        ]) await operationDialog.getByLabel(label).waitFor();
+        assert.equal(await operationDialog.getByLabel("Effectivity Date").count(), 0);
+        assert.equal(await operationDialog.getByLabel("Date Enacted").count(), 0);
         const operationArea = operationDialog.getByRole("heading", { name: "B. Subject / Area Covered", exact: true }).locator("..");
-        await operationArea.getByText("Test MPA", { exact: true }).waitFor();
+        await operationArea.getByText("Test MPA", { exact: true }).last().waitFor();
         await operationArea.getByText("Barangay A", { exact: true }).waitFor();
         await operationArea.getByText("Coastal waters off Barangay A", { exact: true }).waitFor();
         await operationArea.getByText("1.2 ha", { exact: true }).waitFor();
@@ -325,6 +554,177 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
         await operationDialog.waitFor({ state: "detached" });
       }
     }
+
+    const listReadsBeforeRegister = ordinanceListReads;
+    await page.getByRole("button", { name: "Register Ordinance", exact: true }).click();
+    const registerModal = page.getByRole("dialog");
+    await registerModal.getByRole("heading", { name: "Register Ordinance", exact: true }).waitFor();
+    assert.equal(ordinanceListReads, listReadsBeforeRegister, "opening registration does not refetch the Ordinance registry");
+    assert.equal(await page.getByTestId("ordinance-summary-card").first().getAttribute("data-card-identity-check"), "retained");
+    await registerModal.getByRole("button", { name: "Cancel", exact: true }).click();
+    await registerModal.waitFor({ state: "detached" });
+
+    const listCards = page.getByTestId("ordinance-summary-card");
+    const card325 = listCards.first();
+    await card325.getByRole("button", { name: "View Details", exact: true }).click();
+    const detailDialog = page.getByRole("dialog");
+    await detailDialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();
+    const deleteButton = detailDialog.getByRole("button", { name: "Delete Ordinance", exact: true });
+    await deleteButton.click();
+    let deleteDialog = page.getByRole("alertdialog");
+    await deleteDialog.getByRole("heading", { name: "Delete Ordinance 325?", exact: true }).waitFor();
+    const confirmationModal = page.getByTestId("ordinance-delete-confirmation");
+    await confirmationModal.waitFor({ state: "visible" });
+    const viewDetailsModal = page.getByTestId("ordinance-view-details");
+    assert.equal(await viewDetailsModal.count(), 0, "the details overlay is unmounted while confirmation is open");
+    assert.equal(await page.getByRole("dialog").count(), 0, "the details modal is closed while deletion confirmation is open");
+    assert.equal(await page.getByRole("alertdialog").count(), 1, "only the delete confirmation is active");
+    const confirmationStyle = await confirmationModal.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        display: style.display,
+        visibility: style.visibility,
+        opacity: Number(style.opacity),
+        position: style.position,
+        zIndex: style.zIndex,
+        x: element.getBoundingClientRect().x,
+        y: element.getBoundingClientRect().y,
+        width: element.getBoundingClientRect().width,
+        height: element.getBoundingClientRect().height,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    assert.notEqual(confirmationStyle.display, "none");
+    assert.equal(confirmationStyle.visibility, "visible");
+    assert.ok(confirmationStyle.opacity > 0);
+    assert.equal(confirmationStyle.position, "fixed");
+    assert.ok(confirmationStyle.width > 0 && confirmationStyle.height > 0);
+    assert.ok(confirmationStyle.x >= 0 && confirmationStyle.y >= 0);
+    assert.ok(confirmationStyle.x + confirmationStyle.width <= confirmationStyle.viewportWidth);
+    assert.ok(confirmationStyle.y + confirmationStyle.height <= confirmationStyle.viewportHeight);
+    await deleteDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await detailDialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();
+    assert.equal(await detailDialog.getByText("Ordinance 325 Title", { exact: true }).count(), 1);
+    assert.equal(await detailDialog.evaluate((dialog) => dialog.contains(document.activeElement)), true);
+
+    await deleteButton.click();
+    deleteDialog = page.getByRole("alertdialog");
+    await deleteDialog.getByRole("button", { name: "Close delete confirmation", exact: true }).click();
+    await detailDialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 1, "closing confirmation restores the details modal");
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+    assert.equal(await detailDialog.evaluate((dialog) => dialog.contains(document.activeElement)), true);
+
+    blockDelete = true;
+    await deleteButton.click();
+    deleteDialog = page.getByRole("alertdialog");
+    await deleteDialog.getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Duplicate registration", exact: true }).click();
+    await deleteDialog.getByLabel("Current Admin password").fill("first-password-for-test");
+    await deleteDialog.getByRole("button", { name: "Delete Ordinance", exact: true }).click();
+
+    let blockedDialog = page.getByTestId("ordinance-delete-blocked-confirmation");
+    await blockedDialog.getByRole("heading", { name: "Deletion blocked", exact: true }).waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 1, "only the blocked dialog is active");
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(await blockedDialog.getByLabel("Current Admin password").count(), 0);
+    assert.equal(await blockedDialog.getByRole("combobox").count(), 0);
+    assert.equal(await blockedDialog.getByRole("button", { name: "Delete Ordinance", exact: true }).count(), 0);
+    assert.equal(await blockedDialog.getByRole("button", { name: "Force Delete Entire Record", exact: true }).count(), 0);
+    assert.equal(await blockedDialog.getByText("Ordinance 325 Title", { exact: true }).count(), 0);
+
+    await blockedDialog.getByRole("button", { name: "Back", exact: true }).click();
+    deleteDialog = page.getByTestId("ordinance-delete-confirmation");
+    await deleteDialog.waitFor({ state: "visible" });
+    assert.equal(await page.getByRole("alertdialog").count(), 1, "Back restores only the normal delete confirmation");
+    assert.equal(await deleteDialog.getByRole("combobox", { name: "Reason" }).innerText(), "Duplicate registration");
+    assert.equal(await deleteDialog.getByLabel("Current Admin password").inputValue(), "", "the first password is not preserved");
+
+    await deleteDialog.getByLabel("Current Admin password").fill("first-password-for-test");
+    await deleteDialog.getByRole("button", { name: "Delete Ordinance", exact: true }).click();
+    blockedDialog = page.getByTestId("ordinance-delete-blocked-confirmation");
+    await blockedDialog.getByRole("heading", { name: "Deletion blocked", exact: true }).waitFor();
+    await blockedDialog.getByRole("button", { name: "Continue to Force Delete", exact: true }).click();
+
+    const forceDeleteDialog = page.getByTestId("ordinance-force-delete-confirmation");
+    await forceDeleteDialog.getByRole("heading", { name: "Force Delete Ordinance 325?", exact: true }).waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 1, "only the force-delete confirmation is active");
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(await forceDeleteDialog.getByLabel("Current Admin password").inputValue(), "", "force delete requires an independent second password");
+    assert.equal(await forceDeleteDialog.getByRole("checkbox").isChecked(), false);
+    await forceDeleteDialog.getByText(
+      "The following dependencies may be removed or detached as part of this admin-only cleanup:",
+      { exact: true },
+    ).waitFor();
+    await forceDeleteDialog.getByText("MPA associations", { exact: true }).waitFor();
+    assert.equal(await forceDeleteDialog.getByRole("button", { name: "Force Delete Entire Record", exact: true }).isDisabled(), true);
+    await forceDeleteDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await deleteDialog.waitFor({ state: "visible" });
+    assert.equal(await page.getByRole("alertdialog").count(), 1, "closing force confirmation returns to normal delete confirmation");
+    await deleteDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await detailDialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();
+    await deleteButton.click();
+    deleteDialog = page.getByTestId("ordinance-delete-confirmation");
+    await deleteDialog.getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Duplicate registration", exact: true }).click();
+    await deleteDialog.getByLabel("Current Admin password").fill("first-password-for-test");
+    await deleteDialog.getByRole("button", { name: "Delete Ordinance", exact: true }).click();
+    blockedDialog = page.getByTestId("ordinance-delete-blocked-confirmation");
+    await blockedDialog.getByRole("heading", { name: "Deletion blocked", exact: true }).waitFor();
+    await blockedDialog.getByRole("button", { name: "Close deletion blocked dialog", exact: true }).click();
+    await detailDialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 0, "X returns to the details view without stacking dialogs");
+    blockDelete = false;
+
+    failDelete = true;
+    await deleteButton.click();
+    deleteDialog = page.getByRole("alertdialog");
+    await deleteDialog.getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Duplicate registration", exact: true }).click();
+    await deleteDialog.getByLabel("Current Admin password").fill("wrong-password-for-test");
+    await deleteDialog.getByRole("button", { name: "Delete Ordinance", exact: true }).click();
+    await deleteDialog.getByRole("alert").getByText("The current Admin password is incorrect.", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 1, "a rejected deletion leaves confirmation open");
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(await deleteDialog.getByLabel("Current Admin password").inputValue(), "", "the existing password-clearing policy remains in effect");
+    await deleteDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await detailDialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();
+    assert.equal(await detailDialog.getByText("Ordinance 325 Title", { exact: true }).count(), 1);
+
+    failDelete = false;
+    await deleteButton.click();
+    deleteDialog = page.getByRole("alertdialog");
+    await deleteDialog.getByRole("combobox", { name: "Reason" }).click();
+    await page.getByRole("option", { name: "Duplicate registration", exact: true }).click();
+    await deleteDialog.getByLabel("Current Admin password").fill("valid-password-for-test");
+    await deleteDialog.getByRole("button", { name: "Delete Ordinance", exact: true }).click();
+    await deleteDialog.waitFor({ state: "detached" });
+    await page.getByRole("heading", { name: "Legal Ordinances Repository", exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="ordinance-summary-card"]').length === 1);
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Legal Ordinances Repository");
+    assert.equal(await page.getByRole("heading", { name: "Ordinance 325 Title", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Ordinance 345 Title", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+
+    failMpaReads = true;
+    await page.reload();
+    await page.getByRole("heading", { name: "Legal Ordinances Repository", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Register Ordinance", exact: true }).click();
+    const failedMpaDialog = page.getByRole("dialog");
+    await failedMpaDialog.getByRole("alert").getByText("Unable to load existing MPAs.", { exact: true }).waitFor();
+    failMpaReads = false;
+    await failedMpaDialog.getByRole("button", { name: "Retry loading MPAs", exact: true }).click();
+    const retryMpaSelector = failedMpaDialog.getByRole("combobox", { name: "Related MPA" });
+    await page.waitForFunction(() => {
+      const selector = document.querySelector('[aria-label="Related MPA"]');
+      return selector instanceof HTMLButtonElement && !selector.disabled;
+    });
+    await retryMpaSelector.click();
+    await page.getByRole("option", { name: "Test MPA", exact: true }).waitFor();
+    await page.getByRole("option", { name: "None", exact: true }).click();
+    await failedMpaDialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
     failRuleReads = true;
     await page.getByTestId("ordinance-summary-card").first().getByRole("button", { name: "View Details", exact: true }).click();

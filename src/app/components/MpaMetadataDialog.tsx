@@ -21,6 +21,7 @@ interface MpaMetadataDialogProps {
 interface FormState {
   name: string;
   mpaType: string;
+  sitio: string;
   barangay: string;
   locationDescription: string;
   dateEstablished: string;
@@ -32,6 +33,7 @@ function initialValues(mpa: MPA | null): FormState {
   return {
     name: mpa?.name ?? "",
     mpaType: mpa?.type ?? SUPPORTED_MPA_TYPES[0],
+    sitio: mpa?.sitio ?? "",
     barangay: mpa?.barangay ?? "",
     locationDescription: mpa?.locationDescription ?? "",
     dateEstablished: mpa?.dateEstablished ?? "",
@@ -79,6 +81,7 @@ export function MpaMetadataDialog({
       await onSave({
         name: form.name.trim(),
         mpaType: form.mpaType,
+        sitio: form.sitio.trim() || null,
         barangay: form.barangay.trim() || null,
         locationDescription: form.locationDescription.trim() || null,
         dateEstablished: form.dateEstablished || null,
@@ -141,7 +144,7 @@ export function MpaMetadataDialog({
               </p>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="mpa-metadata-barangay">Barangay</Label>
+              <Label htmlFor="mpa-metadata-barangay">Location / Area Covered</Label>
               <Input
                 id="mpa-metadata-barangay"
                 maxLength={255}
@@ -161,7 +164,16 @@ export function MpaMetadataDialog({
               />
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="mpa-metadata-location">Location description</Label>
+              <Label htmlFor="mpa-metadata-sitio">Sitio</Label>
+              <Textarea
+                id="mpa-metadata-sitio"
+                value={form.sitio}
+                onChange={(event) => update("sitio", event.target.value)}
+                disabled={saving}
+              />
+            </div>
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="mpa-metadata-location">Additional location description</Label>
               <Textarea
                 id="mpa-metadata-location"
                 value={form.locationDescription}

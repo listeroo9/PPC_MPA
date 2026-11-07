@@ -19,8 +19,13 @@ SUPPORTED_MPA_TYPES = frozenset({
 
 WRITABLE_MPA_FIELDS = frozenset({
     "name",
+    "short_name",
     "mpa_type",
+    "sitio",
     "barangay",
+    "municipality",
+    "province",
+    "declared_area_ha",
     "location_description",
     "date_established",
     "public_description",
@@ -63,6 +68,16 @@ def _validate_metadata(values, *, current_mpa=None):
             supported_values=sorted(SUPPORTED_MPA_TYPES),
         )
 
+    declared_area_ha = values.get(
+        "declared_area_ha", getattr(current_mpa, "declared_area_ha", None)
+    )
+    if declared_area_ha is not None and declared_area_ha < 0:
+        result.add_error(
+            "mpa_declared_area_negative",
+            "Declared MPA area cannot be negative.",
+            field="declared_area_ha",
+        )
+
     return result
 
 
@@ -86,12 +101,18 @@ def _record_mpa_audit(*, actor, mpa, action, changed_fields):
 @transaction.atomic
 def create_mpa(*, actor, **values):
     _validate_metadata(values).raise_if_invalid()
+    declared_area_ha = values.get("declared_area_ha")
     now = timezone.now()
     mpa = Mpa.objects.create(
         mpa_id=uuid.uuid4(),
         name=values["name"],
+        short_name=values.get("short_name"),
         mpa_type=values["mpa_type"],
+        sitio=values.get("sitio"),
         barangay=values.get("barangay"),
+        municipality=values.get("municipality"),
+        province=values.get("province"),
+        declared_area_ha=declared_area_ha,
         location_description=values.get("location_description"),
         status="active",
         date_established=values.get("date_established"),

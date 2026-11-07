@@ -7,12 +7,13 @@ from apps.core.public_cache import (
     PUBLIC_MPA_CACHE_KEY,
     invalidate_public_cache_on_commit,
 )
-from apps.domain.models import AuditLog, Mpa, MpaSpatialComponent
+from apps.domain.models import AuditLog, Mpa, MpaSpatialComponent, Ordinance, OrdinanceMpa
 from apps.domain.services.errors import LifecycleValidationError, ValidationResult
 from apps.domain.services.lifecycle import validate_component_parent_assignment
 
 SUPPORTED_COMPONENT_TYPES = frozenset({
     "reserve",
+    "sanctuary",
     "zone",
     "reef",
     "island",
@@ -149,7 +150,9 @@ def _get_active_mpa_for_update(mpa_id):
 
 
 @transaction.atomic
-def create_spatial_component(*, mpa_id, actor, **values):
+def create_spatial_component(
+    *, mpa_id, actor, establishing_ordinance_id=None, **values
+):
     _validate_component_metadata(values).raise_if_invalid()
     parent_component_id = values.get("parent_component_id")
     if parent_component_id is not None:
@@ -163,6 +166,23 @@ def create_spatial_component(*, mpa_id, actor, **values):
     mpa = _get_active_mpa_for_update(mpa_id)
     if mpa is None:
         return None
+    establishing_ordinance = None
+    if establishing_ordinance_id is not None:
+        establishing_ordinance = Ordinance.objects.filter(
+            ordinance_id=establishing_ordinance_id,
+            deleted_at__isnull=True,
+        ).first()
+        if establishing_ordinance is None or not OrdinanceMpa.objects.filter(
+            ordinance_id=establishing_ordinance_id,
+            mpa_id=mpa.mpa_id,
+        ).exists():
+            result = ValidationResult()
+            result.add_error(
+                "component_establishing_ordinance_unlinked",
+                "The establishing Ordinance must be linked to this MPA.",
+                field="establishing_ordinance_id",
+            )
+            result.raise_if_invalid(LifecycleValidationError)
 
     _validate_parent(
         component_id=None,
@@ -174,6 +194,7 @@ def create_spatial_component(*, mpa_id, actor, **values):
     component = MpaSpatialComponent.objects.create(
         spatial_component_id=uuid.uuid4(),
         mpa=mpa,
+        source_ordinance=establishing_ordinance,
         parent_component_id=parent_component_id,
         name=values["name"],
         component_type=values["component_type"],
@@ -195,7 +216,14 @@ def create_spatial_component(*, mpa_id, actor, **values):
         mpa=mpa,
         component=component,
         action="spatial_component_created",
-        values=values,
+        values={
+            **values,
+            **(
+                {"source_ordinance_id": str(establishing_ordinance.pk)}
+                if establishing_ordinance is not None
+                else {}
+            ),
+        },
     )
     invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
     return component

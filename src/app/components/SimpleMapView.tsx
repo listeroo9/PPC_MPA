@@ -12,10 +12,20 @@ import { getPublicMeatEffectivenessFromProjections, getPublicMeatLevelColor } fr
 import { listPublicIncidentSummaries } from "../api/incidents";
 import { componentLabelFromDisplayOrder } from "../lib/mpaSpatialComponents";
 import { componentFocusPositions, getExplicitMpaSpatialComponent, getMpaComponentMapFeatures } from "../lib/mpaComponentMap";
+import { boundaryStatusLabel } from "../lib/boundaryStatusLabels";
 import { Button } from "./ui/button";
 import { useMpa } from "../contexts/MpaContext";
 import { useSystemSettings } from "../lib/systemSettings";
 import { NorthArrow } from "./NorthArrow";
+import {
+  approximateRingArea,
+  compareMpaComponentDrawOrder,
+  getMpaClassificationColor,
+  getMpaClassificationLegendEntries,
+  getMpaComponentDepth,
+  getMpaComponentPolygonStyle,
+  type MpaComponentRole,
+} from "../lib/mpaClassificationStyle.ts";
 import { toast } from "sonner";
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -45,6 +55,7 @@ interface SimpleMapViewProps {
   showEffectivenessOverlay?: boolean;
   showIncidentOverlay?: boolean;
   usePublicGeometryEligibility?: boolean;
+  allowRecordedBoundaries?: boolean;
   publicSettings?: boolean;
   responsivePublicControls?: boolean;
   baseMapStyle?: "street" | "satellite";
@@ -65,6 +76,10 @@ interface ComponentLayerRecord {
   mpaId: string;
   componentId?: string;
   color: string;
+  boundaryStatus?: string;
+  role: MpaComponentRole;
+  depth: number;
+  area: number;
   layers: L.Polygon[];
 }
 
@@ -94,17 +109,10 @@ function mpaMapPositions(mpa: MPA): Array<[number, number]> {
   );
 }
 
-const PUBLIC_MPA_TYPES = [
-  { color: "#0ea5e9", label: "Core Protection" },
-  { color: "#14b8a6", label: "Buffer Zone" },
-  { color: "#22c55e", label: "Multiple Use" },
-  { color: "#eab308", label: "Fishery Reserve" },
-] as const;
-
 export function PublicMpaTypeLegend({ className = "" }: { className?: string }) {
   return (
     <div className={`space-y-2 ${className}`}>
-      {PUBLIC_MPA_TYPES.map(({ color, label }) => (
+      {getMpaClassificationLegendEntries().map(({ color, label }) => (
         <div key={label} className="flex items-center gap-2">
           <span
             aria-hidden="true"
@@ -134,6 +142,7 @@ function SimpleMapViewComponent({
   showEffectivenessOverlay = false,
   showIncidentOverlay = false,
   usePublicGeometryEligibility = true,
+  allowRecordedBoundaries = false,
   publicSettings = false,
   responsivePublicControls = false,
   baseMapStyle,
@@ -146,10 +155,11 @@ function SimpleMapViewComponent({
   const mapMpas = mpas ?? publicMpas;
   const mapDisplayMpas = useMemo(() => {
     if (!mpas && usePublicGeometryEligibility) return getPublicMpaProjections(mapMpas);
+    if (mpas && allowRecordedBoundaries) return mapMpas.filter((mpa) => mpa.status === "active");
     return mapMpas.filter((mpa) => (mpas
       ? hasValidPublishedPolygon(mpa)
       : isAuthenticatedGeometryEligible(mpa)));
-  }, [mapMpas, mpas, usePublicGeometryEligibility]);
+  }, [allowRecordedBoundaries, mapMpas, mpas, usePublicGeometryEligibility]);
   const settings = useSystemSettings(publicSettings);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -223,21 +233,6 @@ function SimpleMapViewComponent({
       controller.abort();
     };
   }, [showEffectivenessOverlay]);
-
-  const getMpaColor = (type: MPA["type"]): string => {
-    switch (type) {
-      case "core":
-        return "#0ea5e9";
-      case "buffer":
-        return "#14b8a6";
-      case "multiple-use":
-        return "#22c55e";
-      case "fishery-reserve":
-        return "#eab308";
-      default:
-        return "#6b7280";
-    }
-  };
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
@@ -334,7 +329,7 @@ function SimpleMapViewComponent({
 
     mapDisplayMpas.forEach((mpa) => {
       const effectiveness = showEffectivenessOverlay ? getPublicMeatEffectivenessFromProjections(meatAssessments, mpa.id) : null;
-      const color = effectiveness ? getPublicMeatLevelColor(effectiveness.available ? effectiveness.mpaLevelAchieved : effectiveness.label) : getMpaColor(mpa.type);
+      const color = effectiveness ? getPublicMeatLevelColor(effectiveness.available ? effectiveness.mpaLevelAchieved : effectiveness.label) : getMpaClassificationColor(mpa.type);
       const labeledComponents = new Set<string>();
       const features = getMpaComponentMapFeatures(mpa);
       const activeIncidentCount = incidentCounts.get(mpa.id) ?? 0;
@@ -366,27 +361,43 @@ function SimpleMapViewComponent({
           }).addTo(incidentLayerRef.current!);
         }
       }
+      const parentById = new Map<string, string | undefined>();
+      const renderedParentIds = new Set<string>();
+      features.forEach((feature) => {
+        if (!feature.componentId) return;
+        parentById.set(feature.componentId, feature.parentComponentId || undefined);
+        if (feature.parentComponentId) renderedParentIds.add(feature.parentComponentId);
+      });
       features.forEach((feature) => {
         const ring = feature.polygon.exterior;
         if (ring.length < 3) return;
+        const depth = getMpaComponentDepth(feature.componentId, parentById);
+        const role: MpaComponentRole = depth > 0
+          ? "child"
+          : feature.componentId && renderedParentIds.has(feature.componentId) ? "parent" : "standalone";
         const identityKey = feature.componentId
           ? `${feature.mpaId}:${feature.componentId}`
           : `${feature.mpaId}:legacy`;
+        const boundaryStatus = allowRecordedBoundaries
+          ? feature.component?.boundaryVersions?.[0]?.status
+          : undefined;
         let record = componentLayersRef.current.get(identityKey);
         if (!record) {
           record = {
             mpaId: feature.mpaId,
             componentId: feature.componentId,
             color,
+            boundaryStatus,
+            role,
+            depth,
+            area: 0,
             layers: [],
           };
           componentLayersRef.current.set(identityKey, record);
         }
+        record.area += approximateRingArea(ring);
         const layerOptions: ComponentLayerOptions = {
-          color,
-          fillColor: color,
-          fillOpacity: 0.4,
-          weight: 2,
+          ...getMpaComponentPolygonStyle({ classificationColor: color, boundaryStatus, role }),
           interactive,
           mpaId: feature.mpaId,
           componentId: feature.componentId,
@@ -427,10 +438,10 @@ function SimpleMapViewComponent({
               interactive: false,
               keyboard: false,
               icon: L.divIcon({
-                className: "spatial-component-map-label",
-                html: `<span>${label}</span>`,
-                iconSize: [28, 24],
-                iconAnchor: [14, 12],
+                className: `spatial-component-map-label${boundaryStatus === "pending" ? " spatial-component-map-label--pending" : boundaryStatus === "draft" ? " spatial-component-map-label--draft" : ""}`,
+                html: `<span>${label}${boundaryStatus === "pending" || boundaryStatus === "draft" ? ` · ${boundaryStatusLabel(boundaryStatus)}` : ""}</span>`,
+                iconSize: boundaryStatus === "pending" || boundaryStatus === "draft" ? [180, 28] : [28, 24],
+                iconAnchor: boundaryStatus === "pending" || boundaryStatus === "draft" ? [90, 14] : [14, 12],
               }),
             }).addTo(componentLabelLayerRef.current!);
           }
@@ -449,13 +460,14 @@ function SimpleMapViewComponent({
     });
     updateComponentLabelVisibility();
     applyComponentStyles();
-  }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, showEffectivenessOverlay, meatAssessments, showIncidentOverlay, incidentSummaries, usePublicGeometryEligibility]);
+  }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, showEffectivenessOverlay, meatAssessments, showIncidentOverlay, incidentSummaries, usePublicGeometryEligibility, allowRecordedBoundaries]);
 
   const applyComponentStyles = () => {
     const selectedMpa = selectedMpaIdRef.current;
     const selectedComponent = selectedComponentIdRef.current;
     const hoveredMpa = hoveredMpaIdRef.current;
     const hoveredComponent = hoveredComponentIdRef.current;
+    const drawOrder: Array<{ record: ComponentLayerRecord; emphasis: number }> = [];
     componentLayersRef.current.forEach((record) => {
       const selectedGroup = selectedMpa === record.mpaId;
       const hoveredGroup = hoveredMpa === record.mpaId;
@@ -463,16 +475,28 @@ function SimpleMapViewComponent({
       const selectedPart = selectedGroup && selectedComponent === record.componentId;
       const hoveredPart = hoveredGroup && hoveredComponent === record.componentId;
       record.layers.forEach((layer) => {
-        layer.setStyle({
-          color: selectedPart ? "#0f172a" : record.color,
-          fillColor: record.color,
-          fillOpacity: selectedPart ? 0.58 : emphasized ? 0.48 : 0.4,
-          opacity: emphasized ? 1 : 0.85,
-          weight: selectedPart ? 5 : hoveredPart ? 4 : emphasized ? 3 : 2,
-        });
-        if (selectedPart || hoveredPart) layer.bringToFront();
+        layer.setStyle(getMpaComponentPolygonStyle({
+          classificationColor: record.color,
+          boundaryStatus: record.boundaryStatus,
+          role: record.role,
+          selectedPart,
+          hoveredPart,
+          emphasized,
+        }));
+        layer.getElement()?.classList.toggle("mpa-component-path--selected", selectedPart);
       });
+      drawOrder.push({ record, emphasis: selectedPart || hoveredPart ? 2 : emphasized ? 1 : 0 });
     });
+    // Re-stack every pass so hover/selection never leaves a parent above its children.
+    const map = mapRef.current;
+    drawOrder
+      .sort((left, right) => compareMpaComponentDrawOrder(
+        { depth: left.record.depth, area: left.record.area, emphasis: left.emphasis },
+        { depth: right.record.depth, area: right.record.area, emphasis: right.emphasis },
+      ))
+      .forEach(({ record }) => record.layers.forEach((layer) => {
+        if (map?.hasLayer(layer)) layer.bringToFront();
+      }));
   };
 
   const updateComponentLabelVisibility = () => {

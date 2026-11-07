@@ -17,6 +17,7 @@ import { buildMpaPopupHtml } from "../lib/mpaPopupHtml";
 import { loadSystemSettings } from "../lib/systemSettings";
 import { getMpaCompatiblePolygonArrays } from "../lib/mpaSpatialComponents";
 import { NorthArrow } from "./NorthArrow";
+import { getMpaClassificationColor, getMpaClassificationLegendEntries } from "../lib/mpaClassificationStyle.ts";
 
 type BaseMapStyle = "street" | "satellite";
 export type CoordinateSystem = "WGS84" | "PRS92" | "UTM51N";
@@ -94,21 +95,6 @@ export function MapView({
     const isClosed =
       first[0] === last[0] && first[1] === last[1];
     return isClosed ? [...coords] : [...coords, first];
-  };
-
-  const getMpaColor = (type: MPA["type"]): string => {
-    switch (type) {
-      case "core":
-        return "#0ea5e9";
-      case "buffer":
-        return "#14b8a6";
-      case "multiple-use":
-        return "#22c55e";
-      case "fishery-reserve":
-        return "#eab308";
-      default:
-        return "#6b7280";
-    }
   };
 
   const formatPointForDisplay = (lat: number, lng: number) => {
@@ -215,7 +201,7 @@ export function MapView({
 
     // Add new layers (one LayerGroup per MPA; multiple polygons for multi-area MPAs)
     mpas.forEach((mpa) => {
-      const color = getMpaColor(mpa.type);
+      const color = getMpaClassificationColor(mpa.type);
       const isSelected = selectedMpa === mpa.id;
       const isDraft =
         mpa.status === "pending" || mpa.status === "review";
@@ -476,34 +462,15 @@ export function MapView({
           MPA Types
         </h4>
         <div className="space-y-1 sm:space-y-2">
-          <div className="flex items-center gap-2">
-            <div
-              className="w-4 h-4 sm:w-6 sm:h-6 rounded"
-              style={{ backgroundColor: "#0ea5e9" }}
-            ></div>
-            <span className="text-xs">Core Protection</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div
-              className="w-4 h-4 sm:w-6 sm:h-6 rounded"
-              style={{ backgroundColor: "#14b8a6" }}
-            ></div>
-            <span className="text-xs">Buffer Zone</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div
-              className="w-4 h-4 sm:w-6 sm:h-6 rounded"
-              style={{ backgroundColor: "#22c55e" }}
-            ></div>
-            <span className="text-xs">Multiple Use</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div
-              className="w-4 h-4 sm:w-6 sm:h-6 rounded"
-              style={{ backgroundColor: "#eab308" }}
-            ></div>
-            <span className="text-xs">Fishery Reserve</span>
-          </div>
+          {getMpaClassificationLegendEntries().map(({ color, label }) => (
+            <div key={label} className="flex items-center gap-2">
+              <div
+                className="w-4 h-4 sm:w-6 sm:h-6 rounded"
+                style={{ backgroundColor: color }}
+              ></div>
+              <span className="text-xs">{label}</span>
+            </div>
+          ))}
         </div>
       </div>
 

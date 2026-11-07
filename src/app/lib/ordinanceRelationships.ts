@@ -5,6 +5,7 @@ import type {
   OrdinanceRelationshipDraft,
   OrdinanceRelationshipType,
 } from "../data/mockData";
+import { createClientKey } from "./clientKey.ts";
 
 export type OrdinanceRelationshipValidation =
   | { valid: true }
@@ -139,7 +140,7 @@ export function applyOrdinanceRelationshipChange(
 
   const relationship: OrdinanceRelationship = {
     ...existing,
-    id: existing?.id ?? `rel-${crypto.randomUUID()}`,
+    id: existing?.id ?? createClientKey("rel"),
     sourceOrdinanceId,
     targetOrdinanceId: draft.targetOrdinanceId,
     type: draft.type,

@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, RefreshCw, XCircle } from "lucide-react";
+import L from "leaflet";
+import type { MultiPolygon } from "geojson";
+import "leaflet/dist/leaflet.css";
 import { toast } from "sonner";
 import { ApiError } from "../api/errors.ts";
 import type { ApprovalRequestDetail, ApprovalRequestSummary, ApprovalRequestType, ApprovalStatus } from "../api/approvals.ts";
@@ -13,7 +16,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Textarea } from "../components/ui/textarea";
 import { useApprovals } from "../contexts/ApprovalContext";
 import { useAuth } from "../contexts/AuthContext";
+import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels.ts";
 import {
+  canDecideApprovalRequest,
   filterApprovalRequests,
   getPendingApprovalCountByType,
   getPendingApprovalRequests,
@@ -64,6 +69,96 @@ function snapshotFields(value: unknown): Array<[string, string]> {
     ]);
 }
 
+function isMultiPolygon(value: unknown): value is MultiPolygon {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const geometry = value as { type?: unknown; coordinates?: unknown };
+  if (geometry.type !== "MultiPolygon" || !Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) {
+    return false;
+  }
+  return geometry.coordinates.every((polygon) =>
+    Array.isArray(polygon) && polygon.length > 0 && polygon.every((ring) =>
+      Array.isArray(ring) && ring.length >= 4 && ring.every((position) =>
+        Array.isArray(position)
+        && position.length >= 2
+        && typeof position[0] === "number"
+        && Number.isFinite(position[0])
+        && position[0] >= -180
+        && position[0] <= 180
+        && typeof position[1] === "number"
+        && Number.isFinite(position[1])
+        && position[1] >= -90
+        && position[1] <= 90,
+      ),
+    ),
+  );
+}
+
+function BoundaryApprovalPreview({ geometry, status }: { geometry: unknown; status: string }) {
+  const mapElement = useRef<HTMLDivElement>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!mapElement.current) return;
+    if (!isMultiPolygon(geometry)) {
+      setMapError("The submitted boundary geometry is missing or cannot be previewed.");
+      return;
+    }
+
+    const map = L.map(mapElement.current, {
+      attributionControl: false,
+      zoomControl: false,
+      dragging: false,
+      scrollWheelZoom: false,
+      doubleClickZoom: false,
+      boxZoom: false,
+      keyboard: false,
+    });
+    const layer = L.geoJSON(geometry, {
+      style: { color: "#c2410c", fillColor: "#ea580c", fillOpacity: 0.25, weight: 3, dashArray: "7 5" },
+    }).addTo(map);
+    const bounds = layer.getBounds();
+    if (!bounds.isValid()) {
+      map.remove();
+      setMapError("The submitted boundary has no renderable polygon coordinates.");
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      map.invalidateSize();
+      map.fitBounds(bounds.pad(0.15));
+    });
+    setMapError(null);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      map.remove();
+    };
+  }, [geometry]);
+
+  return (
+    <section className="space-y-2 sm:col-span-2" aria-label="Submitted boundary map preview">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="font-semibold text-slate-950">Submitted Boundary</h4>
+        <Badge variant="secondary">Status: {boundaryStatusLabel(status)}</Badge>
+        <span className="text-xs text-slate-500">Read-only review preview</span>
+      </div>
+      {mapError
+        ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{mapError}</p>
+        : <div ref={mapElement} className="h-56 w-full rounded-md border border-slate-300 bg-slate-100" />}
+    </section>
+  );
+}
+
+function coordinateSourceLabel(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "Not recorded";
+  const source = value as Record<string, unknown>;
+  return [
+    typeof source.coordinateSourceType === "string" ? source.coordinateSourceType : null,
+    typeof source.epsgCode === "string" ? `EPSG:${source.epsgCode}` : null,
+    typeof source.datum === "string" ? source.datum : null,
+    typeof source.verification === "string" ? `${source.verification} source verification` : null,
+  ].filter(Boolean).join(" · ") || "Not recorded";
+}
+
 function RequestDetail({ request }: { request: ApprovalRequestDetail }) {
   const previous = snapshotFields(request.previousSnapshot);
   const approved = snapshotFields(request.approvedSnapshot);
@@ -86,11 +181,13 @@ function RequestDetail({ request }: { request: ApprovalRequestDetail }) {
         {request.targetSpatialComponentId && <p><span className="text-slate-500">Component:</span> {request.targetComponentName || "Unavailable"} ({request.targetSpatialComponentId})</p>}
         {request.targetBoundaryVersionId && <p><span className="text-slate-500">Boundary version:</span> {request.targetBoundaryVersionId}</p>}
         {request.targetBoundary && <>
-          <p><span className="text-slate-500">Boundary lifecycle:</span> {request.targetBoundary.status}</p>
-          <p><span className="text-slate-500">Verification:</span> {request.targetBoundary.verificationStatus || "Not recorded"}</p>
+          <p><span className="text-slate-500">Boundary lifecycle:</span> {boundaryStatusLabel(request.targetBoundary.status)}</p>
+          <p><span className="text-slate-500">Verification:</span> {verificationStatusLabel(request.targetBoundary.verificationStatus)}</p>
           <p><span className="text-slate-500">Declared area:</span> {request.targetBoundary.declaredAreaHa ? `${request.targetBoundary.declaredAreaHa} ha` : "Not recorded"}</p>
+          <p><span className="text-slate-500">Calculated recorded boundary area:</span> {request.targetBoundary.calculatedAreaHa == null ? "Not available" : `${request.targetBoundary.calculatedAreaHa.toLocaleString(undefined, { maximumFractionDigits: 3 })} ha`}</p>
+          <p><span className="text-slate-500">Coordinate source:</span> {coordinateSourceLabel(request.targetBoundary.coordinateSource)}</p>
           {request.targetBoundary.effectiveDate && <p><span className="text-slate-500">Effective date:</span> {request.targetBoundary.effectiveDate}</p>}
-          {request.targetBoundary.geometry && <p className="sm:col-span-2 text-emerald-700">Proposed geometry loaded from the backend boundary version.</p>}
+          {request.targetBoundary.geometry && <BoundaryApprovalPreview geometry={request.targetBoundary.geometry} status={request.targetBoundary.status} />}
         </>}
         {request.reviewerName && <p><span className="text-slate-500">Reviewer:</span> {request.reviewerName}</p>}
         {request.reviewedAt && <p><span className="text-slate-500">Reviewed:</span> {displayDate(request.reviewedAt)}</p>}
@@ -133,7 +230,7 @@ function Snapshot({ title, fields }: { title: string; fields: Array<[string, str
 }
 
 export default function AdminApprovals() {
-  const { user } = useAuth();
+  const { isAdmin } = useAuth();
   const {
     requests,
     pendingCount,
@@ -165,7 +262,6 @@ export default function AdminApprovals() {
   }, [requests, search, statusFilter, typeFilter]);
   const selectedSummary = requests.find((request) => request.id === selectedId);
   const selectedRequest = detail?.id === selectedId ? detail : null;
-  const selectedIsSelfReview = Boolean(selectedSummary && user?.id === selectedSummary.requesterId);
   const decisionBusy = Boolean(decidingRequestId);
 
   useEffect(() => {
@@ -309,11 +405,8 @@ export default function AdminApprovals() {
             </div>
           )}
           {visibleRequests.map((request) => {
-            const isUnsupported = request.requestType === "ordinance"
-              || (request.requestType === "mpa_boundary" && request.action !== "update")
-              || (request.requestType === "mpa" && !["archive", "reactivate"].includes(request.action))
-              || (request.requestType === "mpa_component" && !["retire", "reactivate"].includes(request.action));
-            const selfReview = request.requesterId === user?.id;
+            const canDecide = canDecideApprovalRequest(request, isAdmin);
+            const isUnsupported = request.status === "pending" && !canDecideApprovalRequest(request, true);
             return <div key={request.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 p-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -328,7 +421,7 @@ export default function AdminApprovals() {
               </div>
               <div className="flex items-center gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(request.id)}>Review details</Button>
-                {request.status === "pending" && !isUnsupported && !selfReview && <>
+                {canDecide && request.requestType !== "mpa_boundary" && <>
                   <Button type="button" size="sm" onClick={() => { setSelectedId(request.id); openDecision("approve"); }}>
                     <CheckCircle2 className="mr-1 h-4 w-4" />Approve
                   </Button>
@@ -336,7 +429,9 @@ export default function AdminApprovals() {
                     <XCircle className="mr-1 h-4 w-4" />Reject
                   </Button>
                 </>}
-                {request.status === "pending" && selfReview && <span className="text-xs text-amber-800">Requester cannot review own request</span>}
+                {canDecide && request.requestType === "mpa_boundary" && (
+                  <span className="text-xs text-slate-600">Review the submitted map before deciding</span>
+                )}
                 {request.status === "pending" && isUnsupported && <span className="text-xs text-amber-800">Not supported</span>}
               </div>
             </div>;
@@ -355,15 +450,14 @@ export default function AdminApprovals() {
           {detailLoading && <p role="status" className="text-sm text-slate-600">Loading request details…</p>}
           {detailError && <p role="alert" className="text-sm text-red-700">Request details unavailable: {detailError}</p>}
           {selectedRequest && <RequestDetail request={selectedRequest} />}
-          {selectedSummary?.status === "pending" && selectedIsSelfReview && (
-            <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">The backend forbids reviewers from deciding their own requests.</p>
-          )}
           {selectedSummary?.status === "pending" && selectedSummary.requestType === "ordinance" && (
             <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Ordinance approval is not supported. This legacy request cannot be approved or rejected in this workflow.</p>
           )}
-          {selectedSummary?.status === "pending" && !selectedIsSelfReview && selectedSummary.requestType !== "ordinance" && selectedRequest && (
+          {selectedSummary && canDecideApprovalRequest(selectedSummary, isAdmin) && selectedRequest && (
             <DialogFooter className="gap-2">
-              <Button type="button" onClick={() => openDecision("approve")} disabled={decisionBusy || Boolean(decisionDialog)}>Approve</Button>
+              <Button type="button" onClick={() => openDecision("approve")} disabled={decisionBusy || Boolean(decisionDialog)}>
+                {selectedSummary.requestType === "mpa_boundary" ? "Approve Boundary" : "Approve"}
+              </Button>
               <Button type="button" variant="destructive" onClick={() => openDecision("reject")} disabled={decisionBusy || Boolean(decisionDialog)}>Reject</Button>
             </DialogFooter>
           )}
@@ -373,7 +467,9 @@ export default function AdminApprovals() {
       <Dialog open={decisionDialog !== null} onOpenChange={(open) => !open && !decisionBusy && setDecisionDialog(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{decisionDialog === "approve" ? "Approve request" : "Reject request"}</DialogTitle>
+            <DialogTitle>{decisionDialog === "approve"
+              ? selectedRequest?.requestType === "mpa_boundary" ? "Approve Boundary" : "Approve request"
+              : "Reject request"}</DialogTitle>
             <DialogDescription>{decisionDialog === "approve" ? "The backend transaction will apply the supported domain change." : "A rejection reason is required and will be stored by the backend."}</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -384,7 +480,11 @@ export default function AdminApprovals() {
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setDecisionDialog(null)} disabled={decisionBusy}>Cancel</Button>
             <Button type="button" variant={decisionDialog === "reject" ? "destructive" : "default"} onClick={() => void confirmDecision()} disabled={decisionBusy || (decisionDialog === "reject" && !decisionText.trim())}>
-              {decisionBusy ? "Saving…" : decisionDialog === "approve" ? "Confirm approval" : "Confirm rejection"}
+              {decisionBusy
+                ? "Saving…"
+                : decisionDialog === "approve"
+                  ? selectedRequest?.requestType === "mpa_boundary" ? "Confirm boundary approval" : "Confirm approval"
+                  : "Confirm rejection"}
             </Button>
           </DialogFooter>
         </DialogContent>

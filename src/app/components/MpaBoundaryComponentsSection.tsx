@@ -3,6 +3,8 @@ import type { MPA, MpaSpatialComponent, Ordinance } from "../data/mockData";
 import { formatArea } from "../lib/formatArea";
 import { componentLabelFromDisplayOrder, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
 import { resolvePublishedBoundaryVersion } from "../lib/boundaryPublication";
+import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
+import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "./ui/accordion";
 
 interface MpaBoundaryComponentsSectionProps {
@@ -20,7 +22,9 @@ function ordinanceLabel(ordinances: Ordinance[], ordinanceId?: string): string |
 }
 
 function componentTitle(component: MpaSpatialComponent): string {
-  return component.name?.trim() || component.componentType?.trim() || "Unnamed boundary area";
+  return component.name?.trim()
+    || (component.componentType ? spatialComponentTypeLabel(component.componentType) : "")
+    || "Unnamed boundary area";
 }
 
 export function MpaBoundaryComponentsSection({
@@ -95,7 +99,7 @@ export function MpaBoundaryComponentsSection({
                   {label && <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-slate-700 px-1 text-xs font-bold text-white">{label}</span>}
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium text-white">{componentTitle(component)}</span>
-                    {component.componentType && <span className="mt-0.5 block text-xs capitalize text-slate-400">{component.componentType}</span>}
+                    {component.componentType && <span className="mt-0.5 block text-xs text-slate-400">{spatialComponentTypeLabel(component.componentType)}</span>}
                     <span className="mt-1 block text-xs text-slate-300">
                       {areaHa !== undefined ? `Calculated area: ${formatArea(areaHa)} ha` : "Calculated area not available"}
                       {declaredAreaHa !== undefined ? ` · Declared: ${formatArea(declaredAreaHa)} ha` : ""}
@@ -148,10 +152,10 @@ export function MpaBoundaryComponentsSection({
                         const sourceLabel = ordinanceLabel(ordinances, version.sourceOrdinanceId);
                         return (
                           <div key={version.id} className="rounded border border-slate-800 p-2 text-xs text-slate-300">
-                            <p className="font-medium capitalize">
-                              {version.status}
+                            <p className="font-medium">
+                              {boundaryStatusLabel(version.status)}
                               {" · Verification: "}
-                              {version.status === "pending" ? "Pending verification" : version.verificationStatus || "Unverified"}
+                              {version.status === "pending" ? "Awaiting review" : verificationStatusLabel(version.verificationStatus)}
                             </p>
                             {sourceLabel
                               ? <p className="mt-1">Source: {sourceLabel}</p>
@@ -200,7 +204,7 @@ export function MpaBoundaryComponentsSection({
                     <div className="mt-2 space-y-2">
                       {versions.map((version) => (
                         <div key={version.id} className="rounded border border-amber-900/40 p-2 text-xs">
-                          <p className="font-medium capitalize">{version.status} · Verification: {version.status === "pending" ? "Pending verification" : version.verificationStatus || "Unverified"}</p>
+                          <p className="font-medium">{boundaryStatusLabel(version.status)} · Verification: {version.status === "pending" ? "Awaiting review" : verificationStatusLabel(version.verificationStatus)}</p>
                           {version.verificationReviewedByName && <p className="mt-1">Reviewed by {version.verificationReviewedByName}{version.verificationReviewedAt ? ` · ${new Date(version.verificationReviewedAt).toLocaleString()}` : ""}</p>}
                           {version.verificationNote && <p className="mt-1 break-words">Review note: {version.verificationNote}</p>}
                         </div>

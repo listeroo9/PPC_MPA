@@ -6,13 +6,12 @@ import type {
   SpatialComponentDetailDto,
   SpatialComponentUpdateInput,
 } from "../api/spatial.ts";
+import { spatialComponentTypeLabel, SUPPORTED_SPATIAL_COMPONENT_TYPES } from "../lib/spatialComponentTypes.ts";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
-
-const COMPONENT_TYPES = ["reserve", "zone", "reef", "island", "buffer"] as const;
 
 interface SpatialComponentMetadataDialogProps {
   open: boolean;
@@ -98,7 +97,9 @@ export function SpatialComponentMetadataDialog({
   );
   const existingTypeIsLegacy = Boolean(
     component?.componentType
-    && !COMPONENT_TYPES.includes(component.componentType as typeof COMPONENT_TYPES[number]),
+    && !SUPPORTED_SPATIAL_COMPONENT_TYPES.includes(
+      component.componentType as typeof SUPPORTED_SPATIAL_COMPONENT_TYPES[number],
+    ),
   );
 
   const update = (field: keyof FormState, value: string) => {
@@ -113,7 +114,9 @@ export function SpatialComponentMetadataDialog({
       setError("Enter a component name.");
       return;
     }
-    if (!COMPONENT_TYPES.includes(form.componentType as typeof COMPONENT_TYPES[number])
+    if (!SUPPORTED_SPATIAL_COMPONENT_TYPES.includes(
+      form.componentType as typeof SUPPORTED_SPATIAL_COMPONENT_TYPES[number],
+    )
       && form.componentType !== component?.componentType) {
       setError("Select a supported component type.");
       return;
@@ -206,9 +209,9 @@ export function SpatialComponentMetadataDialog({
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {existingTypeIsLegacy && (
-                  <option value={component?.componentType}>{component?.componentType} (existing type)</option>
+                  <option value={component?.componentType}>{component?.componentType ? spatialComponentTypeLabel(component.componentType) : ""} (existing type)</option>
                 )}
-                {COMPONENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                {SUPPORTED_SPATIAL_COMPONENT_TYPES.map((type) => <option key={type} value={type}>{spatialComponentTypeLabel(type)}</option>)}
               </select>
             </div>
             <div className="space-y-2">
@@ -243,7 +246,7 @@ export function SpatialComponentMetadataDialog({
                     </option>
                   )}
                 {eligibleParents.map((parent) => (
-                  <option key={parent.id} value={parent.id}>{parent.name} · {parent.componentType}</option>
+                  <option key={parent.id} value={parent.id}>{parent.name} · {parent.componentType ? spatialComponentTypeLabel(parent.componentType) : "Type not specified"}</option>
                 ))}
               </select>
               <p className="text-xs text-muted-foreground">

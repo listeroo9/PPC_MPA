@@ -19,17 +19,38 @@ from apps.core.request_limits import validate_boundary_geojson
 class MpaListSerializer(serializers.Serializer):
     id = serializers.UUIDField(source="mpa_id")
     name = serializers.CharField()
+    short_name = serializers.CharField(allow_null=True)
     mpa_type = serializers.CharField()
+    sitio = serializers.CharField(allow_null=True)
     barangay = serializers.CharField(allow_null=True)
+    municipality = serializers.CharField(allow_null=True)
+    province = serializers.CharField(allow_null=True)
+    declared_area_ha = serializers.DecimalField(
+        max_digits=14, decimal_places=4, allow_null=True
+    )
     location_description = serializers.CharField(allow_null=True)
     status = serializers.CharField()
     date_established = serializers.DateField(allow_null=True)
     archived = serializers.SerializerMethodField()
     archived_at = serializers.DateTimeField(allow_null=True)
     component_count = serializers.IntegerField()
+    primary_ordinance_status = serializers.SerializerMethodField()
+    primary_ordinance = serializers.SerializerMethodField()
 
     def get_archived(self, instance):
         return instance.status == "archived" or instance.archived_at is not None
+
+    def _primary_ordinance(self, instance):
+        return self.context.get("primary_ordinance_status_by_mpa", {}).get(
+            str(instance.mpa_id),
+            {"status": "unknown", "ordinance": None},
+        )
+
+    def get_primary_ordinance_status(self, instance):
+        return self._primary_ordinance(instance)["status"]
+
+    def get_primary_ordinance(self, instance):
+        return self._primary_ordinance(instance)["ordinance"]
 
 
 class MpaDetailSerializer(MpaListSerializer):
@@ -127,9 +148,28 @@ class EcosystemRecordUpdateSerializer(EcosystemRecordCreateSerializer):
 
 class MpaCreateSerializer(StrictMetadataSerializer):
     name = serializers.CharField(max_length=255, trim_whitespace=True)
+    short_name = serializers.CharField(
+        max_length=255, required=False, allow_null=True, allow_blank=True
+    )
     mpa_type = serializers.CharField(max_length=64, trim_whitespace=True)
+    sitio = serializers.CharField(
+        max_length=255, required=False, allow_null=True, allow_blank=True
+    )
     barangay = serializers.CharField(
         max_length=255, required=False, allow_null=True, allow_blank=True
+    )
+    municipality = serializers.CharField(
+        max_length=255, required=False, allow_null=True, allow_blank=True
+    )
+    province = serializers.CharField(
+        max_length=255, required=False, allow_null=True, allow_blank=True
+    )
+    declared_area_ha = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        min_value=0,
+        required=False,
+        allow_null=True,
     )
     location_description = serializers.CharField(
         required=False, allow_null=True, allow_blank=True
@@ -244,6 +284,7 @@ class BoundaryHistorySerializer(serializers.Serializer):
     declared_area_ha = serializers.DecimalField(
         max_digits=14, decimal_places=4, allow_null=True
     )
+    coordinate_source = serializers.JSONField(allow_null=True)
     reviewer_id = serializers.SerializerMethodField()
     reviewer_name = serializers.SerializerMethodField()
     reviewed_at = serializers.DateTimeField(source="verified_at", allow_null=True)
@@ -303,6 +344,7 @@ class BoundaryDraftCreateSerializer(StrictMetadataSerializer):
         required=False,
         allow_null=True,
     )
+    coordinate_source = serializers.JSONField(required=False, allow_null=True)
 
 
 class BoundaryDraftUpdateSerializer(BoundaryDraftCreateSerializer):
@@ -337,6 +379,13 @@ class OrdinanceAggregateMetadataSerializer(StrictMetadataSerializer):
     source_reference = serializers.CharField(
         required=False, allow_null=True, allow_blank=True
     )
+
+
+class OrdinanceAggregateDateSerializer(StrictMetadataSerializer):
+    date_role = serializers.ChoiceField(
+        choices=(("adoption", "Adoption"), ("approval", "Approval"))
+    )
+    date_value = serializers.DateField()
 
 
 class OrdinanceAggregateMpaSerializer(StrictMetadataSerializer):
@@ -442,13 +491,166 @@ class OrdinanceAggregateRuleSerializer(StrictMetadataSerializer):
         return attrs
 
 
+class ManualMpaComponentSerializer(StrictMetadataSerializer):
+    client_key = serializers.CharField(max_length=100, trim_whitespace=True)
+    parent_client_key = serializers.CharField(
+        max_length=100, required=False, allow_null=True, allow_blank=True
+    )
+    name = serializers.CharField(max_length=255, trim_whitespace=True)
+    component_type = serializers.CharField(max_length=100, trim_whitespace=True)
+    display_order = serializers.IntegerField(min_value=0, max_value=2_147_483_647)
+    declared_area_ha = serializers.DecimalField(
+        max_digits=14, decimal_places=4, min_value=0, required=False, allow_null=True
+    )
+    geometry = BoundaryGeometryField(required=False, allow_null=True)
+    coordinate_source = serializers.JSONField(required=False, allow_null=True)
+    apply_immediately = serializers.BooleanField(required=False, default=False)
+
+    def validate_coordinate_source(self, value):
+        if value is not None and not isinstance(value, dict):
+            raise serializers.ValidationError("Coordinate source metadata must be an object.")
+        return value
+
+    def validate(self, attrs):
+        if not attrs["client_key"]:
+            raise serializers.ValidationError({"client_key": "Client key is required."})
+        if attrs.get("parent_client_key") == "":
+            attrs["parent_client_key"] = None
+        if attrs.get("parent_client_key") == attrs["client_key"]:
+            raise serializers.ValidationError({
+                "parent_client_key": "A component cannot be its own parent."
+            })
+        if attrs["apply_immediately"] and attrs.get("geometry") is None:
+            raise serializers.ValidationError({
+                "apply_immediately": "A valid boundary geometry is required for direct application."
+            })
+        return attrs
+
+
+class ManualMpaEcosystemSerializer(StrictMetadataSerializer):
+    ecosystem_type = serializers.ChoiceField(choices=tuple(sorted(SUPPORTED_ECOSYSTEM_TYPES)))
+    area_value = serializers.DecimalField(
+        max_digits=14, decimal_places=4, min_value=0, required=False, allow_null=True
+    )
+    area_unit = serializers.CharField(max_length=32, default="ha", trim_whitespace=True)
+
+
+class ManualMpaOrdinanceSerializer(StrictMetadataSerializer):
+    ordinance_number = serializers.CharField(max_length=100, trim_whitespace=True)
+    title = serializers.CharField(trim_whitespace=True)
+    issuing_body = serializers.CharField(max_length=255, trim_whitespace=True)
+    summary = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    source_reference = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True
+    )
+    existing_ordinance_id = serializers.UUIDField(required=False, allow_null=True)
+    confirm_distinct_instrument = serializers.BooleanField(
+        required=False, default=False
+    )
+
+
+class OrdinanceDeleteSerializer(StrictMetadataSerializer):
+    current_password = serializers.CharField(
+        write_only=True, trim_whitespace=False, allow_blank=False
+    )
+    merge_into_ordinance_id = serializers.UUIDField(required=False, allow_null=True)
+    reason = serializers.ChoiceField(
+        choices=(
+            ("erroneous", "Erroneous record"),
+            ("test", "Test/development record"),
+            ("duplicate", "Duplicate registration"),
+        )
+    )
+
+
+class OrdinanceForceDeleteSerializer(StrictMetadataSerializer):
+    current_password = serializers.CharField(
+        write_only=True, trim_whitespace=False, allow_blank=False
+    )
+    reason = serializers.ChoiceField(
+        choices=(
+            ("erroneous", "Erroneous record"),
+            ("test", "Test/development record"),
+            ("duplicate", "Duplicate registration"),
+        )
+    )
+    confirm_force_delete = serializers.BooleanField(default=False)
+
+    def validate_confirm_force_delete(self, value):
+        if not value:
+            raise serializers.ValidationError("Force deletion requires explicit confirmation.")
+        return value
+
+
+class ManualMpaEntryCreateSerializer(StrictMetadataSerializer):
+    mpa = MpaCreateSerializer()
+    ordinance = ManualMpaOrdinanceSerializer()
+    adoption_date = serializers.DateField(required=False, allow_null=True)
+    approval_date = serializers.DateField(required=False, allow_null=True)
+    components = ManualMpaComponentSerializer(many=True, allow_empty=True)
+    ecosystems = ManualMpaEcosystemSerializer(many=True, required=False)
+    rules = OrdinanceAggregateRuleSerializer(many=True, required=False)
+
+    def validate(self, attrs):
+        components = attrs["components"]
+        keys = [component["client_key"] for component in components]
+        if len(keys) != len(set(keys)):
+            raise serializers.ValidationError({
+                "components": "Component client keys must be unique."
+            })
+        key_set = set(keys)
+        parents = {}
+        for index, component in enumerate(components):
+            parent_key = component.get("parent_client_key")
+            if parent_key is not None and parent_key not in key_set:
+                raise serializers.ValidationError({
+                    "components": {
+                        index: {"parent_client_key": "Parent must identify a component in this entry."}
+                    }
+                })
+            parents[component["client_key"]] = parent_key
+
+        visiting = set()
+        visited = set()
+
+        def visit(key):
+            if key in visiting:
+                raise serializers.ValidationError({
+                    "components": "Component hierarchy cannot contain a cycle."
+                })
+            if key in visited:
+                return
+            visiting.add(key)
+            parent_key = parents[key]
+            if parent_key is not None:
+                visit(parent_key)
+            visiting.remove(key)
+            visited.add(key)
+
+        for key in keys:
+            visit(key)
+        for index, ecosystem in enumerate(attrs.get("ecosystems", [])):
+            if not ecosystem["area_unit"].strip():
+                raise serializers.ValidationError({
+                    "ecosystems": {index: {"area_unit": "Area unit is required."}}
+                })
+        return attrs
+
+
 class OrdinanceAggregateWriteSerializer(StrictMetadataSerializer):
     metadata = OrdinanceAggregateMetadataSerializer()
+    date_roles = OrdinanceAggregateDateSerializer(many=True, required=False)
     mpa_associations = OrdinanceAggregateMpaSerializer(many=True, required=False)
     sections = OrdinanceAggregateSectionSerializer(many=True, required=False)
     rules = OrdinanceAggregateRuleSerializer(many=True, required=False)
 
     def validate(self, attrs):
+        date_roles = [item["date_role"] for item in attrs.get("date_roles", [])]
+        if len(date_roles) != len(set(date_roles)):
+            raise serializers.ValidationError({
+                "date_roles": "Each supported legal date role may be provided only once."
+            })
+
         mpa_ids = [item["mpa_id"] for item in attrs.get("mpa_associations", [])]
         if len(mpa_ids) != len(set(mpa_ids)):
             raise serializers.ValidationError({
@@ -878,12 +1080,22 @@ class OrdinanceDetailSerializer(OrdinanceListSerializer):
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
     linked_mpas = serializers.SerializerMethodField()
+    date_roles = serializers.SerializerMethodField()
     relationship_summary = serializers.SerializerMethodField()
     legal_resolution = serializers.SerializerMethodField()
 
     def get_linked_mpas(self, instance):
         links = getattr(instance, "api_mpa_links", [])
         return OrdinanceMpaLinkSerializer(links, many=True).data
+
+    def get_date_roles(self, instance):
+        dates = getattr(instance, "api_date_roles", None)
+        if dates is None:
+            dates = instance.dates.all().order_by("date_role", "date_value")
+        return [
+            {"date_role": item.date_role, "date_value": item.date_value}
+            for item in dates
+        ]
 
     def get_relationship_summary(self, instance):
         return {

@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     BoundaryDetailView,
     BoundaryHistoryView,
+    BoundaryApplicationView,
     ComponentDetailView,
     CurrentOperationalBoundaryView,
     EcosystemRecordCreateView,
@@ -11,7 +12,10 @@ from .views import (
     MpaComponentListView,
     MpaDetailView,
     MpaListView,
+    ManualMpaEntryCreateView,
     OrdinanceCorrectionView,
+    OrdinanceDeleteView,
+    OrdinanceForceDeleteView,
     OrdinanceDetailView,
     OrdinanceListView,
     OrdinanceAmendmentView,
@@ -153,6 +157,11 @@ urlpatterns = [
         name="approval-reject",
     ),
     path("mpas/", MpaListView.as_view(), name="operational-mpa-list"),
+    path(
+        "manual-mpa-entries/",
+        ManualMpaEntryCreateView.as_view(),
+        name="manual-mpa-entry-create",
+    ),
     path("mpas/<uuid:mpa_id>/", MpaDetailView.as_view(), name="operational-mpa-detail"),
     path(
         "mpas/<uuid:mpa_id>/ecosystems/",
@@ -185,6 +194,11 @@ urlpatterns = [
         name="operational-boundary-history",
     ),
     path(
+        "components/<uuid:component_id>/boundaries/apply/",
+        BoundaryApplicationView.as_view(),
+        name="operational-boundary-apply-create",
+    ),
+    path(
         "components/<uuid:component_id>/current-boundary/",
         CurrentOperationalBoundaryView.as_view(),
         name="operational-current-boundary",
@@ -193,6 +207,11 @@ urlpatterns = [
         "boundaries/<uuid:boundary_version_id>/",
         BoundaryDetailView.as_view(),
         name="operational-boundary-detail",
+    ),
+    path(
+        "boundaries/<uuid:boundary_version_id>/apply/",
+        BoundaryApplicationView.as_view(),
+        name="operational-boundary-apply",
     ),
     path(
         "boundaries/<uuid:boundary_version_id>/submit/",
@@ -208,6 +227,16 @@ urlpatterns = [
         "ordinances/<uuid:ordinance_id>/corrections/",
         OrdinanceCorrectionView.as_view(),
         name="operational-ordinance-correction",
+    ),
+    path(
+        "ordinances/<uuid:ordinance_id>/delete/",
+        OrdinanceDeleteView.as_view(),
+        name="operational-ordinance-delete",
+    ),
+    path(
+        "ordinances/<uuid:ordinance_id>/force-delete/",
+        OrdinanceForceDeleteView.as_view(),
+        name="operational-ordinance-force-delete",
     ),
     path(
         "ordinances/<uuid:target_ordinance_id>/amendments/",

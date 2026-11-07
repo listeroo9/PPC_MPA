@@ -112,6 +112,8 @@ export function asHistoricalOrdinance(detail: OrdinanceDetail, rules: OrdinanceR
     number: detail.number,
     title: detail.title,
     dateEnacted: detail.dateEnacted ?? "",
+    adoptionDate: detail.dateRoles?.find(({ role }) => role === "adoption")?.value ?? "",
+    approvalDate: detail.dateRoles?.find(({ role }) => role === "approval")?.value ?? "",
     effectivity: detail.effectivityDate ?? "",
     mpaId: detail.linkedMpas.find(({ isPrimary }) => isPrimary)?.mpa.id,
     sourceReference: detail.sourceReference ?? undefined,

@@ -264,14 +264,14 @@ export function EcosystemInventory() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 md:grid-cols-4">
-            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search MPA or barangay" aria-label="Search MPA or barangay" />
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search MPA or location" aria-label="Search MPA or location" />
             <Select value={mpaFilter} onValueChange={setMpaFilter}>
               <SelectTrigger aria-label="Filter by MPA"><SelectValue placeholder="All MPAs" /></SelectTrigger>
               <SelectContent><SelectItem value="all">All MPAs</SelectItem>{activeMpas.map((mpa) => <SelectItem key={mpa.id} value={mpa.id}>{mpa.name}</SelectItem>)}</SelectContent>
             </Select>
             <Select value={barangayFilter} onValueChange={setBarangayFilter}>
-              <SelectTrigger aria-label="Filter by barangay"><SelectValue placeholder="All barangays" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">All barangays</SelectItem>{barangays.map((barangay) => <SelectItem key={barangay} value={barangay}>{barangay}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-label="Filter by location"><SelectValue placeholder="All locations" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">All locations</SelectItem>{barangays.map((barangay) => <SelectItem key={barangay} value={barangay}>{barangay}</SelectItem>)}</SelectContent>
             </Select>
             <Select value={ecosystemFilter} onValueChange={(value) => setEcosystemFilter(value as EcosystemFilter)}>
               <SelectTrigger aria-label="Filter by ecosystem"><SelectValue placeholder="All ecosystems" /></SelectTrigger>
@@ -281,7 +281,7 @@ export function EcosystemInventory() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
               <thead><tr className="border-b text-left text-xs uppercase tracking-wide text-slate-500">
-                <th className="p-3">MPA</th><th className="p-3">Barangay</th>
+                <th className="p-3">MPA</th><th className="p-3">Location / Area Covered</th>
                 {ECOSYSTEM_TYPES.map((type) => <th key={type} className="p-3 text-right">{ECOSYSTEM_LABELS[type]} baseline</th>)}
                 <th className="p-3 text-right">Records</th>
               </tr></thead>

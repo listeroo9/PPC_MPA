@@ -5,6 +5,8 @@ import {
   correctOrdinance,
   createOrdinanceAggregate,
   createOrdinanceLegalLayer,
+  deleteOrdinance,
+  forceDeleteOrdinance,
   listOrdinanceRules,
   type OrdinanceRelationship,
   type OrdinanceLegalStatus,
@@ -12,9 +14,15 @@ import {
   type OrdinanceAggregateInput,
   type OrdinanceRuleType,
   type OrdinanceDetail,
+  type OrdinanceDeletionReason,
 } from "../api/ordinances.ts";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { asHistoricalOrdinance } from "../components/OrdinanceDetailsPresentation";
+import {
+  OrdinanceDeleteBlockedConfirmation,
+  OrdinanceDeleteConfirmation,
+  OrdinanceForceDeleteConfirmation,
+} from "../components/OrdinanceDeleteConfirmation";
 import { OrdinanceRecordEditor, ordinanceRulesDraft, type OrdinanceRuleGroup } from "../components/OrdinanceRecordEditor";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -29,6 +37,7 @@ import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import { toast } from "sonner";
 
 type StatusFilter = "all" | OrdinanceLegalStatus;
+type ActiveOrdinanceModal = "editor" | "delete-confirm" | "delete-blocked" | "force-delete-confirm" | null;
 
 const statusLabels: Record<OrdinanceLegalStatus, string> = {
   active: "Active",
@@ -68,10 +77,15 @@ function aggregateInput(
       title: ordinance.title.trim(),
       issuingBody: ordinance.issuingBody?.trim() ?? "",
       summary: ordinance.summary.trim() || null,
-      dateEnacted: ordinance.dateEnacted || null,
+      // Adoption and approval live only in role-tagged dates, not the legacy scalar.
+      dateEnacted: null,
       effectivityDate: ordinance.effectivity || null,
       sourceReference: ordinance.sourceReference?.trim() || null,
     },
+    dateRoles: [
+      ...(ordinance.adoptionDate ? [{ role: "adoption" as const, value: ordinance.adoptionDate }] : []),
+      ...(ordinance.approvalDate ? [{ role: "approval" as const, value: ordinance.approvalDate }] : []),
+    ],
     ...(ordinance.mpaId ? {
       mpaAssociations: [{ mpaId: ordinance.mpaId, relationshipScope: "primary", isPrimary: true }],
     } : {}),
@@ -85,7 +99,7 @@ function aggregateInput(
 
 export function BackendOrdinances() {
   const { user, isAdmin } = useAuth();
-  const { allMpas } = useMpa();
+  const { allMpas, isLoadingMpas, mpaError, refreshMpas } = useMpa();
   const { spatialMpas } = useSpatial();
   const navigate = useNavigate();
   const {
@@ -105,7 +119,7 @@ export function BackendOrdinances() {
   } = useOrdinances();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<ActiveOrdinanceModal>(null);
   const [editorMode, setEditorMode] = useState<"view" | "create" | "correct" | "amend" | "replace" | "repeal">("view");
   const [editorRecord, setEditorRecord] = useState<Ordinance | null>(null);
   const [editorTarget, setEditorTarget] = useState<Ordinance | undefined>();
@@ -114,6 +128,11 @@ export function BackendOrdinances() {
   const [editorLoading, setEditorLoading] = useState(false);
   const [editorSaving, setEditorSaving] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
+  const [deleteReason, setDeleteReason] = useState<OrdinanceDeletionReason | "">("");
+  const [forceDeleteReason, setForceDeleteReason] = useState<OrdinanceDeletionReason | "">("");
+  const [focusDeleteButton, setFocusDeleteButton] = useState(false);
+  const ordinanceListHeadingRef = useRef<HTMLHeadingElement>(null);
+  const editorOpen = activeModal === "editor";
 
   const filters = useMemo(() => ({
     ...(statusFilter === "all" ? {} : { legal_status: statusFilter }),
@@ -142,7 +161,15 @@ export function BackendOrdinances() {
     return totals;
   }, { active: 0, amended: 0, replaced: 0, repealed: 0 });
 
-  const availableMpas = spatialMpas.length ? spatialMpas : allMpas;
+  const availableMpas = useMemo(() => {
+    const spatialById = new Map(spatialMpas.map((mpa) => [mpa.id, mpa]));
+    return allMpas.map((mpa) => {
+      const spatialMpa = spatialById.get(mpa.id);
+      return spatialMpa
+        ? { ...mpa, spatialComponents: spatialMpa.spatialComponents }
+        : mpa;
+    });
+  }, [allMpas, spatialMpas]);
 
   const loadEditorRecord = async (id: string, mode: "view" | "correct" = "view", open = true) => {
     setEditorLoading(true);
@@ -159,8 +186,9 @@ export function BackendOrdinances() {
       setEditorTarget(undefined);
       setEditorRelationships(related);
       if (open) {
+        setFocusDeleteButton(false);
         setEditorMode(mode);
-        setEditorOpen(true);
+        setActiveModal("editor");
       }
       return { detail, rules, related, record };
     } catch (error) {
@@ -177,8 +205,9 @@ export function BackendOrdinances() {
     if (!loaded) return;
     setEditorTarget(loaded.record);
     setEditorRecord(null);
+    setFocusDeleteButton(false);
     setEditorMode(mode);
-    setEditorOpen(true);
+    setActiveModal("editor");
   };
 
   const openCreate = () => {
@@ -187,8 +216,9 @@ export function BackendOrdinances() {
     setEditorDetail(null);
     setEditorRelationships([]);
     setEditorError(null);
+    setFocusDeleteButton(false);
     setEditorMode("create");
-    setEditorOpen(true);
+    setActiveModal("editor");
   };
 
   const handleEditorSave = async (updated: Ordinance, correctionReason: string, effectiveDate: string, relationshipNote: string) => {
@@ -284,6 +314,7 @@ export function BackendOrdinances() {
       await Promise.all([
         refreshOrdinances(filters),
         refreshOrdinance(saved.id),
+        refreshMpas(),
         ...saved.linkedMpas.map((link) => refreshMpaLegalData(link.mpa.id)),
       ]);
       const [savedRules] = await Promise.all([
@@ -294,7 +325,8 @@ export function BackendOrdinances() {
       setEditorRelationships(savedRelationships);
       setEditorTarget(undefined);
       setEditorMode("view");
-      setEditorOpen(true);
+      setFocusDeleteButton(false);
+      setActiveModal("editor");
       toast.success(editorMode === "correct" ? "Ordinance correction saved." : "Ordinance saved.");
     } catch (error) {
       const message = getApiErrorMessage(error);
@@ -305,11 +337,90 @@ export function BackendOrdinances() {
     }
   };
 
+  const handleEditorDelete = async (
+    currentPassword: string,
+    reason: OrdinanceDeletionReason,
+    mergeIntoOrdinanceId?: string,
+  ) => {
+    if (!editorRecord) throw new Error("The Ordinance to delete is no longer loaded.");
+    setEditorSaving(true);
+    setEditorError(null);
+    const affectedMpaIds = editorDetail?.linkedMpas.map((link) => link.mpa.id) ?? [];
+    try {
+      await deleteOrdinance(
+        editorRecord.id,
+        currentPassword,
+        reason,
+        mergeIntoOrdinanceId,
+      );
+    } catch (error) {
+      throw error;
+    } finally {
+      setEditorSaving(false);
+    }
+    setActiveModal(null);
+    setEditorMode("view");
+    setEditorRecord(null);
+    setEditorTarget(undefined);
+    setEditorDetail(null);
+    setEditorRelationships([]);
+    setEditorError(null);
+    setDeleteReason("");
+    setForceDeleteReason("");
+    void Promise.all([
+      refreshOrdinances(filters),
+      ...affectedMpaIds.map((mpaId) => refreshMpaLegalData(mpaId)),
+    ]).then(() => {
+      window.requestAnimationFrame(() => ordinanceListHeadingRef.current?.focus());
+      toast.success("Ordinance deleted and registry refreshed.");
+    }).catch((error: unknown) => {
+      window.requestAnimationFrame(() => ordinanceListHeadingRef.current?.focus());
+      toast.error(`Ordinance was deleted, but related data could not be refreshed: ${getApiErrorMessage(error)}`);
+    });
+  };
+
+  const handleForceDelete = async (currentPassword: string, reason: OrdinanceDeletionReason) => {
+    if (!editorRecord) throw new Error("The Ordinance to force-delete is no longer loaded.");
+    setEditorSaving(true);
+    setEditorError(null);
+    const affectedMpaIds = editorDetail?.linkedMpas.map((link) => link.mpa.id) ?? [];
+    try {
+      await forceDeleteOrdinance(
+        editorRecord.id,
+        currentPassword,
+        reason,
+      );
+    } catch (error) {
+      throw error;
+    } finally {
+      setEditorSaving(false);
+    }
+    setActiveModal(null);
+    setEditorMode("view");
+    setEditorRecord(null);
+    setEditorTarget(undefined);
+    setEditorDetail(null);
+    setEditorRelationships([]);
+    setEditorError(null);
+    setForceDeleteReason("");
+    setDeleteReason("");
+    void Promise.all([
+      refreshOrdinances(filters),
+      ...affectedMpaIds.map((mpaId) => refreshMpaLegalData(mpaId)),
+    ]).then(() => {
+      window.requestAnimationFrame(() => ordinanceListHeadingRef.current?.focus());
+      toast.success("Erroneous Ordinance record force-deleted and registry refreshed.");
+    }).catch((error: unknown) => {
+      window.requestAnimationFrame(() => ordinanceListHeadingRef.current?.focus());
+      toast.error(`The record was force-deleted, but related data could not be refreshed: ${getApiErrorMessage(error)}`);
+    });
+  };
+
   return (
     <div className="space-y-6">
       <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Legal Ordinances Repository</h1>
+          <h1 ref={ordinanceListHeadingRef} tabIndex={-1} className="text-3xl font-bold text-gray-900">Legal Ordinances Repository</h1>
           <p className="mt-1 text-gray-600">Authenticated ordinance and legal data from the management service.</p>
         </div>
         {isAdmin ? (
@@ -418,18 +529,22 @@ export function BackendOrdinances() {
       {editorError && editorOpen && (
         <p className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">{editorError}</p>
       )}
-      <OrdinanceRecordEditor
-        open={editorOpen}
+      {editorOpen && <OrdinanceRecordEditor
+        open
         mode={editorMode}
         ordinance={editorRecord}
         targetOrdinance={editorTarget}
         mpas={availableMpas}
+        mpaLoading={isLoadingMpas}
+        mpaError={mpaError}
+        onRetryMpaLoad={() => { void refreshMpas(); }}
         ordinances={editorRecord ? [editorRecord] : editorTarget ? [editorTarget] : []}
         relationships={[]}
         legalRelationships={editorRelationships}
         role={user?.role ?? "staff"}
         actorId={user?.id}
         saving={editorSaving}
+        focusDeleteButton={focusDeleteButton}
         linkedMpa={editorDetail
           ? availableMpas.find((mpa) => mpa.id === editorDetail.linkedMpas.find((link) => link.isPrimary)?.mpa.id)
           : undefined}
@@ -445,18 +560,79 @@ export function BackendOrdinances() {
           setEditorError(null);
           setEditorMode("correct");
         } : undefined}
+        onRequestDelete={isAdmin ? () => {
+          setEditorError(null);
+          setFocusDeleteButton(false);
+          setDeleteReason("");
+          setForceDeleteReason("");
+          setActiveModal("delete-confirm");
+        } : undefined}
         onCancelEdit={() => {
           setEditorError(null);
           setEditorMode("view");
         }}
         onClose={() => {
           if (!editorSaving) {
-            setEditorOpen(false);
+            setFocusDeleteButton(false);
+            setActiveModal(null);
             setEditorError(null);
           }
         }}
         onSave={handleEditorSave}
-      />
+      />}
+      {activeModal === "delete-confirm" && editorRecord && isAdmin && (
+        <OrdinanceDeleteConfirmation
+          open
+          ordinance={editorRecord}
+          reason={deleteReason}
+          onReasonChange={setDeleteReason}
+          onOpenChange={(open) => {
+            if (!open) {
+              setFocusDeleteButton(true);
+              setDeleteReason("");
+              setActiveModal("editor");
+            }
+          }}
+          onDelete={handleEditorDelete}
+          onDeleteBlocked={(reason) => {
+            setDeleteReason(reason);
+            setActiveModal("delete-blocked");
+          }}
+        />
+      )}
+      {activeModal === "delete-blocked" && editorRecord && isAdmin && (
+        <OrdinanceDeleteBlockedConfirmation
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setDeleteReason("");
+              setFocusDeleteButton(true);
+              setActiveModal("editor");
+            }
+          }}
+          onBack={() => setActiveModal("delete-confirm")}
+          onContinue={() => {
+            if (!deleteReason) return;
+            setForceDeleteReason(deleteReason);
+            setActiveModal("force-delete-confirm");
+          }}
+        />
+      )}
+      {activeModal === "force-delete-confirm" && editorRecord && isAdmin && (
+        <OrdinanceForceDeleteConfirmation
+          open
+          ordinance={editorRecord}
+          reason={forceDeleteReason || "erroneous"}
+          onOpenChange={(open) => {
+            if (!open) {
+              setActiveModal("delete-confirm");
+            }
+          }}
+          onForceDelete={async (currentPassword) => {
+            await handleForceDelete(currentPassword, forceDeleteReason || "erroneous");
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -546,7 +722,7 @@ function OrdinanceSummaryCard({
             </div>
             <h3 className="mt-2 text-lg font-semibold text-slate-200">{ordinance.title}</h3>
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-300">
-              {detailLoading ? "Loading ordinance summary…" : detailError ? "Summary unavailable." : summary?.trim() || "Summary not recorded."}
+              {summary?.trim() || (detailLoading ? "Loading ordinance summary…" : detailError ? "Summary unavailable." : "Summary not recorded.")}
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-300">
               <span className="inline-flex items-center gap-2">

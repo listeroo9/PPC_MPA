@@ -171,7 +171,7 @@ function RequestRow({
               <div>
                 <p className="text-gray-500 flex items-center gap-1">
                   <MapPin className="h-3 w-3" />
-                  Barangay
+                  Location / Area Covered
                 </p>
                 <p className="font-medium">{request.mpa.barangay}</p>
               </div>

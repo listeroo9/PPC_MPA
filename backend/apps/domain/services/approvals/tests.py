@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 import uuid
@@ -6,7 +7,9 @@ from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.contrib.gis.geos import GEOSGeometry
 from django.db import close_old_connections, connection, transaction
+from django.test import TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -32,7 +35,9 @@ from apps.domain.services.approvals.errors import (
     UnsupportedApprovalOperation,
 )
 from apps.domain.services.boundary_versions import (
+    BoundaryApplicationPermissionError,
     BoundaryVersionConflict,
+    apply_boundary_as_admin,
     create_boundary_draft,
     submit_boundary_draft,
     update_boundary_draft,
@@ -44,7 +49,7 @@ from apps.domain.services.errors import DomainValidationError
     os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
     "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
 )
-class ApprovalWorkflowTests(unittest.TestCase):
+class ApprovalWorkflowTests(TransactionTestCase):
     def setUp(self):
         self.atomic = transaction.atomic()
         self.atomic.__enter__()
@@ -145,6 +150,10 @@ class ApprovalWorkflowTests(unittest.TestCase):
     def test_boundary_approval_promotes_atomically_and_records_audit_and_notification(self):
         request = self._boundary_request()
         reviewer = User.objects.get(pk=self.admin_id)
+        proposed_before = MpaComponentBoundaryVersion.objects.get(
+            pk=self.proposed_version_id
+        )
+        original_geometry = bytes(proposed_before.geometry.ewkb)
 
         approved = approve_request(
             request.pk,
@@ -158,6 +167,21 @@ class ApprovalWorkflowTests(unittest.TestCase):
         proposed = MpaComponentBoundaryVersion.objects.get(pk=self.proposed_version_id)
         self.assertEqual((old.status, proposed.status), ("historical", "current"))
         self.assertEqual(proposed.verification_status, "verified")
+        self.assertEqual(bytes(proposed.geometry.ewkb), original_geometry)
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.filter(
+                spatial_component_id=self.component_id,
+                status="current",
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.filter(
+                spatial_component_id=self.component_id,
+                status="pending",
+            ).count(),
+            0,
+        )
         self.assertEqual(proposed.verified_by_id, self.admin_id)
         self.assertEqual(proposed.source_checked, True)
         self.assertEqual(approved.status, "approved")
@@ -177,6 +201,44 @@ class ApprovalWorkflowTests(unittest.TestCase):
             notification.deduplication_key,
             f"approval:{request.pk}:approved:{self.staff_id}",
         )
+
+    def test_first_boundary_approval_promotes_pending_geometry_without_previous_current(self):
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.current_version_id
+        ).delete()
+        proposed = MpaComponentBoundaryVersion.objects.get(
+            pk=self.proposed_version_id
+        )
+        original_geometry = bytes(proposed.geometry.ewkb)
+        request = self._boundary_request()
+
+        approved = approve_request(
+            request.pk,
+            User.objects.get(pk=self.admin_id),
+            source_checked=True,
+        )
+
+        proposed.refresh_from_db()
+        request.refresh_from_db()
+        self.assertEqual(proposed.status, "current")
+        self.assertEqual(proposed.verification_status, "verified")
+        self.assertEqual(bytes(proposed.geometry.ewkb), original_geometry)
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.filter(
+                spatial_component_id=self.component_id,
+                status="current",
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.filter(
+                spatial_component_id=self.component_id,
+                status="pending",
+            ).count(),
+            0,
+        )
+        self.assertEqual(request.status, "approved")
+        self.assertEqual(approved.result_boundary_version_id, self.proposed_version_id)
 
     def test_boundary_rejection_preserves_current_and_keeps_proposal(self):
         request = self._boundary_request()
@@ -258,25 +320,283 @@ class ApprovalWorkflowTests(unittest.TestCase):
         self.assertEqual(request.action, "update")
         self.assertEqual(request.target_boundary_version_id, draft.boundary_version_id)
 
-    def test_self_review_staff_review_and_finalized_reprocessing_are_denied(self):
-        self_review = ApprovalRequest.objects.create(
-            approval_request_id=uuid.uuid4(),
-            request_type="mpa",
-            action="archive",
-            requester_id=self.admin_id,
-            status="pending",
-            target_entity_type="mpa",
-            target_entity_id=self.mpa_id,
-            reason="Self-review test.",
-            proposed_payload={},
-            submitted_at=self.now,
+    def test_admin_can_apply_first_boundary_without_creating_an_approval_request(self):
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.current_version_id
+        ).update(status="historical")
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.proposed_version_id
+        ).update(status="rejected", verification_status="rejected")
+        geometry = {
+            "type": "Polygon",
+            "coordinates": [[
+                [121.1, 9.1],
+                [121.4, 9.1],
+                [121.4, 9.4],
+                [121.1, 9.4],
+                [121.1, 9.1],
+            ]],
+        }
+        before = MpaComponentBoundaryVersion.objects.filter(
+            spatial_component_id=self.component_id,
+            status="current",
+        ).count()
+
+        applied = apply_boundary_as_admin(
+            actor=User.objects.get(pk=self.admin_id),
+            component_id=self.component_id,
+            geometry=geometry,
+            declared_area_ha="4.2500",
+        )
+
+        self.assertEqual(before, 0)
+        self.assertEqual(applied.status, "current")
+        self.assertEqual(applied.verification_status, "verified")
+        self.assertEqual(applied.verified_by_id, self.admin_id)
+        self.assertEqual(applied.geometry.geom_type, "MultiPolygon")
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.filter(
+                spatial_component_id=self.component_id,
+                status="current",
+            ).count(),
+            1,
+        )
+        self.assertFalse(
+            ApprovalRequest.objects.filter(
+                target_boundary_version_id=applied.boundary_version_id
+            ).exists()
+        )
+        audit = AuditLog.objects.get(
+            entity_id=applied.boundary_version_id,
+            action="boundary_applied_by_admin",
+        )
+        self.assertEqual(audit.actor_user_id, self.admin_id)
+        self.assertEqual(audit.metadata["mpa_id"], str(self.mpa_id))
+        self.assertEqual(audit.metadata["component_id"], str(self.component_id))
+        self.assertIsNone(audit.metadata["previous_current_boundary_version_id"])
+
+    def test_admin_can_apply_parent_before_children_have_current_boundaries(self):
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.current_version_id
+        ).update(status="historical")
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.proposed_version_id
+        ).update(status="rejected", verification_status="rejected")
+        child_id = uuid.uuid4()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO mpa_spatial_components "
+                "(spatial_component_id, mpa_id, name, component_type, "
+                "parent_component_id, status, display_order) "
+                "VALUES (%s, %s, 'Child without current boundary', 'reef', %s, 'active', 1)",
+                [child_id, self.mpa_id, self.component_id],
+            )
+        parent_draft = create_boundary_draft(
+            component_id=self.component_id,
+            actor=User.objects.get(pk=self.admin_id),
+            geometry={
+                "type": "Polygon",
+                "coordinates": [[
+                    [121.0, 9.0],
+                    [122.0, 9.0],
+                    [122.0, 10.0],
+                    [121.0, 10.0],
+                    [121.0, 9.0],
+                ]],
+            },
+        )
+        child_draft = MpaComponentBoundaryVersion.objects.create(
+            boundary_version_id=uuid.uuid4(),
+            spatial_component_id=child_id,
+            geometry=parent_draft.geometry,
+            status="draft",
+            verification_status="unreviewed",
             created_at=self.now,
             updated_at=self.now,
-            target_mpa_id=self.mpa_id,
         )
-        with self.assertRaises(ApprovalPermissionError):
-            approve_request(self_review.pk, User.objects.get(pk=self.admin_id))
 
+        client = APIClient()
+        client.force_authenticate(User.objects.get(pk=self.admin_id))
+        # Mirror the frontend apply payload (it always resends the draft geometry);
+        # an empty body is rejected by the update serializer before domain validation.
+        response = client.post(
+            f"/api/v1/boundaries/{child_draft.boundary_version_id}/apply/",
+            {"geometry": json.loads(child_draft.geometry.geojson)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn(
+            "parent_current_boundary_missing",
+            {issue["code"] for issue in response.json()["issues"]},
+        )
+
+        with self.assertRaises(DomainValidationError) as raised:
+            apply_boundary_as_admin(
+                actor=User.objects.get(pk=self.admin_id),
+                boundary_version_id=child_draft.boundary_version_id,
+            )
+        self.assertIn(
+            "parent_current_boundary_missing",
+            {issue.code for issue in raised.exception.result.errors},
+        )
+
+        applied_parent = apply_boundary_as_admin(
+            actor=User.objects.get(pk=self.admin_id),
+            boundary_version_id=parent_draft.boundary_version_id,
+        )
+        self.assertEqual(applied_parent.status, "current")
+        self.assertEqual(applied_parent.verification_status, "verified")
+
+        applied_child = apply_boundary_as_admin(
+            actor=User.objects.get(pk=self.admin_id),
+            boundary_version_id=child_draft.boundary_version_id,
+        )
+        self.assertEqual(applied_child.status, "current")
+        self.assertEqual(applied_child.verification_status, "verified")
+
+    def test_child_apply_still_rejects_geometry_outside_parent_tolerance(self):
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.current_version_id
+        ).update(status="historical")
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.proposed_version_id
+        ).update(status="rejected", verification_status="rejected")
+        child_id = uuid.uuid4()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO mpa_spatial_components "
+                "(spatial_component_id, mpa_id, name, component_type, "
+                "parent_component_id, status, display_order) "
+                "VALUES (%s, %s, 'Outside child', 'reef', %s, 'active', 1)",
+                [child_id, self.mpa_id, self.component_id],
+            )
+        parent = create_boundary_draft(
+            component_id=self.component_id,
+            actor=User.objects.get(pk=self.admin_id),
+            geometry={
+                "type": "Polygon",
+                "coordinates": [[
+                    [121.0, 9.0],
+                    [122.0, 9.0],
+                    [122.0, 10.0],
+                    [121.0, 10.0],
+                    [121.0, 9.0],
+                ]],
+            },
+        )
+        apply_boundary_as_admin(
+            actor=User.objects.get(pk=self.admin_id),
+            boundary_version_id=parent.boundary_version_id,
+        )
+        outside_child = MpaComponentBoundaryVersion.objects.create(
+            boundary_version_id=uuid.uuid4(),
+            spatial_component_id=child_id,
+            geometry=GEOSGeometry(
+                "MULTIPOLYGON(((121.9 9.9, 123 9.9, 123 11, 121.9 11, 121.9 9.9)))",
+                srid=4326,
+            ),
+            status="draft",
+            verification_status="unreviewed",
+            created_at=self.now,
+            updated_at=self.now,
+        )
+
+        with self.assertRaises(DomainValidationError) as raised:
+            apply_boundary_as_admin(
+                actor=User.objects.get(pk=self.admin_id),
+                boundary_version_id=outside_child.boundary_version_id,
+            )
+        self.assertIn(
+            "child_outside_parent",
+            {issue.code for issue in raised.exception.result.errors},
+        )
+
+    def test_admin_apply_promotes_draft_and_historicalizes_previous_current(self):
+        MpaComponentBoundaryVersion.objects.filter(
+            pk=self.proposed_version_id
+        ).update(status="rejected", verification_status="rejected")
+        draft = create_boundary_draft(
+            component_id=self.component_id,
+            actor=User.objects.get(pk=self.admin_id),
+            geometry={
+                "type": "Polygon",
+                "coordinates": [[
+                    [121.1, 9.1],
+                    [121.4, 9.1],
+                    [121.4, 9.4],
+                    [121.1, 9.4],
+                    [121.1, 9.1],
+                ]],
+            },
+            declared_area_ha="4.2500",
+        )
+        geometry_before = bytes(draft.geometry.ewkb)
+
+        applied = apply_boundary_as_admin(
+            actor=User.objects.get(pk=self.admin_id),
+            boundary_version_id=draft.boundary_version_id,
+        )
+
+        old = MpaComponentBoundaryVersion.objects.get(pk=self.current_version_id)
+        self.assertEqual(old.status, "historical")
+        self.assertEqual(applied.status, "current")
+        self.assertEqual(applied.verification_status, "verified")
+        self.assertEqual(bytes(applied.geometry.ewkb), geometry_before)
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.filter(
+                spatial_component_id=self.component_id,
+                status="current",
+            ).count(),
+            1,
+        )
+        self.assertFalse(
+            ApprovalRequest.objects.filter(
+                target_boundary_version_id=draft.boundary_version_id
+            ).exists()
+        )
+        audit = AuditLog.objects.get(
+            entity_id=draft.boundary_version_id,
+            action="boundary_applied_by_admin",
+        )
+        self.assertEqual(
+            audit.metadata["previous_current_boundary_version_id"],
+            str(self.current_version_id),
+        )
+
+    def test_staff_cannot_apply_boundary_directly(self):
+        client = APIClient()
+        client.force_authenticate(User.objects.get(pk=self.staff_id))
+        draft = create_boundary_draft(
+            component_id=self.component_id,
+            actor=User.objects.get(pk=self.admin_id),
+            geometry={
+                "type": "Polygon",
+                "coordinates": [[
+                    [121.1, 9.1],
+                    [121.4, 9.1],
+                    [121.4, 9.4],
+                    [121.1, 9.4],
+                    [121.1, 9.1],
+                ]],
+            },
+        )
+
+        response = client.post(
+            f"/api/v1/boundaries/{draft.boundary_version_id}/apply/",
+            {"declared_area_ha": "4.2500"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403, response.content)
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, "draft")
+        with self.assertRaises(BoundaryApplicationPermissionError):
+            apply_boundary_as_admin(
+                actor=User.objects.get(pk=self.staff_id),
+                boundary_version_id=draft.boundary_version_id,
+            )
+
+    def test_staff_review_and_finalized_reprocessing_are_denied(self):
         request = self._boundary_request()
         with self.assertRaises(ApprovalPermissionError):
             approve_request(request.pk, User.objects.get(pk=self.other_staff_id))
@@ -292,6 +612,85 @@ class ApprovalWorkflowTests(unittest.TestCase):
             )
         self.assertEqual(AuditLog.objects.filter(approval_request_id=request.pk).count(), 1)
         self.assertEqual(Notification.objects.filter(request_id=request.pk).count(), 1)
+
+    def test_admin_can_approve_own_boundary_request_and_is_recorded_as_reviewer(self):
+        request = self._boundary_request(requester_id=self.admin_id)
+        admin = User.objects.get(pk=self.admin_id)
+        client = APIClient()
+        client.force_authenticate(admin)
+
+        response = client.post(
+            f"/api/v1/approvals/{request.pk}/approve/",
+            {
+                "decision_note": "Verified by the submitting Admin.",
+                "source_checked": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        approved = ApprovalRequest.objects.get(pk=request.pk)
+        current = client.get(
+            f"/api/v1/components/{self.component_id}/current-boundary/"
+        )
+        boundary = MpaComponentBoundaryVersion.objects.get(
+            pk=self.proposed_version_id
+        )
+        self.assertEqual(current.status_code, 200, current.content)
+        self.assertEqual(
+            current.data["boundary_version_id"],
+            str(self.proposed_version_id),
+        )
+        audit = AuditLog.objects.get(approval_request_id=request.pk)
+        self.assertEqual(approved.status, "approved")
+        self.assertEqual(approved.requester_id, self.admin_id)
+        self.assertEqual(approved.reviewer_id, self.admin_id)
+        self.assertEqual(boundary.status, "current")
+        self.assertEqual(boundary.verification_status, "verified")
+        self.assertEqual(boundary.verified_by_id, self.admin_id)
+        self.assertEqual(audit.actor_user_id, self.admin_id)
+        self.assertEqual(audit.action, "approval_request_approved")
+
+    def test_peer_admin_can_approve_boundary_request(self):
+        request = self._boundary_request(requester_id=self.admin_id)
+        reviewer = User.objects.get(pk=self.other_admin_id)
+
+        approved = approve_request(request.pk, reviewer, source_checked=True)
+
+        self.assertEqual(approved.status, "approved")
+        self.assertEqual(approved.requester_id, self.admin_id)
+        self.assertEqual(approved.reviewer_id, self.other_admin_id)
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.get(
+                pk=self.proposed_version_id
+            ).verified_by_id,
+            self.other_admin_id,
+        )
+
+    def test_admin_can_reject_own_boundary_request(self):
+        request = self._boundary_request(requester_id=self.admin_id)
+
+        rejected = reject_request(
+            request.pk,
+            User.objects.get(pk=self.admin_id),
+            "The submitted boundary needs correction.",
+        )
+
+        boundary = MpaComponentBoundaryVersion.objects.get(
+            pk=self.proposed_version_id
+        )
+        self.assertEqual(rejected.status, "rejected")
+        self.assertEqual(rejected.requester_id, self.admin_id)
+        self.assertEqual(rejected.reviewer_id, self.admin_id)
+        self.assertEqual(boundary.status, "rejected")
+        self.assertEqual(boundary.verification_status, "rejected")
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.filter(
+                spatial_component_id=self.component_id,
+                status="current",
+            ).count(),
+            1,
+        )
 
     def test_stale_child_invalidates_parent_boundary_approval(self):
         child_id = uuid.uuid4()
@@ -589,7 +988,7 @@ class ApprovalWorkflowTests(unittest.TestCase):
     os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
     "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
 )
-class ApprovalConcurrencyTests(unittest.TestCase):
+class ApprovalConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.admin_role_id = Role.objects.get(role_code="admin").role_id
         self.staff_role_id = Role.objects.get(role_code="staff").role_id

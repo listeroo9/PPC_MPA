@@ -59,12 +59,19 @@ import { createBoundaryRevision } from "../lib/mpaBoundaryVersions";
 import { analyzeMpaSpatialExtent, calculateMpaSpatialComponentAreaHa, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
 import { formatDeletionDependencyCounts } from "../lib/deletionDependencyChecks";
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
+import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
+import { parentApplyBlockedReason } from "../lib/parentApplyDependency.ts";
 import { createMpa, updateMpa, type MpaMetadataInput } from "../api/mpas.ts";
+import { createManualMpaEntry } from "../api/manualMpaEntries.ts";
 import { getApiErrorMessage } from "../api/errors.ts";
 import {
+  applyBoundaryAsAdmin,
+  applyBoundaryDraftAsAdmin,
   createBoundaryDraft,
   createComponent,
+  listMpaComponentsWithBoundaryVersions,
   mapBoundaryDetail,
+  mapMpaGeometryToGeoJson,
   submitBoundaryDraft,
   updateBoundaryDraft,
   updateComponent,
@@ -204,28 +211,53 @@ function manualEntryRule(rule: OrdinanceRule) {
   };
 }
 
-function hasUnsupportedManualEditChanges(original: MPA, updated: MPA): boolean {
-  const projectOrdinanceDetails = (details: MPA["ordinanceDetails"]) => details ? {
-    ordinanceId: details.ordinanceId,
-    relatedLegalBasis: details.relatedLegalBasis,
-    ordinanceNumber: details.ordinanceNumber,
-    title: details.title,
-    issuingBody: details.issuingBody,
-    dateApproved: details.dateApproved,
-    legalStatus: details.legalStatus,
-    permittedActivities: details.permittedActivities.map(({ id, name, description, iconKey }) => ({
-      id, name, description, iconKey,
-    })),
-    prohibitedActivities: details.prohibitedActivities.map(({ id, name, description, iconKey }) => ({
-      id, name, description, iconKey,
-    })),
-    restrictions: details.restrictions.map(({ id, name, offense, description }) => ({
-      id, name: name || offense, description,
-    })),
-    penalties: details.penalties.map(({ id, name, offense, description, amount }) => ({
-      id, offense: offense || name, description, amount,
-    })),
-  } : undefined;
+function hasUnsupportedManualEditChanges(
+  original: MPA,
+  updated: MPA,
+  options: { allowSpatialEdits?: boolean } = {},
+): boolean {
+  const normalizeText = (value: string | undefined) => value?.trim() || undefined;
+  const projectOrdinanceDetails = (details: MPA["ordinanceDetails"]) => {
+    if (!details) return undefined;
+    const hasContent = [
+      details.ordinanceId,
+      details.relatedLegalBasis,
+      details.ordinanceNumber,
+      details.title,
+      details.issuingBody,
+      details.adoptionDate,
+      details.approvalDate,
+      details.dateApproved,
+    ].some((value) => Boolean(normalizeText(value)))
+      || details.permittedActivities.length > 0
+      || details.prohibitedActivities.length > 0
+      || details.restrictions.length > 0
+      || details.penalties.length > 0;
+    if (!hasContent) return undefined;
+    return {
+      ordinanceId: normalizeText(details.ordinanceId),
+      relatedLegalBasis: normalizeText(details.relatedLegalBasis),
+      ordinanceNumber: normalizeText(details.ordinanceNumber),
+      title: normalizeText(details.title),
+      issuingBody: normalizeText(details.issuingBody),
+      adoptionDate: normalizeText(details.adoptionDate),
+      approvalDate: normalizeText(details.approvalDate),
+      dateApproved: normalizeText(details.dateApproved),
+      legalStatus: details.legalStatus,
+      permittedActivities: details.permittedActivities.map(({ id, name, description, iconKey }) => ({
+        id, name: normalizeText(name), description: normalizeText(description) || "", iconKey,
+      })),
+      prohibitedActivities: details.prohibitedActivities.map(({ id, name, description, iconKey }) => ({
+        id, name: normalizeText(name), description: normalizeText(description) || "", iconKey,
+      })),
+      restrictions: details.restrictions.map(({ id, name, offense, description }) => ({
+        id, name: normalizeText(name) || normalizeText(offense), description: normalizeText(description) || "",
+      })),
+      penalties: details.penalties.map(({ id, name, offense, description, amount }) => ({
+        id, offense: normalizeText(offense) || normalizeText(name), description: normalizeText(description) || "", amount,
+      })),
+    };
+  };
   const projectComponents = (mpa: MPA) => getMpaSpatialComponents(mpa).map((component) => ({
     id: component.id,
     mpaId: component.mpaId,
@@ -241,15 +273,14 @@ function hasUnsupportedManualEditChanges(original: MPA, updated: MPA): boolean {
   }));
   const protectedState = (mpa: MPA) => JSON.stringify({
     type: mpa.type,
-    ordinanceNumber: mpa.ordinanceNumber,
+    ordinanceNumber: normalizeText(mpa.ordinanceNumber),
     ordinanceDetails: projectOrdinanceDetails(mpa.ordinanceDetails),
     ecosystems: mpa.ecosystems,
     ecosystemsProtected: mpa.ecosystemsProtected,
-    declaredAreaHa: mpa.declaredAreaHa,
-    coordinates: mpa.spatialComponents?.length ? undefined : mpa.coordinates,
-    coordinateSource: mpa.spatialComponents?.length ? undefined : mpa.coordinateSource,
-    multiPolygonRings: mpa.spatialComponents?.length ? undefined : mpa.multiPolygonRings,
-    spatialComponents: projectComponents(mpa),
+    coordinates: options.allowSpatialEdits || mpa.spatialComponents?.length ? undefined : mpa.coordinates,
+    coordinateSource: options.allowSpatialEdits || mpa.spatialComponents?.length ? undefined : mpa.coordinateSource,
+    multiPolygonRings: options.allowSpatialEdits || mpa.spatialComponents?.length ? undefined : mpa.multiPolygonRings,
+    spatialComponents: options.allowSpatialEdits ? undefined : projectComponents(mpa),
   });
   return protectedState(original) !== protectedState(updated);
 }
@@ -281,7 +312,9 @@ function manualMpaForEditing(
     ordinanceNumber: ordinance.number,
     title: ordinance.title,
     issuingBody: ordinance.issuingBody,
-    dateApproved: ordinance.dateEnacted || "",
+    adoptionDate: ordinance.dateRoles?.find((item) => item.role === "adoption")?.value,
+    approvalDate: ordinance.dateRoles?.find((item) => item.role === "approval")?.value,
+    dateApproved: ordinance.dateRoles?.find((item) => item.role === "approval")?.value,
     legalStatus: ordinance.legalStatus,
     permittedActivities,
     prohibitedActivities,
@@ -326,12 +359,15 @@ export function MapEditor() {
   } = useApprovals();
   const {
     spatialMpas,
+    adminSpatialMpas,
     componentLoading,
     componentErrors,
     componentsByMpaId,
     componentDetails,
     currentBoundaries,
+    boundaryErrors,
     boundaryHistory,
+    adminDisplayBoundaryErrors,
     historyLoading,
     refreshComponents,
     refreshBoundary,
@@ -339,6 +375,7 @@ export function MapEditor() {
     getBoundaryDetail,
     getComponentDetail,
   } = useSpatial();
+  const mapSpatialMpas = isAdmin ? adminSpatialMpas : spatialMpas;
   const {
     records: ecosystemRecords,
     loading: ecosystemsLoading,
@@ -426,10 +463,15 @@ export function MapEditor() {
   const selectedMpaData = mpas.find(
     (m) => m.id === selectedMpa,
   );
-  const readOnlyMpa = spatialMpas.find((mpa) => mpa.id === selectedMpa)
-    ?? spatialMpas.find((mpa) => mpa.status === "active")
-    ?? spatialMpas[0];
-  const mapSelectedMpa = spatialMpas.find((mpa) => mpa.id === selectedMpa) ?? readOnlyMpa;
+  const readOnlyMpa = mapSpatialMpas.find((mpa) => mpa.id === selectedMpa)
+    ?? mapSpatialMpas.find((mpa) => mpa.status === "active")
+    ?? mapSpatialMpas[0];
+  const mapSelectedMpa = mapSpatialMpas.find((mpa) => mpa.id === selectedMpa) ?? readOnlyMpa;
+  const mapBoundaryDisplayErrors = readOnlyMpa
+    ? (componentsByMpaId[readOnlyMpa.id] ?? [])
+      .map((component) => adminDisplayBoundaryErrors[component.id])
+      .filter((message): message is string => Boolean(message))
+    : [];
   const selectedSpatialComponents = selectedMpaData ? getMpaSpatialComponents(selectedMpaData) : [];
   const ordinancesForReadiness: Ordinance[] = [];
   const canEditLegacyShape = Boolean(selectedMpaData)
@@ -607,17 +649,6 @@ export function MapEditor() {
     setGeometryEditMode(false);
   };
 
-  const handleStartEditMpaRecord = (mpa: MPA) => {
-    recordLoadSequence.current += 1;
-    setRecordMpaBeingEdited(mpa);
-    setPendingDraftMpa(null);
-    setRecordFormMode("edit");
-    setRecordModalOpen(true);
-    setNewMpaPreviewCoordinates(null);
-    setEditMode(false);
-    setGeometryEditMode(false);
-  };
-
   const loadManualMpaRecord = async (mpa: MPA) => {
     if (ecosystemsLoading) {
       throw new Error("Ecosystem records are still loading. Try again when loading completes.");
@@ -625,8 +656,10 @@ export function MapEditor() {
     if (ecosystemsError) {
       throw new Error(`Unable to load ecosystem records: ${ecosystemsError}`);
     }
+    const spatialComponents = await listMpaComponentsWithBoundaryVersions(mpa.id);
+    const record = { ...mpa, spatialComponents };
     const legalData = await refreshMpaLegalData(mpa.id);
-    const sourceIds = [...new Set(getMpaSpatialComponents(mpa)
+    const sourceIds = [...new Set(getMpaSpatialComponents(record)
       .map((component) => component.establishingOrdinance?.id)
       .filter((id): id is string => Boolean(id)))];
     const ordinanceId = legalData.resolution.currentOrdinanceId
@@ -637,7 +670,29 @@ export function MapEditor() {
         refreshRules(ordinanceId),
       ])
       : [undefined, []];
-    return manualMpaForEditing(mpa, ecosystemRecords, ordinance, rules);
+    return manualMpaForEditing(record, ecosystemRecords, ordinance, rules);
+  };
+
+  const handleStartEditMpaRecord = async (mpa: MPA) => {
+    if (mpa.archived || mpa.status !== "active") {
+      toast.error("Only active MPAs can be edited. Reactivate this MPA through its lifecycle workflow first.");
+      return;
+    }
+    const request = ++recordLoadSequence.current;
+    try {
+      const record = await loadManualMpaRecord(mpa);
+      if (recordLoadSequence.current !== request) return;
+      setRecordMpaBeingEdited(record);
+      setPendingDraftMpa(null);
+      setRecordFormMode("edit");
+      setRecordModalOpen(true);
+      setNewMpaPreviewCoordinates(null);
+      setEditMode(false);
+      setGeometryEditMode(false);
+    } catch (error) {
+      if (recordLoadSequence.current !== request) return;
+      toast.error(`Unable to load the complete MPA record: ${getApiErrorMessage(error)}`);
+    }
   };
 
   const handleOpenMpaRecord = (mpa: MPA) => {
@@ -655,18 +710,6 @@ export function MapEditor() {
       if (recordLoadSequence.current !== request) return;
       toast.error(`Unable to load the complete MPA record: ${getApiErrorMessage(error)}`);
     });
-  };
-
-  const handleOpenStructuredEdit = (mpa: MPA) => {
-    if (mpa.archived || mpa.status !== "active") {
-      toast.error("Only active MPAs can be edited. Reactivate this MPA through its lifecycle workflow first.");
-      return;
-    }
-    setMetadataTarget(mpa);
-    setRecordFormMode("edit");
-    setPendingDraftMpa(null);
-    setEditMode(false);
-    setGeometryEditMode(false);
   };
 
   const resetNewMpaForm = () => {
@@ -936,26 +979,194 @@ export function MapEditor() {
     }
   };
 
-  const handleSaveManualMpaRecord = async (mpa: MPA) => {
-    if (recordMpaBeingEdited && hasUnsupportedManualEditChanges(recordMpaBeingEdited, mpa)) {
+  const saveManualSpatialComponents = async (
+    originalMpa: MPA,
+    updatedMpa: MPA,
+  ) => {
+    const originalComponents = getMpaSpatialComponents(originalMpa);
+    const updatedComponents = getMpaSpatialComponents(updatedMpa);
+    const originalById = new Map(originalComponents.map((component) => [component.id, component]));
+    const persistedIds = new Map(originalComponents.map((component) => [component.id, component.id]));
+    const changedBoundaryComponents = updatedComponents.flatMap((component) => {
+      const previous = originalById.get(component.id);
+      const changed = !previous
+        || JSON.stringify(previous.geometry) !== JSON.stringify(component.geometry)
+        || JSON.stringify(previous.coordinateSource ?? null) !== JSON.stringify(component.coordinateSource ?? null)
+        || previous.declaredAreaHa !== component.declaredAreaHa;
+      return changed ? [{ component, previous }] : [];
+    });
+    for (const { component, previous } of changedBoundaryComponents) {
+      if (component.geometry.polygons.length > 0) continue;
+      if (previous?.geometry.polygons.length) {
+        throw new Error(`${component.name || "Component"} needs a valid boundary before its changes can be saved.`);
+      }
+      if (component.declaredAreaHa !== undefined) {
+        throw new Error(`${component.name || "Component"} needs a valid boundary before its declared area can be saved.`);
+      }
+      if (component.coordinateSource) {
+        throw new Error(`${component.name || "Component"} source coordinates could not be saved without valid boundary geometry.`);
+      }
+    }
+    const pending = updatedComponents
+      .filter((component) => !originalById.has(component.id))
+      .sort((left, right) => left.displayOrder - right.displayOrder);
+
+    while (pending.length > 0) {
+      const index = pending.findIndex((component) =>
+        !component.parentComponentId
+        || persistedIds.has(component.parentComponentId)
+        || originalById.has(component.parentComponentId),
+      );
+      if (index < 0) throw new Error("Resolve each new component's parent before saving.");
+      const component = pending.splice(index, 1)[0];
+      const parentComponentId = component.parentComponentId
+        ? persistedIds.get(component.parentComponentId) ?? component.parentComponentId
+        : null;
+      const created = await createComponent(updatedMpa.id, {
+        name: component.name || "",
+        componentType: component.componentType || "",
+        parentComponentId,
+        displayOrder: component.displayOrder,
+      });
+      persistedIds.set(component.id, created.component_id);
+    }
+
+    for (const component of updatedComponents) {
+      const previous = originalById.get(component.id);
+      if (!previous) continue;
+      const parentComponentId = component.parentComponentId
+        ? persistedIds.get(component.parentComponentId) ?? component.parentComponentId
+        : null;
+      if (
+        previous.name !== component.name
+        || previous.componentType !== component.componentType
+        || previous.displayOrder !== component.displayOrder
+        || (previous.parentComponentId ?? null) !== (component.parentComponentId ?? null)
+      ) {
+        await updateComponent(component.id, {
+          name: component.name || "",
+          componentType: component.componentType || "",
+          parentComponentId,
+          displayOrder: component.displayOrder,
+        });
+      }
+    }
+
+    for (const { component, previous } of changedBoundaryComponents) {
+      if (component.geometry.polygons.length === 0) continue;
+      const geometry = {
+        type: "MultiPolygon" as const,
+        coordinates: component.geometry.polygons.map((polygon) => [
+          polygon.exterior,
+          ...(polygon.holes || []),
+        ]),
+      };
+      const boundaryInput: BoundaryDraftInput = {
+        geometry,
+        coordinateSource: component.coordinateSource ?? null,
+        declaredAreaHa: component.declaredAreaHa === undefined
+          ? null
+          : String(component.declaredAreaHa),
+      };
+      const previousDraft = previous?.boundaryVersions?.find((version) => version.status === "draft");
+      if (previousDraft) {
+        await updateBoundaryDraft(previousDraft.id, boundaryInput);
+      } else {
+        await createBoundaryDraft(persistedIds.get(component.id) ?? component.id, {
+          ...boundaryInput,
+          geometry,
+        });
+      }
+    }
+    if (!await refreshComponents(updatedMpa.id)) {
+      throw new Error("Spatial components were saved, but their list could not be refreshed.");
+    }
+  };
+
+  const handleSaveManualMpaRecord = async (
+    mpa: MPA,
+    applyImmediatelyComponentIds: string[] = [],
+  ) => {
+    if (recordMpaBeingEdited && hasUnsupportedManualEditChanges(recordMpaBeingEdited, mpa, {
+      allowSpatialEdits: true,
+    })) {
       toast.error("No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.");
       return;
     }
     try {
-      await saveMpaMetadata({
+      if (!recordMpaBeingEdited) {
+        const created = await createManualMpaEntry(mpa, applyImmediatelyComponentIds);
+        const [refreshedMpas, refreshedComponents] = await Promise.all([
+          refreshMpas(),
+          refreshComponents(created.mpaId),
+        ]);
+        setSelectedMpa(created.mpaId);
+        const firstBoundaryComponent = mpa.spatialComponents?.find(
+          (component) => component.geometry.polygons.length > 0 || Boolean(component.coordinateSource),
+        );
+        setReadOnlyComponentId(firstBoundaryComponent
+          ? created.componentIds[firstBoundaryComponent.id] ?? null
+          : null);
+        setNewMpaPreviewCoordinates(null);
+        setEditMode(false);
+        setGeometryEditMode(false);
+        try {
+          const record = await loadManualMpaRecord({ ...mpa, id: created.mpaId });
+          setRecordMpaBeingEdited(record);
+          setRecordFormMode("view");
+          setRecordModalOpen(true);
+        } catch (error) {
+          resetNewMpaForm();
+          toast.error(`MPA record saved, but its details could not be opened: ${getApiErrorMessage(error)}`);
+          return;
+        }
+        if (refreshedMpas && refreshedComponents) {
+          const directlyAppliedCount = applyImmediatelyComponentIds.length;
+          toast.success(firstBoundaryComponent
+            ? directlyAppliedCount > 0
+              ? `MPA record saved. ${directlyAppliedCount} selected boundary${directlyAppliedCount === 1 ? " is" : " versions are"} Current / Verified.`
+              : "MPA record saved. Entered boundaries remain Drafts; Admin may apply them directly, while Staff may submit them for approval."
+            : "MPA record, Ordinance, legal dates, and spatial records saved.");
+        } else {
+          toast.error("The Manual MPA entry was saved, but some map data could not be refreshed. Use Retry to reload the latest data.");
+        }
+        return;
+      }
+      await saveManualSpatialComponents(recordMpaBeingEdited, mpa);
+      await updateMpa(recordMpaBeingEdited.id, {
         name: mpa.name,
-        mpaType: recordMpaBeingEdited && mpa.managementType === recordMpaBeingEdited.managementType
+        shortName: mpa.shortName ?? null,
+        mpaType: mpa.managementType === recordMpaBeingEdited.managementType
           ? recordMpaBeingEdited.type
           : mpa.managementType || "locally-managed",
+        sitio: mpa.sitio ?? null,
         barangay: mpa.barangay === "Unknown" ? null : mpa.barangay || null,
+        municipality: mpa.municipality ?? null,
+        province: mpa.province ?? null,
+        declaredAreaHa: mpa.declaredAreaHa ?? null,
         locationDescription: [mpa.sitio, mpa.municipality, mpa.province]
           .filter((part) => part?.trim())
           .join(", ") || null,
         dateEstablished: mpa.dateEstablished || null,
       });
-      resetNewMpaForm();
+      const refreshedRecord = await loadManualMpaRecord({
+        ...recordMpaBeingEdited,
+        name: mpa.name,
+        shortName: mpa.shortName,
+        type: mpa.type,
+        managementType: mpa.managementType,
+        sitio: mpa.sitio,
+        barangay: mpa.barangay,
+        municipality: mpa.municipality,
+        province: mpa.province,
+        declaredAreaHa: mpa.declaredAreaHa,
+        dateEstablished: mpa.dateEstablished,
+      });
+      setRecordMpaBeingEdited(refreshedRecord);
+      setRecordFormMode("view");
+      toast.success("MPA record and spatial components saved.");
     } catch (error) {
-      toast.error(`Unable to save MPA metadata: ${getApiErrorMessage(error)}`);
+      toast.error(`Unable to save the MPA record: ${getApiErrorMessage(error)}`);
     }
   };
 
@@ -1086,7 +1297,113 @@ export function MapEditor() {
       toast.error(`Request submitted, but spatial data could not be refreshed: ${getApiErrorMessage(error)}`);
     }
     setBoundaryDraftVersion(null);
-    toast.success("Boundary revision submitted to the backend approval queue.");
+    toast.success("Boundary revision submitted for approval.");
+  };
+
+  const applyBackendBoundary = async (
+    component: MpaSpatialComponent,
+    input: BoundaryDraftInput,
+    draftId?: string,
+  ) => {
+    if (!isAdmin) throw new Error("Only an Admin may apply a boundary directly.");
+    if (!input.geometry) throw new Error("Boundary geometry is required.");
+    if (!readOnlyMpa || component.mpaId !== readOnlyMpa.id) {
+      throw new Error("The selected MPA changed. Reopen the boundary before applying it.");
+    }
+    const applied = draftId
+      ? await applyBoundaryDraftAsAdmin(draftId, input)
+      : await applyBoundaryAsAdmin(component.id, {
+        ...input,
+        geometry: input.geometry,
+      });
+    const mapped = mapBoundaryDetail(applied);
+    setBoundaryDraftVersion(mapped);
+    const refreshTasks: Promise<unknown>[] = [
+      getBoundaryHistory(component.id),
+      refreshComponents(readOnlyMpa.id),
+      refreshMpas(),
+    ];
+    if (recordMpaBeingEdited?.id === readOnlyMpa.id) {
+      refreshTasks.push(
+        loadManualMpaRecord(recordMpaBeingEdited).then(setRecordMpaBeingEdited),
+      );
+    }
+    const refreshResults = await Promise.allSettled(refreshTasks);
+    if (refreshResults.some((result) => result.status === "rejected")
+      || (refreshResults[1].status === "fulfilled" && refreshResults[1].value === false)) {
+      toast.error("Boundary was applied, but spatial or MPA record details could not be fully refreshed. Retry the affected read.");
+    } else {
+      toast.success("Boundary applied as Current / Verified.");
+    }
+    return mapped;
+  };
+
+  const boundaryApplyBlockedReason = (component: MpaSpatialComponent) => {
+    if (!component.parentComponentId) return undefined;
+    return parentApplyBlockedReason({
+      parentComponentId: component.parentComponentId,
+      parent: componentsByMpaId[component.mpaId]?.find((item) => item.id === component.parentComponentId),
+      parentCurrentBoundary: currentBoundaries[component.parentComponentId],
+      parentBoundaryError: boundaryErrors[component.parentComponentId],
+    });
+  };
+
+  const applyRecordBoundaryDraft = async (componentId: string, versionId: string) => {
+    const component = readOnlyMpa
+      ? componentsByMpaId[readOnlyMpa.id]?.find((item) => item.id === componentId)
+      : undefined;
+    if (!component) {
+      toast.error("This boundary component is not available in the selected MPA.");
+      return;
+    }
+    try {
+      const version = await getBoundaryDetail(versionId);
+      if (version.status !== "draft" || version.spatialComponentId !== componentId) {
+        throw new Error("This boundary version is no longer an editable draft.");
+      }
+      await applyBackendBoundary(component, {
+        geometry: mapMpaGeometryToGeoJson(version.geometry),
+        sourceOrdinanceId: version.sourceOrdinanceId ?? null,
+        effectiveDate: version.effectiveDate ?? null,
+        declaredAreaHa: version.declaredAreaHa === undefined
+          ? null
+          : String(version.declaredAreaHa),
+        coordinateSource: version.coordinateSource ?? null,
+      }, versionId);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+    }
+  };
+
+  const openRecordBoundaryDraft = (componentId: string, versionId: string) => {
+    const component = readOnlyMpa
+      ? componentsByMpaId[readOnlyMpa.id]?.find((item) => item.id === componentId)
+      : undefined;
+    if (!component) {
+      toast.error("This boundary component is not available in the selected MPA.");
+      return;
+    }
+    void openBoundaryDraft(component, versionId);
+  };
+
+  const submitRecordBoundaryDraft = async (componentId: string, versionId: string) => {
+    if (!readOnlyMpa || !recordMpaBeingEdited || recordMpaBeingEdited.id !== readOnlyMpa.id) {
+      toast.error("Select the MPA record that owns this boundary before submitting.");
+      return;
+    }
+    try {
+      await submitBoundaryDraft(versionId);
+      await refreshApprovalRequests();
+      await Promise.all([
+        getBoundaryHistory(componentId),
+        refreshBoundary(componentId),
+      ]);
+      const refreshedRecord = await loadManualMpaRecord(recordMpaBeingEdited);
+      setRecordMpaBeingEdited(refreshedRecord);
+      toast.success("Boundary submitted for approval.");
+    } catch (error) {
+      toast.error(`Unable to submit boundary for approval: ${getApiErrorMessage(error)}`);
+    }
   };
 
   const handleBoundaryDraftDialogChange = (open: boolean) => {
@@ -1112,39 +1429,50 @@ export function MapEditor() {
                 Add MPA Record
               </Button>
             )}
-            {(isAdmin || isStaff) && (
-              <Button type="button" variant="outline" onClick={() => setShowAdvancedSpatialManagement(true)}>
-                Advanced spatial management
-              </Button>
-            )}
           </div>
         </div>
+        {isAdmin && mapBoundaryDisplayErrors.length > 0 && (
+          <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
+            Recorded boundary display unavailable: {mapBoundaryDisplayErrors.join("; ")}
+          </div>
+        )}
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <Card className="h-[calc(100vh-12rem)] min-h-[420px]">
             <CardContent className="map-light-surface relative h-full p-0">
               <SimpleMapView
-                mpas={spatialMpas}
+                mpas={mapSpatialMpas}
                 selectedMpaId={mapSelectedMpa?.id}
                 focusMpaId={mapSelectedMpa?.id}
                 onMpaSelect={(mpa) => void handleOpenMpaRecord(mpa)}
                 hideLegend
                 usePublicGeometryEligibility={false}
+                allowRecordedBoundaries={isAdmin}
               />
             </CardContent>
           </Card>
           <div className="space-y-4">
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-lg">All MPAs ({spatialMpas.length})</CardTitle>
-                <CardDescription>Click to view on map</CardDescription>
+                <CardTitle className="text-lg">All MPAs ({mapSpatialMpas.length})</CardTitle>
+                <CardDescription>Select an MPA to open its record and map details</CardDescription>
               </CardHeader>
               <CardContent className="max-h-64 space-y-1 overflow-y-auto pt-0">
-                {spatialMpas.length === 0 ? (
+                {mapSpatialMpas.length === 0 ? (
                   <p className="py-2 text-sm text-slate-600">
                     {allMpas.length === 0 ? "No MPA records are currently available." : "Loading MPA boundaries…"}
                   </p>
-                ) : spatialMpas.map((mpa) => {
-                  const extent = analyzeMpaSpatialExtent(getMpaSpatialComponents(mpa));
+                ) : mapSpatialMpas.map((mpa) => {
+                  const components = getMpaSpatialComponents(mpa);
+                  const extent = analyzeMpaSpatialExtent(components);
+                  const hasRecordedBoundary = components.some((component) =>
+                    component.boundaryVersions?.some((version) => version.status === "draft" || version.status === "pending"),
+                  );
+                  const hasCurrentBoundary = components.some((component) =>
+                    component.boundaryVersions?.some((version) => version.status === "current"),
+                  );
+                  const areaLabel = hasRecordedBoundary
+                    ? hasCurrentBoundary ? "Calculated Displayed Boundary Area" : "Calculated Recorded Boundary Area"
+                    : "Calculated Current GIS Area";
                   return (
                     <button
                       type="button"
@@ -1159,9 +1487,11 @@ export function MapEditor() {
                     >
                       <span className="block font-medium">{mpa.name}</span>
                       <span className={`mt-1 block text-xs ${mapSelectedMpa?.id === mpa.id ? "text-blue-100" : "text-slate-300"}`}>
-                        {extent.areaHa === undefined ? "Area unavailable" : `${formatArea(extent.areaHa)} ha`}
+                        {extent.areaHa === undefined
+                          ? "Area unavailable"
+                          : `${areaLabel} · ${formatArea(extent.areaHa)} ha`}
                         {" · "}
-                        {mpa.barangay || mpa.locationDescription || "Location not recorded"}
+                        {mpa.barangay || mpa.locationDescription || "Location / Area Covered not recorded"}
                       </span>
                     </button>
                   );
@@ -1174,7 +1504,7 @@ export function MapEditor() {
           <ManualMpaEntryForm
             mode={recordFormMode}
             existingMpa={recordFormMode === "create" ? undefined : recordMpaBeingEdited ?? undefined}
-            onRequestEdit={isAdmin && recordMpaBeingEdited ? () => void handleOpenStructuredEdit(recordMpaBeingEdited) : undefined}
+            onRequestEdit={isAdmin && recordMpaBeingEdited ? () => setRecordFormMode("edit") : undefined}
             editDisabled={Boolean(recordMpaBeingEdited?.archived) || recordMpaBeingEdited?.status !== "active"}
             onCancelEdit={returnToMpaRecordView}
             isStaff={isStaffOnly}
@@ -1185,7 +1515,30 @@ export function MapEditor() {
             onSaveDraft={handleSaveNewMpa}
             onSaveMpa={handleSaveManualMpaRecord}
             onSubmitForApproval={handleSendNewMpaRequest}
+            onEditBoundaryDraft={openRecordBoundaryDraft}
+            onSubmitBoundaryDraft={submitRecordBoundaryDraft}
+            onApplyBoundaryDraft={applyRecordBoundaryDraft}
             onCancel={resetNewMpaForm}
+          />
+        )}
+        {readOnlyMpa && boundaryDraftComponent && (
+          <BackendBoundaryDraftDialog
+            open={boundaryDraftDialogOpen}
+            mpa={readOnlyMpa}
+            component={boundaryDraftComponent}
+            currentBoundary={currentBoundaries[boundaryDraftComponent.id] ?? null}
+            draft={boundaryDraftVersion}
+            onOpenChange={handleBoundaryDraftDialogChange}
+            onSave={saveBackendBoundaryDraft}
+            onSubmit={submitBackendBoundaryDraft}
+            canApply={isAdmin}
+            applyBlockedReason={isAdmin ? boundaryApplyBlockedReason(boundaryDraftComponent) : undefined}
+            onApply={(input, draftId) => applyBackendBoundary(
+              boundaryDraftComponent,
+              input,
+              draftId,
+            )}
+            onDraftSaved={setBoundaryDraftVersion}
           />
         )}
       </div>
@@ -1197,26 +1550,17 @@ export function MapEditor() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-slate-950">Spatial data</h1>
-            <p className="mt-1 text-sm text-slate-600">Backend component and boundary data; Admin metadata and Admin/Staff boundary drafts are enabled.</p>
+            <h1 className="text-2xl font-semibold text-slate-950">Boundary Management</h1>
+            <p className="mt-1 text-sm text-slate-600">Manage spatial components, boundary drafts, current boundaries, and revision history.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {isAdmin && (
-              <Button onClick={() => {
-                setMetadataTarget(null);
-                setRecordModalOpen(true);
-              }}>
-                <Plus className="mr-2 size-4" />
-                Add MPA Record
-              </Button>
-            )}
             <Button variant="outline" onClick={() => setShowAdvancedSpatialManagement(false)}>Return to map editor</Button>
           </div>
         </div>
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
-          Admins can edit MPA and component metadata. Admins and Staff can save boundary drafts and submit them for approval; only the existing approval workflow can promote a revision to current. Current geometry and history below are backend-backed; local geometry is not used.
+          Admins can edit MPA and component metadata. Admins and Staff can save boundary drafts and submit them for approval; only the established approval workflow can make a revision current.
         </div>
-        {spatialMpas.length === 0 ? (
+        {mapSpatialMpas.length === 0 ? (
           <Card>
             <CardContent className="p-5 text-sm text-slate-600">
               {allMpas.length === 0
@@ -1236,7 +1580,7 @@ export function MapEditor() {
                   <SelectValue placeholder="Select an MPA" />
                 </SelectTrigger>
                 <SelectContent>
-                  {spatialMpas.map((mpa) => (
+                  {mapSpatialMpas.map((mpa) => (
                     <SelectItem key={mpa.id} value={mpa.id}>{mpa.name} · {mpa.status}</SelectItem>
                   ))}
                 </SelectContent>
@@ -1287,10 +1631,16 @@ export function MapEditor() {
                       onComponentSelect={(_mpa, componentId) => setReadOnlyComponentId(componentId)}
                       hideLegend
                       usePublicGeometryEligibility={false}
+                      allowRecordedBoundaries={isAdmin}
                     />
                   </CardContent>
                 </Card>
                 <div className="space-y-3">
+                  {isAdmin && mapBoundaryDisplayErrors.length > 0 && (
+                    <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
+                      Recorded boundary display unavailable: {mapBoundaryDisplayErrors.join("; ")}
+                    </div>
+                  )}
                   {readOnlyMpa.status !== "active" && (
                     <p className="rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700" role="status">
                       This MPA is {readOnlyMpa.status}; its components and boundary history remain readable, but it is excluded from the active operational map.
@@ -1308,6 +1658,7 @@ export function MapEditor() {
                     mpa={readOnlyMpa}
                     selectedComponentId={readOnlyComponentId}
                     onComponentSelect={setReadOnlyComponentId}
+                    showAdminMapBoundaryStatus={isAdmin}
                     onEditDraft={(versionId) => {
                       const component = componentsByMpaId[readOnlyMpa.id]?.find(
                         (item) => item.id === readOnlyComponentId,
@@ -1330,7 +1681,9 @@ export function MapEditor() {
                         <div className="space-y-2 rounded-md border border-slate-200 p-3">
                           <h3 className="text-sm font-semibold">Boundary revision</h3>
                           <p className="text-xs text-slate-600">
-                            Create a persisted draft without changing current geometry. Submission creates a typed backend approval request.
+                            {isAdmin
+                              ? "Create a draft to save unfinished work, or apply entered geometry directly as Current / Verified."
+                              : "Create a persisted draft without changing current geometry. Submission creates a typed backend approval request."}
                           </p>
                           {hasPending && (
                             <p className="text-xs text-amber-800" role="status">
@@ -1344,8 +1697,10 @@ export function MapEditor() {
                             onClick={() => void openBoundaryDraft(selectedComponent)}
                           >
                             {currentBoundaries[selectedComponent.id]
-                              ? "Propose boundary revision"
-                              : "Create initial boundary draft"}
+                              ? isAdmin ? "Create boundary revision" : "Propose boundary revision"
+                              : history?.some((version) => version.status === "draft")
+                                ? "Continue existing boundary draft"
+                                : isAdmin ? "Create boundary" : "Create initial boundary draft"}
                           </Button>
                         </div>
                       );
@@ -1439,6 +1794,13 @@ export function MapEditor() {
             onOpenChange={handleBoundaryDraftDialogChange}
             onSave={saveBackendBoundaryDraft}
             onSubmit={submitBackendBoundaryDraft}
+            canApply={isAdmin}
+            applyBlockedReason={isAdmin ? boundaryApplyBlockedReason(boundaryDraftComponent) : undefined}
+            onApply={(input, draftId) => applyBackendBoundary(
+              boundaryDraftComponent,
+              input,
+              draftId,
+            )}
             onDraftSaved={setBoundaryDraftVersion}
           />
         )}
@@ -1684,7 +2046,7 @@ export function MapEditor() {
                 </div>
                 <div>
                   <p className="text-sm text-gray-600">
-                    Barangay
+                    Location / Area Covered
                   </p>
                   {editMode ? (
                     <Input
@@ -1908,15 +2270,13 @@ export function MapEditor() {
                                     ordinancesForReadiness,
                                   );
                                   const verificationLabel = version.status === "pending"
-                                    ? "Pending verification"
-                                    : version.verificationStatus === null
-                                      ? "Verification unknown"
-                                      : version.verificationStatus || "Unverified";
+                                    ? "Awaiting review"
+                                    : verificationStatusLabel(version.verificationStatus);
                                   const sourceOrdinance = ordinancesForReadiness.find((item) => item.id === version.sourceOrdinanceId);
                                   return (
                                     <li key={version.id} className="space-y-1 rounded bg-slate-50 p-2 text-xs text-slate-700">
                                       <p>
-                                        <span className="font-semibold capitalize">{version.status}</span>
+                                        <span className="font-semibold">{boundaryStatusLabel(version.status)}</span>
                                         {" · Verification: "}<span className="font-semibold capitalize">{verificationLabel}</span>
                                         {" · Geometry: "}<span className="font-semibold">{readiness.geometryStatus === "valid" ? "Valid" : readiness.geometryStatus === "invalid" ? "Invalid" : "Unavailable"}</span>
                                       </p>

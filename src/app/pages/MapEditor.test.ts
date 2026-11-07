@@ -3,19 +3,15 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const source = readFileSync(new URL("./MapEditor.tsx", import.meta.url), "utf8");
+const formSource = readFileSync(new URL("../components/ManualMpaEntryForm.tsx", import.meta.url), "utf8");
 const historicalBranchStart = source.indexOf("if (!mpaWritesEnabled && !showAdvancedSpatialManagement)");
 const writeDisabledBranch = source.slice(
   historicalBranchStart,
   source.indexOf("if (!mpaWritesEnabled) {", historicalBranchStart),
 );
-const advancedBranchStart = source.indexOf("if (!mpaWritesEnabled) {", historicalBranchStart);
-const advancedBranch = source.slice(
-  advancedBranchStart,
-  source.indexOf("\n  return (\n    <div className={`space-y-6", advancedBranchStart),
-);
 
-test("historical map presentation is primary and backend spatial controls remain available in advanced management", () => {
-  assert.match(writeDisabledBranch, /All MPAs \(\{spatialMpas\.length\}\)/);
+test("MPA cards open the record modal and spatial editing stays within that workflow", () => {
+  assert.match(writeDisabledBranch, /All MPAs \(\{mapSpatialMpas\.length\}\)/);
   assert.match(writeDisabledBranch, /onMpaSelect=\{\(mpa\) => void handleOpenMpaRecord\(mpa\)\}/);
   assert.match(writeDisabledBranch, /onClick=\{\(\) => void handleOpenMpaRecord\(mpa\)\}/);
   assert.doesNotMatch(writeDisabledBranch, /map-editor-coordinates|mapSelectedMpa && \(\s*<Card>/);
@@ -28,16 +24,11 @@ test("historical map presentation is primary and backend spatial controls remain
   assert.match(writeDisabledBranch, /onRequestEdit=/);
   assert.match(writeDisabledBranch, /bg-blue-700/);
   assert.match(writeDisabledBranch, /bg-slate-900/);
-  assert.match(writeDisabledBranch, /Advanced spatial management/);
-  assert.match(
-    advancedBranch,
-    /<CardContent className="map-light-surface relative h-full p-0">[\s\S]*?<SimpleMapView/,
-  );
-  assert.match(
-    advancedBranch,
-    /isAdmin && readOnlyMpa && !readOnlyMpa\.archived && readOnlyMpa\.status === "active"[\s\S]*?onClick=\{openNewComponentDialog\}[\s\S]*?Add component/,
-  );
-  assert.match(advancedBranch, /<MpaMetadataDialog[\s\S]*?open=\{metadataDialogOpen\}/);
-  assert.match(advancedBranch, /<SpatialComponentMetadataDialog[\s\S]*?open=\{componentDialogOpen\}/);
-  assert.match(advancedBranch, /<BackendBoundaryDraftDialog[\s\S]*?open=\{boundaryDraftDialogOpen\}/);
+  assert.doesNotMatch(writeDisabledBranch, /View Details|Edit Record|Boundary Management/);
+  assert.match(writeDisabledBranch, /onRequestEdit=\{isAdmin && recordMpaBeingEdited \? \(\) => setRecordFormMode\("edit"\)/);
+  assert.match(writeDisabledBranch, /onEditBoundaryDraft=\{openRecordBoundaryDraft\}/);
+  assert.match(writeDisabledBranch, /onSubmitBoundaryDraft=\{submitRecordBoundaryDraft\}/);
+  assert.match(formSource, /!isViewMode && <Button[^>]*onClick=\{addBoundaryComponent\}[^>]*>[\s\S]*?Add component/);
+  assert.doesNotMatch(writeDisabledBranch, /MpaMetadataDialog|SpatialComponentMetadataDialog/);
+  assert.doesNotMatch(writeDisabledBranch, /Boundary Management|Add spatial component|Edit MPA metadata/);
 });

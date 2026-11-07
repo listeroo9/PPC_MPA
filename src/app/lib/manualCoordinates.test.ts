@@ -128,6 +128,124 @@ test("DDM conversion and display rounding do not produce 60 minutes", () => {
   assert.deepEqual(decimalToDdm(12 + 59.99999 / 60, "latitude"), { degrees: 13, decimalMinutes: 0, hemisphere: "N" });
 });
 
+test("Ordinance 345 Point 1 parses as DDM decimal minutes with latitude first", () => {
+  const rows = [
+    row({
+      longitudeDdmDegrees: "118",
+      longitudeDdmMinutes: "59.22",
+      longitudeDdmDirection: "E",
+      latitudeDdmDegrees: "9",
+      latitudeDdmMinutes: "59.15",
+      latitudeDdmDirection: "N",
+    }),
+    row({
+      id: "point-2",
+      longitudeDdmDegrees: "118",
+      longitudeDdmMinutes: "59.22",
+      longitudeDdmDirection: "E",
+      latitudeDdmDegrees: "10",
+      latitudeDdmMinutes: "0",
+      latitudeDdmDirection: "N",
+    }),
+    row({
+      id: "point-3",
+      longitudeDdmDegrees: "119",
+      longitudeDdmMinutes: "0",
+      longitudeDdmDirection: "E",
+      latitudeDdmDegrees: "9",
+      latitudeDdmMinutes: "59.15",
+      latitudeDdmDirection: "N",
+    }),
+  ];
+  const parsed = parseManualCoordinateRows(rows, "geographic-ddm");
+  assert.equal(parsed.status, "valid");
+  assert.deepEqual(parsed.coordinates[0], [9.985833333333, 118.987]);
+  assert.equal(parsed.sourcePoints[0].sourceLatitude, "9° 59.15' N");
+  assert.equal(parsed.sourcePoints[0].sourceLongitude, "118° 59.22' E");
+  assert.equal(parsed.sourcePoints[0].latitudeDdm?.decimalMinutes, 59.15);
+});
+
+test("DMS keeps seconds distinct from DDM decimal minutes", () => {
+  const rows = [
+    row({
+      longitudeDegrees: "118",
+      longitudeMinutes: "59",
+      longitudeSeconds: "13.2",
+      longitudeDirection: "E",
+      latitudeDegrees: "9",
+      latitudeMinutes: "59",
+      latitudeSeconds: "9",
+      latitudeDirection: "N",
+    }),
+    row({
+      id: "point-2",
+      longitudeDegrees: "118",
+      longitudeMinutes: "59",
+      longitudeSeconds: "13.2",
+      latitudeDegrees: "10",
+      latitudeMinutes: "0",
+      latitudeSeconds: "0",
+    }),
+    row({
+      id: "point-3",
+      longitudeDegrees: "119",
+      longitudeMinutes: "0",
+      longitudeSeconds: "0",
+      latitudeDegrees: "9",
+      latitudeMinutes: "59",
+      latitudeSeconds: "9",
+    }),
+  ];
+  const parsed = parseManualCoordinateRows(rows, "geographic-dms");
+  assert.equal(parsed.status, "valid");
+  assert.deepEqual(parsed.coordinates[0], [9.985833333333, 118.987]);
+  assert.equal(parsed.sourcePoints[0].latitudeDms?.seconds, 9);
+  assert.equal(parsed.sourcePoints[0].longitudeDms?.seconds, 13.2);
+});
+
+test("blank extra coordinate rows are ignored and partially filled rows are invalid", () => {
+  const rows = [
+    row({ longitude: "118.71", latitude: "9.73" }),
+    row({ id: "point-2", longitude: "118.712", latitude: "9.73" }),
+    row({ id: "point-3", longitude: "118.712", latitude: "9.728" }),
+    row({ id: "point-4" }),
+  ];
+  assert.equal(parseManualCoordinateRows(rows, "geographic-decimal").status, "valid");
+
+  rows[3].latitude = "9.729";
+  const partialRow = parseManualCoordinateRows(rows, "geographic-decimal");
+  assert.equal(partialRow.status, "invalid");
+  assert.match(partialRow.error, /Complete longitude and latitude for point 4/);
+});
+
+test("coordinate directions reject east-west latitude and north-south longitude", () => {
+  const ddmRows = [
+    row({
+      longitudeDdmDegrees: "118",
+      longitudeDdmMinutes: "59.22",
+      longitudeDdmDirection: "N" as "E" | "W",
+      latitudeDdmDegrees: "9",
+      latitudeDdmMinutes: "59.15",
+      latitudeDdmDirection: "E" as "N" | "S",
+    }),
+  ];
+  assert.match(parseManualCoordinateRows(ddmRows, "geographic-ddm").error, /valid longitude direction/);
+
+  const dmsRows = [
+    row({
+      longitudeDegrees: "118",
+      longitudeMinutes: "59",
+      longitudeSeconds: "13.2",
+      longitudeDirection: "N" as "E" | "W",
+      latitudeDegrees: "9",
+      latitudeMinutes: "59",
+      latitudeSeconds: "9",
+      latitudeDirection: "E" as "N" | "S",
+    }),
+  ];
+  assert.match(parseManualCoordinateRows(dmsRows, "geographic-dms").error, /valid longitude direction/);
+});
+
 test("explicit EPSG:32651 projected rows transform while preserving source values", () => {
   const [easting, northing] = proj4("EPSG:4326", "EPSG:32651", [118.71, 9.73]);
   const rows = [

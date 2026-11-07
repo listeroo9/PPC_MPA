@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 import uuid
@@ -1007,6 +1008,45 @@ class ApprovalRequestSerializerTests(SimpleTestCase):
         self.assertEqual(data["previous_snapshot"], {"status": "active"})
         self.assertIsNone(data["approved_snapshot"])
 
+    @patch("apps.api.approval_serializers.calculate_geometry_area_hectares")
+    def test_boundary_review_detail_includes_geometry_source_and_calculated_area(
+        self, calculate_area
+    ):
+        calculate_area.return_value = 21.8296
+        self.instance.request_type = "mpa_boundary"
+        self.instance.target_boundary_version = SimpleNamespace(
+            status="pending",
+            verification_status=None,
+            effective_date=None,
+            declared_area_ha=Decimal("70.0000"),
+            coordinate_source={
+                "coordinateSourceType": "geographic-ddm",
+                "epsgCode": "4326",
+                "datum": "WGS84",
+                "verification": "verified",
+            },
+            spatial_component=SimpleNamespace(
+                name="Reef component",
+                mpa=SimpleNamespace(name="Test MPA"),
+            ),
+            geometry=SimpleNamespace(
+                srid=4326,
+                valid=True,
+                geojson='{"type":"MultiPolygon","coordinates":[]}',
+            ),
+        )
+
+        data = ApprovalRequestSerializer(
+            self.instance, context={"include_geometry": True}
+        ).data
+
+        self.assertEqual(data["target_boundary"]["status"], "pending")
+        self.assertEqual(data["target_boundary"]["declared_area_ha"], "70.0000")
+        self.assertEqual(data["target_boundary"]["coordinate_source"]["epsgCode"], "4326")
+        self.assertEqual(data["target_boundary"]["calculated_area_ha"], 21.8296)
+        self.assertEqual(data["target_boundary"]["geometry"]["type"], "MultiPolygon")
+        calculate_area.assert_called_once_with(self.instance.target_boundary_version.geometry)
+
 
 @unittest.skipUnless(
     os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
@@ -1832,7 +1872,20 @@ class OperationalReadApiIntegrationTests(TestCase):
             401,
         )
         self._authenticate(self.staff_id)
-        self.assertEqual(self.client.get("/api/v1/mpas/").status_code, 200)
+        mpa_response = self.client.get("/api/v1/mpas/")
+        self.assertEqual(mpa_response.status_code, 200)
+        listed_mpa = next(
+            item for item in mpa_response.json()["results"]
+            if item["id"] == str(self.mpa_id)
+        )
+        self.assertEqual(listed_mpa["primary_ordinance_status"], "linked")
+        self.assertEqual(listed_mpa["primary_ordinance"]["number"], "ORD-101")
+        archived_mpa = next(
+            item for item in mpa_response.json()["results"]
+            if item["id"] == str(self.archived_mpa_id)
+        )
+        self.assertEqual(archived_mpa["primary_ordinance_status"], "available")
+        self.assertIsNone(archived_mpa["primary_ordinance"])
         self.assertEqual(self.client.get("/api/v1/ordinances/").status_code, 200)
         self.assertEqual(
             self.client.post("/api/v1/mpas/", {}).status_code,
@@ -1864,6 +1917,26 @@ class OperationalReadApiIntegrationTests(TestCase):
         self.assertEqual(self.client.delete("/api/v1/mpas/").status_code, 405)
         self.assertEqual(self.client.put(f"/api/v1/mpas/{self.mpa_id}/").status_code, 405)
         self.assertEqual(self.client.delete(f"/api/v1/mpas/{self.mpa_id}/").status_code, 405)
+
+    def test_mpa_detail_read_and_update_include_primary_ordinance_context(self):
+        self._authenticate(self.admin_id)
+
+        read_response = self.client.get(f"/api/v1/mpas/{self.mpa_id}/")
+
+        self.assertEqual(read_response.status_code, 200)
+        self.assertEqual(read_response.json()["primary_ordinance_status"], "linked")
+        self.assertEqual(read_response.json()["primary_ordinance"]["number"], "ORD-101")
+
+        update_response = self.client.patch(
+            f"/api/v1/mpas/{self.mpa_id}/",
+            {"location_description": "Updated coastal area"},
+            format="json",
+        )
+
+        self.assertEqual(update_response.status_code, 200)
+        self.assertEqual(update_response.json()["location_description"], "Updated coastal area")
+        self.assertEqual(update_response.json()["primary_ordinance_status"], "linked")
+        self.assertEqual(update_response.json()["primary_ordinance"]["number"], "ORD-101")
 
     def test_admin_ordinance_commands_persist_metadata_rules_associations_and_lifecycle(self):
         from apps.domain.models import AuditLog, Ordinance
@@ -2083,6 +2156,76 @@ class OperationalReadApiIntegrationTests(TestCase):
             ).exists()
         )
 
+    def test_aggregate_create_persists_distinct_role_dates_and_effectivity_without_mpa(self):
+        from apps.domain.models import Mpa, Ordinance, OrdinanceDate, OrdinanceMpa
+
+        original_mpa_count = Mpa.objects.count()
+        self._authenticate(self.admin_id)
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-DATE-ROLES",
+                    "title": "Distinct legal dates",
+                    "issuing_body": "Municipal Council",
+                    "date_enacted": None,
+                    "effectivity_date": "2025-06-01",
+                    "source_reference": "Council minutes, page 4",
+                    "summary": "A test instrument.",
+                },
+                "date_roles": [
+                    {"date_role": "adoption", "date_value": "2025-04-16"},
+                    {"date_role": "approval", "date_value": "2025-05-21"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        ordinance_id = uuid.UUID(response.json()["ordinance_id"])
+        ordinance = Ordinance.objects.get(pk=ordinance_id)
+        self.assertIsNone(ordinance.date_enacted)
+        self.assertEqual(ordinance.effectivity_date, date(2025, 6, 1))
+        self.assertEqual(ordinance.source_reference, "Council minutes, page 4")
+        self.assertEqual(ordinance.summary, "A test instrument.")
+        self.assertFalse(OrdinanceMpa.objects.filter(ordinance_id=ordinance_id).exists())
+        self.assertEqual(
+            set(OrdinanceDate.objects.filter(ordinance_id=ordinance_id).values_list(
+                "date_role", "date_value"
+            )),
+            {("adoption", date(2025, 4, 16)), ("approval", date(2025, 5, 21))},
+        )
+        response.render()
+        self.assertEqual(
+            json.loads(response.content)["date_roles"],
+            [
+                {"date_role": "adoption", "date_value": "2025-04-16"},
+                {"date_role": "approval", "date_value": "2025-05-21"},
+            ],
+        )
+        self.assertEqual(Mpa.objects.count(), original_mpa_count)
+
+        invalid = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-DATE-ROLE-DUPLICATE",
+                    "title": "Duplicate date role",
+                    "issuing_body": "Municipal Council",
+                },
+                "date_roles": [
+                    {"date_role": "adoption", "date_value": "2025-04-16"},
+                    {"date_role": "adoption", "date_value": "2025-04-17"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(invalid.status_code, 400, invalid.content)
+        self.assertFalse(
+            Ordinance.objects.filter(
+                ordinance_number="ORD-AGG-DATE-ROLE-DUPLICATE"
+            ).exists()
+        )
+
     def test_aggregate_create_persists_associations_sections_and_structured_rules(self):
         from apps.domain.models import (
             Mpa,
@@ -2115,11 +2258,11 @@ class OperationalReadApiIntegrationTests(TestCase):
                     {
                         "mpa_id": str(self.mpa_id),
                         "relationship_scope": "entire_mpa",
-                        "is_primary": True,
                     },
                     {
                         "mpa_id": str(second_mpa.mpa_id),
                         "relationship_scope": "applicable",
+                        "is_primary": True,
                     },
                 ],
                 "sections": [
@@ -2164,7 +2307,7 @@ class OperationalReadApiIntegrationTests(TestCase):
             OrdinanceMpa.objects.get(
                 ordinance_id=ordinance_id, is_primary=True
             ).mpa_id,
-            self.mpa_id,
+            second_mpa.mpa_id,
         )
         section = OrdinanceSection.objects.get(ordinance_id=ordinance_id)
         rule = OrdinanceRule.objects.get(ordinance_id=ordinance_id)
@@ -2173,6 +2316,309 @@ class OperationalReadApiIntegrationTests(TestCase):
         self.assertEqual(rule.penalty_amount, Decimal("0.00"))
         self.assertEqual(rule.penalty_currency, "PHP")
         self.assertEqual(rule.spatial_component_id, self.parent_component_id)
+
+    def test_aggregate_link_to_existing_mpa_without_boundary_creates_no_spatial_duplicates(self):
+        from apps.domain.models import (
+            Mpa,
+            MpaComponentBoundaryVersion,
+            MpaSpatialComponent,
+            Ordinance,
+            OrdinanceMpa,
+        )
+
+        linkable_mpa = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="Active MPA Without Boundary",
+            mpa_type="marine sanctuary",
+            status="active",
+            created_at=timezone.now(),
+            updated_at=timezone.now(),
+        )
+        self._authenticate(self.admin_id)
+        before = {
+            "mpas": Mpa.objects.count(),
+            "ordinances": Ordinance.objects.count(),
+            "associations": OrdinanceMpa.objects.count(),
+            "components": MpaSpatialComponent.objects.count(),
+            "boundaries": MpaComponentBoundaryVersion.objects.count(),
+        }
+
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-LINK-EXISTING",
+                    "title": "Link existing MPA",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [{
+                    "mpa_id": str(linkable_mpa.mpa_id),
+                    "relationship_scope": "entire_mpa",
+                    "is_primary": True,
+                }],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        ordinance_id = uuid.UUID(response.json()["ordinance_id"])
+        self.assertEqual(Mpa.objects.count(), before["mpas"])
+        self.assertEqual(Ordinance.objects.count(), before["ordinances"] + 1)
+        self.assertEqual(OrdinanceMpa.objects.count(), before["associations"] + 1)
+        self.assertEqual(MpaSpatialComponent.objects.count(), before["components"])
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.count(),
+            before["boundaries"],
+        )
+        self.assertTrue(
+            OrdinanceMpa.objects.filter(
+                ordinance_id=ordinance_id,
+                mpa_id=linkable_mpa.mpa_id,
+                is_primary=True,
+            ).exists()
+        )
+        listed_mpa = next(
+            item
+            for item in self.client.get("/api/v1/mpas/").json()["results"]
+            if item["id"] == str(linkable_mpa.mpa_id)
+        )
+        self.assertEqual(listed_mpa["primary_ordinance_status"], "linked")
+        self.assertEqual(
+            listed_mpa["primary_ordinance"]["number"],
+            "ORD-AGG-LINK-EXISTING",
+        )
+
+    def test_register_lacson_with_existing_pending_boundary_creates_no_spatial_duplicates(self):
+        from apps.domain.models import (
+            Mpa,
+            MpaComponentBoundaryVersion,
+            MpaSpatialComponent,
+            Ordinance,
+            OrdinanceMpa,
+        )
+
+        now = timezone.now()
+        lacson = Mpa.objects.create(
+            mpa_id=uuid.uuid4(),
+            name="THE LACSON REEF MARINE SANCTUARY",
+            mpa_type="marine sanctuary",
+            barangay="HONDA BAY, TANABAG",
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+        component = MpaSpatialComponent.objects.create(
+            spatial_component_id=uuid.uuid4(),
+            mpa=lacson,
+            name="LACSON REEF",
+            component_type="core",
+            geometry_status="needs_review",
+            verification_status="unreviewed",
+            display_order=0,
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+        pending_boundary = MpaComponentBoundaryVersion.objects.create(
+            boundary_version_id=uuid.uuid4(),
+            spatial_component=component,
+            status="pending",
+            verification_status=None,
+            created_at=now,
+            updated_at=now,
+        )
+        before = {
+            "mpas": Mpa.objects.count(),
+            "ordinances": Ordinance.objects.count(),
+            "associations": OrdinanceMpa.objects.count(),
+            "components": MpaSpatialComponent.objects.count(),
+            "boundaries": MpaComponentBoundaryVersion.objects.count(),
+        }
+        self._authenticate(self.admin_id)
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "345",
+                    "title": "Lacson Reef Marine Sanctuary",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [{
+                    "mpa_id": str(lacson.mpa_id),
+                    "relationship_scope": "entire_mpa",
+                    "is_primary": True,
+                }],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        ordinance_id = uuid.UUID(response.json()["ordinance_id"])
+        self.assertEqual(Mpa.objects.count(), before["mpas"])
+        self.assertEqual(Ordinance.objects.count(), before["ordinances"] + 1)
+        self.assertEqual(OrdinanceMpa.objects.count(), before["associations"] + 1)
+        self.assertEqual(MpaSpatialComponent.objects.count(), before["components"])
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.count(),
+            before["boundaries"],
+        )
+        self.assertTrue(
+            OrdinanceMpa.objects.filter(
+                ordinance_id=ordinance_id,
+                mpa_id=lacson.mpa_id,
+                is_primary=True,
+            ).exists()
+        )
+        component.refresh_from_db()
+        pending_boundary.refresh_from_db()
+        self.assertEqual(component.name, "LACSON REEF")
+        self.assertEqual(pending_boundary.status, "pending")
+        self.assertEqual(pending_boundary.spatial_component_id, component.spatial_component_id)
+
+    def test_register_rejects_second_active_primary_association_and_rolls_back(self):
+        from apps.domain.models import (
+            Mpa,
+            MpaComponentBoundaryVersion,
+            MpaSpatialComponent,
+            Ordinance,
+            OrdinanceMpa,
+        )
+
+        self._authenticate(self.admin_id)
+        before = {
+            "mpas": Mpa.objects.count(),
+            "ordinances": Ordinance.objects.count(),
+            "associations": OrdinanceMpa.objects.count(),
+            "components": MpaSpatialComponent.objects.count(),
+            "boundaries": MpaComponentBoundaryVersion.objects.count(),
+        }
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-PRIMARY-CONFLICT",
+                    "title": "Conflicting independent legal basis",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [{
+                    "mpa_id": str(self.mpa_id),
+                    "relationship_scope": "entire_mpa",
+                    "is_primary": True,
+                }],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.content)
+        issue = next(
+            item for item in response.json()["issues"]
+            if item["code"] == "ordinance_mpa_primary_conflict"
+        )
+        self.assertIn("Ordinance ORD-101", issue["detail"])
+        self.assertEqual(issue["context"]["ordinance_number"], "ORD-101")
+        self.assertFalse(
+            Ordinance.objects.filter(
+                ordinance_number="ORD-AGG-PRIMARY-CONFLICT"
+            ).exists()
+        )
+        self.assertEqual(Mpa.objects.count(), before["mpas"])
+        self.assertEqual(Ordinance.objects.count(), before["ordinances"])
+        self.assertEqual(OrdinanceMpa.objects.count(), before["associations"])
+        self.assertEqual(MpaSpatialComponent.objects.count(), before["components"])
+        self.assertEqual(
+            MpaComponentBoundaryVersion.objects.count(),
+            before["boundaries"],
+        )
+
+    def test_register_non_primary_association_does_not_block_existing_primary_history(self):
+        from apps.domain.models import Ordinance, OrdinanceMpa
+
+        self._authenticate(self.admin_id)
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-NONPRIMARY-REFERENCE",
+                    "title": "Historical MPA reference",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [{
+                    "mpa_id": str(self.mpa_id),
+                    "relationship_scope": "historical_reference",
+                    "is_primary": False,
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        ordinance_id = uuid.UUID(response.json()["ordinance_id"])
+        self.assertTrue(Ordinance.objects.filter(ordinance_id=ordinance_id).exists())
+        self.assertFalse(
+            OrdinanceMpa.objects.get(
+                ordinance_id=ordinance_id,
+                mpa_id=self.mpa_id,
+            ).is_primary
+        )
+
+    def test_replaced_primary_history_does_not_lock_mpa_forever(self):
+        from apps.domain.models import Ordinance, OrdinanceMpa, OrdinanceRelationship
+        from apps.domain.selectors.legal import (
+            primary_ordinance_status_for_mpas,
+        )
+
+        self._authenticate(self.admin_id)
+        now = timezone.now()
+        successor = Ordinance.objects.create(
+            ordinance_id=uuid.uuid4(),
+            ordinance_number="ORD-AGG-SUCCESSOR",
+            title="Replacement legal instrument",
+            issuing_body="Municipal Council",
+            legal_status="active",
+            lifecycle_status="active",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        OrdinanceMpa.objects.create(
+            ordinance=successor,
+            mpa_id=self.mpa_id,
+            relationship_scope="applicable",
+            is_primary=False,
+            created_at=now,
+        )
+        OrdinanceRelationship.objects.create(
+            relationship_id=uuid.uuid4(),
+            source_ordinance=successor,
+            target_ordinance_id=self.base_ordinance_id,
+            relationship_type="replaces",
+            verification_status="verified",
+            created_at=now,
+            effective_date=date(2020, 1, 1),
+        )
+        self.assertEqual(
+            primary_ordinance_status_for_mpas([self.mpa_id])[str(self.mpa_id)][
+                "status"
+            ],
+            "available",
+        )
+
+        response = self.client.post(
+            "/api/v1/ordinances/",
+            {
+                "metadata": {
+                    "ordinance_number": "ORD-AGG-AFTER-REPLACEMENT",
+                    "title": "New independent instrument",
+                    "issuing_body": "Municipal Council",
+                },
+                "mpa_associations": [{
+                    "mpa_id": str(self.mpa_id),
+                    "relationship_scope": "entire_mpa",
+                    "is_primary": True,
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
 
     def test_aggregate_create_rolls_back_all_rows_when_a_child_is_invalid(self):
         from apps.domain.models import AuditLog, Ordinance, OrdinanceMpa, OrdinanceSection
@@ -2230,6 +2676,7 @@ class OperationalReadApiIntegrationTests(TestCase):
         from apps.domain.models import (
             AuditLog,
             Ordinance,
+            OrdinanceDate,
             OrdinanceMpa,
             OrdinanceRelationship,
             OrdinanceRule,
@@ -2267,7 +2714,12 @@ class OperationalReadApiIntegrationTests(TestCase):
                     "title": "Future Amendment",
                     "issuing_body": "Municipal Council",
                     "date_enacted": "2029-01-01",
+                    "effectivity_date": "2029-01-04",
                 },
+                "date_roles": [
+                    {"date_role": "adoption", "date_value": "2029-01-02"},
+                    {"date_role": "approval", "date_value": "2029-01-03"},
+                ],
                 "mpa_associations": [
                     {
                         "mpa_id": str(self.mpa_id),
@@ -2319,7 +2771,16 @@ class OperationalReadApiIntegrationTests(TestCase):
         )
         self.assertEqual(relation.relationship_type, "amends")
         self.assertEqual(relation.effective_date, date(2030, 1, 1))
-        self.assertEqual(Ordinance.objects.get(ordinance_id=new_id).legal_status, "active")
+        new_ordinance = Ordinance.objects.get(ordinance_id=new_id)
+        self.assertEqual(new_ordinance.legal_status, "active")
+        self.assertEqual(new_ordinance.date_enacted, date(2029, 1, 1))
+        self.assertEqual(new_ordinance.effectivity_date, date(2029, 1, 4))
+        self.assertEqual(
+            set(OrdinanceDate.objects.filter(ordinance_id=new_id).values_list(
+                "date_role", "date_value"
+            )),
+            {("adoption", date(2029, 1, 2)), ("approval", date(2029, 1, 3))},
+        )
         self.assertEqual(
             AuditLog.objects.filter(
                 ordinance_id=new_id, action="ordinance_amended"
@@ -2379,6 +2840,7 @@ class OperationalReadApiIntegrationTests(TestCase):
         from apps.domain.models import (
             AuditLog,
             Ordinance,
+            OrdinanceDate,
             OrdinanceRelationship,
         )
 
@@ -2389,7 +2851,12 @@ class OperationalReadApiIntegrationTests(TestCase):
                 "ordinance_number": "ORD-AGG-REPLACE",
                 "title": "Future Replacement",
                 "issuing_body": "Municipal Council",
+                "effectivity_date": "2035-01-02",
             },
+            "date_roles": [
+                {"date_role": "adoption", "date_value": "2035-01-03"},
+                {"date_role": "approval", "date_value": "2035-01-04"},
+            ],
             "mpa_associations": [
                 {
                     "mpa_id": str(self.mpa_id),
@@ -2407,6 +2874,14 @@ class OperationalReadApiIntegrationTests(TestCase):
         )
         self.assertEqual(relation.relationship_type, "replaces")
         self.assertEqual(relation.effective_date, date(2035, 1, 1))
+        replacement = Ordinance.objects.get(ordinance_id=new_id)
+        self.assertEqual(replacement.effectivity_date, date(2035, 1, 2))
+        self.assertEqual(
+            set(OrdinanceDate.objects.filter(ordinance_id=new_id).values_list(
+                "date_role", "date_value"
+            )),
+            {("adoption", date(2035, 1, 3)), ("approval", date(2035, 1, 4))},
+        )
         self.assertEqual(
             Ordinance.objects.get(ordinance_id=self.base_ordinance_id).title,
             "Sanctuary Establishment",
@@ -2451,7 +2926,12 @@ class OperationalReadApiIntegrationTests(TestCase):
         self.assertEqual(after["current_ordinance_id"], str(new_id))
 
     def test_repeal_creates_own_instrument_without_becoming_successor(self):
-        from apps.domain.models import Ordinance, OrdinanceRelationship, OrdinanceRule
+        from apps.domain.models import (
+            Ordinance,
+            OrdinanceDate,
+            OrdinanceRelationship,
+            OrdinanceRule,
+        )
 
         self._authenticate(self.admin_id)
         response = self.client.post(
@@ -2461,7 +2941,12 @@ class OperationalReadApiIntegrationTests(TestCase):
                     "ordinance_number": "ORD-AGG-REPEAL",
                     "title": "Future Repeal Instrument",
                     "issuing_body": "Municipal Council",
+                    "effectivity_date": "2040-01-02",
                 },
+                "date_roles": [
+                    {"date_role": "adoption", "date_value": "2040-01-03"},
+                    {"date_role": "approval", "date_value": "2040-01-04"},
+                ],
                 "mpa_associations": [
                     {
                         "mpa_id": str(self.mpa_id),
@@ -2488,6 +2973,14 @@ class OperationalReadApiIntegrationTests(TestCase):
         )
         self.assertEqual(relation.relationship_type, "repeals")
         self.assertEqual(relation.effective_date, date(2040, 1, 1))
+        repealer = Ordinance.objects.get(ordinance_id=repealer_id)
+        self.assertEqual(repealer.effectivity_date, date(2040, 1, 2))
+        self.assertEqual(
+            set(OrdinanceDate.objects.filter(ordinance_id=repealer_id).values_list(
+                "date_role", "date_value"
+            )),
+            {("adoption", date(2040, 1, 3)), ("approval", date(2040, 1, 4))},
+        )
         self.assertTrue(OrdinanceRule.objects.filter(
             ordinance_id=repealer_id,
             rule_label="Transition",
@@ -2749,6 +3242,8 @@ class OperationalReadApiIntegrationTests(TestCase):
 
         now = timezone.now()
         ordinance = Ordinance.objects.get(ordinance_id=self.base_ordinance_id)
+        ordinance.effectivity_date = date(2020, 6, 1)
+        ordinance.save(update_fields=["effectivity_date"])
         source = SourceDocument.objects.create(
             source_document_id=uuid.uuid4(),
             ordinance=ordinance,
@@ -2824,6 +3319,7 @@ class OperationalReadApiIntegrationTests(TestCase):
         self.assertEqual(ordinance.ordinance_id, self.base_ordinance_id)
         self.assertEqual(ordinance.title, "Corrected establishment title")
         self.assertEqual(ordinance.date_enacted, date(2021, 2, 3))
+        self.assertEqual(ordinance.effectivity_date, date(2020, 6, 1))
         self.assertEqual(rule.rule_type, "permitted")
         self.assertEqual(rule.rule_label, "Swimming")
         self.assertEqual(rule.icon_key, "swimming")
@@ -3889,4 +4385,4 @@ class OperationalReadApiIntegrationTests(TestCase):
                 f"/api/v1/ordinances/{self.base_ordinance_id}/"
             )
         self.assertEqual(ordinance_response.status_code, 200)
-        self.assertLessEqual(len(ordinance_queries), 7)
+        self.assertLessEqual(len(ordinance_queries), 8)

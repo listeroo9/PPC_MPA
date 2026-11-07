@@ -6,8 +6,11 @@ import {
   buildManualMpaSpatialFields,
   createManualBoundaryComponentDraft,
   evaluateManualBoundaryComponent,
+  getParentBoundaryAvailability,
   getManualBoundaryPreviewCoordinates,
+  hasManualBoundaryInput,
   hydrateManualBoundaryComponentDrafts,
+  preferredBoundaryVersionForDisplay,
   reactivateManualBoundaryComponent,
   removeManualBoundaryComponent,
   reorderManualBoundaryComponent,
@@ -16,6 +19,57 @@ import {
   calculateMpaSpatialExtentAreaHa,
   validateMpaSpatialComponents,
 } from "./mpaSpatialComponents.ts";
+
+test("read-only boundary selection prefers current geometry and otherwise uses the newest recorded version", () => {
+  const component = makeStoredComponent("A", 0);
+  const draft = {
+    id: "A-draft",
+    spatialComponentId: "A",
+    geometry: component.geometry,
+    status: "draft" as const,
+    createdAt: "2025-02-01T00:00:00Z",
+  };
+  const olderDraft = { ...draft, id: "A-old-draft", createdAt: "2025-01-01T00:00:00Z" };
+  const current = {
+    ...draft,
+    id: "A-current",
+    status: "current" as const,
+    createdAt: "2024-01-01T00:00:00Z",
+  };
+
+  assert.equal(preferredBoundaryVersionForDisplay({ boundaryVersions: [olderDraft, draft] })?.id, "A-draft");
+  assert.equal(preferredBoundaryVersionForDisplay({ boundaryVersions: [current, draft] })?.id, "A-current");
+});
+
+test("parent boundary availability requires a Current version and reports the recorded parent state", () => {
+  const component = makeStoredComponent("parent", 0);
+  const draft = {
+    id: "parent-draft",
+    spatialComponentId: component.id,
+    geometry: component.geometry,
+    status: "draft" as const,
+    verificationStatus: "unreviewed" as const,
+  };
+  const current = {
+    ...draft,
+    id: "parent-current",
+    status: "current" as const,
+    verificationStatus: "verified" as const,
+  };
+
+  assert.deepEqual(getParentBoundaryAvailability(undefined), {
+    hasCurrentBoundary: false,
+    statusLabel: "No recorded boundary",
+  });
+  assert.deepEqual(getParentBoundaryAvailability({ boundaryVersions: [draft] }), {
+    hasCurrentBoundary: false,
+    statusLabel: "Draft / Unreviewed",
+  });
+  assert.deepEqual(getParentBoundaryAvailability({ boundaryVersions: [draft, current] }), {
+    hasCurrentBoundary: true,
+    statusLabel: "Current / Verified",
+  });
+});
 
 const calculateArea = (coordinates: [number, number][]) => coordinates.length;
 
@@ -94,6 +148,21 @@ test("manual component drafts have stable independent IDs, three starter rows, a
   assert.deepEqual(reordered.map((draft) => draft.displayOrder), [0, 1]);
   assert.deepEqual(removeManualBoundaryComponent([first], first.id), [first]);
   assert.deepEqual(removeManualBoundaryComponent([first, second], first.id).map((draft) => draft.id), [second.id]);
+});
+
+test("an empty coordinate editor remains a valid metadata-only component without boundary provenance", () => {
+  const draft = {
+    ...createManualBoundaryComponentDraft(0),
+    name: "Main reserve",
+    componentType: "reserve",
+  };
+  assert.equal(hasManualBoundaryInput(draft), false);
+
+  const evaluation = evaluateManualBoundaryComponent(draft, calculateArea);
+  assert.equal(evaluation.error, undefined);
+  const [component] = buildManualMpaSpatialFields([evaluation], "mpa-test").spatialComponents;
+  assert.deepEqual(component.geometry.polygons, []);
+  assert.equal(component.coordinateSource, undefined);
 });
 
 test("edit hydration preserves all explicit component identities and metadata without mutating the MPA", () => {

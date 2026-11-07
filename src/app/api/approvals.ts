@@ -10,6 +10,8 @@ export interface ApprovalBoundary {
   verificationStatus: string | null;
   effectiveDate: string | null;
   declaredAreaHa: string | null;
+  coordinateSource?: unknown;
+  calculatedAreaHa?: number | null;
   geometry?: unknown;
 }
 
@@ -116,6 +118,8 @@ function assertBoundary(value: unknown): asserts value is {
   verification_status: string | null;
   effective_date: string | null;
   declared_area_ha: string | null;
+  coordinate_source?: Record<string, unknown> | null;
+  calculated_area_ha?: number | null;
   geometry?: unknown;
 } | null {
   if (value === null) return;
@@ -125,6 +129,9 @@ function assertBoundary(value: unknown): asserts value is {
     || !nullableString(value.verification_status)
     || !nullableString(value.effective_date)
     || !nullableString(value.declared_area_ha)
+    || ("coordinate_source" in value && value.coordinate_source !== null && !record(value.coordinate_source))
+    || ("calculated_area_ha" in value && value.calculated_area_ha !== null
+      && (typeof value.calculated_area_ha !== "number" || !Number.isFinite(value.calculated_area_ha)))
     || ("geometry" in value && value.geometry !== null && !record(value.geometry))
   ) {
     throw invalidResponse("The server returned an invalid approval boundary.", "INVALID_APPROVAL_BOUNDARY");
@@ -185,6 +192,8 @@ interface ApprovalRequestSummaryDto {
     verification_status: string | null;
     effective_date: string | null;
     declared_area_ha: string | null;
+    coordinate_source?: Record<string, unknown> | null;
+    calculated_area_ha?: number | null;
     geometry?: unknown;
   } | null;
   target_ordinance_id: string | null;
@@ -220,6 +229,12 @@ function mapSummary(dto: unknown): ApprovalRequestSummary {
       verificationStatus: dto.target_boundary.verification_status,
       effectiveDate: dto.target_boundary.effective_date,
       declaredAreaHa: dto.target_boundary.declared_area_ha,
+      ...("coordinate_source" in dto.target_boundary
+        ? { coordinateSource: dto.target_boundary.coordinate_source }
+        : {}),
+      ...("calculated_area_ha" in dto.target_boundary
+        ? { calculatedAreaHa: dto.target_boundary.calculated_area_ha }
+        : {}),
       ...("geometry" in dto.target_boundary ? { geometry: dto.target_boundary.geometry } : {}),
     } : null,
     targetOrdinanceId: dto.target_ordinance_id,

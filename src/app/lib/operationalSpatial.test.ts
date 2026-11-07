@@ -3,7 +3,7 @@ import test from "node:test";
 import { mapBoundaryDetail, mapSpatialComponent, type BoundaryDetailDto, type SpatialComponentDto } from "../api/spatial.ts";
 import type { MPA } from "../data/mockData.ts";
 import { getMpaComponentMapFeatures } from "./mpaComponentMap.ts";
-import { projectMpaWithSpatialData } from "./operationalSpatial.ts";
+import { projectMpaWithSpatialData, selectAdminDisplayBoundaryVersion } from "./operationalSpatial.ts";
 
 const mpaId = "mpa-uuid-1";
 const componentDto: SpatialComponentDto = {
@@ -83,6 +83,8 @@ test("backend current geometry wins over conflicting legacy component geometry",
   const [feature] = getMpaComponentMapFeatures(projected);
   assert.equal(feature.componentId, "backend-component");
   assert.equal(projected.spatialComponents?.[0].name, "Core Zone");
+  assert.equal(projected.spatialComponents?.[0].boundaryVersions?.length, 1);
+  assert.equal(projected.spatialComponents?.[0].boundaryVersions?.[0].status, "current");
   assert.deepEqual(feature.polygon.exterior[0], [122, 9]);
   assert.equal(feature.polygon.exterior[0][0], 122);
   assert.equal(feature.polygon.exterior[0][1], 9);
@@ -98,4 +100,49 @@ test("a backend component without a current version has no local boundary fallba
   assert.equal(projected.spatialComponents?.[0].id, componentDto.component_id);
   assert.equal(projected.spatialComponents?.[0].boundaryVersions?.length, 0);
   assert.deepEqual(getMpaComponentMapFeatures(projected), []);
+});
+
+test("Admin display prefers Current, then newest Pending, then newest Draft and ignores retired history", () => {
+  const versions = [
+    { ...boundaryDto, boundary_version_id: "draft-newest", status: "draft" as const },
+    { ...boundaryDto, boundary_version_id: "pending-newest", status: "pending" as const },
+    { ...boundaryDto, boundary_version_id: "historical", status: "historical" as const },
+    { ...boundaryDto, boundary_version_id: "rejected", status: "rejected" as const },
+    { ...boundaryDto, boundary_version_id: "pending-older", status: "pending" as const },
+  ];
+
+  assert.equal(selectAdminDisplayBoundaryVersion(versions)?.boundary_version_id, "pending-newest");
+  assert.equal(
+    selectAdminDisplayBoundaryVersion([
+      versions[0],
+      { ...boundaryDto, boundary_version_id: "current", status: "current" as const },
+      versions[1],
+    ])?.boundary_version_id,
+    "current",
+  );
+  assert.equal(
+    selectAdminDisplayBoundaryVersion([
+      versions[2],
+      versions[3],
+      versions[0],
+      { ...boundaryDto, boundary_version_id: "draft-older", status: "draft" as const },
+    ])?.boundary_version_id,
+    "draft-newest",
+  );
+  assert.equal(selectAdminDisplayBoundaryVersion([versions[2], versions[3]]), null);
+});
+
+test("Admin display projection preserves a pending lifecycle status without promoting it", () => {
+  const component = mapSpatialComponent(componentDto);
+  const pendingBoundary = mapBoundaryDetail({
+    ...boundaryDto,
+    status: "pending",
+  });
+  const projected = projectMpaWithSpatialData(localMpa(), [component], {
+    [component.id]: pendingBoundary,
+  });
+
+  assert.equal(projected.spatialComponents?.[0].boundaryVersions?.[0].status, "pending");
+  assert.equal(projected.spatialComponents?.[0].geometry.polygons.length, 1);
+  assert.notEqual(projected.spatialComponents?.[0].boundaryVersions?.[0].status, "current");
 });

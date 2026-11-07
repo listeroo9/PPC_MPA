@@ -268,6 +268,10 @@ def validate_parent_revision(component, proposed_geometry) -> ValidationResult:
     )
     if not children:
         return result
+    has_existing_current_boundary = MpaComponentBoundaryVersion.objects.filter(
+        spatial_component_id=component.spatial_component_id,
+        status="current",
+    ).exists()
     current_versions = {
         row["spatial_component_id"]: row["geometry"]
         for row in MpaComponentBoundaryVersion.objects.filter(
@@ -281,6 +285,8 @@ def validate_parent_revision(component, proposed_geometry) -> ValidationResult:
         child_id = child["spatial_component_id"]
         child_geometry = current_versions.get(child_id)
         if child_geometry is None:
+            if not has_existing_current_boundary:
+                continue
             result.add_error(
                 "active_child_current_boundary_missing",
                 "An active direct child has no current operational boundary.",

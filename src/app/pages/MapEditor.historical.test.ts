@@ -4,7 +4,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("map page selects backend MPA details and opens the prefilled structured editor", { timeout: 90_000 }, async () => {
+test("MPA record opens read-only, edits in place, and preserves boundary approval permissions", { timeout: 90_000 }, async () => {
   const vite = await createServer({
     configFile: resolve(process.cwd(), "vite.config.ts"),
     logLevel: "error",
@@ -24,7 +24,10 @@ test("map page selects backend MPA details and opens the prefilled structured ed
     });
     const page = await context.newPage();
     const mpaPatchPayloads: Record<string, unknown>[] = [];
+    let componentCreatePayload: Record<string, unknown> | undefined;
     let userRole: "Admin" | "Staff" = "Admin";
+    let boundaryDraftSaveRequest = false;
+    let boundarySubmissionRequest = false;
 
     await page.route("**/api/v1/**", async (route) => {
       const { pathname } = new URL(route.request().url());
@@ -48,6 +51,7 @@ test("map page selects backend MPA details and opens the prefilled structured ed
           id: "mpa-1",
           name: "Test Marine Sanctuary",
           mpa_type: "core",
+          sitio: "Sitio North",
           barangay: "Barangay 1",
           status: "active",
           date_established: "2001-02-03",
@@ -69,6 +73,7 @@ test("map page selects backend MPA details and opens the prefilled structured ed
               id: "mpa-1",
               name: "Test Marine Sanctuary",
               mpa_type: "core",
+              sitio: "Sitio North",
               barangay: "Barangay 1",
               status: "active",
               date_established: "2001-02-03",
@@ -97,30 +102,267 @@ test("map page selects backend MPA details and opens the prefilled structured ed
             },
           ],
         };
+      } else if (
+        pathname === "/api/v1/mpas/mpa-1/components/"
+        && route.request().method() === "POST"
+      ) {
+        componentCreatePayload = await route.request().postDataJSON() as Record<string, unknown>;
+        status = 201;
+        body = {
+          component_id: "component-3",
+          mpa_id: "mpa-1",
+          name: componentCreatePayload.name,
+          component_type: componentCreatePayload.component_type,
+          parent_component_id: null,
+          display_order: componentCreatePayload.display_order,
+          status: "active",
+          retired_at: null,
+          retirement_reason: null,
+          establishing_ordinance: null,
+          zone_name: null,
+          site_name: null,
+          boundary_description: null,
+          created_at: "2025-02-02T00:00:00Z",
+          updated_at: "2025-02-02T00:00:00Z",
+        };
       } else if (pathname === "/api/v1/mpas/mpa-1/components/") {
+        body = {
+          count: componentCreatePayload ? 2 : 1,
+          next: null,
+          previous: null,
+          results: [
+            {
+              component_id: "component-1",
+              mpa_id: "mpa-1",
+              name: "Main boundary",
+              component_type: "core",
+              parent_component_id: null,
+              display_order: 0,
+              status: "active",
+              retired_at: null,
+              retirement_reason: null,
+              establishing_ordinance: {
+                ordinance_id: "ord-1",
+                ordinance_number: "Ordinance 7",
+                title: "Marine Sanctuary Ordinance",
+              },
+            },
+            ...(componentCreatePayload ? [{
+              component_id: "component-3",
+              mpa_id: "mpa-1",
+              name: String(componentCreatePayload.name),
+              component_type: String(componentCreatePayload.component_type),
+              parent_component_id: null,
+              display_order: 1,
+              status: "active",
+              retired_at: null,
+              retirement_reason: null,
+              establishing_ordinance: null,
+            }] : []),
+          ],
+        };
+      } else if (pathname === "/api/v1/mpas/mpa-2/components/") {
         body = {
           count: 1,
           next: null,
           previous: null,
           results: [{
-            component_id: "component-1",
-            mpa_id: "mpa-1",
-            name: "Main boundary",
-            component_type: "core",
+            component_id: "component-2",
+            mpa_id: "mpa-2",
+            name: "Recorded draft sanctuary",
+            component_type: "sanctuary",
             parent_component_id: null,
             display_order: 0,
             status: "active",
             retired_at: null,
             retirement_reason: null,
-            establishing_ordinance: {
+            establishing_ordinance: null,
+          }],
+        };
+      } else if (pathname === "/api/v1/components/component-1/" && route.request().method() === "PATCH") {
+        const input = await route.request().postDataJSON() as Record<string, unknown>;
+        body = {
+          component_id: "component-1",
+          mpa_id: "mpa-1",
+          name: input.name,
+          component_type: input.component_type,
+          parent_component_id: input.parent_component_id ?? null,
+          display_order: input.display_order,
+          status: "active",
+          retired_at: null,
+          retirement_reason: null,
+          establishing_ordinance: null,
+          zone_name: null,
+          site_name: null,
+          boundary_description: null,
+          created_at: "2025-02-01T00:00:00Z",
+          updated_at: "2025-02-02T00:00:00Z",
+        };
+      } else if (pathname === "/api/v1/components/component-1/boundaries/") {
+        body = {
+          count: 1,
+          next: null,
+          previous: null,
+          results: [{
+            boundary_version_id: "boundary-1",
+            spatial_component_id: "component-1",
+            status: "current",
+            verification_status: "verified",
+            effective_date: null,
+            source_ordinance: {
               ordinance_id: "ord-1",
               ordinance_number: "Ordinance 7",
               title: "Marine Sanctuary Ordinance",
             },
+            declared_area_ha: "1.2000",
+            reviewer_id: null,
+            reviewer_name: null,
+            reviewed_at: null,
+            verification_note: null,
+            source_checked: true,
+            created_at: "2025-01-01T00:00:00Z",
+            updated_at: "2025-01-01T00:00:00Z",
           }],
         };
-      } else if (pathname === "/api/v1/mpas/mpa-2/components/") {
+      } else if (pathname === "/api/v1/components/component-2/boundaries/") {
+        body = {
+          count: 1,
+          next: null,
+          previous: null,
+          results: [{
+            boundary_version_id: "draft-boundary-2",
+            spatial_component_id: "component-2",
+            status: boundarySubmissionRequest ? "pending" : "draft",
+            verification_status: null,
+            effective_date: null,
+            source_ordinance: null,
+            declared_area_ha: null,
+            reviewer_id: null,
+            reviewer_name: null,
+            reviewed_at: null,
+            verification_note: null,
+            source_checked: null,
+            created_at: "2025-02-01T00:00:00Z",
+            updated_at: "2025-02-01T00:00:00Z",
+          }],
+        };
+      } else if (pathname === "/api/v1/components/component-3/boundaries/") {
         body = { count: 0, next: null, previous: null, results: [] };
+      } else if (
+        pathname === "/api/v1/boundaries/draft-boundary-2/submit/"
+        && route.request().method() === "POST"
+      ) {
+        boundarySubmissionRequest = true;
+        body = {
+          approval_request_id: "staff-boundary-request",
+          request_type: "mpa_boundary",
+          action: "update",
+          status: "pending",
+          target_boundary_version_id: "draft-boundary-2",
+        };
+      } else if (pathname === "/api/v1/approvals/") {
+        body = { count: 0, next: null, previous: null, results: [] };
+      } else if (pathname === "/api/v1/boundaries/boundary-1/") {
+        body = {
+          boundary_version_id: "boundary-1",
+          spatial_component_id: "component-1",
+          status: "current",
+          verification_status: "verified",
+          effective_date: null,
+          source_ordinance: {
+            ordinance_id: "ord-1",
+            ordinance_number: "Ordinance 7",
+            title: "Marine Sanctuary Ordinance",
+          },
+          declared_area_ha: "1.2000",
+          reviewer_id: null,
+          reviewer_name: null,
+          reviewed_at: null,
+          verification_note: null,
+          source_checked: true,
+          created_at: "2025-01-01T00:00:00Z",
+          updated_at: "2025-01-01T00:00:00Z",
+          geometry: {
+            type: "Polygon",
+            coordinates: [[
+              [118.7, 9.7],
+              [118.71, 9.7],
+              [118.71, 9.71],
+              [118.7, 9.71],
+              [118.7, 9.7],
+            ]],
+          },
+        };
+      } else if (
+        pathname === "/api/v1/boundaries/draft-boundary-2/"
+        && route.request().method() === "PATCH"
+      ) {
+        boundaryDraftSaveRequest = true;
+        body = {
+          boundary_version_id: "draft-boundary-2",
+          spatial_component_id: "component-2",
+          status: "draft",
+          verification_status: null,
+          effective_date: null,
+          source_ordinance: null,
+          declared_area_ha: null,
+          reviewer_id: null,
+          reviewer_name: null,
+          reviewed_at: null,
+          verification_note: null,
+          source_checked: null,
+          created_at: "2025-02-01T00:00:00Z",
+          updated_at: "2025-02-01T00:00:00Z",
+          geometry: {
+            type: "Polygon",
+            coordinates: [[
+              [118.7, 9.7],
+              [118.72, 9.7],
+              [118.71, 9.71],
+              [118.7, 9.7],
+            ]],
+          },
+        };
+      } else if (pathname === "/api/v1/boundaries/draft-boundary-2/") {
+        body = {
+          boundary_version_id: "draft-boundary-2",
+          spatial_component_id: "component-2",
+          status: "draft",
+          verification_status: null,
+          effective_date: null,
+          source_ordinance: null,
+          declared_area_ha: null,
+          reviewer_id: null,
+          reviewer_name: null,
+          reviewed_at: null,
+          verification_note: null,
+          source_checked: null,
+          created_at: "2025-02-01T00:00:00Z",
+          updated_at: "2025-02-01T00:00:00Z",
+          coordinate_source: {
+            coordinateSourceType: "geographic-ddm",
+            crsVerification: "verified",
+            verification: "reviewed",
+            points: [
+              { sourceLatitude: "9° 59.15' N", sourceLongitude: "118° 59.22' E" },
+              { sourceLatitude: "9° 59.20' N", sourceLongitude: "118° 59.25' E" },
+              { sourceLatitude: "9° 59.25' N", sourceLongitude: "118° 59.30' E" },
+              { sourceLatitude: "9° 59.30' N", sourceLongitude: "118° 59.25' E" },
+              { sourceLatitude: "9° 59.20' N", sourceLongitude: "118° 59.20' E" },
+            ],
+          },
+          geometry: {
+            type: "Polygon",
+            coordinates: [[
+              [118.7, 9.7],
+              [118.71, 9.7],
+              [118.71, 9.71],
+              [118.705, 9.72],
+              [118.695, 9.715],
+              [118.7, 9.7],
+            ]],
+          },
+        };
       } else if (pathname === "/api/v1/components/component-1/current-boundary/") {
         body = {
           boundary_version_id: "boundary-1",
@@ -323,8 +565,8 @@ test("map page selects backend MPA details and opens the prefilled structured ed
     for (const section of [
       "A. MPA BASIC INFORMATION",
       "B. LEGAL BASIS",
-      "C. BOUNDARY COORDINATES",
-      "D. AREA AND CLASSIFICATION",
+      "C. SPATIAL COMPONENTS / BOUNDARIES",
+      "D. MPA AREA AND ECOSYSTEM SUMMARY",
       "E. PERMITTED / ALLOWED ACTIVITIES",
       "F. PROHIBITED ACTIVITIES",
       "G. RESTRICTIONS / CONDITIONS",
@@ -333,6 +575,11 @@ test("map page selects backend MPA details and opens the prefilled structured ed
       assert.equal(await page.getByRole("heading", { name: section, exact: true }).count(), 1);
     }
     await page.getByText("Ordinance 7", { exact: true }).first().waitFor();
+    await page.getByText("Sitio", { exact: true }).waitFor();
+    await page.getByText("Location / Area Covered", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Barangay", { exact: true }).count(), 0);
+    await page.getByText("Current Authoritative Boundary: Current / Verified", { exact: true }).waitFor();
+    await page.getByText("Calculated Recorded Boundary Area:", { exact: false }).first().waitFor();
     await page.getByText("12.300 ha", { exact: true }).waitFor();
     await page.getByText("Swimming is permitted.", { exact: true }).waitFor();
     await page.getByText("Anchoring is prohibited.", { exact: true }).waitFor();
@@ -373,7 +620,9 @@ test("map page selects backend MPA details and opens the prefilled structured ed
     assert.equal(await recordDialog.count(), 1);
     assert.equal(await recordDialogHandle.evaluate((element) => element.isConnected), true);
     assert.equal(await page.getByRole("textbox", { name: "MPA Name / Complete Name" }).inputValue(), "Test Marine Sanctuary");
-    assert.equal(await page.getByRole("textbox", { name: "Related Legal Reference" }).inputValue(), "Ordinance 7");
+    assert.equal(await page.getByRole("textbox", { name: "Sitio" }).inputValue(), "Sitio North");
+    assert.equal(await page.getByRole("textbox", { name: "Location / Area Covered" }).inputValue(), "Barangay 1");
+    assert.equal(await page.getByRole("textbox", { name: "Source / Legal Reference (optional)" }).inputValue(), "Ordinance 7");
     assert.equal(await page.getByRole("textbox", { name: "Ordinance Number" }).inputValue(), "Ordinance 7");
     assert.equal(await page.getByRole("textbox", { name: "Point 1 longitude" }).inputValue(), "118.7");
     assert.equal(await page.getByRole("textbox", { name: "Point 1 latitude" }).inputValue(), "9.7");
@@ -390,16 +639,16 @@ test("map page selects backend MPA details and opens the prefilled structured ed
     assert.equal(await page.getByRole("textbox", { name: "Penalty 1 description" }).inputValue(), "Violations are subject to the applicable fine.");
     assert.ok(await page.getByRole("button", { name: /No Anchoring/ }).isVisible());
 
-    await page.getByRole("button", { name: "Save Changes" }).click();
+    await page.getByRole("textbox", { name: "Location / Area Covered" }).fill("Honda Bay, Barangay 1");
+    await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 1);
+    assert.equal(await recordDialogHandle.evaluate((element) => element.isConnected), true);
+    assert.equal(mpaPatchPayloads.at(-1)?.barangay, "Honda Bay, Barangay 1");
+    await page.getByText("Honda Bay, Barangay 1", { exact: true }).waitFor();
+
+    await page.getByRole("button", { name: "Close" }).click();
     await page.getByRole("heading", { name: "All MPAs (2)" }).waitFor();
-    assert.equal(mpaPatchPayloads.length, 1);
-    assert.deepEqual(Object.keys(mpaPatchPayloads[0]).sort(), [
-      "barangay",
-      "date_established",
-      "location_description",
-      "mpa_type",
-      "name",
-    ]);
 
     await page.getByRole("button", { name: /Test Marine Sanctuary/ }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record" }).waitFor();
@@ -409,10 +658,35 @@ test("map page selects backend MPA details and opens the prefilled structured ed
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
     assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), true);
+    assert.equal(await page.getByRole("dialog").count(), 1);
+    assert.ok(await page.getByRole("button", { name: "Add component", exact: true }).isVisible());
+    await page.getByRole("button", { name: "Add component", exact: true }).click();
+    assert.ok(await page.getByRole("article", { name: "Boundary component 2" }).isVisible());
+    await page.getByRole("textbox", { name: "Component Name *" }).last().fill("New reserve");
+    await page.getByLabel("Component Role / Zone Type *").last().selectOption("reserve");
+    const componentCreateResponse = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/mpas/mpa-1/components/")
+      && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await componentCreateResponse;
+    await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
+    await page.getByText("MPA record and spatial components saved.", { exact: true }).last().waitFor();
+    assert.equal(componentCreatePayload?.name, "New reserve");
+    assert.equal(componentCreatePayload?.component_type, "reserve");
+    assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), true);
+    await page.getByRole("heading", { name: "New reserve", exact: true }).waitFor();
+
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
+    await page.getByRole("textbox", { name: "Prohibited activity 1 name" }).fill("Anchoring");
+    await page.getByRole("textbox", { name: "Prohibited activity 2 name" }).fill("Fishing");
+    await page.getByRole("textbox", { name: "Permitted activity 1 name" }).fill("Swimming");
+    await page.getByRole("textbox", { name: "Restriction 1", exact: true }).fill("Boat passage");
+    await page.getByRole("textbox", { name: "Penalty 1 offense" }).fill("Rule violation");
     await page.getByRole("textbox", { name: "Prohibited activity 1 description" }).fill("Changed only in the unsupported editor.");
     await page.getByRole("button", { name: "Save Changes" }).click();
     await page.getByText("No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.", { exact: true }).waitFor();
-    assert.equal(mpaPatchPayloads.length, 1);
 
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
@@ -428,7 +702,7 @@ test("map page selects backend MPA details and opens the prefilled structured ed
     await page.getByRole("button", { name: "Add MPA Record" }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record" }).waitFor();
     await page.getByText("Manual encoded entry", { exact: true }).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Save MPA", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: "Save MPA Record", exact: true }).count(), 1);
     assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "All MPAs (2)" }).waitFor();
@@ -466,8 +740,41 @@ test("map page selects backend MPA details and opens the prefilled structured ed
     assert.equal(await page.getByRole("button", { name: "Add MPA Record" }).count(), 0);
     await page.getByRole("button", { name: /Second Coastal Sanctuary/ }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record" }).waitFor();
-    await page.getByText("No current boundary coordinates.", { exact: true }).waitFor();
+    await page.getByText("Draft / Verification status not recorded", { exact: false }).waitFor();
+    await page.getByText("5 recorded boundary points", { exact: true }).waitFor();
+    await page.getByText("Current Authoritative Boundary: Not yet established", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Edit Draft Boundary", exact: true }).click();
+    await page.getByRole("heading", { name: "Edit boundary draft", exact: true }).waitFor();
+    const geometryEditor = page.getByRole("textbox", { name: "GeoJSON Polygon or MultiPolygon" });
+    await geometryEditor.fill(JSON.stringify({
+      type: "Polygon",
+      coordinates: [[
+        [118.7, 9.7],
+        [118.72, 9.7],
+        [118.71, 9.71],
+        [118.7, 9.7],
+      ]],
+    }));
+    await page.getByRole("button", { name: "Save Draft", exact: true }).click();
+    assert.equal(boundaryDraftSaveRequest, true);
+    await page.waitForFunction(() => [...document.querySelectorAll("button")]
+      .some((button) => button.textContent?.trim() === "Save Draft" && !button.disabled));
+    await page.getByRole("dialog", { name: "Edit boundary draft" })
+      .getByRole("button", { name: "Close", exact: true })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "Submit Boundary for Approval", exact: true }).click();
+    await page.getByText("Boundary submitted for approval.", { exact: true }).waitFor();
+    assert.equal(boundarySubmissionRequest, true);
+    await page.getByText(/Calculated Recorded Boundary Area: [\d,.]+ ha/).waitFor();
+    await page.getByText(/Not available — no current authoritative boundary/).waitFor();
+    const draftCoordinateFormat = page.getByRole("combobox", { name: "Display As" });
+    await draftCoordinateFormat.click();
+    await page.getByRole("option", { name: "Original", exact: true }).click();
+    await page.getByText("1. 9° 59.15' N, 118° 59.22' E", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Boundary Management", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Add MPA Record" }).count(), 0);
   } finally {
     await browser?.close();
     await vite.close();
