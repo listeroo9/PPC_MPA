@@ -363,14 +363,17 @@ external-storage implementation consistent with the schema's `storage_key`.
 ## API and security direction
 
 All current API routes are under `/api/v1/`. `/api/v1/research/` is reserved for
-the read-only Research Data Access API. **Phase R1 (credential foundation) is
-implemented; no research data endpoint exists yet.** See
-`apps/research/README.md` for the credential format, Bearer usage, 401/403
-behaviour, scopes, expiration, revocation, and security rules. Researchers are
+the read-only Research Data Access API. **Phase R1 (credential foundation) and
+Phase R2 (Admin credential management at `/api/v1/admin/research-api-clients/`
+plus the Research API Access page) are implemented; no research data endpoint
+exists yet.** See `apps/research/README.md` for the credential format, Bearer
+usage, 401/403 behaviour, scopes, expiration, revocation, management API, and
+security rules. Production must set a dedicated, stable
+`RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. Researchers are
 external API clients, not dashboard users: there is no `researcher` role, and
-they never receive PostgreSQL credentials. Later phases add Admin credential
-management (R2) and the scoped, read-only data endpoints (R3+), which must
-exclude drafts and private workflow data.
+they never receive PostgreSQL credentials. Later phases add the scoped,
+read-only data endpoints (R3+), which must exclude drafts and private workflow
+data.
 
 CORS is restricted to configured origins (the local Vite origin defaults apply
 only in debug mode). CORS credentials are disabled. CSRF middleware remains

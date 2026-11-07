@@ -21,7 +21,7 @@ import {
   Info,
   Inbox
 } from "lucide-react";
-import { Bell, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Bell, KeyRound, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { Button } from "../components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
@@ -122,6 +122,7 @@ export function RootLayout() {
         { path: "/dashboard/user-management", label: "User Management", icon: Users, roles: ['admin'] },
         { path: "/dashboard/system-settings", label: "System Settings", icon: Settings, roles: ['admin'] },
         { path: "/dashboard/audit-logs", label: "Audit Logs", icon: FileText, roles: ['admin'] },
+        { path: "/dashboard/research-api-access", label: "Research API Access", icon: KeyRound, roles: ['admin'] },
       ],
     },
   ];

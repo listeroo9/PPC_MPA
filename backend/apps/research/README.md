@@ -1,8 +1,14 @@
-# Research Data Access API — Phase R1 (credential foundation)
+# Research Data Access API — Phases R1–R2
 
-Status: **credential, authentication, scope, rate-limit and access-log
-foundation implemented. No research data endpoints exist yet.** Nothing in
-this phase exposes MPA, spatial, ordinance, MEAT, ecosystem, or incident data.
+Status: **R1 credential/authentication/scope/rate-limit/access-log foundation
+and R2 Admin credential management (API + UI) implemented. No research data
+endpoints exist yet.** Nothing exposes MPA, spatial, ordinance, MEAT,
+ecosystem, or incident data to research clients.
+
+> **Production requirement:** set a dedicated, stable
+> `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
+> from the environment (never generated per process). Changing it later
+> invalidates every issued research credential.
 
 ## Who this is for
 
@@ -64,9 +70,11 @@ an Admin/Staff endpoint is `401`/`403`; it can never authenticate there.
 
 - `expires_at` is optional. `NULL` never expires automatically; `expires_at <= now` is denied.
 - Revocation takes effect on the next request: every request reads the client row (no credential cache).
-- Rotation (service layer) issues a new credential with the same metadata and
-  scopes, links it via `rotated_from_client_id`, and revokes the old one in the
-  same transaction. Old plaintext is never stored, so rotation always creates a new secret.
+- Rotation (service layer) issues a new credential with the same metadata,
+  scopes and expiry, links it via `rotated_from_client_id`, and revokes the old
+  one in the same transaction. Old plaintext is never stored, so rotation always
+  creates a new secret. Only active, **unexpired** credentials can be rotated
+  (an expired credential is never revived; issue a new one instead).
 
 ## Storage and verification
 
@@ -110,9 +118,39 @@ Subclass `apps.research.views.ResearchAPIView` and set
 methods (enforced at class creation), query-credential refusal, and access
 logging. `RequireResearchScope("…")` is available as a permission-class factory.
 
+## Admin credential management (R2)
+
+Admin-only (`IsAdmin`, normal dashboard JWT). Staff receive `403`; research
+`ppcr_` tokens receive `401`. Any active Admin may manage any credential
+(Admins are peers; no maker-checker or approval workflow). Mounted under the
+operational Admin namespace, **not** `/api/v1/research/`:
+
+| Method | Path | Result |
+|---|---|---|
+| `GET` | `/api/v1/admin/research-api-clients/` | Paginated, newest first |
+| `POST` | `/api/v1/admin/research-api-clients/` | `201 {client, credential}` — secret returned once |
+| `GET` | `/api/v1/admin/research-api-clients/{id}/` | Safe metadata + `effective_status` |
+| `POST` | `/api/v1/admin/research-api-clients/{id}/revoke/` | `{reason}` required; `409` if already revoked |
+| `POST` | `/api/v1/admin/research-api-clients/{id}/rotate/` | `201 {client, previous_client, credential}`; `409` if revoked/expired |
+| `GET` | `/api/v1/admin/research-api-clients/{id}/access-logs/` | Paginated, newest first |
+
+- No `PUT`/`PATCH`/`DELETE`: secrets and scopes are never edited in place.
+- `token_hash` is never serialized; responses send `Cache-Control: no-store`.
+- `effective_status` is `revoked`, `expired` (`expires_at <= now`, database
+  status left unchanged), or `active`.
+- Audit events (normal `audit_logs`): `research_client_issued`,
+  `research_client_revoked`, `research_client_rotated` with client id, name,
+  token prefix, scopes, and reason/previous client — never the secret or hash.
+- UI: **Administration → Research API Access** (`/dashboard/research-api-access`,
+  Admin route guard). The secret appears once in a reveal dialog that cannot be
+  dismissed by backdrop/Escape; it is held only in component state, never in
+  storage or the URL, and is discarded on **Done**.
+
+Access-log retention: logs are kept indefinitely for now; a retention policy
+is a future hardening task (no automatic deletion is implemented).
+
 ## Not yet implemented
 
-- **R2:** Admin-only HTTP endpoints and UI to issue (secret shown once), list,
-  revoke, and rotate credentials. Staff must never manage credentials.
 - **R3+:** research data endpoints (JSON + RFC 7946 GeoJSON), access-log
-  retention policy, OpenAPI docs, client usage examples.
+  retention policy, OpenAPI docs, client usage examples. Metadata editing
+  (name/contact/purpose) is intentionally not provided; rotate or reissue instead.

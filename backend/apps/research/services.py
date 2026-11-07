@@ -177,6 +177,8 @@ def issue_research_client(
         action="research_client_issued",
         details=f"Issued Research API credential for {issued.client.name}.",
         metadata={
+            "client_id": str(issued.client.research_client_id),
+            "client_name": issued.client.name,
             "scopes": normalized_scopes,
             "expires_at": expiry.isoformat() if expiry else None,
         },
@@ -206,7 +208,12 @@ def revoke_research_client(*, actor, client_id, reason=None):
         client=client,
         action="research_client_revoked",
         details=f"Revoked Research API credential for {client.name}.",
-        metadata={"reason": client.revocation_reason},
+        metadata={
+            "client_id": str(client.research_client_id),
+            "client_name": client.name,
+            "scopes": list(client.scopes),
+            "reason": client.revocation_reason,
+        },
     )
     return client
 
@@ -225,8 +232,13 @@ def rotate_research_client(*, actor, client_id, expires_at=None, keep_expiry=Tru
         return None
     if old.status != "active":
         raise ResearchClientStateError("Only an active Research API credential can be rotated.")
+    if old.expires_at is not None and old.expires_at <= now:
+        # Rotating an expired credential must not revive it without a limit.
+        raise ResearchClientStateError(
+            "An expired Research API credential cannot be rotated. Issue a new credential instead."
+        )
     if keep_expiry and expires_at is None:
-        expiry = old.expires_at if old.expires_at and old.expires_at > now else None
+        expiry = old.expires_at
     else:
         expiry = _clean_expiry(expires_at, now)
     text = {
@@ -254,7 +266,13 @@ def rotate_research_client(*, actor, client_id, expires_at=None, keep_expiry=Tru
         client=issued.client,
         action="research_client_rotated",
         details=f"Rotated Research API credential for {old.name}.",
-        metadata={"previous_token_prefix": old.token_prefix},
+        metadata={
+            "client_id": str(issued.client.research_client_id),
+            "client_name": issued.client.name,
+            "scopes": list(issued.client.scopes),
+            "previous_client_id": str(old.research_client_id),
+            "previous_token_prefix": old.token_prefix,
+        },
     )
     return issued
 

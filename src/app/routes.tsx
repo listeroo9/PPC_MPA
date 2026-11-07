@@ -17,6 +17,7 @@ import FieldIncidentManagement from "./pages/FieldIncidentManagement";
 import UserManagement from "./pages/UserManagement";
 import SystemSettings from "./pages/SystemSettings";
 import AuditLogs from "./pages/AuditLogs";
+import ResearchApiAccess from "./pages/ResearchApiAccess";
 import Landing from "./pages/Landing";
 import PublicMapViewer from "./pages/PublicMapViewer";
 import StaffNotifications from "./pages/StaffNotifications";
@@ -146,6 +147,14 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredRole="admin">
             <AuditLogs />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "research-api-access",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <ResearchApiAccess />
           </ProtectedRoute>
         )
       },
