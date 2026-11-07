@@ -8,7 +8,7 @@ const ADMIN_BASE = "/api/v1/admin/research-api-clients/";
 const FIRST_SECRET = `ppcr_aaaaaaaaaaaa_${"F".repeat(43)}`;
 const ROTATED_SECRET = `ppcr_bbbbbbbbbbbb_${"R".repeat(43)}`;
 
-function client(id: string, overrides: Record<string, unknown> = {}) {
+function client(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id,
     name: `Client ${id}`,
@@ -54,7 +54,7 @@ async function openPage(browser: Browser, base: string, options: MockOptions) {
   await context.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "research-page-test-refresh"));
   const page = await context.newPage();
   const adminCalls: Array<{ method: string; path: string; body: unknown }> = [];
-  const clients = [
+  const clients: Array<Record<string, unknown>> = [
     client("active01", { name: "Active Lab", scopes: ["mpas:read", "spatial:read"], last_used_at: "2026-11-05T00:00:00Z" }),
     client("expired1", { name: "Expired Lab", effective_status: "expired", expires_at: "2026-11-02T00:00:00Z" }),
     client("revoked1", { name: "Revoked Lab", status: "revoked", effective_status: "revoked", revoked_at: "2026-11-03T00:00:00Z", revocation_reason: "Study ended" }),
@@ -87,7 +87,8 @@ async function openPage(browser: Browser, base: string, options: MockOptions) {
         body = { client: created, credential: FIRST_SECRET };
       } else if (rest[1] === "rotate") {
         const index = clients.findIndex((item) => item.id === rest[0]);
-        const previous = { ...clients[index], status: "revoked", effective_status: "revoked", rotated_to_client_id: "rotated1" };
+        const existing = clients[index] as Record<string, unknown>;
+        const previous: Record<string, unknown> = { ...existing, status: "revoked", effective_status: "revoked", rotated_to_client_id: "rotated1" };
         const next = client("rotated1", { name: previous.name, scopes: previous.scopes, rotated_from_client_id: previous.id });
         clients[index] = previous;
         clients.unshift(next);

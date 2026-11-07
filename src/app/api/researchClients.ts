@@ -27,12 +27,12 @@ export const RESEARCH_SCOPE_DETAILS: Record<ResearchScope, { label: string; desc
   "mpas:read": {
     label: "MPA records",
     description: "Approved MPA records.",
-    availability: "Data endpoint planned (not yet available).",
+    availability: "Available: MPA metadata endpoints.",
   },
   "spatial:read": {
     label: "Spatial boundaries",
     description: "Current and verified boundary geometry only.",
-    availability: "Data endpoint planned (not yet available).",
+    availability: "Available: boundary JSON and GeoJSON endpoints.",
   },
   "ordinances:read": {
     label: "Ordinances",

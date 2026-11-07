@@ -365,15 +365,17 @@ external-storage implementation consistent with the schema's `storage_key`.
 All current API routes are under `/api/v1/`. `/api/v1/research/` is reserved for
 the read-only Research Data Access API. **Phase R1 (credential foundation) and
 Phase R2 (Admin credential management at `/api/v1/admin/research-api-clients/`
-plus the Research API Access page) are implemented; no research data endpoint
-exists yet.** See `apps/research/README.md` for the credential format, Bearer
+plus the Research API Access page) and Phase R3 (read-only MPA metadata and
+strict Current+Verified spatial boundary/GeoJSON endpoints under
+`/api/v1/research/`) are implemented; ordinance, effectiveness, ecosystem and
+incident data are not available.** See `apps/research/README.md` for the credential format, Bearer
 usage, 401/403 behaviour, scopes, expiration, revocation, management API, and
 security rules. Production must set a dedicated, stable
 `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. Researchers are
 external API clients, not dashboard users: there is no `researcher` role, and
-they never receive PostgreSQL credentials. Later phases add the scoped,
-read-only data endpoints (R3+), which must exclude drafts and private workflow
-data.
+they never receive PostgreSQL credentials. Later phases add further scoped,
+read-only datasets (ordinances, reviewed effectiveness), which must likewise
+exclude drafts and private workflow data.
 
 CORS is restricted to configured origins (the local Vite origin defaults apply
 only in debug mode). CORS credentials are disabled. CSRF middleware remains
@@ -451,7 +453,8 @@ issuing body; no arbitrary ordering or database query expressions are accepted.
 `/api/v1/public/` serves the anonymous, publication-filtered endpoints (public
 MPAs, reviewed MEAT effectiveness, generalized approved incidents).
 `/api/v1/research/` has authentication, scope, rate-limit, and access-log
-infrastructure (Phase R1) but no data endpoints yet.
+infrastructure (Phase R1) and serves read-only MPA metadata and strict
+Current+Verified boundary/GeoJSON data (Phase R3).
 
 Ordinance rules keep the longer `description` separate from the optional
 `rule_label`. Penalty rules may store a nonnegative `numeric(14,2)` amount and

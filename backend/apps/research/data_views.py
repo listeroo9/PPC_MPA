@@ -1,0 +1,125 @@
+"""Researcher-facing read-only data endpoints (Phase R3).
+
+Scope mapping (one scope per endpoint; the access log records one scope):
+  mpas:read     -> MPA metadata list/detail
+  spatial:read  -> boundary JSON, boundary.geojson, mpas.geojson
+Spatial features carry only identifying MPA properties (id, name, type).
+"""
+
+from django.utils.cache import patch_vary_headers
+from rest_framework.exceptions import NotFound
+from rest_framework.renderers import JSONRenderer
+from rest_framework.response import Response
+
+from .data_serializers import ResearchMpaSerializer
+from .pagination import ResearchPageNumberPagination
+from .renderers import GeoJSONRenderer
+from .scopes import MPAS_READ, SPATIAL_READ
+from .selectors import (
+    build_mpa_boundaries,
+    count_geojson_features,
+    eligible_mpas,
+    geojson_features,
+    get_eligible_mpa,
+)
+from .views import ResearchAPIView
+
+
+class _ResearchDataView(ResearchAPIView):
+    """Applies one cache policy to EVERY dataset response (success and error):
+    responses are credential-specific and must not be stored by shared caches."""
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        patch_vary_headers(response, ("Authorization",))
+        return response
+
+
+class _GeoJSONMixin:
+    # */* and application/geo+json -> GeoJSON; application/json still works.
+    renderer_classes = [GeoJSONRenderer, JSONRenderer]
+
+
+def _require_mpa(mpa_id):
+    mpa = get_eligible_mpa(mpa_id)
+    if mpa is None:
+        raise NotFound("Not found.")
+    return mpa
+
+
+class ResearchMpaListView(_ResearchDataView):
+    required_research_scope = MPAS_READ
+
+    def get(self, request):
+        paginator = ResearchPageNumberPagination()
+        page = paginator.paginate_queryset(eligible_mpas(), request, view=self)
+        self.research_result_count = len(page)
+        return paginator.get_paginated_response(ResearchMpaSerializer(page, many=True).data)
+
+
+class ResearchMpaDetailView(_ResearchDataView):
+    required_research_scope = MPAS_READ
+
+    def get(self, request, mpa_id):
+        mpa = _require_mpa(mpa_id)
+        self.research_result_count = 1
+        return Response(ResearchMpaSerializer(mpa).data)
+
+
+class ResearchMpaBoundaryView(_ResearchDataView):
+    required_research_scope = SPATIAL_READ
+
+    def get(self, request, mpa_id):
+        mpa = _require_mpa(mpa_id)
+        (boundary,) = build_mpa_boundaries([mpa])
+        self.research_result_count = len(boundary["components"])
+        return Response(boundary)
+
+
+class ResearchMpaBoundaryGeoJSONView(_GeoJSONMixin, _ResearchDataView):
+    required_research_scope = SPATIAL_READ
+
+    def get(self, request, mpa_id):
+        mpa = _require_mpa(mpa_id)
+        (boundary,) = build_mpa_boundaries([mpa])
+        features = geojson_features(boundary)
+        self.research_result_count = len(features)
+        return Response(
+            {
+                "type": "FeatureCollection",
+                "features": features,
+                "numberMatched": len(features),
+                "numberReturned": len(features),
+            }
+        )
+
+
+class ResearchMpaCollectionGeoJSONView(_GeoJSONMixin, _ResearchDataView):
+    """Component features of all eligible MPAs, paginated BY MPA (never by
+    feature) so one MPA's hierarchy is never split across pages.
+
+    RFC 7946 foreign members: numberMatched (total features across all pages),
+    numberReturned (features on this page), next, previous. The links carry
+    only page/page_size.
+    """
+
+    required_research_scope = SPATIAL_READ
+
+    def get(self, request):
+        paginator = ResearchPageNumberPagination()
+        page = paginator.paginate_queryset(eligible_mpas(), request, view=self)
+        features = []
+        for boundary in build_mpa_boundaries(page):
+            features.extend(geojson_features(boundary))
+        self.research_result_count = len(features)
+        return Response(
+            {
+                "type": "FeatureCollection",
+                "features": features,
+                "numberMatched": count_geojson_features(),
+                "numberReturned": len(features),
+                "next": paginator.get_next_link(),
+                "previous": paginator.get_previous_link(),
+            }
+        )

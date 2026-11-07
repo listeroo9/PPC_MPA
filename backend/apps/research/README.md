@@ -1,9 +1,10 @@
-# Research Data Access API — Phases R1–R2
+# Research Data Access API — Phases R1–R3
 
-Status: **R1 credential/authentication/scope/rate-limit/access-log foundation
-and R2 Admin credential management (API + UI) implemented. No research data
-endpoints exist yet.** Nothing exposes MPA, spatial, ordinance, MEAT,
-ecosystem, or incident data to research clients.
+Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
+R2 Admin credential management (API + UI), and R3 first datasets (MPA metadata
+and strict Current+Verified spatial boundaries, incl. GeoJSON) implemented.**
+Ordinance, MEAT/effectiveness, ecosystem, and incident data are **not**
+available to research clients.
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -149,8 +150,74 @@ operational Admin namespace, **not** `/api/v1/research/`:
 Access-log retention: logs are kept indefinitely for now; a retention policy
 is a future hardening task (no automatic deletion is implemented).
 
+## Data endpoints (R3)
+
+All `GET`/`HEAD`/`OPTIONS`, under `/api/v1/research/`, authenticated with a
+research credential (`Authorization: Bearer ppcr_…`). Every response (including
+401/403/404) is sent with `Cache-Control: private, no-store` and
+`Vary: Authorization`.
+
+| Endpoint | Scope | Returns |
+|---|---|---|
+| `/mpas/` | `mpas:read` | Paginated MPA metadata |
+| `/mpas/{id}/` | `mpas:read` | One MPA's metadata |
+| `/mpas/{id}/boundary/` | `spatial:read` | JSON: components + MPA extent |
+| `/mpas/{id}/boundary.geojson` | `spatial:read` | GeoJSON FeatureCollection |
+| `/mpas.geojson` | `spatial:read` | GeoJSON FeatureCollection, all eligible MPAs |
+
+One scope per endpoint: `mpas:read` does not grant geometry and `spatial:read`
+does not grant the metadata endpoints. Spatial responses identify the MPA only
+by `mpa_id`, `mpa_name`, `mpa_type`.
+
+**Eligibility (strict; stricter than the Public API).**
+- MPA: `status = active`, not archived, not deleted (metadata endpoints depend on nothing else).
+- Component: `status = active`.
+- Boundary: `status = current` **and** `verification_status = verified`, with a
+  present, non-empty, valid geometry.
+- No fallback to Draft, Pending, Rejected, Historical, legacy
+  `mpa_spatial_components.boundary` geometry, component-level verification, or
+  NULL verification. (`selectors.py`; it deliberately does not reuse
+  `resolve_public_boundary` or `calculate_mpa_extent`.)
+- A child whose parent is not eligible is omitted, so every
+  `parent_component_id` in a response resolves to a component that is present.
+- Unknown, ineligible, archived or deleted MPA id → `404`. An eligible MPA with
+  no eligible boundary → `200` with no components and `extent: null`.
+
+**Extent.** `extent` is the union of **top-level** components only, so child
+zones never inflate it. If any active top-level component is not eligible,
+`extent` and `extent_area_ha` are `null` and `extent_complete` is `false`; a
+partial union is never presented as the MPA boundary (eligible components are
+still returned).
+
+**Areas.** `calculated_area_ha` is the WGS84 geodesic area (PostGIS
+`geography`) of the Current boundary. `declared_area_ha` is stored metadata and
+can differ substantially: the MPA's `declared_area_ha` (on `/mpas/`) and each
+component's `declared_area_ha` (from its boundary version) are separate values.
+Areas are JSON numbers.
+
+**GeoJSON.** RFC 7946: `FeatureCollection`, WGS84 `[longitude, latitude]`, no
+`crs` member, exterior rings counter-clockwise, one Feature per component
+(`id` = `component_id`; no extent feature, so GIS tools never double-draw).
+Properties: `mpa_id, mpa_name, mpa_type, component_id, component_name,
+component_type, parent_component_id, display_order, is_top_level,
+boundary_version_id, declared_area_ha, calculated_area_ha, effective_date`.
+Served as `application/geo+json` for `Accept: */*` or `application/geo+json`
+(`application/json` also works).
+
+**Pagination.** `/mpas/` uses `count/next/previous/results`. `/mpas.geojson`
+paginates **by MPA** (never by feature, so a hierarchy is never split) and
+returns RFC 7946 foreign members `numberMatched` (total features across all
+pages), `numberReturned`, `next`, `previous`. `page_size` ≤ 100. `next` /
+`previous` links are rebuilt to contain **only** `page` and `page_size`;
+other incoming query parameters are never echoed.
+
+**Never exposed:** reviewer/creator/archiver identities, verification notes,
+`source_checked`, `coordinate_source`, source ordinance links (Phase 4),
+`legacy_mpa_id`, archive metadata, draft/pending history, approvals, audit data.
+
 ## Not yet implemented
 
-- **R3+:** research data endpoints (JSON + RFC 7946 GeoJSON), access-log
-  retention policy, OpenAPI docs, client usage examples. Metadata editing
-  (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
+- **R4+:** ordinance endpoints, reviewed MEAT effectiveness (no evaluator/reviewer
+  identities), ecosystems (withheld until a verification rule exists),
+  access-log retention policy, OpenAPI docs, client usage examples. Metadata
+  editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.

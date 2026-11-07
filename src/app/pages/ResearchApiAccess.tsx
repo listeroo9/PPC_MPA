@@ -332,8 +332,9 @@ export default function ResearchApiAccess() {
       </div>
 
       <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950">
-        Research data endpoints are not available yet. Credentials issued now authenticate only to the
-        research API foundation; scopes take effect as each data endpoint is released.
+        MPA metadata and Current/Verified spatial boundary endpoints (including GeoJSON) are available.
+        Ordinance, effectiveness and ecosystem endpoints are not released yet, so those scopes grant no
+        data today.
       </p>
 
       <Card>
