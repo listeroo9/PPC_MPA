@@ -25,6 +25,11 @@ class DomainUserJWTAuthentication(BaseAuthentication):
             return None
         if len(parts) != 2:
             raise AuthenticationFailed("Invalid access token.")
+        if parts[1].startswith(b"ppcr_"):
+            # Research API credential: never valid for operational endpoints.
+            # Decline instead of raising a misleading JWT parse error; the
+            # view's permission check then responds 401/403 as usual.
+            return None
 
         try:
             token = AccessToken(parts[1].decode("utf-8"))

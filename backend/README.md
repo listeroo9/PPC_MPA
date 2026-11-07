@@ -363,10 +363,14 @@ external-storage implementation consistent with the schema's `storage_key`.
 ## API and security direction
 
 All current API routes are under `/api/v1/`. `/api/v1/research/` is reserved for
-a future read-only research API; this phase creates no such endpoint, API key,
-or token. Future research access must include Admin-issued credentials,
-revocation, expiration, scopes, rate limits, downloadable datasets, and
-exclusion of drafts/private workflow data.
+the read-only Research Data Access API. **Phase R1 (credential foundation) is
+implemented; no research data endpoint exists yet.** See
+`apps/research/README.md` for the credential format, Bearer usage, 401/403
+behaviour, scopes, expiration, revocation, and security rules. Researchers are
+external API clients, not dashboard users: there is no `researcher` role, and
+they never receive PostgreSQL credentials. Later phases add Admin credential
+management (R2) and the scoped, read-only data endpoints (R3+), which must
+exclude drafts and private workflow data.
 
 CORS is restricted to configured origins (the local Vite origin defaults apply
 only in debug mode). CORS credentials are disabled. CSRF middleware remains
@@ -441,7 +445,10 @@ component lists and boundary-history lists defer large legacy/geometry columns;
 related component, ordinance, relationship, and rule summaries use eager
 loading. MPA search uses name/barangay and ordinance search uses number/title/
 issuing body; no arbitrary ordering or database query expressions are accepted.
-`/api/v1/public/` and `/api/v1/research/` remain reserved and have no endpoints.
+`/api/v1/public/` serves the anonymous, publication-filtered endpoints (public
+MPAs, reviewed MEAT effectiveness, generalized approved incidents).
+`/api/v1/research/` has authentication, scope, rate-limit, and access-log
+infrastructure (Phase R1) but no data endpoints yet.
 
 Ordinance rules keep the longer `description` separate from the optional
 `rule_label`. Penalty rules may store a nonnegative `numeric(14,2)` amount and

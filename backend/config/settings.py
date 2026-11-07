@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "apps.domain",
     "apps.identity",
     "apps.api",
+    "apps.research",
 ]
 
 MIDDLEWARE = [
@@ -169,6 +170,8 @@ REST_FRAMEWORK = {
         "anon": os.getenv("API_ANON_RATE", "240/min"),
         "user": os.getenv("API_USER_RATE", "480/min"),
         "public_gis": os.getenv("API_PUBLIC_GIS_RATE", "45/min"),
+        "research_api": os.getenv("API_RESEARCH_RATE", "120/min"),
+        "research_api_auth": os.getenv("API_RESEARCH_AUTH_RATE", "240/min"),
         "auth_login": os.getenv("LOGIN_THROTTLE_RATE", "5/min"),
         "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
         "auth_mfa_verify": os.getenv("MFA_VERIFY_THROTTLE_RATE", "10/min"),
@@ -261,6 +264,10 @@ SIMPLE_JWT = {
     "SIGNING_KEY": os.getenv("JWT_SIGNING_KEY") or SECRET_KEY,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
+
+# Keyed digest for Research API tokens (HMAC-SHA256). Prefer a dedicated value;
+# changing it invalidates every issued research credential.
+RESEARCH_API_TOKEN_HMAC_KEY = os.getenv("RESEARCH_API_TOKEN_HMAC_KEY") or SECRET_KEY
 
 PUBLIC_MPA_CACHE_SECONDS = positive_int_setting(
     "PUBLIC_MPA_CACHE_SECONDS",

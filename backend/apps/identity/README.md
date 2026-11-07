@@ -6,8 +6,12 @@
 `users` and `roles` tables. The seeded stable role codes are `admin` and
 `staff`; the API does not create an anonymous/Public user. Public access must be
 explicitly granted per future public endpoint with `AllowAny`. Researcher API
-credentials are a separate future, read-only, scoped, revocable, expiring, and
-rate-limited credential model—not an operational dashboard role.
+credentials are a separate read-only, scoped, revocable, expiring, and
+rate-limited credential model—not an operational dashboard role. Its
+foundation lives in `apps/research` (Phase R1). `DomainUserJWTAuthentication`
+declines (returns `None` for) `Bearer ppcr_…` research tokens, so they can
+never authenticate an operational endpoint, and research views accept only
+`ResearchAPIAuthentication`, so dashboard JWTs never authenticate there.
 
 The backend, not React route hiding, is the authorization authority. A
 Staff caller that manually requests an Admin-only route must receive 403.

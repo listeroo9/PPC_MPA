@@ -15,8 +15,14 @@ _SQL_SCHEMA_FILES = (
     "migrations/006_field_incident_workflow.sql",
     "migrations/007_user_identity_management.sql",
     "migrations/008_ordinance_rule_structured_fields.sql",
+    "migrations/009_manual_mpa_legal_spatial_entry.sql",
+    "migrations/010_admin_self_review_approval.sql",
+    "migrations/011_research_api_credentials.sql",
 )
 _SQL_VALIDATION_FILES = (
+    "migrations/011_research_api_credentials_validation.sql",
+    "migrations/010_admin_self_review_approval_validation.sql",
+    "migrations/009_manual_mpa_legal_spatial_entry_validation.sql",
     "migrations/008_ordinance_rule_structured_fields_validation.sql",
     "ppc_mpa_schema_validation.sql",
 )
@@ -48,6 +54,8 @@ _SQL_OWNED_TABLES = (
     "audit_logs",
     "system_settings",
     "mpa_component_boundary_versions",
+    "research_api_clients",
+    "research_api_access_logs",
 )
 
 

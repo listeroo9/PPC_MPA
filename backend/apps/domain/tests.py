@@ -73,12 +73,14 @@ MODEL_PRIMARY_KEYS = {
     "audit_logs": "audit_log_id",
     "system_settings": "setting_key",
     "mpa_component_boundary_versions": "boundary_version_id",
+    "research_api_clients": "research_client_id",
+    "research_api_access_logs": "access_log_id",
 }
 
 
 class DomainModelMappingTests(SimpleTestCase):
     def test_all_authoritative_tables_have_an_unmanaged_model(self):
-        self.assertEqual(len(MAPPED_MODELS), 27)
+        self.assertEqual(len(MAPPED_MODELS), 29)
         self.assertEqual(
             {model._meta.db_table for model in MAPPED_MODELS},
             set(MODEL_PRIMARY_KEYS) | {"ordinance_mpas"},

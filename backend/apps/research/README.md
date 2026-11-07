@@ -1,0 +1,118 @@
+# Research Data Access API — Phase R1 (credential foundation)
+
+Status: **credential, authentication, scope, rate-limit and access-log
+foundation implemented. No research data endpoints exist yet.** Nothing in
+this phase exposes MPA, spatial, ordinance, MEAT, ecosystem, or incident data.
+
+## Who this is for
+
+Authorized external researchers and research systems (QGIS, ArcGIS, Python,
+R, curl, server-side applications) that need read-only access to approved
+data through controlled HTTP endpoints.
+
+- Researchers are **API clients, not dashboard users.** There is no
+  `researcher` role. Clients have no login, MFA, JWT refresh session, or
+  Admin/Staff dashboard access.
+- Researchers **never** receive PostgreSQL usernames or passwords.
+- Access is **read-only**. Research views allow only `GET`, `HEAD`, `OPTIONS`.
+
+## Credential format and use
+
+```
+ppcr_<prefix>_<secret>
+```
+
+- `prefix`: 12 lowercase hex characters (lookup only; safe to display).
+- `secret`: 43 URL-safe characters from `secrets.token_urlsafe(32)` (256 bits).
+
+Send it only in the Authorization header:
+
+```http
+Authorization: Bearer ppcr_0123456789ab_<secret>
+```
+
+Credentials in query parameters (`?api_key=`, `?token=`, `?access_token=`, …)
+are refused with `400` and are never used for authentication. Always use HTTPS
+in production (the project's production security settings enforce it).
+
+## Responses
+
+| Situation | Status |
+|---|---|
+| No credential | `401` with `WWW-Authenticate: Bearer realm="research"` |
+| Malformed, unknown, wrong secret, revoked, or expired credential | `401`, one generic message: `Invalid or inactive research API credential.` |
+| Valid credential without the endpoint's scope | `403` |
+| Non-read method on a research endpoint | `405` |
+| Rate limit exceeded | `429` (or `503` if the shared rate-limit cache is unavailable — never an unthrottled bypass) |
+
+A dashboard JWT sent to a research endpoint is `401`. A research token sent to
+an Admin/Staff endpoint is `401`/`403`; it can never authenticate there.
+
+## Scopes (read-only; there are no write scopes)
+
+| Scope | Intended data (future phases) |
+|---|---|
+| `mpas:read` | Approved MPA records |
+| `spatial:read` | Current + Verified boundary geometry only |
+| `ordinances:read` | Registered ordinances, sections, rules, relationships, MPA links |
+| `ecosystems:read` | **Defined but must not be served** until ecosystem records have a real verification/release rule (current records include `status = 'SIMULATED'` and there is no review lifecycle). |
+| `effectiveness:read` | Phase 5: **reviewed** MEAT assessments only; evaluator and reviewer user identities are **not** exposed by default. |
+
+`incidents:read` is intentionally not defined.
+
+## Expiration and revocation
+
+- `expires_at` is optional. `NULL` never expires automatically; `expires_at <= now` is denied.
+- Revocation takes effect on the next request: every request reads the client row (no credential cache).
+- Rotation (service layer) issues a new credential with the same metadata and
+  scopes, links it via `rotated_from_client_id`, and revokes the old one in the
+  same transaction. Old plaintext is never stored, so rotation always creates a new secret.
+
+## Storage and verification
+
+- SQL: `database/migrations/011_research_api_credentials.sql`
+  (`research_api_clients`, `research_api_access_logs`) with
+  `011_research_api_credentials_validation.sql`.
+- Stored: `token_prefix` and `token_hash` = hex HMAC-SHA256 of the full token,
+  keyed by a domain-separated key derived from `RESEARCH_API_TOKEN_HMAC_KEY`
+  (falls back to `DJANGO_SECRET_KEY`; set a dedicated value in production —
+  changing it invalidates every issued credential).
+- Comparison uses `hmac.compare_digest`; unknown prefixes are compared against
+  a dummy digest so failure paths do comparable work.
+- The plaintext token is returned **once** by the issue/rotate service and is
+  never persisted, logged, or written to the audit log (only the prefix is).
+- PBKDF2/`make_password` is deliberately not used: the secret already has 256
+  bits of entropy, and verification runs on every request.
+
+## Rate limits
+
+- `research_api` — per research client (default `API_RESEARCH_RATE=120/min`).
+- `research_api_auth` — per IP, applied **before** authentication so invalid
+  credential attempts are limited too (default `API_RESEARCH_AUTH_RATE=240/min`).
+
+Both reuse the project's Redis-backed, fail-safe throttle base.
+
+## Access logging
+
+Every authenticated research request (including 403/405 outcomes) writes one
+`research_api_access_logs` row: client, time, method, path (no query string),
+status, required scope, result count (when the view sets
+`research_result_count`), IP (`REMOTE_ADDR`; `NUM_PROXIES=0`), user agent.
+Never stored: Authorization header, token, secret, token hash, query string.
+Unauthenticated attempts are not attributed to a client. Credential management
+(issue/revoke/rotate) goes to the normal `audit_logs`; per-request reads do not.
+
+## For future endpoint authors
+
+Subclass `apps.research.views.ResearchAPIView` and set
+`required_research_scope`. The base class pins the research authenticator,
+`IsResearchClient` + `HasResearchScope`, the per-client throttle, read-only
+methods (enforced at class creation), query-credential refusal, and access
+logging. `RequireResearchScope("…")` is available as a permission-class factory.
+
+## Not yet implemented
+
+- **R2:** Admin-only HTTP endpoints and UI to issue (secret shown once), list,
+  revoke, and rotate credentials. Staff must never manage credentials.
+- **R3+:** research data endpoints (JSON + RFC 7946 GeoJSON), access-log
+  retention policy, OpenAPI docs, client usage examples.

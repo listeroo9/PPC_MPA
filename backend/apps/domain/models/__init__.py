@@ -16,6 +16,7 @@ from .ordinance import (
     OrdinanceSpatialSource,
     SourceDocument,
 )
+from .research import ResearchApiAccessLog, ResearchApiClient
 from .workflow import ApprovalRequest, AuditLog, Notification, SystemSetting
 
 MAPPED_MODELS = (
@@ -46,6 +47,8 @@ MAPPED_MODELS = (
     AuditLog,
     SystemSetting,
     MpaComponentBoundaryVersion,
+    ResearchApiClient,
+    ResearchApiAccessLog,
 )
 
 __all__ = [model.__name__ for model in MAPPED_MODELS] + ["MAPPED_MODELS"]
