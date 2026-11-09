@@ -83,3 +83,84 @@ class ResearchApiAccessLog(models.Model):
 
     def __str__(self):
         return f"{self.method} {self.path} ({self.status_code})"
+
+
+class ResearchAccessRequest(models.Model):
+    """A researcher's access request (SQL: research_access_requests).
+
+    The requester has no account; requester_email is unverified and
+    intentionally not unique. Admin approval produces a one-time claim.
+    """
+
+    request_id = models.UUIDField(primary_key=True)
+    requester_name = models.CharField(max_length=200)
+    requester_email = models.CharField(max_length=320)
+    organization = models.CharField(max_length=255, null=True, blank=True)
+    purpose = models.TextField()
+    requested_scopes = ArrayField(models.TextField())
+    status = models.CharField(max_length=16)
+    submitted_at = models.DateTimeField()
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        "domain.User",
+        db_column="reviewed_by",
+        on_delete=models.RESTRICT,
+        related_name="reviewed_research_requests",
+        null=True,
+        blank=True,
+    )
+    granted_scopes = ArrayField(models.TextField(), null=True, blank=True)
+    claim_lifetime_days = models.SmallIntegerField(null=True, blank=True)
+    token_lifetime_days = models.SmallIntegerField(null=True, blank=True)
+    admin_note = models.TextField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "research_access_requests"
+
+    def __str__(self):
+        return f"Research access request {self.request_id} ({self.status})"
+
+    def __repr__(self):
+        return f"<ResearchAccessRequest {self.request_id} status={self.status}>"
+
+
+class ResearchApiClaim(models.Model):
+    """One-time claim for an approved request (SQL: research_api_claims).
+
+    Only a prefix and a keyed digest are stored; the plaintext claim secret is
+    never persisted.
+    """
+
+    claim_id = models.UUIDField(primary_key=True)
+    request = models.ForeignKey(
+        ResearchAccessRequest,
+        db_column="request_id",
+        on_delete=models.RESTRICT,
+        related_name="claims",
+    )
+    research_client = models.ForeignKey(
+        ResearchApiClient,
+        db_column="research_client_id",
+        on_delete=models.RESTRICT,
+        related_name="claims",
+        null=True,
+        blank=True,
+    )
+    claim_prefix = models.CharField(max_length=16, unique=True)
+    claim_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    invalidated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "research_api_claims"
+
+    def __str__(self):
+        # Never include secret material.
+        return f"Research API claim {self.claim_prefix}"
+
+    def __repr__(self):
+        return f"<ResearchApiClaim {self.claim_id} prefix={self.claim_prefix}>"

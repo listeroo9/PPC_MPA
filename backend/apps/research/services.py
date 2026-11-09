@@ -57,8 +57,13 @@ class IssuedResearchCredential:
 
 def _require_active_admin(actor) -> User:
     actor_id = getattr(actor, "pk", None)
+    # FOR NO KEY UPDATE (not FOR UPDATE): still serializes against changes to this
+    # Admin, but does not block the FOR KEY SHARE that inserting a client
+    # (created_by FK) or a request needs. FOR UPDATE here deadlocked a claim
+    # redemption (request lock -> client insert) against an Admin re-issue
+    # (admin lock -> request lock).
     admin = (
-        User.objects.select_for_update()
+        User.objects.select_for_update(no_key=True)
         .select_related("role")
         .filter(pk=actor_id)
         .first()

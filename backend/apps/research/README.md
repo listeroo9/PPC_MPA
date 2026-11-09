@@ -1,10 +1,11 @@
-# Research Data Access API — Phases R1–R3
+# Research Data Access API — Phases R1–R3 and R4A
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
-R2 Admin credential management (API + UI), and R3 first datasets (MPA metadata
-and strict Current+Verified spatial boundaries, incl. GeoJSON) implemented.**
+R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
+and strict Current+Verified spatial boundaries, incl. GeoJSON), and R4A
+access-request/claim domain layer (schema + services only) implemented.**
 Ordinance, MEAT/effectiveness, ecosystem, and incident data are **not**
-available to research clients.
+available to research clients. **R4A has no HTTP endpoint, UI, or email yet.**
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -215,9 +216,62 @@ other incoming query parameters are never echoed.
 `source_checked`, `coordinate_source`, source ordinance links (Phase 4),
 `legacy_mpa_id`, archive metadata, draft/pending history, approvals, audit data.
 
+## Access requests and one-time claims (R4A — domain layer only)
+
+Implemented as schema (`database/migrations/012_research_access_requests.sql`,
+`research_access_requests`, `research_api_claims`) and services
+(`apps/research/access_requests.py`). **No HTTP endpoint, UI, or email exists
+yet (Phase R4B);** nothing here is reachable from the API.
+
+Flow: a researcher (no account) submits a request → an Admin approves or
+rejects → approval issues a **one-time claim secret** (`ppcc_<prefix>_<secret>`,
+returned once to the Admin for out-of-band delivery) → the researcher redeems it
+exactly once → a normal `ppcr_…` research credential is created by the existing
+credential generator (`services._create_client`). Researchers never get a
+`users` row or any dashboard role.
+
+- **Request fields:** name, email, purpose, requested scopes are required;
+  organization is optional (blank is stored as NULL; the claimed client is then
+  labelled "Independent researcher"). The email is **unverified**: it is never
+  proof of identity and is intentionally **not unique** (otherwise anyone could
+  block another person's email). Duplicate/spam handling is Admin review plus
+  Phase R4B throttling.
+- **Approval (active Admin only):** granted scopes must be a non-empty subset of
+  the requested scopes (the Admin can narrow, never widen). The Admin selects two
+  finite presets: **claim window** 1 (default), 3 or 7 days, and **API token
+  lifetime** 1, 3 (default), 7, 14 or 30 days. There is no non-expiring option.
+  Rejection requires an admin note. A request is decided once.
+- **Token lifetime starts at the claim**, never at approval: the client's
+  `expires_at` is `claim time + token lifetime`, and no credential exists until
+  the claim is redeemed. The client's `created_by` is the approving Admin.
+- **Claim redemption:** redeemable only while `claimed_at IS NULL`,
+  `invalidated_at IS NULL`, `now < expires_at`, and the request is `approved`.
+  Every failure (unknown, malformed, wrong secret, used, expired, invalidated,
+  an API token presented as a claim) raises the **same generic**
+  `ClaimInvalid("Invalid or expired claim.")`. One-time use is enforced by a row
+  lock (request, then claim — the same order in approve, re-issue and redeem) and by
+  database unique indexes (≤1 redeemed claim and ≤1 live claim per request).
+- **Re-issue:** an Admin can re-issue a claim for an approved, unclaimed request
+  (e.g. a lost secret). It sets `invalidated_at` on every older live claim —
+  `expires_at` is never modified — and the old secret fails immediately.
+- **Secrets:** only a prefix and a keyed HMAC-SHA256 digest are stored; the
+  plaintext claim secret is never persisted, logged, or audited. Claim secrets
+  reuse the Phase 1 token primitives with a different namespace and HMAC label
+  (domain separation), so a claim digest can never validate as an API token.
+- **Audit** (normal `audit_logs`): `research_access_request_submitted`,
+  `research_access_request_approved`, `research_access_request_rejected`,
+  `research_claim_issued`, `research_access_claimed` — ids, prefixes, scopes,
+  lifetimes only; never secrets, hashes, or the requester's email. The researcher's
+  actions have no actor user.
+- **Not provided in R4A:** public submission endpoint and its throttling, Admin
+  review UI, email delivery of the claim, retention/erasure policy for requester
+  personal data.
+
 ## Not yet implemented
 
-- **R4+:** ordinance endpoints, reviewed MEAT effectiveness (no evaluator/reviewer
+- **R4B:** public request/claim endpoints (with per-IP throttling) and the Admin
+  review UI.
+- **R5+:** ordinance endpoints, reviewed MEAT effectiveness (no evaluator/reviewer
   identities), ecosystems (withheld until a verification rule exists),
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
