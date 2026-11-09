@@ -63,7 +63,8 @@ test("scope catalogue is read-only and has human labels", () => {
   assert.ok(RESEARCH_SCOPES.every((scope) => scope.endsWith(":read")));
   assert.equal(RESEARCH_SCOPE_DETAILS["mpas:read"].label, "MPA records");
   assert.equal(RESEARCH_SCOPE_DETAILS["effectiveness:read"].label, "Effectiveness assessments");
-  assert.match(RESEARCH_SCOPE_DETAILS["ecosystems:read"].availability, /Withheld/);
+  assert.match(RESEARCH_SCOPE_DETAILS["ecosystems:read"].availability, /Available: verified ecosystem records only/);
+  for (const scope of RESEARCH_SCOPES) assert.match(RESEARCH_SCOPE_DETAILS[scope].availability, /^Available:/, scope);
 });
 
 test("management API uses the Admin namespace, never /research/", async () => {

@@ -5,7 +5,7 @@ import type { ResearchScope } from "../api/researchClients.ts";
  * Only datasets that are actually served by implemented Research API endpoints are `available`.
  */
 
-export type ResearchDatasetId = "mpa-records" | "mpa-boundaries" | "ordinances" | "effectiveness-assessments";
+export type ResearchDatasetId = "mpa-records" | "mpa-boundaries" | "ordinances" | "effectiveness-assessments" | "ecosystems";
 
 export interface ResearchDataset {
   id: ResearchDatasetId;
@@ -14,7 +14,7 @@ export interface ResearchDataset {
   description: string;
   format: "JSON" | "GeoJSON";
   /** Research API path (relative to the API base URL). */
-  path: "/research/mpas/" | "/research/mpas.geojson" | "/research/ordinances/" | "/research/effectiveness-assessments/";
+  path: "/research/mpas/" | "/research/mpas.geojson" | "/research/ordinances/" | "/research/effectiveness-assessments/" | "/research/ecosystems/";
   /** records = paginated `results[]`; features = GeoJSON FeatureCollection paginated by MPA. */
   kind: "records" | "features";
   mime: "application/json" | "application/geo+json";
@@ -95,6 +95,23 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     note: "Effectiveness results are calculated from reviewed MEAT assessments using the system’s current scoring rules and the MPA’s current establishment date.",
     emptyMessage: "Access confirmed, but no reviewed effectiveness assessments are currently available.",
   },
+  ecosystems: {
+    id: "ecosystems",
+    scope: "ecosystems:read",
+    label: "Ecosystems",
+    description: "Verified ecosystem baseline and monitoring records for Puerto Princesa MPAs, including recorded area values and observation dates where applicable.",
+    format: "JSON",
+    path: "/research/ecosystems/",
+    kind: "records",
+    mime: "application/json",
+    filenameStem: "puerto-princesa-ecosystems",
+    extension: "json",
+    exportName: "ecosystems",
+    availableNoun: "ecosystem records",
+    downloadedNoun: "ecosystem records",
+    note: "Ecosystem areas are recorded values from verified baseline or monitoring records. They are not GIS-calculated MPA areas, legal declared areas or percentages.",
+    emptyMessage: "Access confirmed, but no verified ecosystem records are currently available.",
+  },
 };
 
 export const RESEARCH_DATASET_LIST: ResearchDataset[] = [
@@ -102,12 +119,14 @@ export const RESEARCH_DATASET_LIST: ResearchDataset[] = [
   RESEARCH_DATASETS["mpa-boundaries"],
   RESEARCH_DATASETS.ordinances,
   RESEARCH_DATASETS["effectiveness-assessments"],
+  RESEARCH_DATASETS.ecosystems,
 ];
 
 /** The only scopes the public request form may submit. */
 export const REQUESTABLE_SCOPES: ResearchScope[] = RESEARCH_DATASET_LIST.map((dataset) => dataset.scope);
 
-/** Display-only: planned datasets that are NOT available yet and can never be selected or submitted. */
-export const COMING_SOON_DATASETS: Array<{ label: string; description: string }> = [
-  { label: "Ecosystems", description: "Ecosystem records, once they are reviewed for release." },
-];
+/**
+ * Display-only: planned datasets that are NOT available yet and can never be selected or submitted.
+ * Empty since Phase 7C (every served scope is now downloadable); kept so a future unserved dataset has a place.
+ */
+export const COMING_SOON_DATASETS: Array<{ label: string; description: string }> = [];

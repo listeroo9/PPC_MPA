@@ -37,17 +37,17 @@ export const RESEARCH_SCOPE_DETAILS: Record<ResearchScope, { label: string; desc
   "ordinances:read": {
     label: "Ordinances",
     description: "Registered ordinances, sections, rules and MPA links.",
-    availability: "Data endpoint planned (not yet available).",
+    availability: "Available: ordinance list and detail endpoints.",
   },
   "ecosystems:read": {
     label: "Ecosystems",
-    description: "Ecosystem records, once a verification/release rule exists.",
-    availability: "Withheld: no ecosystem data will be served until records have a verification rule.",
+    description: "Verified ecosystem baseline and monitoring records.",
+    availability: "Available: verified ecosystem records only.",
   },
   "effectiveness:read": {
     label: "Effectiveness assessments",
     description: "Reviewed MEAT assessments only, without evaluator or reviewer identities.",
-    availability: "Data endpoint planned (not yet available).",
+    availability: "Available: reviewed assessment list and detail endpoints.",
   },
 };
 

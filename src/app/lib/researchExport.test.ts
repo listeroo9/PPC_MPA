@@ -8,6 +8,7 @@ import {
   assembleBoundaries,
   assembleMpaRecords,
   assembleRecords,
+  isEcosystemRecord,
   isEffectivenessRecord,
   isOrdinanceRecord,
   readFeaturesPage,
@@ -47,16 +48,15 @@ function assertInconsistent(action: () => unknown) {
 }
 
 test("the public catalog offers only implemented datasets", () => {
-  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read"]);
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read"]);
   assert.equal(RESEARCH_DATASETS.ordinances.label, "Ordinances");
   assert.equal(RESEARCH_DATASETS.ordinances.format, "JSON");
   assert.equal(RESEARCH_DATASETS.ordinances.path, "/research/ordinances/");
   assert.equal(RESEARCH_DATASETS["mpa-records"].label, "MPA Records");
   assert.equal(RESEARCH_DATASETS["mpa-boundaries"].label, "Spatial Boundaries");
   const labels = COMING_SOON_DATASETS.map((item) => item.label).join(" ").toLowerCase();
-  assert.ok(labels.includes("ecosystem"));
-  assert.equal(labels.includes("ordinance"), false, "Ordinances is now an available dataset");
-  assert.equal(COMING_SOON_DATASETS.length, 1);
+  assert.equal(labels, "", "nothing is left in the coming-soon list");
+  assert.equal(COMING_SOON_DATASETS.length, 0);
   assert.equal(labels.includes("incident"), false);
 });
 
@@ -278,8 +278,8 @@ function effectivenessPage(ids: string[], count: number, next: string | null = n
   );
 }
 
-test("Effectiveness catalog entry is available, noted, and Ecosystems is the only coming-soon dataset", () => {
-  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read"]);
+test("Effectiveness catalog entry is available and noted", () => {
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read"]);
   assert.equal(EFFECTIVENESS.label, "Effectiveness Assessments");
   assert.equal(EFFECTIVENESS.format, "JSON");
   assert.equal(EFFECTIVENESS.path, "/research/effectiveness-assessments/");
@@ -290,9 +290,7 @@ test("Effectiveness catalog entry is available, noted, and Ecosystems is the onl
   for (const other of [RESEARCH_DATASETS["mpa-records"], RESEARCH_DATASETS["mpa-boundaries"], RESEARCH_DATASETS.ordinances]) {
     assert.equal(other.emptyMessage, undefined, "other datasets keep the generic empty message");
   }
-  assert.deepEqual(COMING_SOON_DATASETS.map((item) => item.label), ["Ecosystems"]);
-  const labels = COMING_SOON_DATASETS.map((item) => item.label).join(" ").toLowerCase();
-  assert.equal(labels.includes("effectiveness") || labels.includes("incident"), false);
+  assert.deepEqual(COMING_SOON_DATASETS, []);
 });
 
 test("Effectiveness export: envelope, filename and nested assessment pass through untouched", () => {
@@ -350,4 +348,118 @@ test("Effectiveness record guard rejects anything that is not a Phase 6A publish
   // The guard is opt-in and never inspects scoring values.
   assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1);
   assert.equal(isEffectivenessRecord({ ...good, result: { anything: "goes" } }), true, "scoring content is not validated");
+});
+
+// ------------------------------------------------------------------ Ecosystems (Phase 7C)
+const ECOSYSTEMS = RESEARCH_DATASETS.ecosystems;
+
+function ecosystemRecord(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id, ecosystem_type: "mangrove", record_kind: "monitoring", observation_date: "2026-03-03", area_value: 18.4,
+    area_unit: "hectares", verified_at: "2026-04-01T08:00:00Z",
+    mpa: { id: "mpa-1", name: "Reef MPA", mpa_type: "locally-managed", research_mpa_available: true },
+    ...extra,
+  };
+}
+
+function ecosystemsPage(ids: string[], count: number, next: string | null = null) {
+  return readRecordsPage(
+    { count, next, previous: null, results: ids.map((id) => ecosystemRecord(id)) },
+    isEcosystemRecord,
+  );
+}
+
+test("Ecosystems catalog entry is the fifth available dataset with no coming-soon items left", () => {
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read"]);
+  assert.equal(Object.values(RESEARCH_DATASETS).filter((dataset) => dataset.id === "ecosystems").length, 1, "no duplicate Ecosystems entry");
+  assert.equal(ECOSYSTEMS.label, "Ecosystems");
+  assert.equal(ECOSYSTEMS.format, "JSON");
+  assert.equal(ECOSYSTEMS.kind, "records");
+  assert.equal(ECOSYSTEMS.path, "/research/ecosystems/");
+  assert.equal(ECOSYSTEMS.mime, "application/json");
+  assert.equal(ECOSYSTEMS.filenameStem, "puerto-princesa-ecosystems");
+  assert.equal(ECOSYSTEMS.exportName, "ecosystems");
+  assert.deepEqual([ECOSYSTEMS.availableNoun, ECOSYSTEMS.downloadedNoun], ["ecosystem records", "ecosystem records"]);
+  assert.equal(ECOSYSTEMS.description, "Verified ecosystem baseline and monitoring records for Puerto Princesa MPAs, including recorded area values and observation dates where applicable.");
+  assert.equal(ECOSYSTEMS.note, "Ecosystem areas are recorded values from verified baseline or monitoring records. They are not GIS-calculated MPA areas, legal declared areas or percentages.");
+  assert.equal(ECOSYSTEMS.emptyMessage, "Access confirmed, but no verified ecosystem records are currently available.");
+  assert.equal(RESEARCH_DATASETS.ordinances.emptyMessage, undefined);
+  assert.deepEqual(COMING_SOON_DATASETS, []);
+  const text = JSON.stringify(RESEARCH_DATASETS).toLowerCase();
+  assert.equal(text.includes("incident"), false);
+  assert.equal(text.includes("coming soon"), false);
+  for (const wording of ["official gis", "calculated area", "current habitat"]) assert.equal((ECOSYSTEMS.description + (ECOSYSTEMS.note ?? "")).toLowerCase().includes(wording), false, wording);
+});
+
+test("Ecosystems export: envelope, filename and records pass through untouched", () => {
+  const records = [
+    ecosystemRecord("baseline-null-date", { record_kind: "baseline", observation_date: null, area_value: 12.3456 }),
+    ecosystemRecord("monitoring-a", { observation_date: "2026-05-05", area_value: 0 }),
+    ecosystemRecord("monitoring-b", { observation_date: "2026-05-05", ecosystem_type: "seagrass" }),
+    ecosystemRecord("archived-mpa", { mpa: { id: "mpa-2", name: "Old MPA", mpa_type: "x", research_mpa_available: false } }),
+  ];
+  const pages = [readRecordsPage({ count: 4, next: null, previous: null, results: records }, isEcosystemRecord)];
+  const exportedAt = new Date("2026-11-10T10:00:00.000Z");
+  const result = assembleRecords(pages, exportedAt, ECOSYSTEMS.exportName);
+  const parsed = JSON.parse(result.text);
+  assert.deepEqual(Object.keys(parsed), ["dataset", "exported_at", "count", "results"]);
+  assert.deepEqual([parsed.dataset, parsed.exported_at, parsed.count], ["ecosystems", "2026-11-10T10:00:00.000Z", 4]);
+  assert.deepEqual(parsed.results, records, "exported records deep-equal the API records (same order, no added/removed fields)");
+  assert.equal(parsed.results[0].observation_date, null, "a null observation date is preserved");
+  assert.equal(parsed.results[0].area_value, 12.3456);
+  assert.equal(parsed.results[1].area_value, 0);
+  assert.deepEqual([parsed.results[1].observation_date, parsed.results[2].observation_date], ["2026-05-05", "2026-05-05"], "same-date monitoring records both survive");
+  assert.equal(parsed.results[3].mpa.research_mpa_available, false);
+  assert.ok(parsed.results.every((row: { area_unit: string }) => row.area_unit === "hectares"), "no hectares -> ha conversion");
+  const text = JSON.stringify(parsed);
+  for (const added of ["percent", "latest", "is_current", "source_reference", "source_document", "recorded_by", "verified_by", "notes"]) assert.equal(text.includes(added), false, added);
+  assert.equal(researchFilename(ECOSYSTEMS, new Date(2026, 10, 10)), "puerto-princesa-ecosystems-2026-11-10.json");
+  assert.equal(JSON.parse(assembleMpaRecords([recordsPage(["a"], 1)], exportedAt).text).dataset, "mpa-records", "MPA envelope unchanged");
+  assert.equal(JSON.parse(assembleRecords([ordinancesPage(["o1"], 1)], exportedAt, "ordinances").text).dataset, "ordinances", "Ordinance envelope unchanged");
+  assert.equal(JSON.parse(assembleRecords([effectivenessPage(["e1"], 1)], exportedAt, "effectiveness-assessments").text).dataset, "effectiveness-assessments", "Effectiveness envelope unchanged");
+  assert.equal(JSON.parse(assembleRecords([ecosystemsPage([], 0)], exportedAt, ECOSYSTEMS.exportName).text).count, 0);
+});
+
+test("Ecosystems export is blocking on every inconsistency", () => {
+  const name = ECOSYSTEMS.exportName;
+  assertInconsistent(() => assembleRecords([ecosystemsPage(["a", "b"], 3)], new Date(), name));
+  assertInconsistent(() => assembleRecords([ecosystemsPage(["a", "b"], 4, "n"), ecosystemsPage(["b", "c"], 4)], new Date(), name));
+  assertInconsistent(() => assembleRecords([ecosystemsPage(["a", "b"], 4, "n"), ecosystemsPage(["c", "d"], 5)], new Date(), name));
+  assert.equal(assembleRecords([ecosystemsPage(["a", "b"], 4, "n"), ecosystemsPage(["c", "d"], 4)], new Date(), name).count, 4);
+});
+
+test("Ecosystem record guard accepts valid Phase 7B records and rejects structurally invalid ones", () => {
+  const page = (row: unknown) => readRecordsPage({ count: 1, next: null, previous: null, results: [row] }, isEcosystemRecord);
+  const good = ecosystemRecord("e1");
+  const valid: unknown[] = [
+    good,
+    ecosystemRecord("baseline", { record_kind: "baseline", observation_date: null }),
+    ecosystemRecord("zero", { area_value: 0 }),
+    ecosystemRecord("four-decimals", { area_value: 12.3456 }),
+    ecosystemRecord("archived", { mpa: { ...good.mpa, research_mpa_available: false } }),
+    // Domain semantics belong to the backend: any string type/unit and any finite number pass the structural guard.
+    ecosystemRecord("loose", { ecosystem_type: "anything", area_unit: "ha", area_value: -1 }),
+  ];
+  for (const row of valid) assert.equal(page(row).results.length, 1, JSON.stringify(row).slice(0, 60));
+
+  const { id: _id, ...noId } = good;
+  const { record_kind: _kind, ...noKind } = good;
+  const { observation_date: _date, ...noDate } = good;
+  const { area_value: _area, ...noArea } = good;
+  const { verified_at: _verified, ...noVerified } = good;
+  const { mpa: _mpa, ...noMpa } = good;
+  const invalid: unknown[] = [
+    noId, { ...good, id: "" }, noKind, { ...good, record_kind: "current" }, { ...good, record_kind: "Baseline" }, { ...good, record_kind: null },
+    noDate, { ...good, observation_date: 20260303 }, { ...good, observation_date: undefined },
+    noArea, { ...good, area_value: "18.4" }, { ...good, area_value: null }, { ...good, area_value: Number.NaN }, { ...good, area_value: Infinity }, { ...good, area_value: -Infinity },
+    { ...good, area_unit: undefined }, { ...good, area_unit: 5 }, { ...good, ecosystem_type: 5 }, { ...good, ecosystem_type: undefined },
+    noVerified, { ...good, verified_at: null }, { ...good, verified_at: 123 },
+    noMpa, { ...good, mpa: null }, { ...good, mpa: [] }, { ...good, mpa: "mpa-1" },
+    { ...good, mpa: { ...good.mpa, id: 1 } }, { ...good, mpa: { ...good.mpa, name: undefined } }, { ...good, mpa: { ...good.mpa, mpa_type: null } },
+    { ...good, mpa: { ...good.mpa, research_mpa_available: "true" } }, { ...good, mpa: { ...good.mpa, research_mpa_available: undefined } },
+  ];
+  for (const row of invalid) {
+    assert.throws(() => page(row), (error: unknown) => error instanceof ResearchDataError && error.kind === "invalid_response", JSON.stringify(row)?.slice(0, 80));
+  }
+  assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1, "the guard is opt-in");
 });

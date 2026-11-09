@@ -8,6 +8,7 @@ import {
   assembleBoundaries,
   assembleRecords,
   assertAdvertisedTotalStable,
+  isEcosystemRecord,
   isEffectivenessRecord,
   isOrdinanceRecord,
   readFeaturesPage,
@@ -42,6 +43,8 @@ export interface DownloadOptions extends ResearchFetchDependencies {
   signal?: AbortSignal;
   onProgress?: (progress: DownloadProgress) => void;
   now?: () => Date;
+  /** Serialized-size cap for the page loop (defaults to MAX_RESEARCH_EXPORT_CHARS; lowered only by tests). */
+  maxChars?: number;
 }
 
 export interface PreparedDownload {
@@ -110,10 +113,11 @@ async function fetchPage(
   }
 }
 
-/** Per-dataset record guards: Ordinances must look like Phase 5A records, Effectiveness like Phase 6A records. */
+/** Per-dataset record guards: Ordinances look like Phase 5A records, Effectiveness like 6A, Ecosystems like 7B. */
 const RECORD_GUARDS: Partial<Record<ResearchDataset["id"], (row: Record<string, unknown>) => boolean>> = {
   ordinances: isOrdinanceRecord,
   "effectiveness-assessments": isEffectivenessRecord,
+  ecosystems: isEcosystemRecord,
 };
 
 function recordGuard(dataset: ResearchDataset): ((row: Record<string, unknown>) => boolean) | undefined {
@@ -159,7 +163,7 @@ export async function prepareResearchDownload(
   for (;;) {
     const { body, chars: pageChars } = await fetchPage(bearer, dataset, page, RESEARCH_PAGE_SIZE, options);
     chars += pageChars;
-    if (chars > MAX_RESEARCH_EXPORT_CHARS) throw new ResearchDataError("too_large");
+    if (chars > (options.maxChars ?? MAX_RESEARCH_EXPORT_CHARS)) throw new ResearchDataError("too_large");
     let next: string | null;
     if (dataset.kind === "records") {
       const parsed = readRecordsPage(body, recordGuard(dataset));

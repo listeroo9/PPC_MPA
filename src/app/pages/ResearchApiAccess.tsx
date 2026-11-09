@@ -332,9 +332,8 @@ export default function ResearchApiAccess() {
       </div>
 
       <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950">
-        MPA metadata and Current/Verified spatial boundary endpoints (including GeoJSON) are available.
-        Ordinance, effectiveness and ecosystem endpoints are not released yet, so those scopes grant no
-        data today.
+        MPA metadata, Current/Verified spatial boundary (including GeoJSON), ordinance, reviewed effectiveness
+        and verified ecosystem endpoints are available. Researchers download them through the Researcher Portal.
       </p>
 
       <Card>
@@ -468,7 +467,7 @@ export default function ResearchApiAccess() {
                     <span className="font-medium">{RESEARCH_SCOPE_DETAILS[scope].label}</span>{" "}
                     <code className="text-xs text-slate-500">{scope}</code>
                     <span className="block text-xs text-slate-600">{RESEARCH_SCOPE_DETAILS[scope].description}</span>
-                    <span className={`block text-xs ${scope === "ecosystems:read" ? "text-amber-800" : "text-slate-500"}`}>
+                    <span className="block text-xs text-slate-500">
                       {RESEARCH_SCOPE_DETAILS[scope].availability}
                     </span>
                   </span>

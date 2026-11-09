@@ -468,3 +468,147 @@ test("Effectiveness: repeated downloads reuse the token, an empty dataset is a v
   }
   assert.deepEqual(logged, []);
 });
+
+// ------------------------------------------------------------------ Ecosystems (Phase 7C)
+const ECOSYSTEMS = RESEARCH_DATASETS.ecosystems;
+
+function ecosystemRow(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id, ecosystem_type: "mangrove", record_kind: "monitoring", observation_date: "2026-03-03", area_value: 18.4,
+    area_unit: "hectares", verified_at: "2026-04-01T08:00:00Z",
+    mpa: { id: "mpa-1", name: "Reef MPA", mpa_type: "locally-managed", research_mpa_available: true },
+    ...extra,
+  };
+}
+
+function ecosystemsBody(ids: string[], count: number, nextPage: number | null, rows?: Array<Record<string, unknown>>) {
+  return {
+    count,
+    next: nextPage === null ? null : `${BASE}/research/ecosystems/?page=${nextPage}&page_size=100`,
+    previous: null,
+    results: rows ?? ids.map((id) => ecosystemRow(id)),
+  };
+}
+
+test("Ecosystems: access check uses a real 1-row scoped call, reports the API total and maps statuses", async () => {
+  const ok = scripted([json(ecosystemsBody(["x1"], 37, 2))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 37 }, "uses the API count, not the page length");
+  assert.equal(ok.calls[0].url, `${BASE}/research/ecosystems/?page=1&page_size=1`);
+  assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
+  assert.deepEqual([ok.calls[0].init.cache, ok.calls[0].init.credentials, ok.calls[0].init.referrerPolicy, ok.calls[0].init.redirect], ["no-store", "omit", "no-referrer", "error"]);
+  const empty = scripted([json(ecosystemsBody([], 0, null))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: empty.fetchImpl, baseUrl: BASE }), { available: 0 });
+  const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [500, "server"], [503, "server"]];
+  for (const [status, kind] of cases) {
+    const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
+    const error = await failureOf(checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl, baseUrl: BASE }));
+    assert.equal(error.kind, kind);
+    assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
+  }
+  const network = scripted([new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const malformed = scripted([json(ecosystemsBody([], 1, null, [ecosystemRow("x1", { record_kind: "latest" })]))]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed record on the access-check page fails closed");
+});
+
+test("Ecosystems: multi-page download sends Bearer on every page and keeps records unchanged", async () => {
+  const bodies = [
+    ecosystemsBody([], 5, 2, [ecosystemRow("e1", { record_kind: "baseline", observation_date: null, area_value: 12.3456 }), ecosystemRow("e2", { observation_date: "2026-05-05" })]),
+    ecosystemsBody([], 5, 3, [ecosystemRow("e3", { observation_date: "2026-05-05" }), ecosystemRow("e4", { mpa: { id: "m2", name: "Old", mpa_type: "x", research_mpa_available: false } })]),
+    ecosystemsBody(["e5"], 5, null),
+  ];
+  const { fetchImpl, calls } = scripted(bodies.map((body) => json(body)));
+  const prepared = await prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl, baseUrl: BASE, now: () => new Date(2026, 10, 10) });
+  assert.equal(prepared.filename, "puerto-princesa-ecosystems-2026-11-10.json");
+  assert.equal(prepared.mime, "application/json");
+  assert.equal(prepared.count, 5);
+  const parsed = JSON.parse(prepared.text);
+  assert.deepEqual([parsed.dataset, parsed.count], ["ecosystems", 5]);
+  assert.deepEqual(parsed.results, bodies.flatMap((body) => body.results), "records are unchanged and in API order");
+  assert.equal(parsed.results[0].observation_date, null);
+  assert.deepEqual([parsed.results[1].observation_date, parsed.results[2].observation_date], ["2026-05-05", "2026-05-05"]);
+  assert.equal(parsed.results[3].mpa.research_mpa_available, false);
+  assert.deepEqual(calls.map((call) => call.url), [1, 2, 3].map((page) => `${BASE}/research/ecosystems/?page=${page}&page_size=100`));
+  for (const call of calls) {
+    assert.equal(headerOf(call, "Authorization"), `Bearer ${TOKEN}`);
+    assert.deepEqual([call.init.method, call.init.cache, call.init.credentials, call.init.referrerPolicy, call.init.redirect], ["GET", "no-store", "omit", "no-referrer", "error"]);
+    assert.equal(call.url.includes("ppcr_"), false);
+  }
+  assert.equal(prepared.text.includes(TOKEN), false);
+});
+
+test("Ecosystems: tampered, repeated or runaway pagination aborts without any follow-up request", async () => {
+  for (const evil of [
+    "https://evil.example/api/v1/research/ecosystems/?page=2",
+    `${BASE}/research/ordinances/?page=2`,
+    `${BASE}/research/ecosystems/?page=2&token=stolen`,
+    `${BASE}/research/ecosystems/?page=2&page_size=100&extra=1`,
+    `${BASE}/research/ecosystems/?page=1`,
+    `${BASE}/research/ecosystems/?page=0`,
+    `${BASE}/research/ecosystems/?page=2#x`,
+    `${BASE}/research/ecosystems/?page=2&page=3`,
+    `${BASE}/research/ecosystems/?page=2&page_size=101`,
+  ]) {
+    const { fetchImpl, calls } = scripted([json({ ...ecosystemsBody(["e1"], 2, null), next: evil })]);
+    assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination", evil);
+    assert.equal(calls.length, 1, evil);
+  }
+  const repeated = scripted([json(ecosystemsBody(["e1"], 3, 2)), json(ecosystemsBody(["e2"], 3, 2))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: repeated.fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination", "a non-advancing page is refused");
+  const runaway = scripted(Array.from({ length: 205 }, (_, index) => json(ecosystemsBody([`e-${index}`], 900, index + 2))));
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: runaway.fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination");
+  assert.equal(runaway.calls.length, 200, "page cap");
+});
+
+test("Ecosystems: the serialized-size cap aborts before anything is produced", async () => {
+  const { fetchImpl } = scripted([json(ecosystemsBody(["e1", "e2"], 2, null))]);
+  const error = await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl, baseUrl: BASE, maxChars: 50 }));
+  assert.equal(error.kind, "too_large");
+  const fine = scripted([json(ecosystemsBody(["e1", "e2"], 2, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: fine.fetchImpl, baseUrl: BASE })).count, 2, "the default cap is unchanged");
+});
+
+test("Ecosystems: inconsistent or malformed data is blocked, and a retry with the same token succeeds", async () => {
+  const changing = scripted([json(ecosystemsBody(["e1", "e2"], 4, 2)), json(ecosystemsBody(["e3", "e4"], 5, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: changing.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const duplicate = scripted([json(ecosystemsBody(["e1", "e2"], 4, 2)), json(ecosystemsBody(["e2", "e3"], 4, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: duplicate.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const mismatch = scripted([json(ecosystemsBody(["e1"], 3, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: mismatch.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const laterBad = scripted([
+    json(ecosystemsBody(["e1", "e2"], 4, 2)),
+    json(ecosystemsBody([], 4, null, [ecosystemRow("e3"), ecosystemRow("e4", { area_value: "18.4" })])),
+  ]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: laterBad.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed record on a later page aborts everything");
+  const interrupted = scripted([json(ecosystemsBody(["e1", "e2"], 4, 2)), new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: interrupted.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const retry = scripted([json(ecosystemsBody(["e1", "e2"], 4, 2)), json(ecosystemsBody(["e3", "e4"], 4, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: retry.fetchImpl, baseUrl: BASE })).count, 4);
+  assert.ok(retry.calls.every((call) => headerOf(call, "Authorization") === `Bearer ${TOKEN}`));
+});
+
+test("Ecosystems: repeated downloads reuse the token, empty is a valid empty export, nothing logs, and no Admin client is used", async () => {
+  const logged: unknown[] = [];
+  const originals = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug };
+  for (const key of Object.keys(originals) as Array<keyof typeof originals>) console[key] = (...args: unknown[]) => { logged.push(args); };
+  try {
+    const repeated = scripted(Array.from({ length: 3 }, () => json(ecosystemsBody(["e1", "e2"], 2, null))));
+    for (let index = 0; index < 3; index += 1) {
+      assert.equal((await prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: repeated.fetchImpl, baseUrl: BASE })).count, 2);
+    }
+    assert.equal(repeated.calls.length, 3);
+    const empty = scripted([json(ecosystemsBody([], 0, null))]);
+    const prepared = await prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: empty.fetchImpl, baseUrl: BASE });
+    assert.deepEqual([prepared.count, JSON.parse(prepared.text).results], [0, []]);
+  } finally {
+    Object.assign(console, originals);
+  }
+  assert.deepEqual(logged, []);
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./researchDownloads.ts", import.meta.url), "utf8");
+  // Inspect code only: the file's own doc comment legitimately mentions the shared client it avoids.
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const imports = code.split("\n").filter((line) => line.startsWith("import "));
+  assert.deepEqual(imports.filter((line) => line.includes("client.ts")), ['import { apiBaseUrl } from "./client.ts";'], "only the base URL is taken from the shared client");
+  for (const forbidden of ["tokenStore", "authTokenStore", "ApiClient", "api.get", "api.post", "mpa_auth_refresh"]) assert.equal(code.includes(forbidden), false, forbidden);
+});

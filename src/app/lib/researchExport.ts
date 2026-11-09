@@ -146,6 +146,27 @@ export function isEffectivenessRecord(row: Record<string, unknown>): boolean {
     && row.responses.length === EFFECTIVENESS_RESPONSE_COUNT;
 }
 
+/**
+ * Structural guard for Ecosystem records, matching the Phase 7B contract. It only detects malformed contract
+ * responses: it never recalculates, checks units/provenance/verification, or compares areas with GIS/MPA areas
+ * (the backend owns publication eligibility).
+ */
+export function isEcosystemRecord(row: Record<string, unknown>): boolean {
+  const mpa = row.mpa;
+  return typeof row.ecosystem_type === "string"
+    && (row.record_kind === "baseline" || row.record_kind === "monitoring")
+    && (row.observation_date === null || typeof row.observation_date === "string")
+    && typeof row.area_value === "number"
+    && Number.isFinite(row.area_value)
+    && typeof row.area_unit === "string"
+    && typeof row.verified_at === "string"
+    && isRecord(mpa)
+    && typeof mpa.id === "string"
+    && typeof mpa.name === "string"
+    && typeof mpa.mpa_type === "string"
+    && typeof mpa.research_mpa_available === "boolean";
+}
+
 export function readRecordsPage(raw: unknown, validateRecord?: (row: Record<string, unknown>) => boolean): RecordsPage {
   if (
     !isRecord(raw)

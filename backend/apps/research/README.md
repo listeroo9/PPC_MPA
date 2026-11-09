@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A and R7B
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B and R7C
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -7,7 +7,7 @@ access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
 R6A adds read-only reviewed MEAT effectiveness endpoints behind `effectiveness:read` (below).
-R7B adds read-only **verified** ecosystem endpoints behind `ecosystems:read` (below). Incident data is **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances and R6B adds Effectiveness Assessments to it (frontend only).
+R7B adds read-only **verified** ecosystem endpoints behind `ecosystems:read` (below). Incident data is **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances, R6B Effectiveness Assessments and R7C Ecosystems to it (frontend only), so every served scope is downloadable there: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments and Ecosystems.
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -65,7 +65,7 @@ an Admin/Staff endpoint is `401`/`403`; it can never authenticate there.
 | `mpas:read` | Approved MPA records |
 | `spatial:read` | Current + Verified boundary geometry only |
 | `ordinances:read` | Registered ordinances, sections, rules, relationships, MPA links |
-| `ecosystems:read` | **Defined but must not be served** until ecosystem records have a real verification/release rule (current records include `status = 'SIMULATED'` and there is no review lifecycle). |
+| `ecosystems:read` | **Verified** ecosystem baseline and monitoring records only (R7A release rule, served since R7B). Unreviewed and `SIMULATED` rows are never exposed. |
 | `effectiveness:read` | Phase 5: **reviewed** MEAT assessments only; evaluator and reviewer user identities are **not** exposed by default. |
 
 `incidents:read` is intentionally not defined.
@@ -347,7 +347,7 @@ claim link) to the server console; that is the dev delivery channel.
 
 - **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
   selector, GeoJSON download UX, API documentation page).
-- **R7C:** Researcher Portal ecosystem download. **R6+:**
+- **R6+:**
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
 
@@ -467,7 +467,7 @@ timestamps, audit and notification data.
 
 Effectiveness Assessments (`effectiveness:read`, JSON) is one more entry in the portal catalog
 (`src/app/lib/researchDatasets.ts`), so the request form, the data-page selector and the downloader pick it
-up; only Ecosystems stays "coming soon". "Check access" is one real call to
+up (Ecosystems joined in R7C, so nothing remains "coming soon"). "Check access" is one real call to
 `/research/effectiveness-assessments/?page=1&page_size=1` (403 = scope not granted, generic 401, 429/network
 as for the other datasets); a valid token with zero published assessments shows "Access confirmed, but no
 reviewed effectiveness assessments are currently available." and the download stays disabled. The download walks
@@ -480,9 +480,9 @@ plus a structural contract guard (`status = reviewed`, `mpa` with `id`, `name`, 
 `research_mpa_available`, an object `result`, and exactly 48 `responses`); a page that fails it aborts the download.
 The portal shows a note that results use the current scoring rules and the MPA's current establishment date.
 
-## Ecosystem release rule (R7A) - domain foundation only, still NOT served
+## Ecosystem release rule (R7A) - domain foundation (served since R7B)
 
-`ecosystems:read` stays unserved. R7A found the ecosystem domain not publishable (no verification state, a
+`ecosystems:read` was unserved until R7B. R7A found the ecosystem domain not publishable (no verification state, a
 free-text `status`, rows edited in place, free-text units, and every dev row explicitly `SIMULATED`), and added the
 smallest release mechanism instead of an endpoint (migration 013, applied to the test DB automatically; applying it
 to the real dev DB needs the owner's go-ahead):
@@ -531,3 +531,25 @@ Research MPA dataset.
 exposes **no** `source_reference`, `source_document_id`, document metadata or storage data, and creates no document
 route. Never exposed: `recorded_by`, `verified_by`, `notes`, free-text `status`, created/updated timestamps, audit or
 notification data. The endpoints are strictly read-only; verification stays an Admin operational function.
+
+### Ecosystems in the portal (R7C) - frontend only, no backend change
+
+Ecosystems (`ecosystems:read`, JSON) is the fifth entry of the portal catalog (`src/app/lib/researchDatasets.ts`), so the request
+form, the data-page selector and the downloader pick it up; the "coming soon" list is now empty. The portal's
+downloadable datasets are: **MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments and Ecosystems**.
+"Check access" is one real call to `/research/ecosystems/?page=1&page_size=1` (403 = scope not granted, generic 401,
+429/network as for the other datasets); with a valid token but no verified records it shows "Access confirmed, but no
+verified ecosystem records are currently available." and the download stays disabled. The download walks
+`?page_size=100` through the same safe-pagination code and saves
+`{"dataset": "ecosystems", "exported_at", "count", "results": [...]}` as `puerto-princesa-ecosystems-YYYY-MM-DD.json`,
+with the R7B records **exactly as returned** (API order; no recalculation, unit conversion, percentages, latest flag or
+provenance). The same blocking consistency checks apply, plus a structural guard (`record_kind` is `baseline` or
+`monitoring`, a nullable string `observation_date`, a finite numeric `area_value`, string `area_unit`/`verified_at`/
+`ecosystem_type`, and an `mpa` with `id`, `name`, `mpa_type` and a boolean `research_mpa_available`); a page that fails it
+aborts the download.
+
+**Semantics shown to researchers.** Only **verified** records are available. `area_value` is a *recorded* ecosystem area
+for that single baseline or monitoring record - not a GIS-calculated MPA area, not a legal declared area, not a
+percentage, and not additive. No source/provenance information is exposed. Researchers see the note: "Ecosystem areas are
+recorded values from verified baseline or monitoring records. They are not GIS-calculated MPA areas, legal declared areas or
+percentages."

@@ -156,7 +156,7 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     await errors.getByText("Select at least one read scope.").waitFor();
     await errors.getByText("Enter a valid contact email.").waitFor();
     assert.equal(adminCalls.filter((call) => call.method === "POST").length, 0, "invalid form must not submit");
-    await createDialog.getByText(/Withheld: no ecosystem data/).waitFor();
+    await createDialog.getByText(/Available: verified ecosystem records only/).waitFor();
 
     // Create: valid with scope selection
     await createDialog.getByLabel("Client name *").fill("PSU Marine Biology Research Team");
