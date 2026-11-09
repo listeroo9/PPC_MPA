@@ -4,6 +4,8 @@ import { ApiError } from "./errors.ts";
 export type EcosystemType = "mangrove" | "seagrass" | "coral-reef";
 export type EcosystemRecordKind = "baseline" | "monitoring";
 export type EcosystemRecordKindValue = EcosystemRecordKind | null;
+/** Release marker: only verified records can ever be published to researchers. */
+export type EcosystemVerificationStatus = "unreviewed" | "verified";
 
 export interface EcosystemRecordDto {
   ecosystem_record_id: string;
@@ -19,6 +21,9 @@ export interface EcosystemRecordDto {
   source_document_id: string | null;
   recorded_by_id: string | null;
   notes: string | null;
+  verification_status: EcosystemVerificationStatus;
+  verified_at: string | null;
+  verified_by_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -37,6 +42,9 @@ export interface EcosystemRecord {
   sourceDocumentId: string | null;
   recordedById: string | null;
   notes: string | null;
+  verificationStatus: EcosystemVerificationStatus;
+  verifiedAt: string | null;
+  verifiedById: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -93,6 +101,9 @@ function assertEcosystemRecord(value: unknown): asserts value is EcosystemRecord
     || !isNullableString(value.source_document_id)
     || !isNullableString(value.recorded_by_id)
     || !isNullableString(value.notes)
+    || !(value.verification_status === "unreviewed" || value.verification_status === "verified")
+    || !isNullableString(value.verified_at)
+    || !isNullableString(value.verified_by_id)
     || typeof value.created_at !== "string"
     || typeof value.updated_at !== "string"
   ) {
@@ -119,6 +130,9 @@ function mapEcosystemRecord(dto: EcosystemRecordDto): EcosystemRecord {
     sourceDocumentId: dto.source_document_id,
     recordedById: dto.recorded_by_id,
     notes: dto.notes,
+    verificationStatus: dto.verification_status,
+    verifiedAt: dto.verified_at,
+    verifiedById: dto.verified_by_id,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
   };
@@ -258,4 +272,26 @@ export async function updateEcosystemRecord(
     );
   }
   return mapEcosystemRecord(response);
+}
+
+async function ecosystemVerificationCommand(recordId: string, action: "verify" | "unverify"): Promise<EcosystemRecord> {
+  if (!recordId.trim()) {
+    throw invalidResponse("An ecosystem record ID is required.", "INVALID_ECOSYSTEM_RECORD_ID");
+  }
+  const response = await api.post<unknown>(`/ecosystems/${encodeURIComponent(recordId)}/${action}/`, {});
+  assertEcosystemRecord(response);
+  if (response.ecosystem_record_id !== recordId) {
+    throw invalidResponse("The server returned a different ecosystem record.", "INVALID_ECOSYSTEM_RECORD");
+  }
+  return mapEcosystemRecord(response);
+}
+
+/** Admin only. Marks a complete, sourced, hectare-based record as verified (immutable until returned). */
+export function verifyEcosystemRecord(recordId: string): Promise<EcosystemRecord> {
+  return ecosystemVerificationCommand(recordId, "verify");
+}
+
+/** Admin only. Returns a verified record to unreviewed so it can be edited again. */
+export function unverifyEcosystemRecord(recordId: string): Promise<EcosystemRecord> {
+  return ecosystemVerificationCommand(recordId, "unverify");
 }

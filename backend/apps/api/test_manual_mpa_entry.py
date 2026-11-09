@@ -84,7 +84,7 @@ def valid_payload(*, adoption_date="2007-04-16", approval_date="2007-05-21"):
             },
         ],
         "ecosystems": [
-            {"ecosystem_type": "coral-reef", "area_value": "120.0000", "area_unit": "ha"}
+            {"ecosystem_type": "coral-reef", "area_value": "120.0000", "area_unit": "hectares"}
         ],
         "rules": [
             {

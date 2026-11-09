@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { EcosystemRecord } from "../api/ecosystems.ts";
-import { aggregateBaselineHectares, ecosystemRecordKindLabel } from "./ecosystemRecords.ts";
+import {
+  aggregateBaselineHectares,
+  ecosystemRecordActions,
+  ecosystemRecordKindLabel,
+  ecosystemVerificationLabel,
+} from "./ecosystemRecords.ts";
 
 function record(
   id: string,
@@ -21,6 +26,9 @@ function record(
     sourceDocumentId: null,
     recordedById: null,
     notes: null,
+    verificationStatus: "unreviewed",
+    verifiedAt: null,
+    verifiedById: null,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     ...overrides,
@@ -106,4 +114,19 @@ test("a missing area is retained as a record but not added to hectare totals", (
   ]);
   assert.equal(summary.totalsByType.mangrove, 4.5);
   assert.equal(summary.recordCountsByType.mangrove, 1);
+});
+
+test("verification labels and Admin actions follow the release rule", () => {
+  assert.equal(ecosystemVerificationLabel("verified"), "Verified");
+  assert.equal(ecosystemVerificationLabel("unreviewed"), "Unreviewed");
+
+  const unreviewed = record("unreviewed");
+  const verified = record("verified", { verificationStatus: "verified", verifiedAt: "2026-02-02T00:00:00Z", verifiedById: "admin-1" });
+
+  assert.deepEqual(ecosystemRecordActions(unreviewed, true, true), { canEdit: true, canVerify: true, canUnverify: false });
+  assert.deepEqual(ecosystemRecordActions(verified, true, true), { canEdit: false, canVerify: false, canUnverify: true });
+  // Staff never get write actions; archived/inactive MPAs are read-only.
+  assert.deepEqual(ecosystemRecordActions(unreviewed, false, true), { canEdit: false, canVerify: false, canUnverify: false });
+  assert.deepEqual(ecosystemRecordActions(verified, false, true), { canEdit: false, canVerify: false, canUnverify: false });
+  assert.deepEqual(ecosystemRecordActions(unreviewed, true, false), { canEdit: false, canVerify: false, canUnverify: false });
 });

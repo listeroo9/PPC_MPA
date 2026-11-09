@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A and R6B
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B and R7A
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -7,7 +7,7 @@ access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
 R6A adds read-only reviewed MEAT effectiveness endpoints behind `effectiveness:read` (below).
-Ecosystem and incident data are **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances and R6B adds Effectiveness Assessments to it (frontend only).
+Ecosystem and incident data are **not** available to research clients (R7A added the ecosystem release rule only; see below). The public Researcher Portal is R4C (below); R5B adds Ordinances and R6B adds Effectiveness Assessments to it (frontend only).
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -345,7 +345,7 @@ claim link) to the server console; that is the dev delivery channel.
 
 - **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
   selector, GeoJSON download UX, API documentation page).
-- **R6+:** ecosystems (withheld until a verification rule exists),
+- **R7B/R7C:** the Research Ecosystem API (verified records only) and its portal download; **R6+:**
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
 
@@ -477,3 +477,26 @@ frontend `meatAssessment.ts` evaluator is never used for this dataset). The same
 plus a structural contract guard (`status = reviewed`, `mpa` with `id`, `name`, `date_established`,
 `research_mpa_available`, an object `result`, and exactly 48 `responses`); a page that fails it aborts the download.
 The portal shows a note that results use the current scoring rules and the MPA's current establishment date.
+
+## Ecosystem release rule (R7A) - domain foundation only, still NOT served
+
+`ecosystems:read` stays unserved. R7A found the ecosystem domain not publishable (no verification state, a
+free-text `status`, rows edited in place, free-text units, and every dev row explicitly `SIMULATED`), and added the
+smallest release mechanism instead of an endpoint (migration 013, applied to the test DB automatically; applying it
+to the real dev DB needs the owner's go-ahead):
+
+- `ecosystem_records.verification_status` is `unreviewed` (default for every existing row) or `verified`, with
+  `verified_by` / `verified_at`. Only an Admin can verify (`POST /api/v1/ecosystems/{id}/verify/`) or return a record
+  to unreviewed (`.../unverify/`).
+- A verified row must be complete and traceable, enforced by a DB CHECK and the service (`ecosystem_*` error codes):
+  a classified kind, a supported type, a recorded area, unit `hectares` (no conversion; legacy `ha` rows need an
+  intentional edit), an observation date for monitoring rows, provenance (a source document **or** a non-blank source
+  reference), and never `status = SIMULATED`. The provenance stays internal.
+- A verified record is immutable (DB trigger) until it is returned to unreviewed. There is one verified `baseline`
+  per MPA and type; there is deliberately **no** uniqueness for verified monitoring records.
+- New Manual MPA Entry ecosystem rows store `hectares`; existing rows are never rewritten.
+
+**Rule for a future Research ecosystem API (not implemented):** serve only `verification_status = verified` rows of
+MPAs that are not genuinely deleted (with `research_mpa_available`), as recorded manually-entered areas per record
+kind (never merged with MPA declared area, GIS area or ordinance-declared areas, no percentages, no conversion),
+excluding `recorded_by`, `verified_by`, `notes`, free-text `status` and provenance until a safe contract exists.

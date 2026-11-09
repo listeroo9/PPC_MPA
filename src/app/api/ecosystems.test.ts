@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   createEcosystemRecord,
   listEcosystemRecords,
+  unverifyEcosystemRecord,
   updateEcosystemRecord,
+  verifyEcosystemRecord,
 } from "./ecosystems.ts";
 
 function jsonResponse(body: unknown): Response {
@@ -28,6 +30,9 @@ function ecosystemRecord(id: string, overrides: Record<string, unknown> = {}) {
     source_document_id: null,
     recorded_by_id: "user-1",
     notes: null,
+    verification_status: "unreviewed",
+    verified_at: null,
+    verified_by_id: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
@@ -122,4 +127,42 @@ test("ecosystem create and update preserve payload fields including legacy unkno
     observation_date: null,
   });
   assert.deepEqual(requests[1].body, { record_kind: null });
+});
+
+test("verify and unverify post an empty body to the Admin commands and map the verification fields", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const requests: { method: string; url: string; body: unknown }[] = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push({ method: init?.method ?? "GET", url: String(input), body: JSON.parse(String(init?.body)) });
+    return jsonResponse(requests.length === 1
+      ? ecosystemRecord("record-1", { verification_status: "verified", verified_at: "2026-02-02T00:00:00Z", verified_by_id: "admin-1" })
+      : ecosystemRecord("record-1"));
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const verified = await verifyEcosystemRecord("record-1");
+  const returned = await unverifyEcosystemRecord("record-1");
+
+  assert.deepEqual([verified.verificationStatus, verified.verifiedAt, verified.verifiedById], ["verified", "2026-02-02T00:00:00Z", "admin-1"]);
+  assert.deepEqual([returned.verificationStatus, returned.verifiedAt, returned.verifiedById], ["unreviewed", null, null]);
+  assert.deepEqual(requests.map(({ method, url }) => [method, new URL(url).pathname]), [
+    ["POST", "/api/v1/ecosystems/record-1/verify/"],
+    ["POST", "/api/v1/ecosystems/record-1/unverify/"],
+  ]);
+  assert.deepEqual(requests.map(({ body }) => body), [{}, {}]);
+});
+
+test("verification commands reject a different record, an empty id and responses without the release marker", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let next: unknown = ecosystemRecord("other-record");
+  globalThis.fetch = async () => jsonResponse(next);
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await assert.rejects(() => verifyEcosystemRecord("record-1"), /different ecosystem record/);
+  await assert.rejects(() => verifyEcosystemRecord("  "), /ecosystem record ID is required/);
+  const { verification_status: _status, ...withoutMarker } = ecosystemRecord("record-1");
+  next = withoutMarker;
+  await assert.rejects(() => unverifyEcosystemRecord("record-1"), /invalid ecosystem record/);
+  next = ecosystemRecord("record-1", { verification_status: "published" });
+  await assert.rejects(() => verifyEcosystemRecord("record-1"), /invalid ecosystem record/);
 });

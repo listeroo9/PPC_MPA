@@ -45,6 +45,19 @@ class EcosystemRecord(models.Model):
         blank=True,
     )
 
+    # Release marker (migration 013): only `unreviewed` or `verified` for ecosystems. A verified
+    # record is DB-immutable until returned to unreviewed.
+    verification_status = models.CharField(max_length=16, default="unreviewed")
+    verified_by = models.ForeignKey(
+        "domain.User",
+        db_column="verified_by",
+        on_delete=models.SET_NULL,
+        related_name="verified_ecosystem_records",
+        null=True,
+        blank=True,
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         managed = False
         db_table = "ecosystem_records"

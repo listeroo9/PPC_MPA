@@ -91,7 +91,7 @@ test("manual MPA create sends legal dates, roles, ecosystem data, and no interna
   assert.deepEqual(payload.ecosystems, [{
     ecosystem_type: "coral-reef",
     area_value: 20,
-    area_unit: "ha",
+    area_unit: "hectares",
   }]);
 });
 

@@ -46,7 +46,9 @@ from apps.domain.services.boundary_versions import (
 from apps.domain.services.ecosystems import (
     EcosystemRecordConflict,
     create_ecosystem_record,
+    unverify_ecosystem_record,
     update_ecosystem_record,
+    verify_ecosystem_record,
 )
 from apps.domain.services.ordinance_commands import (
     OrdinanceCommandConflict,
@@ -82,6 +84,7 @@ from .serializers import (
     EcosystemRecordCreateSerializer,
     EcosystemRecordListFilters,
     EcosystemRecordReadSerializer,
+    EcosystemVerificationCommandSerializer,
     EcosystemRecordUpdateSerializer,
     OrdinanceDetailSerializer,
     OrdinanceDeleteSerializer,
@@ -448,6 +451,34 @@ class EcosystemRecordDetailView(APIView):
             ecosystem_selectors.get_ecosystem_record(updated.ecosystem_record_id)
         )
         return Response(EcosystemRecordReadSerializer(instance).data)
+
+
+class _EcosystemVerificationView(APIView):
+    """Admin-only release marker commands (POST, empty body)."""
+
+    permission_classes = [IsAdmin]
+    command = None
+
+    def post(self, request, record_id):
+        EcosystemVerificationCommandSerializer(data=request.data).is_valid(raise_exception=True)
+        try:
+            changed = type(self).command(record_id=record_id, actor=request.user)
+        except (EcosystemRecordConflict, DomainValidationError) as exc:
+            _ecosystem_command_error(exc)
+        if changed is None:
+            raise Http404
+        instance = get_object_or_404(
+            ecosystem_selectors.get_ecosystem_record(changed.ecosystem_record_id)
+        )
+        return Response(EcosystemRecordReadSerializer(instance).data)
+
+
+class EcosystemRecordVerifyView(_EcosystemVerificationView):
+    command = staticmethod(verify_ecosystem_record)
+
+
+class EcosystemRecordUnverifyView(_EcosystemVerificationView):
+    command = staticmethod(unverify_ecosystem_record)
 
 
 class MpaComponentListView(PaginatedOperationalListView):

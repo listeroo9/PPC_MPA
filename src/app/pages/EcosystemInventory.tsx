@@ -17,7 +17,9 @@ import {
   aggregateBaselineHectares,
   ECOSYSTEM_LABELS,
   ECOSYSTEM_TYPES,
+  ecosystemRecordActions,
   ecosystemRecordKindLabel,
+  ecosystemVerificationLabel,
 } from "../lib/ecosystemRecords";
 import { formatArea } from "../lib/formatArea";
 import { Badge } from "../components/ui/badge";
@@ -28,7 +30,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Textarea } from "../components/ui/textarea";
-import { createEcosystemRecord, updateEcosystemRecord } from "../api/ecosystems.ts";
+import { createEcosystemRecord, unverifyEcosystemRecord, updateEcosystemRecord, verifyEcosystemRecord } from "../api/ecosystems.ts";
 
 type EcosystemFilter = "all" | EcosystemType;
 type RecordForm = {
@@ -92,6 +94,7 @@ export function EcosystemInventory() {
   const [form, setForm] = useState<RecordForm>(() => initialForm(activeMpas[0]?.id ?? ""));
   const [saving, setSaving] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
 
   const barangays = useMemo(
     () => [...new Set(activeMpas.map((mpa) => mpa.barangay).filter(Boolean))].sort(),
@@ -189,6 +192,24 @@ export function EcosystemInventory() {
     }
   };
 
+  const changeVerification = async (record: EcosystemRecord, action: "verify" | "unverify") => {
+    if (verifyingId || !canWrite) return;
+    setVerifyingId(record.id);
+    setWriteError(null);
+    try {
+      await (action === "verify" ? verifyEcosystemRecord(record.id) : unverifyEcosystemRecord(record.id));
+      try {
+        await refreshEcosystemRecords();
+      } catch {
+        toast.error("The change was saved, but the latest ecosystem records could not be loaded.");
+      }
+    } catch (cause) {
+      setWriteError(getApiErrorMessage(cause));
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -196,7 +217,7 @@ export function EcosystemInventory() {
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">Management inventory</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Ecosystem Inventory</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">
-            Backend-recorded ecosystem coverage and dated monitoring observations for Puerto Princesa MPAs.
+            Backend-recorded ecosystem coverage and dated monitoring observations for Puerto Princesa MPAs. Only verified records (complete, sourced, in hectares) can be released for research; verified records cannot be edited until returned to unreviewed.
           </p>
         </div>
         {canWrite && (
@@ -324,6 +345,7 @@ export function EcosystemInventory() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-slate-900">{record.mpaName} · {ECOSYSTEM_LABELS[record.ecosystemType]}</span>
                     <Badge variant={record.recordKind === "baseline" ? "default" : record.recordKind === "monitoring" ? "secondary" : "outline"}>{ecosystemRecordKindLabel(record.recordKind)}</Badge>
+                    <Badge variant={record.verificationStatus === "verified" ? "default" : "outline"} data-testid="ecosystem-verification-badge">{ecosystemVerificationLabel(record.verificationStatus)}</Badge>
                   </div>
                   <p className="text-sm text-slate-700">
                     {record.areaValue === null ? "Area not recorded" : `${formatArea(Number(record.areaValue))} ${record.areaUnit}`}
@@ -334,9 +356,16 @@ export function EcosystemInventory() {
                   {record.notes && <p className="whitespace-pre-wrap text-sm text-slate-600">{record.notes}</p>}
                   <p className="font-mono text-[11px] text-slate-400">Record ID: {record.id}</p>
                 </div>
-                {canWrite && record.mpaId && activeMpas.some((mpa) => mpa.id === record.mpaId) && (
-                  <Button type="button" size="sm" variant="outline" onClick={() => openEdit(record)}>Edit</Button>
-                )}
+                {canWrite && (() => {
+                  const actions = ecosystemRecordActions(record, canWrite, Boolean(record.mpaId) && activeMpas.some((mpa) => mpa.id === record.mpaId));
+                  return (
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      {actions.canEdit && <Button type="button" size="sm" variant="outline" onClick={() => openEdit(record)}>Edit</Button>}
+                      {actions.canVerify && <Button type="button" size="sm" variant="outline" disabled={verifyingId !== null} onClick={() => void changeVerification(record, "verify")}>Verify</Button>}
+                      {actions.canUnverify && <Button type="button" size="sm" variant="outline" disabled={verifyingId !== null} onClick={() => void changeVerification(record, "unverify")}>Return to unreviewed</Button>}
+                    </div>
+                  );
+                })()}
               </div>
             ))}
           </CardContent>

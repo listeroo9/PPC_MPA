@@ -4,9 +4,11 @@ There are deliberately no write scopes. Keep this list in sync with the
 CHECK constraints in database/migrations/011_research_api_credentials.sql.
 
 Release policy notes for later phases:
-- ecosystems:read is defined but MUST NOT be served until ecosystem records
-  have a real verification/release rule (current records include status
-  'SIMULATED' and there is no review lifecycle).
+- ecosystems:read is defined but is NOT served yet. Phase 7A added the release
+  rule (ecosystem_records.verification_status = 'verified': Admin-verified,
+  complete, sourced, canonical hectares, never SIMULATED, immutable until
+  returned to unreviewed); a later phase may serve ONLY verified records.
+  Until then no ecosystem endpoint exists.
 - effectiveness:read (Phase 5) will return reviewed assessments only and will
   not expose evaluator or reviewer user identities by default.
 - incidents:read is intentionally not defined.

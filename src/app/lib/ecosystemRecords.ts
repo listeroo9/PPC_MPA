@@ -21,6 +21,26 @@ export interface BaselineCoverageSummary {
   excludedNonHectareRecords: number;
 }
 
+export function ecosystemVerificationLabel(status: EcosystemRecord["verificationStatus"]): string {
+  return status === "verified" ? "Verified" : "Unreviewed";
+}
+
+export interface EcosystemRecordActions {
+  canEdit: boolean;
+  canVerify: boolean;
+  canUnverify: boolean;
+}
+
+/** Admin-only actions. A verified record cannot be edited until it is returned to unreviewed. */
+export function ecosystemRecordActions(record: EcosystemRecord, isAdmin: boolean, mpaIsActive: boolean): EcosystemRecordActions {
+  const verified = record.verificationStatus === "verified";
+  return {
+    canEdit: isAdmin && mpaIsActive && !verified,
+    canVerify: isAdmin && mpaIsActive && !verified,
+    canUnverify: isAdmin && mpaIsActive && verified,
+  };
+}
+
 export function aggregateBaselineHectares(
   records: EcosystemRecord[],
   mpaIds?: ReadonlySet<string>,

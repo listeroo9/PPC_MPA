@@ -127,7 +127,7 @@ export async function createManualMpaEntry(
       .map(([, ecosystemType, areaValue]) => ({
         ecosystem_type: ecosystemType,
         area_value: Number.isFinite(areaValue) ? areaValue : null,
-        area_unit: "ha",
+        area_unit: "hectares",
       })),
     rules: rulesFromMpa(mpa),
   };

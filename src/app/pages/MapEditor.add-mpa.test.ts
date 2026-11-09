@@ -436,7 +436,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     assert.deepEqual(manualEntryPayload.ecosystems, [{
       ecosystem_type: "mangrove",
       area_value: null,
-      area_unit: "ha",
+      area_unit: "hectares",
     }]);
     assert.deepEqual(manualEntryPayload.rules, []);
     const coordinateSource = componentsPayload[0].coordinate_source as {

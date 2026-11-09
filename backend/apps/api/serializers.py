@@ -92,8 +92,15 @@ class EcosystemRecordReadSerializer(serializers.Serializer):
     source_document_id = serializers.UUIDField(allow_null=True)
     recorded_by_id = serializers.UUIDField(allow_null=True)
     notes = serializers.CharField(allow_null=True)
+    verification_status = serializers.CharField()
+    verified_at = serializers.DateTimeField(allow_null=True)
+    verified_by_id = serializers.UUIDField(allow_null=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
+
+
+class EcosystemVerificationCommandSerializer(StrictMetadataSerializer):
+    """verify / unverify take no body; unknown fields are rejected."""
 
 
 class EcosystemRecordCreateSerializer(StrictMetadataSerializer):
@@ -532,7 +539,8 @@ class ManualMpaEcosystemSerializer(StrictMetadataSerializer):
     area_value = serializers.DecimalField(
         max_digits=14, decimal_places=4, min_value=0, required=False, allow_null=True
     )
-    area_unit = serializers.CharField(max_length=32, default="ha", trim_whitespace=True)
+    # Canonical unit (verified ecosystem records must be in hectares). Existing "ha" rows are not rewritten.
+    area_unit = serializers.CharField(max_length=32, default="hectares", trim_whitespace=True)
 
 
 class ManualMpaOrdinanceSerializer(StrictMetadataSerializer):

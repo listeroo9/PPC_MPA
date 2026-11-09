@@ -8,6 +8,8 @@ from .views import (
     CurrentOperationalBoundaryView,
     EcosystemRecordCreateView,
     EcosystemRecordDetailView,
+    EcosystemRecordUnverifyView,
+    EcosystemRecordVerifyView,
     EcosystemRecordListView,
     MpaComponentListView,
     MpaDetailView,
@@ -177,6 +179,16 @@ urlpatterns = [
         "ecosystems/<uuid:record_id>/",
         EcosystemRecordDetailView.as_view(),
         name="operational-ecosystem-detail",
+    ),
+    path(
+        "ecosystems/<uuid:record_id>/verify/",
+        EcosystemRecordVerifyView.as_view(),
+        name="operational-ecosystem-verify",
+    ),
+    path(
+        "ecosystems/<uuid:record_id>/unverify/",
+        EcosystemRecordUnverifyView.as_view(),
+        name="operational-ecosystem-unverify",
     ),
     path(
         "mpas/<uuid:mpa_id>/components/",
