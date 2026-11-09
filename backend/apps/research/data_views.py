@@ -5,6 +5,7 @@ Scope mapping (one scope per endpoint; the access log records one scope):
   spatial:read  -> boundary JSON, boundary.geojson, mpas.geojson
   ordinances:read -> ordinance list/detail (recorded legal evidence; R5A)
   effectiveness:read -> reviewed MEAT assessment list/detail (R6A)
+  ecosystems:read -> verified ecosystem record list/detail (R7B)
 Spatial features carry only identifying MPA properties (id, name, type).
 """
 
@@ -14,6 +15,12 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 from .data_serializers import ResearchMpaSerializer
+from .ecosystem_selectors import (
+    build_ecosystem_records,
+    eligible_ecosystem_records,
+    get_eligible_ecosystem_record,
+)
+from .ecosystem_serializers import ResearchEcosystemSerializer
 from .effectiveness_selectors import (
     build_effectiveness_records,
     eligible_effectiveness_assessments,
@@ -24,7 +31,7 @@ from .ordinance_selectors import build_ordinance_records, eligible_ordinances, g
 from .ordinance_serializers import ResearchOrdinanceSerializer
 from .pagination import ResearchPageNumberPagination
 from .renderers import GeoJSONRenderer
-from .scopes import EFFECTIVENESS_READ, MPAS_READ, ORDINANCES_READ, SPATIAL_READ
+from .scopes import ECOSYSTEMS_READ, EFFECTIVENESS_READ, MPAS_READ, ORDINANCES_READ, SPATIAL_READ
 from .selectors import (
     build_mpa_boundaries,
     count_geojson_features,
@@ -186,3 +193,30 @@ class ResearchEffectivenessDetailView(_ResearchDataView):
             raise NotFound("Not found.")
         self.research_result_count = 1
         return Response(ResearchEffectivenessAssessmentSerializer(records[0]).data)
+
+
+class ResearchEcosystemListView(_ResearchDataView):
+    """Paginated FULL records of verified ecosystem records (Phase R7A release rule). All verified
+    baseline and monitoring records are listed (history); no filters."""
+
+    required_research_scope = ECOSYSTEMS_READ
+
+    def get(self, request):
+        paginator = ResearchPageNumberPagination()
+        page = paginator.paginate_queryset(eligible_ecosystem_records(), request, view=self)
+        self.research_result_count = len(page)
+        return paginator.get_paginated_response(
+            ResearchEcosystemSerializer(build_ecosystem_records(page), many=True).data
+        )
+
+
+class ResearchEcosystemDetailView(_ResearchDataView):
+    required_research_scope = ECOSYSTEMS_READ
+
+    def get(self, request, record_id):
+        record = get_eligible_ecosystem_record(record_id)
+        if record is None:
+            raise NotFound("Not found.")
+        self.research_result_count = 1
+        (data,) = build_ecosystem_records([record])
+        return Response(ResearchEcosystemSerializer(data).data)

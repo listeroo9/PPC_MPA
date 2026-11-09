@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .data_views import (
+    ResearchEcosystemDetailView,
+    ResearchEcosystemListView,
     ResearchEffectivenessDetailView,
     ResearchEffectivenessListView,
     ResearchMpaBoundaryGeoJSONView,
@@ -38,5 +40,11 @@ urlpatterns = [
         "effectiveness-assessments/<uuid:assessment_id>/",
         ResearchEffectivenessDetailView.as_view(),
         name="research-effectiveness-detail",
+    ),
+    path("ecosystems/", ResearchEcosystemListView.as_view(), name="research-ecosystem-list"),
+    path(
+        "ecosystems/<uuid:record_id>/",
+        ResearchEcosystemDetailView.as_view(),
+        name="research-ecosystem-detail",
     ),
 ]

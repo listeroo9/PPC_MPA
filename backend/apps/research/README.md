@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B and R7A
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A and R7B
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -7,7 +7,7 @@ access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
 R6A adds read-only reviewed MEAT effectiveness endpoints behind `effectiveness:read` (below).
-Ecosystem and incident data are **not** available to research clients (R7A added the ecosystem release rule only; see below). The public Researcher Portal is R4C (below); R5B adds Ordinances and R6B adds Effectiveness Assessments to it (frontend only).
+R7B adds read-only **verified** ecosystem endpoints behind `ecosystems:read` (below). Incident data is **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances and R6B adds Effectiveness Assessments to it (frontend only).
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -171,6 +171,8 @@ research credential (`Authorization: Bearer ppcr_…`). Every response (includin
 | `/ordinances/{id}/` | `ordinances:read` | One ordinance record (same shape) |
 | `/effectiveness-assessments/` | `effectiveness:read` | Paginated full reviewed MEAT assessments (see R6A) |
 | `/effectiveness-assessments/{id}/` | `effectiveness:read` | One reviewed assessment (same shape) |
+| `/ecosystems/` | `ecosystems:read` | Paginated verified ecosystem records (see R7B) |
+| `/ecosystems/{id}/` | `ecosystems:read` | One verified ecosystem record (same shape) |
 
 One scope per endpoint: `mpas:read` does not grant geometry and `spatial:read`
 does not grant the metadata endpoints. Spatial responses identify the MPA only
@@ -345,7 +347,7 @@ claim link) to the server console; that is the dev delivery channel.
 
 - **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
   selector, GeoJSON download UX, API documentation page).
-- **R7B/R7C:** the Research Ecosystem API (verified records only) and its portal download; **R6+:**
+- **R7C:** Researcher Portal ecosystem download. **R6+:**
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
 
@@ -496,7 +498,36 @@ to the real dev DB needs the owner's go-ahead):
   per MPA and type; there is deliberately **no** uniqueness for verified monitoring records.
 - New Manual MPA Entry ecosystem rows store `hectares`; existing rows are never rewritten.
 
-**Rule for a future Research ecosystem API (not implemented):** serve only `verification_status = verified` rows of
+**Rule applied by the Research ecosystem API (R7B, below):** serve only `verification_status = verified` rows of
 MPAs that are not genuinely deleted (with `research_mpa_available`), as recorded manually-entered areas per record
 kind (never merged with MPA declared area, GIS area or ordinance-declared areas, no percentages, no conversion),
 excluding `recorded_by`, `verified_by`, `notes`, free-text `status` and provenance until a safe contract exists.
+
+## Ecosystem endpoints (R7B) - backend only, verified records only
+
+`GET /api/v1/research/ecosystems/` and `/ecosystems/{id}/`, both `ecosystems:read`, read-only, with the same headers,
+throttling, access logging (scope `ecosystems:read`, `result_count` = records on the page / 1) and generic 401 as the
+other datasets. The list returns **full records** (same shape as the detail), `count/next/previous/results`,
+`page_size` <= 100, links keep only `page`/`page_size`; there are no filters. Order: `observation_date` newest first
+(undated baselines last), then `mpa_id`, then record id.
+
+**Eligibility.** `verification_status = verified` (the R7A release rule) and the linked MPA is not genuinely deleted.
+Archived or inactive MPAs stay listed, with `mpa.research_mpa_available = false`. Unreviewed, unknown and
+deleted-MPA records return the same generic 404. A defensive filter also requires the fields the serializer needs
+(`record_kind`, `area_value`, `verified_at`) so counts stay consistent; no release rule is re-implemented here.
+
+**History.** Every verified record is returned: the single verified baseline per MPA and type and every verified
+monitoring observation (several on the same date are separate records by id). There is no latest/current flag.
+
+**Record shape.** `id, ecosystem_type, record_kind (baseline | monitoring), observation_date (null for undated
+baselines, never fabricated), area_value, area_unit (exactly as stored; verified rows are hectares), verified_at,
+mpa{id, name, mpa_type, research_mpa_available}`. `area_value` is a **manually entered recorded area for that single
+record**: baseline = declared/inventory coverage reference, monitoring = a dated recorded observation. It is not GIS
+boundary area, not the MPA declared area, not an ordinance-declared area, not a percentage and not additive; no unit
+conversion or percentage is applied. `research_mpa_available` means only that the MPA is currently in the separate
+Research MPA dataset.
+
+**Provenance and privacy.** R7A requires provenance before verification, but the Research contract deliberately
+exposes **no** `source_reference`, `source_document_id`, document metadata or storage data, and creates no document
+route. Never exposed: `recorded_by`, `verified_by`, `notes`, free-text `status`, created/updated timestamps, audit or
+notification data. The endpoints are strictly read-only; verification stays an Admin operational function.

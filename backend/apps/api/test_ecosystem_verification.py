@@ -290,10 +290,15 @@ class EcosystemVerificationTests(TestCase):
         self.assertEqual(self.api.patch(DETAIL.format(legacy.ecosystem_record_id), {"area_unit": "hectares"}, format="json").status_code, 200)
         self.assertEqual(self.verify(legacy).status_code, 200)
 
-    def test_no_research_ecosystem_endpoint_exists_in_7a(self):
+    def test_research_ecosystem_endpoint_serves_only_verified_records(self):
+        """Superseded 7A absence check: since Phase 7B the Research API serves ONLY verified records."""
         client = issue_research_client(
             actor=self.admin, name="Ecosystem scope check", organization="Test", contact_email="e@example.invalid",
-            purpose="7A check", scopes=["ecosystems:read"], expires_at=timezone.now() + timedelta(days=1),
+            purpose="7B check", scopes=["ecosystems:read"], expires_at=timezone.now() + timedelta(days=1),
         )
-        response = APIClient().get("/api/v1/research/ecosystems/", HTTP_AUTHORIZATION=f"Bearer {client.token}")
-        self.assertEqual(response.status_code, 404, "Ecosystems remain unserved by the Research API")
+        unreviewed = self.make_record()
+        empty = APIClient().get("/api/v1/research/ecosystems/", HTTP_AUTHORIZATION=f"Bearer {client.token}")
+        self.assertEqual((empty.status_code, empty.json()["count"]), (200, 0), "an unreviewed record is never served")
+        self.assertEqual(self.verify(unreviewed).status_code, 200)
+        served = APIClient().get("/api/v1/research/ecosystems/", HTTP_AUTHORIZATION=f"Bearer {client.token}").json()
+        self.assertEqual([row["id"] for row in served["results"]], [str(unreviewed.ecosystem_record_id)])

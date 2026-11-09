@@ -372,7 +372,7 @@ strict Current+Verified spatial boundary/GeoJSON endpoints under
 Admin `/api/v1/admin/research-access-requests/…` review API, emails, and the
 Research Data Requests page), and Phase R5A read-only ordinance (legal) endpoints under
 `/api/v1/research/ordinances/`, and Phase R6A read-only reviewed MEAT effectiveness endpoints under
-`/api/v1/research/effectiveness-assessments/`. Ecosystem and incident data are not available (Phase R7A adds only an Admin ecosystem verification/release rule, migration 013; no ecosystem Research endpoint exists yet).** See `apps/research/README.md` for the credential format, Bearer
+`/api/v1/research/effectiveness-assessments/`. Phase R7A adds the Admin ecosystem verification/release rule (migration 013) and Phase R7B serves only verified ecosystem records under `/api/v1/research/ecosystems/`. Incident data is not available.** See `apps/research/README.md` for the credential format, Bearer
 usage, 401/403 behaviour, scopes, expiration, revocation, management API, the
 request/claim API and claim-link security design, and security rules. Production must set a dedicated, stable
 `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials, and `FRONTEND_BASE_URL`

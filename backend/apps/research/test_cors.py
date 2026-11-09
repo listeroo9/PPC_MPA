@@ -16,6 +16,7 @@ class ResearchCorsPreflightTests(SimpleTestCase):
         "/api/v1/research/mpas.geojson",
         "/api/v1/research/ordinances/",
         "/api/v1/research/effectiveness-assessments/",
+        "/api/v1/research/ecosystems/",
     )
 
     def preflight(self, path, origin):
