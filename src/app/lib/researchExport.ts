@@ -125,6 +125,27 @@ export function isOrdinanceRecord(row: Record<string, unknown>): boolean {
     && ORDINANCE_NESTED_KEYS.every((key) => Array.isArray(row[key]));
 }
 
+/** Phase 6A publication contract: a published assessment carries one response per catalog item. */
+export const EFFECTIVENESS_RESPONSE_COUNT = 48;
+
+/**
+ * Structural guard for Effectiveness (MEAT) assessment records, matching the Phase 6A contract. It only
+ * detects malformed contract responses; it never evaluates, recomputes or compares MEAT scoring.
+ */
+export function isEffectivenessRecord(row: Record<string, unknown>): boolean {
+  const mpa = row.mpa;
+  return typeof row.assessment_date === "string"
+    && row.status === "reviewed"
+    && isRecord(mpa)
+    && typeof mpa.id === "string"
+    && typeof mpa.name === "string"
+    && typeof mpa.date_established === "string"
+    && typeof mpa.research_mpa_available === "boolean"
+    && isRecord(row.result)
+    && Array.isArray(row.responses)
+    && row.responses.length === EFFECTIVENESS_RESPONSE_COUNT;
+}
+
 export function readRecordsPage(raw: unknown, validateRecord?: (row: Record<string, unknown>) => boolean): RecordsPage {
   if (
     !isRecord(raw)

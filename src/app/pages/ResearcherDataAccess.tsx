@@ -163,7 +163,7 @@ export default function ResearcherDataAccess() {
           )}
           {noData && (
             <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              Access confirmed, but no data is currently available for your access.
+              {dataset.emptyMessage ?? "Access confirmed, but no data is currently available for your access."}
             </p>
           )}
           {access.state === "error" && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{access.message}</p>}

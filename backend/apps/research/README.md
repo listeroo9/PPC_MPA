@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B and R6A
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A and R6B
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -7,7 +7,7 @@ access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
 R6A adds read-only reviewed MEAT effectiveness endpoints behind `effectiveness:read` (below).
-Ecosystem and incident data are **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances to it (frontend only); Effectiveness is not in the portal yet (R6B).
+Ecosystem and incident data are **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances and R6B adds Effectiveness Assessments to it (frontend only).
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -345,7 +345,7 @@ claim link) to the server console; that is the dev delivery channel.
 
 - **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
   selector, GeoJSON download UX, API documentation page).
-- **R6B:** Researcher Portal effectiveness download. **R6+:** ecosystems (withheld until a verification rule exists),
+- **R6+:** ecosystems (withheld until a verification rule exists),
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
 
@@ -460,3 +460,20 @@ guide_question, max_points, is_threshold, actual_points`.
 **Never exposed:** submitter / evaluator / reviewer identity, evaluator organization and role, assessment
 notes, admin feedback (return reasons), per-item remarks, `verification_guidance`, created/updated/returned
 timestamps, audit and notification data.
+
+### Effectiveness Assessments in the portal (R6B) - frontend only, no backend change
+
+Effectiveness Assessments (`effectiveness:read`, JSON) is one more entry in the portal catalog
+(`src/app/lib/researchDatasets.ts`), so the request form, the data-page selector and the downloader pick it
+up; only Ecosystems stays "coming soon". "Check access" is one real call to
+`/research/effectiveness-assessments/?page=1&page_size=1` (403 = scope not granted, generic 401, 429/network
+as for the other datasets); a valid token with zero published assessments shows "Access confirmed, but no
+reviewed effectiveness assessments are currently available." and the download stays disabled. The download walks
+`?page_size=100` through the same safe-pagination code and saves
+`{"dataset": "effectiveness-assessments", "exported_at", "count", "results": [...]}` as
+`puerto-princesa-effectiveness-assessments-YYYY-MM-DD.json`, with the R6A records **exactly as returned**: the
+browser does no MEAT scoring, rounding, "latest" marking or filtering (the backend is the sole authority; the
+frontend `meatAssessment.ts` evaluator is never used for this dataset). The same blocking consistency checks apply,
+plus a structural contract guard (`status = reviewed`, `mpa` with `id`, `name`, `date_established`,
+`research_mpa_available`, an object `result`, and exactly 48 `responses`); a page that fails it aborts the download.
+The portal shows a note that results use the current scoring rules and the MPA's current establishment date.

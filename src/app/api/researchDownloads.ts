@@ -8,6 +8,7 @@ import {
   assembleBoundaries,
   assembleRecords,
   assertAdvertisedTotalStable,
+  isEffectivenessRecord,
   isOrdinanceRecord,
   readFeaturesPage,
   readRecordsPage,
@@ -109,9 +110,14 @@ async function fetchPage(
   }
 }
 
-/** Per-dataset record guard (only Ordinances has one: it must look like Phase 5A records). */
+/** Per-dataset record guards: Ordinances must look like Phase 5A records, Effectiveness like Phase 6A records. */
+const RECORD_GUARDS: Partial<Record<ResearchDataset["id"], (row: Record<string, unknown>) => boolean>> = {
+  ordinances: isOrdinanceRecord,
+  "effectiveness-assessments": isEffectivenessRecord,
+};
+
 function recordGuard(dataset: ResearchDataset): ((row: Record<string, unknown>) => boolean) | undefined {
-  return dataset.id === "ordinances" ? isOrdinanceRecord : undefined;
+  return RECORD_GUARDS[dataset.id];
 }
 
 export interface AccessCheckResult {

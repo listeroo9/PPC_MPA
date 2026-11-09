@@ -342,3 +342,129 @@ test("Ordinances: repeated downloads reuse the token and an empty dataset is a v
   const prepared = await prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: empty.fetchImpl, baseUrl: BASE });
   assert.deepEqual([prepared.count, JSON.parse(prepared.text).results], [0, []]);
 });
+
+// ------------------------------------------------------------------ Effectiveness (Phase 6B)
+const EFFECTIVENESS = RESEARCH_DATASETS["effectiveness-assessments"];
+
+function effectivenessRow(id: string) {
+  return {
+    id, assessment_date: "2024-06-01", status: "reviewed", reviewed_at: "2024-06-05T08:00:00Z",
+    mpa: { id: "mpa-1", name: "Reef MPA", mpa_type: "locally-managed", date_established: "2010-01-01", research_mpa_available: true },
+    result: {
+      level_scores: { "1": 27, "2": 15, "3": 21, "4": 21 }, total_cumulative_score: 84, overall_rating: "Excellent",
+      management_level_achieved: "Institutionalized", thresholds_satisfied: { "1": true, "2": true, "3": true, "4": true }, age_years: 14,
+      management_focus_scores: { financing: { actual: 12, max: 12, percentage: 100, item_codes: ["1.4.3"] }, iec: { actual: 5, max: 7, percentage: 71.42857142857143, item_codes: ["1.4.4"] } },
+    },
+    responses: Array.from({ length: 48 }, (_, index) => ({
+      item_code: `1.1.${index + 1}`, sequence: index + 1, level_number: 1 + (index % 4), section_code: "1.1", title: `Item ${index + 1}`,
+      guide_question: "Is it in place?", max_points: 3, is_threshold: false, actual_points: 3,
+    })),
+  };
+}
+
+function effectivenessBody(ids: string[], count: number, nextPage: number | null) {
+  return {
+    count,
+    next: nextPage === null ? null : `${BASE}/research/effectiveness-assessments/?page=${nextPage}&page_size=100`,
+    previous: null,
+    results: ids.map(effectivenessRow),
+  };
+}
+
+test("Effectiveness: access check uses a real 1-row scoped call and maps statuses", async () => {
+  const ok = scripted([json(effectivenessBody(["e1"], 5, 2))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 5 });
+  assert.equal(ok.calls[0].url, `${BASE}/research/effectiveness-assessments/?page=1&page_size=1`);
+  assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
+  assert.deepEqual([ok.calls[0].init.cache, ok.calls[0].init.credentials, ok.calls[0].init.referrerPolicy, ok.calls[0].init.redirect], ["no-store", "omit", "no-referrer", "error"]);
+  const empty = scripted([json(effectivenessBody([], 0, null))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: empty.fetchImpl, baseUrl: BASE }), { available: 0 });
+  const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [500, "server"], [503, "server"]];
+  for (const [status, kind] of cases) {
+    const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
+    const error = await failureOf(checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl, baseUrl: BASE }));
+    assert.equal(error.kind, kind);
+    assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
+  }
+  const network = scripted([new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const malformed = scripted([json({ count: 1, next: null, results: [{ ...effectivenessRow("e1"), status: "draft" }] })]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
+});
+
+test("Effectiveness: single- and multi-page downloads send Bearer on every page and keep records unchanged", async () => {
+  const single = scripted([json(effectivenessBody(["e1", "e2"], 2, null))]);
+  const one = await prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: single.fetchImpl, baseUrl: BASE, now: () => new Date(2026, 10, 9) });
+  assert.equal(one.count, 2);
+  assert.equal(one.filename, "puerto-princesa-effectiveness-assessments-2026-11-09.json");
+
+  const bodies = [effectivenessBody(["e1", "e2"], 5, 2), effectivenessBody(["e3", "e4"], 5, 3), effectivenessBody(["e5"], 5, null)];
+  const { fetchImpl, calls } = scripted(bodies.map((body) => json(body)));
+  const prepared = await prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl, baseUrl: BASE });
+  const parsed = JSON.parse(prepared.text);
+  assert.deepEqual([parsed.dataset, parsed.count, prepared.mime], ["effectiveness-assessments", 5, "application/json"]);
+  assert.deepEqual(parsed.results, bodies.flatMap((body) => body.results), "records and nested result/responses are unchanged");
+  assert.equal(parsed.results[0].responses.length, 48);
+  assert.equal(parsed.results[0].result.management_focus_scores.iec.percentage, 71.42857142857143);
+  assert.deepEqual(calls.map((call) => call.url), [1, 2, 3].map((page) => `${BASE}/research/effectiveness-assessments/?page=${page}&page_size=100`));
+  for (const call of calls) {
+    assert.equal(headerOf(call, "Authorization"), `Bearer ${TOKEN}`);
+    assert.deepEqual([call.init.method, call.init.cache, call.init.credentials, call.init.referrerPolicy, call.init.redirect], ["GET", "no-store", "omit", "no-referrer", "error"]);
+    assert.equal(call.url.includes("ppcr_"), false);
+  }
+  assert.equal(prepared.text.includes(TOKEN), false);
+});
+
+test("Effectiveness: tampered or unsafe next links abort without any follow-up request", async () => {
+  for (const evil of [
+    "https://evil.example/api/v1/research/effectiveness-assessments/?page=2",
+    `${BASE}/research/ordinances/?page=2`,
+    `${BASE}/research/effectiveness-assessments/?page=2&token=stolen`,
+    `${BASE}/research/effectiveness-assessments/?page=1`,
+    `${BASE}/research/effectiveness-assessments/?page=2#x`,
+    `${BASE}/research/effectiveness-assessments/?page=2&page=3`,
+  ]) {
+    const { fetchImpl, calls } = scripted([json({ ...effectivenessBody(["e1"], 2, null), next: evil })]);
+    assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination", evil);
+    assert.equal(calls.length, 1);
+  }
+  const runaway = scripted(Array.from({ length: 205 }, (_, index) => json(effectivenessBody([`e-${index}`], 900, index + 2))));
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: runaway.fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination");
+  assert.equal(runaway.calls.length, 200, "page cap");
+});
+
+test("Effectiveness: inconsistent or malformed data is blocked, and a retry with the same token succeeds", async () => {
+  const changing = scripted([json(effectivenessBody(["e1", "e2"], 4, 2)), json(effectivenessBody(["e3", "e4"], 5, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: changing.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const duplicate = scripted([json(effectivenessBody(["e1", "e2"], 4, 2)), json(effectivenessBody(["e2", "e3"], 4, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: duplicate.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const mismatch = scripted([json(effectivenessBody(["e1"], 3, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: mismatch.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  // A guard failure on a LATER page aborts the whole download (nothing partial).
+  const laterBad = scripted([json(effectivenessBody(["e1", "e2"], 4, 2)), json({ ...effectivenessBody(["e3", "e4"], 4, null), results: [effectivenessRow("e3"), { ...effectivenessRow("e4"), responses: [] }] })]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: laterBad.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
+  const interrupted = scripted([json(effectivenessBody(["e1", "e2"], 4, 2)), new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: interrupted.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const retry = scripted([json(effectivenessBody(["e1", "e2"], 4, 2)), json(effectivenessBody(["e3", "e4"], 4, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: retry.fetchImpl, baseUrl: BASE })).count, 4);
+  assert.ok(retry.calls.every((call) => headerOf(call, "Authorization") === `Bearer ${TOKEN}`));
+});
+
+test("Effectiveness: repeated downloads reuse the token, an empty dataset is a valid empty export, and nothing logs", async () => {
+  const logged: unknown[] = [];
+  const originals = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug };
+  for (const key of Object.keys(originals) as Array<keyof typeof originals>) console[key] = (...args: unknown[]) => { logged.push(args); };
+  try {
+    const repeated = scripted(Array.from({ length: 3 }, () => json(effectivenessBody(["e1", "e2"], 2, null))));
+    for (let index = 0; index < 3; index += 1) {
+      assert.equal((await prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: repeated.fetchImpl, baseUrl: BASE })).count, 2);
+    }
+    assert.equal(repeated.calls.length, 3);
+    const empty = scripted([json(effectivenessBody([], 0, null))]);
+    const prepared = await prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: empty.fetchImpl, baseUrl: BASE });
+    assert.deepEqual([prepared.count, JSON.parse(prepared.text).results], [0, []]);
+  } finally {
+    Object.assign(console, originals);
+  }
+  assert.deepEqual(logged, []);
+});

@@ -8,6 +8,7 @@ import {
   assembleBoundaries,
   assembleMpaRecords,
   assembleRecords,
+  isEffectivenessRecord,
   isOrdinanceRecord,
   readFeaturesPage,
   readRecordsPage,
@@ -46,16 +47,16 @@ function assertInconsistent(action: () => unknown) {
 }
 
 test("the public catalog offers only implemented datasets", () => {
-  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read"]);
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read"]);
   assert.equal(RESEARCH_DATASETS.ordinances.label, "Ordinances");
   assert.equal(RESEARCH_DATASETS.ordinances.format, "JSON");
   assert.equal(RESEARCH_DATASETS.ordinances.path, "/research/ordinances/");
   assert.equal(RESEARCH_DATASETS["mpa-records"].label, "MPA Records");
   assert.equal(RESEARCH_DATASETS["mpa-boundaries"].label, "Spatial Boundaries");
   const labels = COMING_SOON_DATASETS.map((item) => item.label).join(" ").toLowerCase();
-  assert.ok(labels.includes("effectiveness") && labels.includes("ecosystem"));
+  assert.ok(labels.includes("ecosystem"));
   assert.equal(labels.includes("ordinance"), false, "Ordinances is now an available dataset");
-  assert.equal(COMING_SOON_DATASETS.length, 2);
+  assert.equal(COMING_SOON_DATASETS.length, 1);
   assert.equal(labels.includes("incident"), false);
 });
 
@@ -248,4 +249,105 @@ test("Ordinance record guard rejects pages that are not Phase 5A-shaped", () => 
   }
   // The guard is opt-in: MPA pages are unaffected.
   assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1);
+});
+
+// ------------------------------------------------------------------ Effectiveness (Phase 6B)
+const EFFECTIVENESS = RESEARCH_DATASETS["effectiveness-assessments"];
+
+function effectivenessRecord(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id, assessment_date: "2024-06-01", status: "reviewed", reviewed_at: "2024-06-05T08:00:00Z",
+    mpa: { id: "mpa-1", name: "Reef MPA", mpa_type: "locally-managed", date_established: "2010-01-01", research_mpa_available: false },
+    result: {
+      level_scores: { "1": 27, "2": 15, "3": 21, "4": 18 }, total_cumulative_score: 81, overall_rating: "Excellent",
+      management_level_achieved: "Sustained", thresholds_satisfied: { "1": true, "2": true, "3": true, "4": false }, age_years: 14,
+      management_focus_scores: { financing: { actual: 4, max: 12, percentage: 33.33333333333333, item_codes: ["1.4.3", "2.1.6"] } },
+    },
+    responses: Array.from({ length: 48 }, (_, index) => ({
+      item_code: `1.1.${index + 1}`, sequence: index + 1, level_number: 1, section_code: "1.1", title: `Item ${index + 1}`,
+      guide_question: "Is it in place?", max_points: 3, is_threshold: index % 5 === 0, actual_points: index % 2 ? 3 : 0,
+    })),
+    ...extra,
+  };
+}
+
+function effectivenessPage(ids: string[], count: number, next: string | null = null) {
+  return readRecordsPage(
+    { count, next, previous: null, results: ids.map((id) => effectivenessRecord(id)) },
+    isEffectivenessRecord,
+  );
+}
+
+test("Effectiveness catalog entry is available, noted, and Ecosystems is the only coming-soon dataset", () => {
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read"]);
+  assert.equal(EFFECTIVENESS.label, "Effectiveness Assessments");
+  assert.equal(EFFECTIVENESS.format, "JSON");
+  assert.equal(EFFECTIVENESS.path, "/research/effectiveness-assessments/");
+  assert.equal(EFFECTIVENESS.exportName, "effectiveness-assessments");
+  assert.equal(EFFECTIVENESS.filenameStem, "puerto-princesa-effectiveness-assessments");
+  assert.match(EFFECTIVENESS.note ?? "", /current scoring rules and the MPA.s current establishment date/);
+  assert.equal(EFFECTIVENESS.emptyMessage, "Access confirmed, but no reviewed effectiveness assessments are currently available.");
+  for (const other of [RESEARCH_DATASETS["mpa-records"], RESEARCH_DATASETS["mpa-boundaries"], RESEARCH_DATASETS.ordinances]) {
+    assert.equal(other.emptyMessage, undefined, "other datasets keep the generic empty message");
+  }
+  assert.deepEqual(COMING_SOON_DATASETS.map((item) => item.label), ["Ecosystems"]);
+  const labels = COMING_SOON_DATASETS.map((item) => item.label).join(" ").toLowerCase();
+  assert.equal(labels.includes("effectiveness") || labels.includes("incident"), false);
+});
+
+test("Effectiveness export: envelope, filename and nested assessment pass through untouched", () => {
+  const records = [effectivenessRecord("e1"), effectivenessRecord("e2", { assessment_date: "2021-03-04" })];
+  const pages = [readRecordsPage({ count: 2, next: null, previous: null, results: records }, isEffectivenessRecord)];
+  const exportedAt = new Date("2026-11-09T10:00:00.000Z");
+  const result = assembleRecords(pages, exportedAt, EFFECTIVENESS.exportName);
+  const parsed = JSON.parse(result.text);
+  assert.deepEqual(Object.keys(parsed), ["dataset", "exported_at", "count", "results"]);
+  assert.deepEqual([parsed.dataset, parsed.exported_at, parsed.count], ["effectiveness-assessments", "2026-11-09T10:00:00.000Z", 2]);
+  assert.deepEqual(parsed.results, records, "exported records deep-equal the API records");
+  assert.equal(parsed.results[0].result.management_focus_scores.financing.percentage, 33.33333333333333, "percentages are not rounded");
+  assert.equal(parsed.results[0].mpa.research_mpa_available, false);
+  assert.equal(parsed.results[0].responses.length, 48);
+  assert.equal(parsed.results[0].mpa.date_established, "2010-01-01");
+  assert.equal(parsed.results.length, 2, "historical assessments are not suppressed");
+  const text = JSON.stringify(parsed);
+  for (const added of ["latest", "is_current", "legal_effect", "evaluator", "reviewed_by"]) assert.equal(text.includes(added), false, added);
+  assert.equal(researchFilename(EFFECTIVENESS, new Date(2026, 10, 9)), "puerto-princesa-effectiveness-assessments-2026-11-09.json");
+  assert.equal(JSON.parse(assembleMpaRecords([recordsPage(["a"], 1)], exportedAt).text).dataset, "mpa-records", "MPA envelope unchanged");
+  assert.equal(JSON.parse(assembleRecords([ordinancesPage(["o1"], 1)], exportedAt, "ordinances").text).dataset, "ordinances", "Ordinance envelope unchanged");
+  assert.equal(JSON.parse(assembleRecords([effectivenessPage([], 0)], exportedAt, EFFECTIVENESS.exportName).text).count, 0);
+});
+
+test("Effectiveness export is blocking on every inconsistency", () => {
+  const name = EFFECTIVENESS.exportName;
+  assertInconsistent(() => assembleRecords([effectivenessPage(["a", "b"], 3)], new Date(), name));
+  assertInconsistent(() => assembleRecords([effectivenessPage(["a", "b"], 4, "n"), effectivenessPage(["b", "c"], 4)], new Date(), name));
+  assertInconsistent(() => assembleRecords([effectivenessPage(["a", "b"], 4, "n"), effectivenessPage(["c", "d"], 5)], new Date(), name));
+  assert.equal(assembleRecords([effectivenessPage(["a", "b"], 4, "n"), effectivenessPage(["c", "d"], 4)], new Date(), name).count, 4);
+});
+
+test("Effectiveness record guard rejects anything that is not a Phase 6A published record", () => {
+  const good = effectivenessRecord("e1");
+  const page = (row: unknown) => readRecordsPage({ count: 1, next: null, previous: null, results: [row] }, isEffectivenessRecord);
+  assert.equal(page(good).results.length, 1);
+  const { id: _id, ...noId } = good;
+  const { status: _status, ...noStatus } = good;
+  const { result: _result, ...noResult } = good;
+  const bad: unknown[] = [
+    noId, noStatus, noResult,
+    { ...good, status: "draft" }, { ...good, status: "submitted" }, { ...good, status: "Reviewed" },
+    { ...good, assessment_date: 20240601 }, { ...good, assessment_date: undefined },
+    { ...good, result: null }, { ...good, result: [] }, { ...good, result: "x" },
+    { ...good, responses: null }, { ...good, responses: {} },
+    { ...good, responses: good.responses.slice(0, 47) }, { ...good, responses: [...good.responses, good.responses[0]] }, { ...good, responses: [] },
+    { ...good, mpa: null }, { ...good, mpa: [] },
+    { ...good, mpa: { ...good.mpa, id: 5 } }, { ...good, mpa: { ...good.mpa, name: undefined } },
+    { ...good, mpa: { ...good.mpa, date_established: null } }, { ...good, mpa: { ...good.mpa, date_established: 2010 } },
+    { ...good, mpa: { ...good.mpa, research_mpa_available: "yes" } }, { ...good, mpa: { ...good.mpa, research_mpa_available: undefined } },
+  ];
+  for (const row of bad) {
+    assert.throws(() => page(row), (error: unknown) => error instanceof ResearchDataError && error.kind === "invalid_response");
+  }
+  // The guard is opt-in and never inspects scoring values.
+  assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1);
+  assert.equal(isEffectivenessRecord({ ...good, result: { anything: "goes" } }), true, "scoring content is not validated");
 });
