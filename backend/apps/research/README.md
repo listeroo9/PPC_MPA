@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B and R7C
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B, R7C and R8A
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -7,7 +7,7 @@ access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
 R6A adds read-only reviewed MEAT effectiveness endpoints behind `effectiveness:read` (below).
-R7B adds read-only **verified** ecosystem endpoints behind `ecosystems:read` (below). Incident data is **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances, R6B Effectiveness Assessments and R7C Ecosystems to it (frontend only), so every served scope is downloadable there: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments and Ecosystems.
+R7B adds read-only **verified** ecosystem endpoints behind `ecosystems:read` (below). Only **anonymous aggregated incident statistics** (R8A, `incident-stats:read`) are available; raw incidents are **not**. The public Researcher Portal is R4C (below); R5B adds Ordinances, R6B Effectiveness Assessments and R7C Ecosystems to it (frontend only), so every served scope is downloadable there: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments and Ecosystems.
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -67,8 +67,9 @@ an Admin/Staff endpoint is `401`/`403`; it can never authenticate there.
 | `ordinances:read` | Registered ordinances, sections, rules, relationships, MPA links |
 | `ecosystems:read` | **Verified** ecosystem baseline and monitoring records only (R7A release rule, served since R7B). Unreviewed and `SIMULATED` rows are never exposed. |
 | `effectiveness:read` | Phase 5: **reviewed** MEAT assessments only; evaluator and reviewer user identities are **not** exposed by default. |
+| `incident-stats:read` | **Anonymous aggregated** incident statistics per MPA and reporting year (R8A). Never raw incidents. |
 
-`incidents:read` is intentionally not defined.
+`incidents:read` (raw incident access) is intentionally not defined.
 
 ## Expiration and revocation
 
@@ -173,6 +174,7 @@ research credential (`Authorization: Bearer ppcr_…`). Every response (includin
 | `/effectiveness-assessments/{id}/` | `effectiveness:read` | One reviewed assessment (same shape) |
 | `/ecosystems/` | `ecosystems:read` | Paginated verified ecosystem records (see R7B) |
 | `/ecosystems/{id}/` | `ecosystems:read` | One verified ecosystem record (same shape) |
+| `/incident-statistics/` | `incident-stats:read` | Paginated anonymous incident statistics, one row per MPA and reporting year (see R8A). No detail route. |
 
 One scope per endpoint: `mpas:read` does not grant geometry and `spatial:read`
 does not grant the metadata endpoints. Spatial responses identify the MPA only
@@ -553,3 +555,49 @@ for that single baseline or monitoring record - not a GIS-calculated MPA area, n
 percentage, and not additive. No source/provenance information is exposed. Researchers see the note: "Ecosystem areas are
 recorded values from verified baseline or monitoring records. They are not GIS-calculated MPA areas, legal declared areas or
 percentages."
+
+## Incident statistics (R8A) - backend only; the portal integration is R8B
+
+`GET /api/v1/research/incident-statistics/` (`incident-stats:read`, read-only, same headers, throttling, access logging
+and generic 401 as the other datasets; logged `result_count` = rows on the page). **Aggregates only**: no raw incident,
+no incident id, no coordinates, no free text, no people, no analysis output, no attachments, no detail route and no
+filters (links keep only `page`/`page_size`). Migration 014 only adds the sixth value to the four scope CHECKs.
+
+Row shape (one row per MPA and reporting year; order: year descending, MPA name, MPA id):
+
+```json
+{"id": "<mpa_uuid>-<year>", "mpa": {"id", "name", "mpa_type", "research_mpa_available"}, "year": 2026,
+ "total_incidents": 7, "breakdowns_suppressed": false,
+ "by_severity": [{"severity": "low|medium|high|critical|unspecified", "count": 0}],
+ "by_resolution": {"resolved": 0, "unresolved": 0, "archived": 0}}
+```
+
+`id` is a synthetic row key, **not** an incident id. `by_severity` always lists the four severities then `unspecified`
+(zero-filled, so the counts sum to `total_incidents`); `by_resolution` always sums to `total_incidents`.
+
+**What is counted.** Incidents with `review_status = approved`, any operational status (`Open`, `Investigating`,
+`Resolved`, `Archived`), assigned to an MPA that is not genuinely deleted. Drafts, pending and returned reports are never
+counted; unassigned incidents are omitted. An approved incident that is later archived **stays** in the historical
+statistics (`Archived` is only a terminal Admin-set operational status). Archived/inactive MPAs are kept, with
+`research_mpa_available: false` (same meaning as in the other datasets).
+
+**Reporting year.** The calendar year of `reported_at` in `Asia/Manila`. It is the year the incident was *reported*, not
+necessarily the year it occurred (`occurred_at` is optional and not used).
+
+**Resolution is current status.** `resolved` = `Resolved`; `unresolved` = `Open` or `Investigating`; `archived` =
+`Archived` (never counted as resolved). It reflects each incident's status **at request time**, not at report time, so a
+row's split can change as incidents progress.
+
+**Small counts.** If a row's `total_incidents` is below `RESEARCH_INCIDENT_MIN_BREAKDOWN_COUNT` (default 5, integer >= 1),
+both breakdowns are `null` and `breakdowns_suppressed` is `true` (all-or-nothing, so nothing can be recovered by
+subtraction); the total is always shown. This minimum bucket size reduces the risk that a small cell identifies an
+individual incident. It is a project policy choice, not a cited external standard.
+
+**Not available (limitations).** No category/cause statistics: `violation_type` is free text with no taxonomy and there is
+no cause field, so none is derived (a structured incident category would need a separate future domain phase). Priority,
+report source, location certainty and the rule-based incident analysis are not exposed.
+
+**Interpretation caveat.** Incident statistics are observational indicators. They are **not** measures of ordinance
+effectiveness or compliance: counts can reflect actual incidence, patrol/enforcement intensity, reporting behaviour and
+monitoring coverage. The API provides no effectiveness or compliance score and no causal claim, and does not duplicate
+MPA-to-ordinance links; researchers combine it with the other Research datasets themselves.

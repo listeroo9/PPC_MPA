@@ -105,7 +105,7 @@ class ResearchTokenPrimitiveTests(SimpleTestCase):
                 normalize_research_scopes(bad)
         self.assertEqual(
             ALLOWED_RESEARCH_SCOPES,
-            {"mpas:read", "spatial:read", "ordinances:read", "ecosystems:read", "effectiveness:read"},
+            {"mpas:read", "spatial:read", "ordinances:read", "ecosystems:read", "effectiveness:read", "incident-stats:read"},
         )
         self.assertFalse(any(not scope.endswith(":read") for scope in ALLOWED_RESEARCH_SCOPES))
 

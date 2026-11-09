@@ -19,6 +19,7 @@ export const RESEARCH_SCOPES = [
   "ordinances:read",
   "ecosystems:read",
   "effectiveness:read",
+  "incident-stats:read",
 ] as const;
 
 export type ResearchScope = (typeof RESEARCH_SCOPES)[number];
@@ -48,6 +49,11 @@ export const RESEARCH_SCOPE_DETAILS: Record<ResearchScope, { label: string; desc
     label: "Effectiveness assessments",
     description: "Reviewed MEAT assessments only, without evaluator or reviewer identities.",
     availability: "Available: reviewed assessment list and detail endpoints.",
+  },
+  "incident-stats:read": {
+    label: "Incident statistics",
+    description: "Anonymous aggregated incident counts per MPA and year. No individual incidents, locations or people.",
+    availability: "Available: aggregated statistics endpoint only.",
   },
 };
 

@@ -1,7 +1,8 @@
 """Read-only Research API scopes.
 
 There are deliberately no write scopes. Keep this list in sync with the
-CHECK constraints in database/migrations/011_research_api_credentials.sql.
+CHECK constraints in database/migrations/011_research_api_credentials.sql
+and 014_incident_stats_scope.sql.
 
 Release policy notes for later phases:
 - ecosystems:read serves ONLY verified ecosystem records (Phase 7B). The
@@ -11,7 +12,8 @@ Release policy notes for later phases:
   never exposed and provenance is not part of the Research contract.
 - effectiveness:read (Phase 5) will return reviewed assessments only and will
   not expose evaluator or reviewer user identities by default.
-- incidents:read is intentionally not defined.
+- incident-stats:read serves ONLY anonymous aggregated incident statistics (Phase 8A): one row per MPA and
+  reporting year, never raw incidents. incidents:read (raw incident access) is intentionally not defined.
 """
 
 MPAS_READ = "mpas:read"
@@ -19,6 +21,7 @@ SPATIAL_READ = "spatial:read"
 ORDINANCES_READ = "ordinances:read"
 ECOSYSTEMS_READ = "ecosystems:read"
 EFFECTIVENESS_READ = "effectiveness:read"
+INCIDENT_STATS_READ = "incident-stats:read"
 
 ALLOWED_RESEARCH_SCOPES = frozenset(
     {
@@ -27,6 +30,7 @@ ALLOWED_RESEARCH_SCOPES = frozenset(
         ORDINANCES_READ,
         ECOSYSTEMS_READ,
         EFFECTIVENESS_READ,
+        INCIDENT_STATS_READ,
     }
 )
 

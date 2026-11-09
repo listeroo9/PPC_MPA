@@ -17,6 +17,7 @@ class ResearchCorsPreflightTests(SimpleTestCase):
         "/api/v1/research/ordinances/",
         "/api/v1/research/effectiveness-assessments/",
         "/api/v1/research/ecosystems/",
+        "/api/v1/research/incident-statistics/",
     )
 
     def preflight(self, path, origin):

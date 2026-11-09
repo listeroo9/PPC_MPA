@@ -20,8 +20,10 @@ _SQL_SCHEMA_FILES = (
     "migrations/011_research_api_credentials.sql",
     "migrations/012_research_access_requests.sql",
     "migrations/013_ecosystem_verification.sql",
+    "migrations/014_incident_stats_scope.sql",
 )
 _SQL_VALIDATION_FILES = (
+    "migrations/014_incident_stats_scope_validation.sql",
     "migrations/013_ecosystem_verification_validation.sql",
     "migrations/012_research_access_requests_validation.sql",
     "migrations/011_research_api_credentials_validation.sql",

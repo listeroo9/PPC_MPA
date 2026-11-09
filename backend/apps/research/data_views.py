@@ -6,6 +6,7 @@ Scope mapping (one scope per endpoint; the access log records one scope):
   ordinances:read -> ordinance list/detail (recorded legal evidence; R5A)
   effectiveness:read -> reviewed MEAT assessment list/detail (R6A)
   ecosystems:read -> verified ecosystem record list/detail (R7B)
+  incident-stats:read -> anonymous aggregated incident statistics per MPA/year (R8A)
 Spatial features carry only identifying MPA properties (id, name, type).
 """
 
@@ -29,9 +30,18 @@ from .effectiveness_selectors import (
 from .effectiveness_serializers import ResearchEffectivenessAssessmentSerializer
 from .ordinance_selectors import build_ordinance_records, eligible_ordinances, get_eligible_ordinance
 from .ordinance_serializers import ResearchOrdinanceSerializer
+from .incident_stats_selectors import build_incident_statistics, incident_statistics_rows
+from .incident_stats_serializers import ResearchIncidentStatisticsSerializer
 from .pagination import ResearchPageNumberPagination
 from .renderers import GeoJSONRenderer
-from .scopes import ECOSYSTEMS_READ, EFFECTIVENESS_READ, MPAS_READ, ORDINANCES_READ, SPATIAL_READ
+from .scopes import (
+    ECOSYSTEMS_READ,
+    EFFECTIVENESS_READ,
+    INCIDENT_STATS_READ,
+    MPAS_READ,
+    ORDINANCES_READ,
+    SPATIAL_READ,
+)
 from .selectors import (
     build_mpa_boundaries,
     count_geojson_features,
@@ -220,3 +230,17 @@ class ResearchEcosystemDetailView(_ResearchDataView):
         self.research_result_count = 1
         (data,) = build_ecosystem_records([record])
         return Response(ResearchEcosystemSerializer(data).data)
+
+
+class ResearchIncidentStatisticsListView(_ResearchDataView):
+    """Paginated anonymous incident statistics, one row per (MPA, reporting year) (R8A). Aggregates only:
+    no raw incidents, no detail route, no filters (the pagination links keep only page/page_size)."""
+
+    required_research_scope = INCIDENT_STATS_READ
+
+    def get(self, request):
+        paginator = ResearchPageNumberPagination()
+        page = paginator.paginate_queryset(incident_statistics_rows(), request, view=self)
+        records = build_incident_statistics(page)
+        self.research_result_count = len(records)
+        return paginator.get_paginated_response(ResearchIncidentStatisticsSerializer(records, many=True).data)

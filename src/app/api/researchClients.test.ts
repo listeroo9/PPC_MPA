@@ -59,11 +59,13 @@ function json(body: unknown, status = 200): Response {
 }
 
 test("scope catalogue is read-only and has human labels", () => {
-  assert.deepEqual([...RESEARCH_SCOPES], ["mpas:read", "spatial:read", "ordinances:read", "ecosystems:read", "effectiveness:read"]);
+  assert.deepEqual([...RESEARCH_SCOPES], ["mpas:read", "spatial:read", "ordinances:read", "ecosystems:read", "effectiveness:read", "incident-stats:read"]);
   assert.ok(RESEARCH_SCOPES.every((scope) => scope.endsWith(":read")));
   assert.equal(RESEARCH_SCOPE_DETAILS["mpas:read"].label, "MPA records");
   assert.equal(RESEARCH_SCOPE_DETAILS["effectiveness:read"].label, "Effectiveness assessments");
   assert.match(RESEARCH_SCOPE_DETAILS["ecosystems:read"].availability, /Available: verified ecosystem records only/);
+  assert.equal(RESEARCH_SCOPE_DETAILS["incident-stats:read"].label, "Incident statistics");
+  assert.match(RESEARCH_SCOPE_DETAILS["incident-stats:read"].availability, /aggregated statistics endpoint only/);
   for (const scope of RESEARCH_SCOPES) assert.match(RESEARCH_SCOPE_DETAILS[scope].availability, /^Available:/, scope);
 });
 

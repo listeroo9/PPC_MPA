@@ -5,6 +5,7 @@ from .data_views import (
     ResearchEcosystemListView,
     ResearchEffectivenessDetailView,
     ResearchEffectivenessListView,
+    ResearchIncidentStatisticsListView,
     ResearchMpaBoundaryGeoJSONView,
     ResearchMpaBoundaryView,
     ResearchMpaCollectionGeoJSONView,
@@ -46,5 +47,10 @@ urlpatterns = [
         "ecosystems/<uuid:record_id>/",
         ResearchEcosystemDetailView.as_view(),
         name="research-ecosystem-detail",
+    ),
+    path(
+        "incident-statistics/",
+        ResearchIncidentStatisticsListView.as_view(),
+        name="research-incident-statistics-list",
     ),
 ]

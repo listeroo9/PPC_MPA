@@ -280,6 +280,13 @@ SIMPLE_JWT = {
 # changing it invalidates every issued research credential.
 RESEARCH_API_TOKEN_HMAC_KEY = os.getenv("RESEARCH_API_TOKEN_HMAC_KEY") or SECRET_KEY
 
+# Research incident statistics: breakdowns (by severity / by status) are suppressed for any MPA/year row
+# whose total is below this minimum bucket size. A privacy policy choice, not an external standard.
+RESEARCH_INCIDENT_MIN_BREAKDOWN_COUNT = positive_int_setting(
+    "RESEARCH_INCIDENT_MIN_BREAKDOWN_COUNT",
+    5,
+)
+
 PUBLIC_MPA_CACHE_SECONDS = positive_int_setting(
     "PUBLIC_MPA_CACHE_SECONDS",
     600,
