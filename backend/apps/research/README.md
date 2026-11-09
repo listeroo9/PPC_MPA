@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A and R4B
+# Research Data Access API — Phases R1–R3, R4A, R4B and R4C
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -6,7 +6,7 @@ and strict Current+Verified spatial boundaries, incl. GeoJSON), R4A
 access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 Ordinance, MEAT/effectiveness, ecosystem, and incident data are **not**
-available to research clients. The full public Researcher Portal is Phase R4C.
+available to research clients. The public Researcher Portal is R4C (below).
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -344,3 +344,19 @@ claim link) to the server console; that is the dev delivery channel.
   identities), ecosystems (withheld until a verification rule exists),
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
+
+## Researcher Portal (R4C) — frontend only, no backend change
+
+Public, no-account pages: `/researchers` (how it works), `/researchers/request` (uses the R4B public
+request endpoint; only `mpas:read` and `spatial:read` are offered), and `/researchers/data` (paste the
+`ppcr_…` token, check access, download). `/research/claim` is unchanged.
+
+- The data page calls only the scoped Research API with `Authorization: Bearer` (never the Admin client or
+  JWT). "Check access" is one real 1-row scoped call; 401 is deliberately generic and 403 means no scope.
+- Downloads fetch every page (`page_size=100`), follow `next` only if it is the same origin and exact
+  endpoint path with just `page`/`page_size`, and combine one JSON / GeoJSON file. A detected
+  inconsistency (count mismatch, duplicate ids, a changing total) **blocks** the download with a retry
+  message; no partial file is produced. Downloads never consume the token.
+- The token exists only in page state: cleared on Finish, `pagehide` and unmount; never in a URL,
+  storage, cookie, console or error text.
+- `test_cors.py` guards the browser preflight for the `Authorization` header on both data endpoints.

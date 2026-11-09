@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, KeyRound } from "lucide-react";
 import { ApiError, getApiErrorMessage } from "../api/errors";
 import { RESEARCH_SCOPE_DETAILS } from "../api/researchClients";
@@ -61,6 +61,32 @@ export default function ResearchClaim() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const redeeming = useRef(false);
+  const pendingFragment = useRef(false);
+
+  // A valid `#ppcc_…` fragment arriving while this page is already open (the route only changes the
+  // hash, so React does not remount) starts a completely fresh claim session: the previous secret,
+  // result, error and copied state are dropped, the fragment is stripped, and nothing is redeemed
+  // until the researcher presses the button.
+  const adoptFragment = useRef(() => {});
+  adoptFragment.current = () => {
+    const raw = window.location.hash.replace(/^#/, "");
+    if (!raw) return;
+    if (!CLAIM_PATTERN.test(raw)) return;
+    // Never replace state while a redemption is in flight; handle it once that settles.
+    if (redeeming.current) {
+      pendingFragment.current = true;
+      return;
+    }
+    capturedSecret = raw;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setSecret(raw);
+    setResult(null);
+    setError(null);
+    setCopied(false);
+    setPhase("ready");
+  };
+
   useEffect(() => {
     // Remounted (not really leaving): cancel any pending clear.
     if (leaveTimer !== null) {
@@ -71,11 +97,14 @@ export default function ResearchClaim() {
     if (window.location.hash) {
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
     }
+    const onHash = () => adoptFragment.current();
+    window.addEventListener("hashchange", onHash);
     const meta = document.createElement("meta");
     meta.name = "referrer";
     meta.content = "no-referrer";
     document.head.appendChild(meta);
     return () => {
+      window.removeEventListener("hashchange", onHash);
       meta.remove();
       // Left the claim page: drop the in-memory secret unless this is an immediate remount.
       leaveTimer = setTimeout(() => {
@@ -87,6 +116,7 @@ export default function ResearchClaim() {
 
   const redeem = async () => {
     if (!secret) return;
+    redeeming.current = true;
     setPhase("redeeming");
     setError(null);
     try {
@@ -105,6 +135,12 @@ export default function ResearchClaim() {
         // Network problem or throttling: the claim may still be unused, so allow a retry.
         setError(getApiErrorMessage(cause));
         setPhase("ready");
+      }
+    } finally {
+      redeeming.current = false;
+      if (pendingFragment.current) {
+        pendingFragment.current = false;
+        adoptFragment.current();
       }
     }
   };

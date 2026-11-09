@@ -437,3 +437,62 @@ test("claim page: the in-memory secret is cleared when the researcher leaves or 
     await vite.close();
   }
 });
+
+test("claim page: a second claim link opened in the same tab (hash-only, no remount) replaces the first cleanly", { timeout: 120_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const { page, redeemRequests } = await openClaimPage(browser, { mode: "valid" });
+    const SECRET_B = `ppcc_ba0123456789_${"B".repeat(43)}`;
+    const SECRET_C = `ppcc_ca0123456789_${"C".repeat(43)}`;
+
+    // A: ready, nothing redeemed. Then claim A completely so a stale result/token exists.
+    await page.goto(`${base}/research/claim#${SECRET}`);
+    await page.getByRole("button", { name: "Claim my access" }).waitFor();
+    await page.getByRole("button", { name: "Claim my access" }).click();
+    await page.getByText("Copy your API token now. It will not be shown again.").waitFor();
+    assert.equal(redeemRequests.length, 1);
+    await page.evaluate(() => { (window as unknown as { __noReload: boolean }).__noReload = true; });
+
+    // B arrives as a hash-only navigation on the already-open page.
+    await page.goto(`${base}/research/claim#${SECRET_B}`);
+    await page.getByRole("button", { name: "Claim my access" }).waitFor();
+    assert.equal(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), true, "the SPA was not reloaded");
+    assert.equal(await page.getByLabel("API token").count(), 0, "the previous token/result is gone");
+    assert.equal(page.url().includes("#"), false, "fragment stripped from the URL");
+    assert.equal(await page.evaluate(() => window.location.hash), "");
+    assert.equal(await storageHolds(page, SECRET_B), false);
+    await page.waitForTimeout(500);
+    assert.equal(redeemRequests.length, 1, "nothing redeems until the button is pressed");
+
+    // Only B is submitted when the researcher presses the button.
+    await page.getByRole("button", { name: "Claim my access" }).click();
+    await page.getByText("Copy your API token now. It will not be shown again.").waitFor();
+    assert.equal(redeemRequests.length, 2);
+    assert.deepEqual(redeemRequests[1].body, { claim: SECRET_B });
+    assert.ok(redeemRequests.every((entry) => !entry.url.includes("ppcc_") && !entry.hasAuth));
+
+    // A third link (set from inside the page) also starts fresh, and a stale secret is not reusable.
+    await page.evaluate((hash) => { window.location.hash = hash; }, SECRET_C);
+    await page.getByRole("button", { name: "Claim my access" }).waitFor();
+    assert.equal(page.url().includes("#"), false);
+    assert.equal(await page.getByLabel("API token").count(), 0);
+    assert.equal(redeemRequests.length, 2, "still no automatic redemption");
+
+    // Finishing / leaving leaves nothing behind.
+    await page.getByRole("button", { name: "Claim my access" }).click();
+    await page.getByText("Copy your API token now. It will not be shown again.").waitFor();
+    assert.deepEqual(redeemRequests[2].body, { claim: SECRET_C });
+    await page.getByRole("button", { name: "Done" }).click();
+    for (const value of [SECRET, SECRET_B, SECRET_C, TOKEN]) {
+      assert.equal(await storageHolds(page, value), false);
+      assert.equal((await page.content()).includes(value), false);
+    }
+    await page.goto(`${base}/research/claim`);
+    await page.getByText("This claim link is missing or incomplete.").waitFor();
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});

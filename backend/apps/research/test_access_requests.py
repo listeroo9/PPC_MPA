@@ -492,7 +492,7 @@ class AccessRequestFlowTests(TestCase):
         with patch.object(logging.Logger, "handle", capture):
             request = self.submit()
             issued = self.approve(request)
-            self.assert_generic_failure(issued.secret[:-1] + "A")
+            self.assert_generic_failure(issued.secret[:-1] + ("A" if issued.secret[-1] != "A" else "B"))
             credential = claim_access_request(issued.secret)
             self.assert_generic_failure(issued.secret)
         claim_secret_part = issued.secret.split("_", 2)[2]

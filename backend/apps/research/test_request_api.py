@@ -458,7 +458,7 @@ class ResearchAccessRequestApiTests(TestCase):
             request = self.submit()
             self.approve(request)
             secret = self.latest_claim_secret()
-            self.redeem(secret[:-1] + "A")
+            self.redeem(secret[:-1] + ("A" if secret[-1] != "A" else "B"))
             token = self.redeem(secret).json()["credential"]
             self.redeem(secret)
             self.admin_api.get(f"{ADMIN_BASE}{request.pk}/")

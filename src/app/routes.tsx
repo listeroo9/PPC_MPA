@@ -20,6 +20,9 @@ import AuditLogs from "./pages/AuditLogs";
 import ResearchApiAccess from "./pages/ResearchApiAccess";
 import ResearchDataRequests from "./pages/ResearchDataRequests";
 import ResearchClaim from "./pages/ResearchClaim";
+import ResearcherPortal from "./pages/ResearcherPortal";
+import ResearcherRequestAccess from "./pages/ResearcherRequestAccess";
+import ResearcherDataAccess from "./pages/ResearcherDataAccess";
 import Landing from "./pages/Landing";
 import PublicMapViewer from "./pages/PublicMapViewer";
 import StaffNotifications from "./pages/StaffNotifications";
@@ -49,6 +52,9 @@ export const router = createBrowserRouter([
     path: "/research/claim",
     Component: ResearchClaim,
   },
+  { path: "/researchers", Component: ResearcherPortal },
+  { path: "/researchers/request", Component: ResearcherRequestAccess },
+  { path: "/researchers/data", Component: ResearcherDataAccess },
   {
     path: "/password-change",
     element: (
