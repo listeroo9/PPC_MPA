@@ -167,6 +167,46 @@ export function isEcosystemRecord(row: Record<string, unknown>): boolean {
     && typeof mpa.research_mpa_available === "boolean";
 }
 
+const INCIDENT_SEVERITIES = ["low", "medium", "high", "critical", "unspecified"];
+
+function isInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value);
+}
+
+/**
+ * Structural guard for Incident Statistics rows, matching the Phase 8A contract. It checks SHAPE only: the
+ * suppression policy (including its numeric threshold), totals, year, MPA availability and the breakdown sums are
+ * owned by the backend and are never recalculated or compared here. The only cross-field rule is that the
+ * `breakdowns_suppressed` flag agrees with the breakdowns being absent (true) or present (false).
+ */
+export function isIncidentStatisticsRecord(row: Record<string, unknown>): boolean {
+  const mpa = row.mpa;
+  if (
+    !isRecord(mpa)
+    || typeof mpa.id !== "string"
+    || typeof mpa.name !== "string"
+    || typeof mpa.mpa_type !== "string"
+    || typeof mpa.research_mpa_available !== "boolean"
+    || !isInteger(row.year)
+    || !isNonNegativeInteger(row.total_incidents)
+    || typeof row.breakdowns_suppressed !== "boolean"
+  ) return false;
+  const severity = row.by_severity;
+  const resolution = row.by_resolution;
+  if (severity !== null) {
+    if (!Array.isArray(severity) || severity.length !== INCIDENT_SEVERITIES.length) return false;
+    const seen = new Set<unknown>();
+    for (const entry of severity) {
+      if (!isRecord(entry) || !INCIDENT_SEVERITIES.includes(entry.severity as string) || seen.has(entry.severity) || !isNonNegativeInteger(entry.count)) return false;
+      seen.add(entry.severity);
+    }
+  }
+  if (resolution !== null) {
+    if (!isRecord(resolution) || !isNonNegativeInteger(resolution.resolved) || !isNonNegativeInteger(resolution.unresolved) || !isNonNegativeInteger(resolution.archived)) return false;
+  }
+  return row.breakdowns_suppressed ? severity === null && resolution === null : severity !== null && resolution !== null;
+}
+
 export function readRecordsPage(raw: unknown, validateRecord?: (row: Record<string, unknown>) => boolean): RecordsPage {
   if (
     !isRecord(raw)

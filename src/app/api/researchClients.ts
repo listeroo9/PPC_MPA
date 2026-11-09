@@ -52,7 +52,7 @@ export const RESEARCH_SCOPE_DETAILS: Record<ResearchScope, { label: string; desc
   },
   "incident-stats:read": {
     label: "Incident statistics",
-    description: "Anonymous aggregated incident counts per MPA and year. No individual incidents, locations or people.",
+    description: "Aggregated yearly MPA incident statistics only. Does not grant access to individual field incident reports.",
     availability: "Available: aggregated statistics endpoint only.",
   },
 };

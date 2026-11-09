@@ -10,6 +10,7 @@ import {
   assertAdvertisedTotalStable,
   isEcosystemRecord,
   isEffectivenessRecord,
+  isIncidentStatisticsRecord,
   isOrdinanceRecord,
   readFeaturesPage,
   readRecordsPage,
@@ -113,11 +114,12 @@ async function fetchPage(
   }
 }
 
-/** Per-dataset record guards: Ordinances look like Phase 5A records, Effectiveness like 6A, Ecosystems like 7B. */
+/** Per-dataset record guards: Ordinances look like Phase 5A records, Effectiveness like 6A, Ecosystems like 7B, Incident Statistics like 8A. */
 const RECORD_GUARDS: Partial<Record<ResearchDataset["id"], (row: Record<string, unknown>) => boolean>> = {
   ordinances: isOrdinanceRecord,
   "effectiveness-assessments": isEffectivenessRecord,
   ecosystems: isEcosystemRecord,
+  "incident-statistics": isIncidentStatisticsRecord,
 };
 
 function recordGuard(dataset: ResearchDataset): ((row: Record<string, unknown>) => boolean) | undefined {

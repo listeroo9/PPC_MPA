@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RESEARCH_DATASETS, REQUESTABLE_SCOPES, COMING_SOON_DATASETS } from "./researchDatasets.ts";
+import { RESEARCH_DATASETS, RESEARCH_DATASET_LIST, REQUESTABLE_SCOPES, COMING_SOON_DATASETS, datasetNoun } from "./researchDatasets.ts";
 import {
   INCONSISTENT_DATASET_MESSAGE,
   RESEARCH_DATA_MESSAGES,
@@ -10,6 +10,7 @@ import {
   assembleRecords,
   isEcosystemRecord,
   isEffectivenessRecord,
+  isIncidentStatisticsRecord,
   isOrdinanceRecord,
   readFeaturesPage,
   readRecordsPage,
@@ -48,7 +49,7 @@ function assertInconsistent(action: () => unknown) {
 }
 
 test("the public catalog offers only implemented datasets", () => {
-  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read"]);
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read", "incident-stats:read"]);
   assert.equal(RESEARCH_DATASETS.ordinances.label, "Ordinances");
   assert.equal(RESEARCH_DATASETS.ordinances.format, "JSON");
   assert.equal(RESEARCH_DATASETS.ordinances.path, "/research/ordinances/");
@@ -279,7 +280,7 @@ function effectivenessPage(ids: string[], count: number, next: string | null = n
 }
 
 test("Effectiveness catalog entry is available and noted", () => {
-  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read"]);
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read", "incident-stats:read"]);
   assert.equal(EFFECTIVENESS.label, "Effectiveness Assessments");
   assert.equal(EFFECTIVENESS.format, "JSON");
   assert.equal(EFFECTIVENESS.path, "/research/effectiveness-assessments/");
@@ -369,8 +370,8 @@ function ecosystemsPage(ids: string[], count: number, next: string | null = null
   );
 }
 
-test("Ecosystems catalog entry is the fifth available dataset with no coming-soon items left", () => {
-  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read"]);
+test("Ecosystems catalog entry is an available dataset with no coming-soon items left", () => {
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read", "incident-stats:read"]);
   assert.equal(Object.values(RESEARCH_DATASETS).filter((dataset) => dataset.id === "ecosystems").length, 1, "no duplicate Ecosystems entry");
   assert.equal(ECOSYSTEMS.label, "Ecosystems");
   assert.equal(ECOSYSTEMS.format, "JSON");
@@ -386,7 +387,6 @@ test("Ecosystems catalog entry is the fifth available dataset with no coming-soo
   assert.equal(RESEARCH_DATASETS.ordinances.emptyMessage, undefined);
   assert.deepEqual(COMING_SOON_DATASETS, []);
   const text = JSON.stringify(RESEARCH_DATASETS).toLowerCase();
-  assert.equal(text.includes("incident"), false);
   assert.equal(text.includes("coming soon"), false);
   for (const wording of ["official gis", "calculated area", "current habitat"]) assert.equal((ECOSYSTEMS.description + (ECOSYSTEMS.note ?? "")).toLowerCase().includes(wording), false, wording);
 });
@@ -460,6 +460,175 @@ test("Ecosystem record guard accepts valid Phase 7B records and rejects structur
   ];
   for (const row of invalid) {
     assert.throws(() => page(row), (error: unknown) => error instanceof ResearchDataError && error.kind === "invalid_response", JSON.stringify(row)?.slice(0, 80));
+  }
+  assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1, "the guard is opt-in");
+});
+
+// ------------------------------------------------------------------ Incident Statistics (Phase 8B)
+const INCIDENT_STATS = RESEARCH_DATASETS["incident-statistics"];
+const SEVERITIES = ["low", "medium", "high", "critical", "unspecified"];
+
+function severityBuckets(counts: number[] = [1, 1, 1, 1, 1]) {
+  return SEVERITIES.map((severity, index) => ({ severity, count: counts[index] }));
+}
+
+function statsRow(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id, mpa: { id: "mpa-1", name: "St. Paul Bay Marine Reserve", mpa_type: "marine reserve", research_mpa_available: true },
+    year: 2026, total_incidents: 3, breakdowns_suppressed: true, by_severity: null, by_resolution: null, ...extra,
+  };
+}
+
+function unsuppressedRow(id: string, extra: Record<string, unknown> = {}) {
+  return statsRow(id, {
+    total_incidents: 7, breakdowns_suppressed: false, by_severity: severityBuckets([1, 2, 1, 1, 2]),
+    by_resolution: { resolved: 2, unresolved: 4, archived: 1 }, ...extra,
+  });
+}
+
+function statsPage(rows: Array<Record<string, unknown>>, count: number, next: string | null = null) {
+  return readRecordsPage({ count, next, previous: null, results: rows }, isIncidentStatisticsRecord);
+}
+
+test("Incident Statistics catalog entry is the sixth available dataset, aggregate-only, with no raw incident dataset", () => {
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read", "effectiveness:read", "ecosystems:read", "incident-stats:read"]);
+  assert.equal(RESEARCH_DATASET_LIST.length, 6);
+  assert.equal(RESEARCH_DATASET_LIST[5], INCIDENT_STATS);
+  assert.equal(RESEARCH_DATASET_LIST.filter((dataset) => dataset.id === "incident-statistics").length, 1, "appears once");
+  assert.equal(INCIDENT_STATS.scope, "incident-stats:read");
+  assert.equal(INCIDENT_STATS.label, "Incident Statistics");
+  assert.equal(INCIDENT_STATS.format, "JSON");
+  assert.equal(INCIDENT_STATS.kind, "records");
+  assert.equal(INCIDENT_STATS.path, "/research/incident-statistics/");
+  assert.equal(INCIDENT_STATS.mime, "application/json");
+  assert.equal(INCIDENT_STATS.filenameStem, "puerto-princesa-incident-statistics");
+  assert.equal(INCIDENT_STATS.exportName, "incident-statistics");
+  assert.deepEqual([INCIDENT_STATS.availableNoun, INCIDENT_STATS.downloadedNoun], ["incident statistic records", "incident statistic records"]);
+  assert.deepEqual([INCIDENT_STATS.availableNounSingular, INCIDENT_STATS.downloadedNounSingular], ["incident statistic record", "incident statistic record"]);
+  assert.equal(INCIDENT_STATS.emptyMessage, "Access confirmed, but no research-visible incident statistics are currently available.");
+  assert.match(INCIDENT_STATS.note ?? "", /aggregated yearly counts from approved incident reports/);
+  assert.match(INCIDENT_STATS.note ?? "", /does not expose individual reports, exact locations, identities or free-text incident details/);
+  assert.match(INCIDENT_STATS.note ?? "", /observational indicators, not direct measures of ordinance effectiveness or compliance/);
+  assert.match(INCIDENT_STATS.description, /^Aggregated yearly incident statistics for Puerto Princesa MPAs, based on approved field incident reports\./);
+  assert.deepEqual(COMING_SOON_DATASETS, []);
+  assert.equal(Object.keys(RESEARCH_DATASETS).some((id) => id === "incidents"), false, "no raw incident dataset");
+  assert.equal(JSON.stringify(RESEARCH_DATASETS).includes("incidents:read"), false);
+  assert.equal(REQUESTABLE_SCOPES.some((scope) => scope === ("incidents:read" as string)), false);
+});
+
+test("datasetNoun uses the singular only for count 1 and only when a singular is defined", () => {
+  assert.equal(datasetNoun(INCIDENT_STATS, "available", 1), "incident statistic record");
+  assert.equal(datasetNoun(INCIDENT_STATS, "downloaded", 1), "incident statistic record");
+  for (const count of [0, 2, 37]) assert.equal(datasetNoun(INCIDENT_STATS, "available", count), "incident statistic records");
+  for (const dataset of RESEARCH_DATASET_LIST.filter((item) => item.id !== "incident-statistics")) {
+    assert.equal(datasetNoun(dataset, "available", 1), dataset.availableNoun, `${dataset.id} wording is unchanged`);
+    assert.equal(datasetNoun(dataset, "downloaded", 1), dataset.downloadedNoun, `${dataset.id} wording is unchanged`);
+  }
+});
+
+test("Incident Statistics export: envelope, filename and rows pass through untouched", () => {
+  const rows = [
+    statsRow("m1-2026"),
+    unsuppressedRow("m2-2026", { mpa: { id: "m2", name: "Old MPA", mpa_type: "x", research_mpa_available: false } }),
+    unsuppressedRow("m1-2025", { year: 2025, by_resolution: { resolved: 0, unresolved: 0, archived: 7 } }),
+  ];
+  const exportedAt = new Date("2026-11-10T10:00:00.000Z");
+  const result = assembleRecords([statsPage(rows, 3)], exportedAt, INCIDENT_STATS.exportName);
+  const parsed = JSON.parse(result.text);
+  assert.deepEqual(Object.keys(parsed), ["dataset", "exported_at", "count", "results"]);
+  assert.deepEqual([parsed.dataset, parsed.exported_at, parsed.count], ["incident-statistics", "2026-11-10T10:00:00.000Z", 3]);
+  assert.deepEqual(parsed.results, rows, "deep-equal to the API rows (same order, nothing added or removed)");
+  assert.deepEqual([parsed.results[0].breakdowns_suppressed, parsed.results[0].by_severity, parsed.results[0].by_resolution], [true, null, null], "suppression is preserved, never reconstructed");
+  assert.deepEqual(parsed.results[1].by_severity, severityBuckets([1, 2, 1, 1, 2]));
+  assert.equal(parsed.results[1].mpa.research_mpa_available, false);
+  assert.equal(parsed.results[2].by_resolution.archived, 7, "archived count is preserved");
+  assert.equal(parsed.results[2].year, 2025, "years are never merged or changed");
+  const text = JSON.stringify(parsed);
+  for (const added of ["incident_id", "violation_type", "category", "cause", "latitude", "coordinates", "narrative", "reported_by", "score", "compliance"]) assert.equal(text.includes(added), false, added);
+  assert.equal(researchFilename(INCIDENT_STATS, new Date(2026, 10, 10)), "puerto-princesa-incident-statistics-2026-11-10.json");
+  assert.equal(JSON.parse(assembleRecords([ecosystemsPage(["e1"], 1)], exportedAt, "ecosystems").text).dataset, "ecosystems", "Ecosystem envelope unchanged");
+  assert.equal(JSON.parse(assembleRecords([statsPage([], 0)], exportedAt, INCIDENT_STATS.exportName).text).count, 0);
+});
+
+test("Incident Statistics export is blocking on every inconsistency", () => {
+  const name = INCIDENT_STATS.exportName;
+  assertInconsistent(() => assembleRecords([statsPage([statsRow("a"), statsRow("b")], 3)], new Date(), name));
+  assertInconsistent(() => assembleRecords([statsPage([statsRow("a"), statsRow("b")], 4, "n"), statsPage([statsRow("b"), statsRow("c")], 4)], new Date(), name));
+  assertInconsistent(() => assembleRecords([statsPage([statsRow("a"), statsRow("b")], 4, "n"), statsPage([statsRow("c"), statsRow("d")], 5)], new Date(), name));
+  assert.equal(assembleRecords([statsPage([statsRow("a"), statsRow("b")], 4, "n"), statsPage([statsRow("c"), statsRow("d")], 4)], new Date(), name).count, 4);
+});
+
+test("Incident Statistics guard accepts valid Phase 8A rows", () => {
+  const valid: Array<Record<string, unknown>> = [
+    statsRow("suppressed"),
+    unsuppressedRow("unsuppressed"),
+    unsuppressedRow("archived", { by_resolution: { resolved: 0, unresolved: 0, archived: 7 } }),
+    statsRow("unavailable", { mpa: { id: "m", name: "Archived MPA", mpa_type: "x", research_mpa_available: false } }),
+    unsuppressedRow("zero-total", { total_incidents: 0, by_severity: severityBuckets([0, 0, 0, 0, 0]), by_resolution: { resolved: 0, unresolved: 0, archived: 0 } }),
+    unsuppressedRow("any-order", { by_severity: [...severityBuckets()].reverse() }),
+    // The backend owns policy: the portal enforces no threshold and no sums.
+    statsRow("total-4-suppressed", { total_incidents: 4 }),
+    unsuppressedRow("total-4-unsuppressed", { total_incidents: 4 }),
+    statsRow("total-9-suppressed", { total_incidents: 9 }),
+    unsuppressedRow("sums-do-not-match-total", { total_incidents: 100 }),
+    statsRow("extra-key-tolerated", { future_field: 1 }),
+    statsRow("old-year", { year: 1999 }),
+  ];
+  for (const row of valid) assert.equal(statsPage([row], 1).results.length, 1, String(row.id));
+});
+
+test("Incident Statistics guard rejects structurally invalid rows", () => {
+  const good = unsuppressedRow("g");
+  const { id: _id, ...noId } = good;
+  const { mpa: _mpa, ...noMpa } = good;
+  const { year: _year, ...noYear } = good;
+  const { total_incidents: _total, ...noTotal } = good;
+  const { breakdowns_suppressed: _flag, ...noFlag } = good;
+  const { by_severity: _sev, ...noSeverityKey } = good;
+  const { by_resolution: _res, ...noResolutionKey } = good;
+  const mpa = good.mpa as Record<string, unknown>;
+  const bad = (counts: unknown[]) => unsuppressedRow("b", { by_severity: counts });
+  const resolution = (value: unknown) => unsuppressedRow("r", { by_resolution: value });
+  const swap = (index: number, patch: Record<string, unknown> | null | string) =>
+    severityBuckets().map((entry, position) => (position === index ? (typeof patch === "object" && patch !== null ? { ...entry, ...patch } : patch) : entry));
+  const invalid: unknown[] = [
+    noId, { ...good, id: "" }, { ...good, id: 5 },
+    noMpa, { ...good, mpa: null }, { ...good, mpa: [] }, { ...good, mpa: "m" },
+    { ...good, mpa: { ...mpa, id: 1 } }, { ...good, mpa: { ...mpa, name: undefined } }, { ...good, mpa: { ...mpa, mpa_type: null } },
+    { ...good, mpa: { ...mpa, research_mpa_available: "true" } }, { ...good, mpa: { ...mpa, research_mpa_available: undefined } },
+    noYear, { ...good, year: "2026" }, { ...good, year: 2026.5 }, { ...good, year: null }, { ...good, year: Number.NaN },
+    noTotal, { ...good, total_incidents: -1 }, { ...good, total_incidents: 1.5 }, { ...good, total_incidents: "7" }, { ...good, total_incidents: null }, { ...good, total_incidents: Infinity },
+    noFlag, { ...good, breakdowns_suppressed: "false" }, { ...good, breakdowns_suppressed: 0 }, { ...good, breakdowns_suppressed: null },
+    // flag / breakdown coupling
+    statsRow("s1", { by_severity: severityBuckets() }),
+    statsRow("s2", { by_resolution: { resolved: 0, unresolved: 0, archived: 0 } }),
+    statsRow("s3", { by_severity: severityBuckets(), by_resolution: { resolved: 1, unresolved: 1, archived: 1 } }),
+    unsuppressedRow("u1", { by_severity: null }),
+    unsuppressedRow("u2", { by_resolution: null }),
+    unsuppressedRow("u3", { by_severity: null, by_resolution: null }),
+    noSeverityKey, noResolutionKey,
+    // severity buckets
+    { ...good, by_severity: "low" }, { ...good, by_severity: {} }, { ...good, by_severity: [] },
+    bad(severityBuckets().slice(0, 4)),
+    bad([...severityBuckets(), { severity: "low", count: 1 }]),
+    bad(swap(0, { severity: "severe" })),
+    bad(swap(0, { severity: "Low" })),
+    bad(swap(1, { severity: "low" })),
+    bad(swap(4, { severity: "other" })),
+    bad(swap(0, { count: -1 })),
+    bad(swap(0, { count: 1.5 })),
+    bad(swap(0, { count: "1" })),
+    bad(swap(0, { count: undefined })),
+    bad(swap(0, null)),
+    bad(swap(0, "low")),
+    // resolution
+    resolution("resolved"), resolution([]), resolution({}),
+    resolution({ resolved: 1, unresolved: 1 }), resolution({ resolved: 1, archived: 1 }), resolution({ unresolved: 1, archived: 1 }),
+    resolution({ resolved: -1, unresolved: 1, archived: 1 }), resolution({ resolved: 1, unresolved: 1.5, archived: 1 }), resolution({ resolved: 1, unresolved: 1, archived: "1" }),
+    resolution({ resolved: null, unresolved: 1, archived: 1 }), resolution({ resolved: undefined, unresolved: 1, archived: 1 }),
+  ];
+  for (const row of invalid) {
+    assert.throws(() => statsPage([row as Record<string, unknown>], 1), (error: unknown) => error instanceof ResearchDataError && error.kind === "invalid_response", JSON.stringify(row)?.slice(0, 90));
   }
   assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1, "the guard is opt-in");
 });

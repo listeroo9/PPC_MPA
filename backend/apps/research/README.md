@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B, R7C and R8A
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B, R7C, R8A and R8B
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -7,7 +7,7 @@ access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
 R6A adds read-only reviewed MEAT effectiveness endpoints behind `effectiveness:read` (below).
-R7B adds read-only **verified** ecosystem endpoints behind `ecosystems:read` (below). Only **anonymous aggregated incident statistics** (R8A, `incident-stats:read`) are available; raw incidents are **not**. The public Researcher Portal is R4C (below); R5B adds Ordinances, R6B Effectiveness Assessments and R7C Ecosystems to it (frontend only), so every served scope is downloadable there: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments and Ecosystems.
+R7B adds read-only **verified** ecosystem endpoints behind `ecosystems:read` (below). Only **anonymous aggregated incident statistics** (R8A, `incident-stats:read`) are available; raw incidents are **not**. The public Researcher Portal is R4C (below); R5B adds Ordinances, R6B Effectiveness Assessments, R7C Ecosystems and R8B Incident Statistics to it (frontend only), so every served scope is downloadable there: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments, Ecosystems and Incident Statistics.
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -556,7 +556,7 @@ percentage, and not additive. No source/provenance information is exposed. Resea
 recorded values from verified baseline or monitoring records. They are not GIS-calculated MPA areas, legal declared areas or
 percentages."
 
-## Incident statistics (R8A) - backend only; the portal integration is R8B
+## Incident statistics (R8A) - backend; the portal integration is R8B (below)
 
 `GET /api/v1/research/incident-statistics/` (`incident-stats:read`, read-only, same headers, throttling, access logging
 and generic 401 as the other datasets; logged `result_count` = rows on the page). **Aggregates only**: no raw incident,
@@ -601,3 +601,44 @@ report source, location certainty and the rule-based incident analysis are not e
 effectiveness or compliance: counts can reflect actual incidence, patrol/enforcement intensity, reporting behaviour and
 monitoring coverage. The API provides no effectiveness or compliance score and no causal claim, and does not duplicate
 MPA-to-ordinance links; researchers combine it with the other Research datasets themselves.
+
+### Incident Statistics in the portal (R8B) - frontend only, no backend change
+
+Incident Statistics (`incident-stats:read`, JSON) is the sixth entry of the portal catalog (`src/app/lib/researchDatasets.ts`),
+so the request form, the data-page selector and the downloader pick it up; the "coming soon" list stays empty. The portal's
+downloadable datasets are: **MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments, Ecosystems and Incident
+Statistics**. There is no raw Field Incidents dataset and no `incidents:read` scope. A request for Incident Statistics only
+sends exactly `["incident-stats:read"]`.
+
+"Check access" is one real call to `/research/incident-statistics/?page=1&page_size=1` (403 = scope not granted, generic
+401, 429/network as for the other datasets). It reports the API `count` ("Access confirmed. 1 incident statistic record
+available." / "N incident statistic records available."); with a valid token but no rows it shows "Access confirmed, but no
+research-visible incident statistics are currently available." and the download stays disabled. The download walks
+`?page_size=100` through the same safe-pagination code and saves
+`{"dataset": "incident-statistics", "exported_at", "count", "results": [...]}` as
+`puerto-princesa-incident-statistics-YYYY-MM-DD.json`, with the R8A rows **exactly as returned** (API order; no recalculation,
+sorting, merging of years or MPAs, or added fields).
+
+**Aggregate-only, as served by R8A.** Rows are yearly counts per MPA from **approved** incident reports (reporting year =
+`reported_at` in `Asia/Manila`); approved incidents that were later archived remain counted. Individual reports, exact
+locations, identities and free-text details are never part of the data. There is no category or cause breakdown (the domain
+has no structured taxonomy yet). Breakdowns are `by_severity` (low, medium, high, critical, unspecified) and `by_resolution`
+(resolved, unresolved, archived, using each incident's *current* status).
+
+**Suppression is owned by the backend.** When the API suppresses a row (`breakdowns_suppressed: true`) it sends
+`by_severity: null` and `by_resolution: null`; the export keeps exactly that. The portal never reconstructs hidden values,
+never knows the threshold, and never decides whether a row should be suppressed.
+
+**Structural guard** (`isIncidentStatisticsRecord`, also applied to the access-check page and to every download page; a
+failing row aborts the whole download and no file is produced): string `id`; an `mpa` with string `id`/`name`/`mpa_type`
+and boolean `research_mpa_available`; integer `year`; integer `total_incidents` >= 0; boolean `breakdowns_suppressed`;
+`by_severity` is `null` or exactly five entries (`low`, `medium`, `high`, `critical`, `unspecified`, each once, integer count
+>= 0); `by_resolution` is `null` or integer `resolved`/`unresolved`/`archived` >= 0; and the flag agrees with the breakdowns
+(`true` means both null, `false` means both present). It deliberately does **not** check the numeric threshold, that counts
+sum to `total_incidents`, the year, or the MPA availability: those are backend semantics.
+
+**Shown to researchers:** "Incident Statistics provides aggregated yearly counts from approved incident reports. It does not
+expose individual reports, exact locations, identities or free-text incident details. Incident statistics are observational
+indicators, not direct measures of ordinance effectiveness or compliance, and should not be interpreted by themselves as
+proof that an ordinance is effective or ineffective. Counts may also reflect patrol intensity, reporting behaviour and
+monitoring coverage."

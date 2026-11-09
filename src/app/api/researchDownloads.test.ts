@@ -612,3 +612,167 @@ test("Ecosystems: repeated downloads reuse the token, empty is a valid empty exp
   assert.deepEqual(imports.filter((line) => line.includes("client.ts")), ['import { apiBaseUrl } from "./client.ts";'], "only the base URL is taken from the shared client");
   for (const forbidden of ["tokenStore", "authTokenStore", "ApiClient", "api.get", "api.post", "mpa_auth_refresh"]) assert.equal(code.includes(forbidden), false, forbidden);
 });
+
+// ------------------------------------------------------------------ Incident Statistics (Phase 8B)
+const INCIDENT_STATS = RESEARCH_DATASETS["incident-statistics"];
+const SEVERITY_KEYS = ["low", "medium", "high", "critical", "unspecified"];
+
+function statsRow(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id, mpa: { id: "mpa-1", name: "St. Paul Bay Marine Reserve", mpa_type: "marine reserve", research_mpa_available: true },
+    year: 2026, total_incidents: 3, breakdowns_suppressed: true, by_severity: null, by_resolution: null, ...extra,
+  };
+}
+
+function unsuppressedStatsRow(id: string, extra: Record<string, unknown> = {}) {
+  return statsRow(id, {
+    total_incidents: 7, breakdowns_suppressed: false,
+    by_severity: SEVERITY_KEYS.map((severity, index) => ({ severity, count: [1, 2, 1, 1, 2][index] })),
+    by_resolution: { resolved: 2, unresolved: 4, archived: 1 }, ...extra,
+  });
+}
+
+function statsBody(ids: string[], count: number, nextPage: number | null, rows?: Array<Record<string, unknown>>) {
+  return {
+    count,
+    next: nextPage === null ? null : `${BASE}/research/incident-statistics/?page=${nextPage}&page_size=100`,
+    previous: null,
+    results: rows ?? ids.map((id) => statsRow(id)),
+  };
+}
+
+test("Incident Statistics: access check uses a real 1-row scoped call, reports the API total and maps statuses", async () => {
+  const ok = scripted([json(statsBody(["x1"], 37, 2))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 37 }, "uses the API count, not the page length");
+  assert.equal(ok.calls[0].url, `${BASE}/research/incident-statistics/?page=1&page_size=1`);
+  assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
+  assert.deepEqual([ok.calls[0].init.cache, ok.calls[0].init.credentials, ok.calls[0].init.referrerPolicy, ok.calls[0].init.redirect], ["no-store", "omit", "no-referrer", "error"]);
+  const one = scripted([json(statsBody(["x1"], 1, null))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: one.fetchImpl, baseUrl: BASE }), { available: 1 });
+  const empty = scripted([json(statsBody([], 0, null))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: empty.fetchImpl, baseUrl: BASE }), { available: 0 });
+  const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [500, "server"], [503, "server"]];
+  for (const [status, kind] of cases) {
+    const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
+    const error = await failureOf(checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl, baseUrl: BASE }));
+    assert.equal(error.kind, kind);
+    assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
+  }
+  const network = scripted([new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const malformed = scripted([json(statsBody([], 1, null, [statsRow("x1", { breakdowns_suppressed: false })]))]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed row on the access-check page fails closed");
+});
+
+test("Incident Statistics: multi-page download sends Bearer on every page and keeps rows unchanged", async () => {
+  const bodies = [
+    statsBody([], 5, 2, [statsRow("m1-2026"), unsuppressedStatsRow("m2-2026", { mpa: { id: "m2", name: "Old", mpa_type: "x", research_mpa_available: false } })]),
+    statsBody([], 5, 3, [unsuppressedStatsRow("m1-2025", { year: 2025, by_resolution: { resolved: 0, unresolved: 0, archived: 7 } }), statsRow("m3-2026", { total_incidents: 4 })]),
+    statsBody([], 5, null, [statsRow("m4-2024", { year: 2024, total_incidents: 1 })]),
+  ];
+  const { fetchImpl, calls } = scripted(bodies.map((body) => json(body)));
+  const prepared = await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl, baseUrl: BASE, now: () => new Date(2026, 10, 10) });
+  assert.equal(prepared.filename, "puerto-princesa-incident-statistics-2026-11-10.json");
+  assert.equal(prepared.mime, "application/json");
+  assert.equal(prepared.count, 5);
+  const parsed = JSON.parse(prepared.text);
+  assert.deepEqual([parsed.dataset, parsed.count], ["incident-statistics", 5]);
+  assert.deepEqual(parsed.results, bodies.flatMap((body) => body.results), "rows are unchanged and in API order");
+  assert.deepEqual([parsed.results[0].breakdowns_suppressed, parsed.results[0].by_severity, parsed.results[0].by_resolution], [true, null, null]);
+  assert.equal(parsed.results[1].by_severity.length, 5);
+  assert.equal(parsed.results[2].by_resolution.archived, 7);
+  assert.equal(parsed.results[1].mpa.research_mpa_available, false);
+  assert.deepEqual(calls.map((call) => call.url), [1, 2, 3].map((page) => `${BASE}/research/incident-statistics/?page=${page}&page_size=100`));
+  for (const call of calls) {
+    assert.equal(headerOf(call, "Authorization"), `Bearer ${TOKEN}`);
+    assert.deepEqual([call.init.method, call.init.cache, call.init.credentials, call.init.referrerPolicy, call.init.redirect], ["GET", "no-store", "omit", "no-referrer", "error"]);
+    assert.equal(call.url.includes("ppcr_"), false);
+  }
+  assert.equal(prepared.text.includes(TOKEN), false);
+});
+
+test("Incident Statistics: tampered, repeated or runaway pagination aborts without any follow-up request", async () => {
+  for (const evil of [
+    "https://evil.example/api/v1/research/incident-statistics/?page=2",
+    `${BASE}/research/ecosystems/?page=2`,
+    `${BASE}/research/incident-statistics/?page=2&token=stolen`,
+    `${BASE}/research/incident-statistics/?page=2&page_size=100&extra=1`,
+    `${BASE}/research/incident-statistics/?page=1`,
+    `${BASE}/research/incident-statistics/?page=0`,
+    `${BASE}/research/incident-statistics/?page=2#x`,
+    `${BASE}/research/incident-statistics/?page=2&page=3`,
+    `${BASE}/research/incident-statistics/?page=2&page_size=101`,
+  ]) {
+    const { fetchImpl, calls } = scripted([json({ ...statsBody(["a"], 2, null), next: evil })]);
+    assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination", evil);
+    assert.equal(calls.length, 1, evil);
+  }
+  const repeated = scripted([json(statsBody(["a"], 3, 2)), json(statsBody(["b"], 3, 2))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: repeated.fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination", "a non-advancing page is refused");
+  const runaway = scripted(Array.from({ length: 205 }, (_, index) => json(statsBody([`s-${index}`], 900, index + 2))));
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: runaway.fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination");
+  assert.equal(runaway.calls.length, 200, "page cap");
+});
+
+test("Incident Statistics: the serialized-size cap aborts before anything is produced", async () => {
+  const { fetchImpl } = scripted([json(statsBody(["a", "b"], 2, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl, baseUrl: BASE, maxChars: 50 }))).kind, "too_large");
+  const fine = scripted([json(statsBody(["a", "b"], 2, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: fine.fetchImpl, baseUrl: BASE })).count, 2, "the default cap is unchanged");
+});
+
+test("Incident Statistics: inconsistent or malformed data is blocked, and a retry with the same token succeeds", async () => {
+  const changing = scripted([json(statsBody(["a", "b"], 4, 2)), json(statsBody(["c", "d"], 5, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: changing.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const duplicate = scripted([json(statsBody(["a", "b"], 4, 2)), json(statsBody(["b", "c"], 4, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: duplicate.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const mismatch = scripted([json(statsBody(["a"], 3, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: mismatch.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  for (const bad of [
+    statsRow("d", { year: "2026" }),
+    statsRow("d", { by_severity: [] }),
+    unsuppressedStatsRow("d", { by_resolution: null }),
+    unsuppressedStatsRow("d", { by_severity: [{ severity: "low", count: 1 }] }),
+  ]) {
+    const laterBad = scripted([json(statsBody(["a", "b"], 4, 2)), json(statsBody([], 4, null, [statsRow("c"), bad]))]);
+    assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: laterBad.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed row on a later page aborts everything");
+  }
+  const interrupted = scripted([json(statsBody(["a", "b"], 4, 2)), new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: interrupted.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const retry = scripted([json(statsBody(["a", "b"], 4, 2)), json(statsBody(["c", "d"], 4, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: retry.fetchImpl, baseUrl: BASE })).count, 4);
+  assert.ok(retry.calls.every((call) => headerOf(call, "Authorization") === `Bearer ${TOKEN}`));
+});
+
+test("Incident Statistics: the backend owns the suppression policy; the portal never recalculates it", async () => {
+  // Totals below/above any threshold pass through exactly as the API sent them.
+  const rows = [statsRow("low-suppressed", { total_incidents: 4 }), unsuppressedStatsRow("low-unsuppressed", { total_incidents: 4 }), statsRow("high-suppressed", { total_incidents: 50 })];
+  const { fetchImpl } = scripted([json(statsBody([], 3, null, rows))]);
+  const prepared = await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl, baseUrl: BASE });
+  assert.deepEqual(JSON.parse(prepared.text).results, rows);
+});
+
+test("Incident Statistics: repeated downloads reuse the token, empty is a valid empty export, nothing logs, and no Admin client is used", async () => {
+  const logged: unknown[] = [];
+  const originals = { log: console.log, warn: console.warn, error: console.error, info: console.info, debug: console.debug };
+  for (const key of Object.keys(originals) as Array<keyof typeof originals>) console[key] = (...args: unknown[]) => { logged.push(args); };
+  try {
+    const repeated = scripted(Array.from({ length: 3 }, () => json(statsBody(["a", "b"], 2, null))));
+    for (let index = 0; index < 3; index += 1) {
+      assert.equal((await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: repeated.fetchImpl, baseUrl: BASE })).count, 2);
+    }
+    assert.equal(repeated.calls.length, 3);
+    const empty = scripted([json(statsBody([], 0, null))]);
+    const prepared = await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: empty.fetchImpl, baseUrl: BASE });
+    assert.deepEqual([prepared.count, JSON.parse(prepared.text).results], [0, []]);
+  } finally {
+    Object.assign(console, originals);
+  }
+  assert.deepEqual(logged, []);
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./researchDownloads.ts", import.meta.url), "utf8");
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const imports = code.split("\n").filter((line) => line.startsWith("import "));
+  assert.deepEqual(imports.filter((line) => line.includes("client.ts")), ['import { apiBaseUrl } from "./client.ts";'], "only the base URL is taken from the shared client");
+  for (const forbidden of ["tokenStore", "authTokenStore", "ApiClient", "api.get", "api.post", "mpa_auth_refresh"]) assert.equal(code.includes(forbidden), false, forbidden);
+});

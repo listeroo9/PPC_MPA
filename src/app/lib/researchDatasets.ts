@@ -5,7 +5,13 @@ import type { ResearchScope } from "../api/researchClients.ts";
  * Only datasets that are actually served by implemented Research API endpoints are `available`.
  */
 
-export type ResearchDatasetId = "mpa-records" | "mpa-boundaries" | "ordinances" | "effectiveness-assessments" | "ecosystems";
+export type ResearchDatasetId =
+  | "mpa-records"
+  | "mpa-boundaries"
+  | "ordinances"
+  | "effectiveness-assessments"
+  | "ecosystems"
+  | "incident-statistics";
 
 export interface ResearchDataset {
   id: ResearchDatasetId;
@@ -14,7 +20,7 @@ export interface ResearchDataset {
   description: string;
   format: "JSON" | "GeoJSON";
   /** Research API path (relative to the API base URL). */
-  path: "/research/mpas/" | "/research/mpas.geojson" | "/research/ordinances/" | "/research/effectiveness-assessments/" | "/research/ecosystems/";
+  path: "/research/mpas/" | "/research/mpas.geojson" | "/research/ordinances/" | "/research/effectiveness-assessments/" | "/research/ecosystems/" | "/research/incident-statistics/";
   /** records = paginated `results[]`; features = GeoJSON FeatureCollection paginated by MPA. */
   kind: "records" | "features";
   mime: "application/json" | "application/geo+json";
@@ -25,6 +31,9 @@ export interface ResearchDataset {
   /** Plural noun for "N … available" and "Downloaded N …". */
   availableNoun: string;
   downloadedNoun: string;
+  /** Optional singular forms used when the count is exactly 1 (otherwise the plural nouns above are used). */
+  availableNounSingular?: string;
+  downloadedNounSingular?: string;
   /** Optional one-line researcher note shown next to the dataset. */
   note?: string;
   /** Optional message shown when access is valid but the dataset is currently empty. */
@@ -112,6 +121,25 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     note: "Ecosystem areas are recorded values from verified baseline or monitoring records. They are not GIS-calculated MPA areas, legal declared areas or percentages.",
     emptyMessage: "Access confirmed, but no verified ecosystem records are currently available.",
   },
+  "incident-statistics": {
+    id: "incident-statistics",
+    scope: "incident-stats:read",
+    label: "Incident Statistics",
+    description: "Aggregated yearly incident statistics for Puerto Princesa MPAs, based on approved field incident reports. Individual reports, exact locations, identities and free-text incident details are not included.",
+    format: "JSON",
+    path: "/research/incident-statistics/",
+    kind: "records",
+    mime: "application/json",
+    filenameStem: "puerto-princesa-incident-statistics",
+    extension: "json",
+    exportName: "incident-statistics",
+    availableNoun: "incident statistic records",
+    downloadedNoun: "incident statistic records",
+    availableNounSingular: "incident statistic record",
+    downloadedNounSingular: "incident statistic record",
+    note: "Incident Statistics provides aggregated yearly counts from approved incident reports. It does not expose individual reports, exact locations, identities or free-text incident details. Incident statistics are observational indicators, not direct measures of ordinance effectiveness or compliance, and should not be interpreted by themselves as proof that an ordinance is effective or ineffective. Counts may also reflect patrol intensity, reporting behaviour and monitoring coverage.",
+    emptyMessage: "Access confirmed, but no research-visible incident statistics are currently available.",
+  },
 };
 
 export const RESEARCH_DATASET_LIST: ResearchDataset[] = [
@@ -120,10 +148,18 @@ export const RESEARCH_DATASET_LIST: ResearchDataset[] = [
   RESEARCH_DATASETS.ordinances,
   RESEARCH_DATASETS["effectiveness-assessments"],
   RESEARCH_DATASETS.ecosystems,
+  RESEARCH_DATASETS["incident-statistics"],
 ];
 
 /** The only scopes the public request form may submit. */
 export const REQUESTABLE_SCOPES: ResearchScope[] = RESEARCH_DATASET_LIST.map((dataset) => dataset.scope);
+
+/** Noun for "N … available" / "Downloaded N …": the singular form when the count is exactly 1 and one is defined. */
+export function datasetNoun(dataset: ResearchDataset, use: "available" | "downloaded", count: number): string {
+  const plural = use === "available" ? dataset.availableNoun : dataset.downloadedNoun;
+  const singular = use === "available" ? dataset.availableNounSingular : dataset.downloadedNounSingular;
+  return count === 1 && singular !== undefined ? singular : plural;
+}
 
 /**
  * Display-only: planned datasets that are NOT available yet and can never be selected or submitted.
