@@ -11,7 +11,11 @@ class ResearchCorsPreflightTests(SimpleTestCase):
     and must not be allowed for an unknown origin, or portal downloads would silently break.
     """
 
-    ENDPOINTS = ("/api/v1/research/mpas/", "/api/v1/research/mpas.geojson")
+    ENDPOINTS = (
+        "/api/v1/research/mpas/",
+        "/api/v1/research/mpas.geojson",
+        "/api/v1/research/ordinances/",
+    )
 
     def preflight(self, path, origin):
         return Client().options(

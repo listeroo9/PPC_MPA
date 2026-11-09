@@ -1,12 +1,13 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B and R4C
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C and R5A
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
 and strict Current+Verified spatial boundaries, incl. GeoJSON), R4A
 access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
-Ordinance, MEAT/effectiveness, ecosystem, and incident data are **not**
-available to research clients. The public Researcher Portal is R4C (below).
+R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
+MEAT/effectiveness, ecosystem, and incident data are **not** available to research
+clients. The public Researcher Portal is R4C (below); it does not offer ordinances yet (R5B).
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -166,6 +167,8 @@ research credential (`Authorization: Bearer ppcr_…`). Every response (includin
 | `/mpas/{id}/boundary/` | `spatial:read` | JSON: components + MPA extent |
 | `/mpas/{id}/boundary.geojson` | `spatial:read` | GeoJSON FeatureCollection |
 | `/mpas.geojson` | `spatial:read` | GeoJSON FeatureCollection, all eligible MPAs |
+| `/ordinances/` | `ordinances:read` | Paginated full ordinance records (see R5A) |
+| `/ordinances/{id}/` | `ordinances:read` | One ordinance record (same shape) |
 
 One scope per endpoint: `mpas:read` does not grant geometry and `spatial:read`
 does not grant the metadata endpoints. Spatial responses identify the MPA only
@@ -214,7 +217,7 @@ pages), `numberReturned`, `next`, `previous`. `page_size` ≤ 100. `next` /
 other incoming query parameters are never echoed.
 
 **Never exposed:** reviewer/creator/archiver identities, verification notes,
-`source_checked`, `coordinate_source`, source ordinance links (Phase 4),
+`source_checked`, `coordinate_source`, source ordinance links in MPA/spatial responses,
 `legacy_mpa_id`, archive metadata, draft/pending history, approvals, audit data.
 
 ## Access requests and one-time claims (R4A domain layer, exposed by R4B)
@@ -340,7 +343,7 @@ claim link) to the server console; that is the dev delivery channel.
 
 - **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
   selector, GeoJSON download UX, API documentation page).
-- **R5+:** ordinance endpoints, reviewed MEAT effectiveness (no evaluator/reviewer
+- **R5B:** Researcher Portal ordinance download UI. **R5+:** reviewed MEAT effectiveness (no evaluator/reviewer
   identities), ecosystems (withheld until a verification rule exists),
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
@@ -360,3 +363,47 @@ request endpoint; only `mpas:read` and `spatial:read` are offered), and `/resear
 - The token exists only in page state: cleared on Finish, `pagehide` and unmount; never in a URL,
   storage, cookie, console or error text.
 - `test_cors.py` guards the browser preflight for the `Authorization` header on both data endpoints.
+
+## Ordinance (legal) endpoints (R5A) — backend only
+
+`GET /api/v1/research/ordinances/` and `/ordinances/{id}/`, both `ordinances:read`, read-only, same
+headers (`Cache-Control: private, no-store`, `Vary: Authorization`), throttling, access logging
+(scope `ordinances:read`, `result_count` = rows on the page / 1) and generic 401 as the other datasets.
+The list returns **full records** (same shape as the detail) so one paginated walk is a complete
+export; pagination is `count/next/previous/results`, `page_size` ≤ 100, links keep only
+`page`/`page_size`. There are **no filters or search yet** (a filtered `next` link would lose its
+filter; filters need the pagination and the portal downloader extended together). Order:
+`ordinance_number, id` (a plain string order, so "1023" sorts before "325").
+
+**Eligibility.** An ordinance is visible while its row exists. All `legal_status` values
+(`active`, `amended`, `replaced`, `repealed`) and both `lifecycle_status` values (`active`,
+`retired`) are returned **as recorded**. Retired records show `retired_at` but never the reason
+or actor. Unknown and deleted ids return the same 404. Nested rows with
+`verification_status = rejected` are omitted; all other nested statuses are shown as a field.
+
+**No legal interpretation.** The API exposes recorded evidence only: `legal_status` is not
+automatically maintained, date roles are free text, and relationships may be unreviewed. There is no
+derived "in force/repealed" field and `resolve_legal_state` is not used. `relationships[]` lists
+both directions (`outgoing` = this ordinance amends/replaces/repeals/references `related`;
+`incoming` = `related` does so to this one) with the stored `effective_date` (null stays null).
+
+**Record shape.** `id, ordinance_number, title, issuing_body, summary, legal_status,
+lifecycle_status, retired_at, date_enacted, effectivity_date, dates[], mpas[], declared_areas[],
+sections[], rules[], relationships[], source_documents[]`.
+- `date_enacted` and `effectivity_date` are the recorded columns; `dates[]` keeps each stored
+  `role` (free text, e.g. `adopted`, `mayor_approved`, `adoption`, `approval`) with its date. Roles are
+  never normalised or merged (legacy aliases: `adopted`≈adoption, `approved`/`mayor_approved`≈approval).
+- `declared_areas[]` are the source-declared legal areas only; they are never the MPA-level
+  `declared_area_ha` (served by `/mpas/`) or any calculated GIS area.
+- `mpas[]` keeps the historical ordinance-to-MPA link while the MPA row exists (genuinely deleted MPAs
+  drop out). `research_mpa_available` is `true` when that MPA currently qualifies for the separate
+  Research MPA dataset and `false` when the link is preserved but the MPA is not available there. It says
+  nothing about the ordinance's legal validity or the historical relationship.
+- `component_id` (rules, declared areas) is returned only for components of currently available MPAs.
+- `source_documents[]` lists only documents referenced by the record: `id, document_type, page_count,
+  verification_status`. File names, storage keys, checksums, MIME types, metadata and uploader are
+  never exposed and there is no download route.
+
+**Never exposed:** `created_by`, `retired_by`, `retirement_reason`, `legacy_ordinance_id`, `is_active`,
+timestamps, every `source_reference` and `provenance`, `icon_key`, raw declared values, map references
+(omitted for now), spatial sources/points, approval, audit and notification data.

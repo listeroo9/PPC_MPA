@@ -6,6 +6,8 @@ from .data_views import (
     ResearchMpaCollectionGeoJSONView,
     ResearchMpaDetailView,
     ResearchMpaListView,
+    ResearchOrdinanceDetailView,
+    ResearchOrdinanceListView,
 )
 
 # Mounted at /api/v1/research/ — read-only, research-credential authenticated.
@@ -18,5 +20,11 @@ urlpatterns = [
         "mpas/<uuid:mpa_id>/boundary.geojson",
         ResearchMpaBoundaryGeoJSONView.as_view(),
         name="research-mpa-boundary-geojson",
+    ),
+    path("ordinances/", ResearchOrdinanceListView.as_view(), name="research-ordinance-list"),
+    path(
+        "ordinances/<uuid:ordinance_id>/",
+        ResearchOrdinanceDetailView.as_view(),
+        name="research-ordinance-detail",
     ),
 ]

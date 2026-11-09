@@ -3,6 +3,7 @@
 Scope mapping (one scope per endpoint; the access log records one scope):
   mpas:read     -> MPA metadata list/detail
   spatial:read  -> boundary JSON, boundary.geojson, mpas.geojson
+  ordinances:read -> ordinance list/detail (recorded legal evidence; R5A)
 Spatial features carry only identifying MPA properties (id, name, type).
 """
 
@@ -12,9 +13,11 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 from .data_serializers import ResearchMpaSerializer
+from .ordinance_selectors import build_ordinance_records, eligible_ordinances, get_eligible_ordinance
+from .ordinance_serializers import ResearchOrdinanceSerializer
 from .pagination import ResearchPageNumberPagination
 from .renderers import GeoJSONRenderer
-from .scopes import MPAS_READ, SPATIAL_READ
+from .scopes import MPAS_READ, ORDINANCES_READ, SPATIAL_READ
 from .selectors import (
     build_mpa_boundaries,
     count_geojson_features,
@@ -123,3 +126,30 @@ class ResearchMpaCollectionGeoJSONView(_GeoJSONMixin, _ResearchDataView):
                 "previous": paginator.get_previous_link(),
             }
         )
+
+
+class ResearchOrdinanceListView(_ResearchDataView):
+    """Paginated FULL ordinance records (same shape as the detail view), so one paginated
+    walk is a complete export. No filters in R5A: the pagination links keep only
+    page/page_size."""
+
+    required_research_scope = ORDINANCES_READ
+
+    def get(self, request):
+        paginator = ResearchPageNumberPagination()
+        page = paginator.paginate_queryset(eligible_ordinances(), request, view=self)
+        self.research_result_count = len(page)
+        data = ResearchOrdinanceSerializer(build_ordinance_records(page), many=True).data
+        return paginator.get_paginated_response(data)
+
+
+class ResearchOrdinanceDetailView(_ResearchDataView):
+    required_research_scope = ORDINANCES_READ
+
+    def get(self, request, ordinance_id):
+        ordinance = get_eligible_ordinance(ordinance_id)
+        if ordinance is None:
+            raise NotFound("Not found.")
+        self.research_result_count = 1
+        (record,) = build_ordinance_records([ordinance])
+        return Response(ResearchOrdinanceSerializer(record).data)
