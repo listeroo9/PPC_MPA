@@ -114,13 +114,25 @@ export interface FeaturesPage {
   features: Array<Record<string, unknown>>;
 }
 
-export function readRecordsPage(raw: unknown): RecordsPage {
+const ORDINANCE_NESTED_KEYS = ["dates", "mpas", "declared_areas", "sections", "rules", "relationships", "source_documents"] as const;
+
+/**
+ * Light shape guard for Ordinance records (presence/array-ness only; values are never interpreted or
+ * rewritten). A page that does not look like Phase 5A ordinance records aborts the download.
+ */
+export function isOrdinanceRecord(row: Record<string, unknown>): boolean {
+  return typeof row.ordinance_number === "string"
+    && ORDINANCE_NESTED_KEYS.every((key) => Array.isArray(row[key]));
+}
+
+export function readRecordsPage(raw: unknown, validateRecord?: (row: Record<string, unknown>) => boolean): RecordsPage {
   if (
     !isRecord(raw)
     || !isNonNegativeInteger(raw.count)
     || !(raw.next === null || typeof raw.next === "string")
     || !Array.isArray(raw.results)
     || !raw.results.every((row) => isRecord(row) && typeof row.id === "string" && row.id.length > 0)
+    || (validateRecord !== undefined && !raw.results.every((row) => validateRecord(row as Record<string, unknown>)))
   ) {
     throw new ResearchDataError("invalid_response");
   }
@@ -166,7 +178,7 @@ export interface AssembledExport {
  * Combine MPA record pages into ONE valid JSON export, or throw ResearchDataError("inconsistent").
  * Blocking checks: advertised count stable across pages, no duplicate ids, collected count === API count.
  */
-export function assembleMpaRecords(pages: RecordsPage[], exportedAt: Date): AssembledExport {
+export function assembleRecords(pages: RecordsPage[], exportedAt: Date, exportName: string): AssembledExport {
   if (pages.length === 0) throw new ResearchDataError("invalid_response");
   const total = pages[0].count;
   for (const page of pages) assertAdvertisedTotalStable(total, page.count);
@@ -174,12 +186,17 @@ export function assembleMpaRecords(pages: RecordsPage[], exportedAt: Date): Asse
   assertUniqueIds(results.map((row) => row.id as string));
   if (results.length !== total) throw new ResearchDataError("inconsistent");
   const text = JSON.stringify(
-    { dataset: "mpa-records", exported_at: exportedAt.toISOString(), count: results.length, results },
+    { dataset: exportName, exported_at: exportedAt.toISOString(), count: results.length, results },
     null,
     2,
   );
   if (text.length > MAX_RESEARCH_EXPORT_CHARS) throw new ResearchDataError("too_large");
   return { text, count: results.length };
+}
+
+/** MPA Records export (kept for callers/tests that name the dataset explicitly). */
+export function assembleMpaRecords(pages: RecordsPage[], exportedAt: Date): AssembledExport {
+  return assembleRecords(pages, exportedAt, "mpa-records");
 }
 
 /**

@@ -6,8 +6,9 @@ import {
   RESEARCH_PAGE_SIZE,
   ResearchDataError,
   assembleBoundaries,
-  assembleMpaRecords,
+  assembleRecords,
   assertAdvertisedTotalStable,
+  isOrdinanceRecord,
   readFeaturesPage,
   readRecordsPage,
   researchFilename,
@@ -108,6 +109,11 @@ async function fetchPage(
   }
 }
 
+/** Per-dataset record guard (only Ordinances has one: it must look like Phase 5A records). */
+function recordGuard(dataset: ResearchDataset): ((row: Record<string, unknown>) => boolean) | undefined {
+  return dataset.id === "ordinances" ? isOrdinanceRecord : undefined;
+}
+
 export interface AccessCheckResult {
   /** Records (MPA Records) or features (Spatial Boundaries) available to this token. */
   available: number;
@@ -124,7 +130,7 @@ export async function checkResearchAccess(
 ): Promise<AccessCheckResult> {
   const bearer = normalizeToken(token);
   const { body } = await fetchPage(bearer, dataset, 1, 1, options);
-  if (dataset.kind === "records") return { available: readRecordsPage(body).count };
+  if (dataset.kind === "records") return { available: readRecordsPage(body, recordGuard(dataset)).count };
   return { available: readFeaturesPage(body).numberMatched };
 }
 
@@ -150,7 +156,7 @@ export async function prepareResearchDownload(
     if (chars > MAX_RESEARCH_EXPORT_CHARS) throw new ResearchDataError("too_large");
     let next: string | null;
     if (dataset.kind === "records") {
-      const parsed = readRecordsPage(body);
+      const parsed = readRecordsPage(body, recordGuard(dataset));
       if (recordPages.length > 0) assertAdvertisedTotalStable(recordPages[0].count, parsed.count);
       recordPages.push(parsed);
       next = parsed.next;
@@ -169,7 +175,7 @@ export async function prepareResearchDownload(
   }
 
   const assembled = dataset.kind === "records"
-    ? assembleMpaRecords(recordPages, (options.now ?? (() => new Date()))())
+    ? assembleRecords(recordPages, (options.now ?? (() => new Date()))(), dataset.exportName)
     : assembleBoundaries(featurePages);
   return {
     filename: researchFilename(dataset, (options.now ?? (() => new Date()))()),

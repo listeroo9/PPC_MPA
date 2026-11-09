@@ -108,7 +108,7 @@ export default function ResearcherRequestAccess() {
               {RESEARCH_DATASET_LIST.map((dataset) => (
                 <label key={dataset.id} className="flex items-start gap-2 text-sm">
                   <input type="checkbox" className="mt-1" checked={scopes.includes(dataset.scope)} onChange={() => toggle(dataset.scope)} />
-                  <span><span className="font-medium">{dataset.label}</span> — {dataset.description}</span>
+                  <span><span className="font-medium">{dataset.label}</span> — {dataset.description}{dataset.note && <span className="mt-0.5 block text-xs text-slate-600">{dataset.note}</span>}</span>
                 </label>
               ))}
               {COMING_SOON_DATASETS.map((item) => (

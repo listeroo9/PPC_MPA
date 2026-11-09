@@ -34,14 +34,28 @@ interface Mock {
   total: number;
   mutate?: (path: string, page: number, body: Record<string, unknown>) => Record<string, unknown>;
   failPage?: { path: string; page: number; once: boolean };
-  scopes: Array<"mpas:read" | "spatial:read">;
+  scopes: Array<"mpas:read" | "spatial:read" | "ordinances:read">;
   seen: Seen[];
   requestBodies: Array<{ headers: Record<string, string>; body: unknown }>;
   submitStatus: number;
 }
 
 function newMock(): Mock {
-  return { status: 200, total: 250, scopes: ["mpas:read", "spatial:read"], seen: [], requestBodies: [], submitStatus: 201 };
+  return { status: 200, total: 250, scopes: ["mpas:read", "spatial:read", "ordinances:read"], seen: [], requestBodies: [], submitStatus: 201 };
+}
+
+/** A full Phase 5A-shaped ordinance record (nested legal data included). */
+function ordinanceRecord(id: string): Record<string, unknown> {
+  return {
+    id, ordinance_number: `N-${id}`, title: `Ordinance ${id}`, issuing_body: "Council", summary: null,
+    legal_status: "active", lifecycle_status: "active", retired_at: null, date_enacted: "2006-11-09", effectivity_date: null,
+    dates: [{ id: `d-${id}`, role: "mayor_approved", date: "2006-11-09", source_document_id: null, source_page: null, verification_status: "verified" }],
+    mpas: [{ id: "mpa-1", name: "Reef", mpa_type: "locally-managed", relationship_scope: "primary", is_primary: true, research_mpa_available: false }],
+    declared_areas: [{ id: `a-${id}`, area_name: "Zone", declared_value: 21.105, unit: "hectares", area_type: "declared", scope: null, component_id: null, source_document_id: null, source_page: 1, verification_status: "verified" }],
+    sections: [{ id: `s-${id}`, label: "Sec. 1", sequence: 1, title: null, content: "Legal text", category: null, source_document_id: null, source_page: 2, verification_status: "verified" }],
+    rules: [], relationships: [{ id: `r-${id}`, direction: "incoming", relationship_type: "amends", effective_date: null, affected_section: null, source_page: null, verification_status: "unreviewed", related: { id: "other", ordinance_number: "9", title: "Other", legal_status: "active", lifecycle_status: "active" } }],
+    source_documents: [],
+  };
 }
 
 function pageBody(path: string, page: number, size: number, total: number): Record<string, unknown> {
@@ -53,6 +67,9 @@ function pageBody(path: string, page: number, size: number, total: number): Reco
       type: "FeatureCollection", numberMatched: total, numberReturned: ids.length, next, previous: null,
       features: ids.map((id) => ({ type: "Feature", id, geometry: null, properties: { n: id } })),
     };
+  }
+  if (path.includes("/research/ordinances")) {
+    return { count: total, next, previous: null, results: ids.map(ordinanceRecord) };
   }
   return { count: total, next, previous: null, results: ids.map((id) => ({ id, name: id })) };
 }
@@ -91,12 +108,12 @@ async function openPortal(browser: Browser, mock: Mock) {
       return json(201, { detail: "received" });
     }
     const path = url.pathname.replace(new URL(API).pathname, "");
-    if (!path.startsWith("/research/mpas")) return json(404, {});
+    if (!path.startsWith("/research/mpas") && !path.startsWith("/research/ordinances")) return json(404, {});
     const auth = request.headers()["authorization"] ?? null;
     mock.seen.push({ url: request.url(), auth });
     const pageNo = Number(url.searchParams.get("page") ?? "1");
     const size = Number(url.searchParams.get("page_size") ?? "25");
-    const scope = path.endsWith(".geojson") ? "spatial:read" : "mpas:read";
+    const scope = path.startsWith("/research/ordinances") ? "ordinances:read" : path.endsWith(".geojson") ? "spatial:read" : "mpas:read";
     if (auth !== `Bearer ${TOKEN}`) return json(401, { detail: "Invalid or inactive research API credential." });
     if (mock.status !== 200) return json(mock.status, { detail: "x" });
     if (!mock.scopes.includes(scope)) return json(403, { detail: "no scope" });
@@ -130,7 +147,7 @@ async function enterToken(page: Page, base: string, token = TOKEN) {
   await page.locator("#rd-token").fill(token);
 }
 
-test("navigation and request form: public, two datasets only, safe error handling", { timeout: 120_000 }, async () => {
+test("navigation and request form: public, only implemented datasets, safe error handling", { timeout: 120_000 }, async () => {
   const { vite, base } = await startServer();
   let browser: Browser | undefined;
   try {
@@ -150,7 +167,7 @@ test("navigation and request form: public, two datasets only, safe error handlin
     await page.getByText("Approval or rejection updates will be sent to this email address. Please make sure it is correct.").waitFor();
     assert.equal(await page.getByText(/unverified|not verified/i).count(), 0);
     assert.equal(await page.getByRole("checkbox").count(), 5);
-    assert.equal(await page.getByRole("checkbox", { disabled: true }).count(), 3, "coming-soon datasets cannot be selected");
+    assert.equal(await page.getByRole("checkbox", { disabled: true }).count(), 2, "coming-soon datasets (Effectiveness, Ecosystems) cannot be selected");
     assert.equal(await page.getByText(/incident/i).count(), 0);
 
     await page.getByRole("button", { name: "Send request" }).click();
@@ -371,6 +388,181 @@ test("data page: inconsistent datasets are blocked with no file or Blob; tampere
       assert.equal(offOrigin.some((url) => url.includes("evil.example")), false, "token never sent to another origin");
       await page.getByRole("button", { name: "Check access" }).click();
       await page.getByRole("button", { name: /^Download / }).waitFor();
+    }
+    assert.equal(downloads.length, 1, "only the consistent download produced a file");
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+// ------------------------------------------------------------------ Ordinances (Phase 5B)
+const ORDINANCE_KEYS = ["id", "ordinance_number", "title", "legal_status", "lifecycle_status", "dates", "mpas", "declared_areas", "sections", "rules", "relationships", "source_documents"];
+
+test("request form: Ordinances is selectable and only the selected scopes are sent", { timeout: 150_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const mock = newMock();
+    const { page } = await openPortal(browser, mock);
+    await page.goto(`${base}/researchers/request`);
+    await page.locator("#rr-name").waitFor();
+    assert.equal(await page.getByRole("checkbox").count(), 5);
+    assert.equal(await page.getByRole("checkbox", { disabled: true }).count(), 2, "only Effectiveness and Ecosystems stay disabled");
+    assert.equal(await page.getByRole("checkbox", { name: /Ordinances/ }).isEnabled(), true);
+    await page.getByText("Legal ordinance records, dates, sections, rules, declared areas, linked MPAs and ordinance relationships available for research.").waitFor();
+    await page.getByText("should not be interpreted as legal advice").first().waitFor();
+    assert.equal(await page.getByText(/incident/i).count(), 0);
+
+    async function submitWith(labels: RegExp[], email: string) {
+      await page.goto(`${base}/researchers/request`);
+      await page.locator("#rr-name").fill("Dr. Legal");
+      await page.locator("#rr-email").fill(email);
+      await page.locator("#rr-purpose").fill("Marine law study");
+      for (const label of labels) await page.getByRole("checkbox", { name: label }).check();
+      await page.getByRole("button", { name: "Send request" }).click();
+      await page.getByText("Request received.").waitFor();
+      return mock.requestBodies.at(-1)!;
+    }
+    const only = await submitWith([/Ordinances/], "legal-only@example.invalid");
+    assert.deepEqual((only.body as { requested_scopes: string[] }).requested_scopes, ["ordinances:read"]);
+    const all = await submitWith([/MPA Records/, /Spatial Boundaries/, /Ordinances/], "legal-all@example.invalid");
+    assert.deepEqual((all.body as { requested_scopes: string[] }).requested_scopes, ["mpas:read", "spatial:read", "ordinances:read"]);
+    const mpaOnly = await submitWith([/MPA Records/], "legal-mpa@example.invalid");
+    assert.deepEqual((mpaOnly.body as { requested_scopes: string[] }).requested_scopes, ["mpas:read"], "unselected datasets are never sent");
+    for (const entry of [only, all, mpaOnly]) assert.equal(entry.headers["authorization"], undefined);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+test("data page: Ordinances access check, multi-page JSON download, repeat, Blob revoked, no token leaks", { timeout: 150_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const mock = newMock();
+    mock.total = 250;
+    const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
+    await enterToken(page, base);
+    await page.locator("#rd-dataset").selectOption("ordinances");
+    assert.equal(await page.locator("#rd-dataset option:checked").innerText(), "Ordinances (JSON)");
+    await page.getByText("should not be interpreted as legal advice").waitFor();
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("Access confirmed. 250 ordinances available.").waitFor();
+    assert.equal(mock.seen.at(-1)!.url, `${API}/research/ordinances/?page=1&page_size=1`);
+
+    const first = await readDownload(page, () => page.getByRole("button", { name: /Download Ordinances/ }).click());
+    assert.equal(first.name, `puerto-princesa-ordinances-${new Date().toLocaleDateString("en-CA")}.json`);
+    const parsed = JSON.parse(first.text);
+    assert.deepEqual(Object.keys(parsed), ["dataset", "exported_at", "count", "results"]);
+    assert.deepEqual([parsed.dataset, parsed.count, parsed.results.length], ["ordinances", 250, 250]);
+    assert.deepEqual(parsed.results[0], ordinanceRecord("id-0"), "nested Phase 5A record is unchanged");
+    for (const key of ORDINANCE_KEYS) assert.ok(key in parsed.results[249], key);
+    assert.equal(first.text.includes("legal_effect"), false);
+    await page.getByText(/Downloaded 250 ordinances as puerto-princesa-ordinances-/).waitFor();
+
+    const second = await readDownload(page, () => page.getByRole("button", { name: /Download Ordinances/ }).click());
+    assert.equal(JSON.parse(second.text).count, 250, "repeat download with the same token");
+
+    const ordinanceCalls = mock.seen.filter((call) => call.url.includes("/research/ordinances/"));
+    assert.ok(ordinanceCalls.length >= 7);
+    assert.ok(ordinanceCalls.every((call) => call.auth === `Bearer ${TOKEN}`), "Bearer header on every page");
+    assert.ok(ordinanceCalls.every((call) => !call.url.includes("ppcr_")));
+    assert.deepEqual(offOrigin.filter((url) => !url.startsWith(API)), []);
+    assert.equal(first.text.includes(TOKEN) || first.name.includes("ppcr"), false);
+    const blobs = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[]; revoked: string[] } }).__blobs);
+    assert.equal((await blobs()).created.length, 2);
+    await page.waitForTimeout(800);
+    const after = await blobs();
+    assert.deepEqual([...after.revoked].sort(), [...after.created].sort(), "every Blob URL is revoked");
+    assert.equal(downloads.length, 2);
+    assert.equal(await storageHolds(page, TOKEN), false);
+    assert.equal(consoleLines.some((line) => line.includes(TOKEN)), false);
+
+    // MPA Records still download as before.
+    await page.locator("#rd-dataset").selectOption("mpa-records");
+    await page.getByRole("button", { name: "Check access" }).click();
+    const records = await readDownload(page, () => page.getByRole("button", { name: /Download MPA Records/ }).click());
+    assert.equal(JSON.parse(records.text).dataset, "mpa-records");
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+test("data page: Ordinances errors are generic; blocked downloads leave no file or Blob; retry works", { timeout: 200_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const mock = newMock();
+    const { page, downloads, offOrigin } = await openPortal(browser, mock);
+    const blobCount = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[] } }).__blobs.created.length);
+
+    await enterToken(page, base, `ppcr_000000000000_${"X".repeat(43)}`);
+    await page.locator("#rd-dataset").selectOption("ordinances");
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("This token isn't valid or is no longer active.").waitFor();
+    await page.locator("#rd-token").fill(TOKEN);
+
+    mock.scopes = ["mpas:read"];
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("Your approved access doesn't include this dataset.").waitFor();
+    assert.equal(await page.getByRole("button", { name: /Download Ordinances/ }).count(), 0, "no download offered without the scope");
+    mock.scopes = ["mpas:read", "spatial:read", "ordinances:read"];
+
+    mock.status = 429;
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("The service is busy.").waitFor();
+    mock.status = 200;
+
+    mock.failPage = { path: "/research/ordinances/", page: 1, once: true };
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("Couldn't reach the server.").waitFor();
+
+    mock.total = 0;
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("no data is currently available").waitFor();
+    assert.equal(await page.getByRole("button", { name: /Download Ordinances/ }).isDisabled(), true);
+    mock.total = 250;
+
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /^Download / }).waitFor();
+    const scenarios: Array<[string, Mock["mutate"]]> = [
+      ["count changes between pages", (_p, n, body) => (n === 2 ? { ...body, count: 251 } : body)],
+      ["duplicate ids", (_p, n, body) => (n === 2 ? { ...body, results: (body.results as Array<{ id: string }>).map((row, i) => (i === 0 ? { ...row, id: "id-0" } : row)) } : body)],
+      ["count mismatch", (_p, _n, body) => ({ ...body, count: 300 })],
+    ];
+    for (const [label, mutate] of scenarios) {
+      mock.mutate = mutate;
+      await page.getByRole("button", { name: /^Download / }).click();
+      await page.getByText(INCONSISTENT).waitFor();
+      assert.equal(downloads.length, 0, `${label}: no download event`);
+      assert.equal(await blobCount(), 0, `${label}: no Blob created`);
+    }
+    // Malformed page (a record missing its nested legal arrays).
+    mock.mutate = (_p, _n, body) => ({ ...body, results: (body.results as Array<Record<string, unknown>>).map(({ dates: _dates, ...rest }) => rest) });
+    await page.getByRole("button", { name: /^Download / }).click();
+    await page.getByText("The service returned something unexpected.").waitFor();
+    assert.equal(downloads.length, 0);
+    assert.equal(await blobCount(), 0);
+
+    // Retry succeeds with the same token once consistent.
+    mock.mutate = undefined;
+    const ok = await readDownload(page, () => page.getByRole("button", { name: /^Download / }).click());
+    assert.equal(JSON.parse(ok.text).count, 250);
+
+    // Tampered next links never receive the token.
+    for (const evil of ["https://evil.example/api/v1/research/ordinances/?page=2", `${API}/research/mpas/?page=2`, `${API}/admin/research-api-clients/?page=2&token=x`]) {
+      mock.mutate = (_p, n, body) => (n === 1 ? { ...body, next: evil } : body);
+      const before = mock.seen.length;
+      await page.getByRole("button", { name: /^Download / }).click();
+      await page.getByText("The service returned something unexpected.").waitFor();
+      assert.equal(mock.seen.length - before, 1, "no follow-up request");
+      assert.equal(offOrigin.some((url) => url.includes("evil.example")), false);
     }
     assert.equal(downloads.length, 1, "only the consistent download produced a file");
   } finally {

@@ -7,6 +7,8 @@ import {
   ResearchDataError,
   assembleBoundaries,
   assembleMpaRecords,
+  assembleRecords,
+  isOrdinanceRecord,
   readFeaturesPage,
   readRecordsPage,
   researchFilename,
@@ -44,11 +46,16 @@ function assertInconsistent(action: () => unknown) {
 }
 
 test("the public catalog offers only implemented datasets", () => {
-  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read"]);
+  assert.deepEqual(REQUESTABLE_SCOPES, ["mpas:read", "spatial:read", "ordinances:read"]);
+  assert.equal(RESEARCH_DATASETS.ordinances.label, "Ordinances");
+  assert.equal(RESEARCH_DATASETS.ordinances.format, "JSON");
+  assert.equal(RESEARCH_DATASETS.ordinances.path, "/research/ordinances/");
   assert.equal(RESEARCH_DATASETS["mpa-records"].label, "MPA Records");
   assert.equal(RESEARCH_DATASETS["mpa-boundaries"].label, "Spatial Boundaries");
   const labels = COMING_SOON_DATASETS.map((item) => item.label).join(" ").toLowerCase();
-  assert.ok(labels.includes("ordinance") && labels.includes("effectiveness") && labels.includes("ecosystem"));
+  assert.ok(labels.includes("effectiveness") && labels.includes("ecosystem"));
+  assert.equal(labels.includes("ordinance"), false, "Ordinances is now an available dataset");
+  assert.equal(COMING_SOON_DATASETS.length, 2);
   assert.equal(labels.includes("incident"), false);
 });
 
@@ -183,4 +190,62 @@ test("saving creates a Blob URL and always schedules its revocation", async () =
   assert.throws(() => saveTextFile("x.json", "application/json", "{}", failing.environment), /click failed/);
   failing.log.timers.forEach((callback) => callback());
   assert.deepEqual(failing.log.revoked, ["blob:test/1"], "the Blob URL is revoked even when the download click fails");
+});
+
+function ordinanceRecord(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id, ordinance_number: `N-${id}`, title: `Ordinance ${id}`, legal_status: "active", lifecycle_status: "active",
+    date_enacted: "2006-11-09", effectivity_date: null,
+    dates: [{ id: `d-${id}`, role: "mayor_approved", date: "2006-11-09", verification_status: "verified" }],
+    mpas: [{ id: "m1", name: "MPA", mpa_type: "x", relationship_scope: "primary", is_primary: true, research_mpa_available: false }],
+    declared_areas: [{ id: "a1", declared_value: 21.105, unit: "hectares" }],
+    sections: [{ id: "s1", label: "Sec. 1", content: "Text" }],
+    rules: [], relationships: [{ id: "r1", direction: "incoming", relationship_type: "amends", effective_date: null, related: { id: "o2" } }],
+    source_documents: [], ...extra,
+  };
+}
+
+function ordinancesPage(ids: string[], count: number, next: string | null = null) {
+  return readRecordsPage(
+    { count, next, previous: null, results: ids.map((id) => ordinanceRecord(id)) },
+    isOrdinanceRecord,
+  );
+}
+
+test("Ordinances export: envelope, filename and nested legal data pass through untouched", () => {
+  const records = [ordinanceRecord("o1"), ordinanceRecord("o2", { legal_status: "repealed", lifecycle_status: "retired" })];
+  const pages = [readRecordsPage({ count: 2, next: null, previous: null, results: records }, isOrdinanceRecord)];
+  const exportedAt = new Date("2026-11-09T10:00:00.000Z");
+  const result = assembleRecords(pages, exportedAt, RESEARCH_DATASETS.ordinances.exportName);
+  const parsed = JSON.parse(result.text);
+  assert.deepEqual(Object.keys(parsed), ["dataset", "exported_at", "count", "results"]);
+  assert.deepEqual([parsed.dataset, parsed.exported_at, parsed.count], ["ordinances", "2026-11-09T10:00:00.000Z", 2]);
+  assert.deepEqual(parsed.results, records, "records are exactly what the API returned (no flattening, renaming or derived fields)");
+  assert.equal(JSON.stringify(parsed).includes("legal_effect"), false);
+  assert.equal(parsed.results[0].dates[0].role, "mayor_approved", "stored date roles are not normalised");
+  assert.equal(parsed.results[1].legal_status, "repealed");
+  assert.equal(researchFilename(RESEARCH_DATASETS.ordinances, new Date(2026, 10, 9)), "puerto-princesa-ordinances-2026-11-09.json");
+  assert.equal(JSON.parse(assembleMpaRecords([recordsPage(["a"], 1)], exportedAt).text).dataset, "mpa-records", "MPA envelope unchanged");
+  assert.equal(JSON.parse(assembleRecords([ordinancesPage([], 0)], exportedAt, "ordinances").text).count, 0);
+});
+
+test("Ordinances export is blocking on every inconsistency", () => {
+  const name = RESEARCH_DATASETS.ordinances.exportName;
+  assertInconsistent(() => assembleRecords([ordinancesPage(["a", "b"], 3)], new Date(), name));
+  assertInconsistent(() => assembleRecords([ordinancesPage(["a", "b"], 4, "n"), ordinancesPage(["b", "c"], 4)], new Date(), name));
+  assertInconsistent(() => assembleRecords([ordinancesPage(["a", "b"], 4, "n"), ordinancesPage(["c", "d"], 5)], new Date(), name));
+  assert.equal(assembleRecords([ordinancesPage(["a", "b"], 4, "n"), ordinancesPage(["c", "d"], 4)], new Date(), name).count, 4);
+});
+
+test("Ordinance record guard rejects pages that are not Phase 5A-shaped", () => {
+  const good = ordinanceRecord("o1");
+  const page = (row: unknown) => readRecordsPage({ count: 1, next: null, previous: null, results: [row] }, isOrdinanceRecord);
+  assert.equal(page(good).results.length, 1);
+  const { ordinance_number: _number, ...noNumber } = good;
+  const bad: unknown[] = [noNumber, { ...good, ordinance_number: 325 }, { ...good, dates: null }, { ...good, sections: "x" }, { ...good, relationships: {} }, { ...good, id: "" }];
+  for (const row of bad) {
+    assert.throws(() => page(row), (error: unknown) => error instanceof ResearchDataError && error.kind === "invalid_response");
+  }
+  // The guard is opt-in: MPA pages are unaffected.
+  assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1);
 });

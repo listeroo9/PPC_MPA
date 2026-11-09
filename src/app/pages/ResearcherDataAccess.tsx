@@ -150,6 +150,7 @@ export default function ResearcherDataAccess() {
                 <option key={item.id} value={item.id}>{item.label} ({item.format})</option>
               ))}
             </select>
+            {dataset.note && <p id="rd-dataset-note" className="text-xs text-slate-600">{dataset.note}</p>}
           </div>
           <Button type="button" onClick={() => void check()} disabled={!token.trim() || access.state === "checking" || running}>
             {access.state === "checking" ? "Checking…" : "Check access"}
@@ -157,7 +158,7 @@ export default function ResearcherDataAccess() {
 
           {access.state === "ok" && !noData && (
             <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-              Access confirmed. {access.available} {dataset.kind === "records" ? "records" : "boundaries"} available.
+              Access confirmed. {access.available} {dataset.availableNoun} available.
             </p>
           )}
           {noData && (
@@ -178,7 +179,7 @@ export default function ResearcherDataAccess() {
           {download.state === "running" && <p role="status" className="text-sm text-slate-700">Preparing your download… page {download.page}</p>}
           {download.state === "done" && (
             <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-              Downloaded {download.count} {dataset.kind === "records" ? "records" : "features"} as {download.filename}. You can download again any time while your access is active.
+              Downloaded {download.count} {dataset.downloadedNoun} as {download.filename}. You can download again any time while your access is active.
             </p>
           )}
           {download.state === "error" && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{download.message}</p>}

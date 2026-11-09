@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C and R5A
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A and R5B
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -7,7 +7,7 @@ access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
 MEAT/effectiveness, ecosystem, and incident data are **not** available to research
-clients. The public Researcher Portal is R4C (below); it does not offer ordinances yet (R5B).
+clients. The public Researcher Portal is R4C (below); R5B adds Ordinances to it (frontend only).
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -343,7 +343,7 @@ claim link) to the server console; that is the dev delivery channel.
 
 - **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
   selector, GeoJSON download UX, API documentation page).
-- **R5B:** Researcher Portal ordinance download UI. **R5+:** reviewed MEAT effectiveness (no evaluator/reviewer
+- **R5+:** reviewed MEAT effectiveness (no evaluator/reviewer
   identities), ecosystems (withheld until a verification rule exists),
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
@@ -351,7 +351,7 @@ claim link) to the server console; that is the dev delivery channel.
 ## Researcher Portal (R4C) — frontend only, no backend change
 
 Public, no-account pages: `/researchers` (how it works), `/researchers/request` (uses the R4B public
-request endpoint; only `mpas:read` and `spatial:read` are offered), and `/researchers/data` (paste the
+request endpoint; `mpas:read`, `spatial:read` and (R5B) `ordinances:read` are offered), and `/researchers/data` (paste the
 `ppcr_…` token, check access, download). `/research/claim` is unchanged.
 
 - The data page calls only the scoped Research API with `Authorization: Bearer` (never the Admin client or
@@ -407,3 +407,18 @@ sections[], rules[], relationships[], source_documents[]`.
 **Never exposed:** `created_by`, `retired_by`, `retirement_reason`, `legacy_ordinance_id`, `is_active`,
 timestamps, every `source_reference` and `provenance`, `icon_key`, raw declared values, map references
 (omitted for now), spatial sources/points, approval, audit and notification data.
+
+### Ordinances in the portal (R5B) — frontend only, no backend change
+
+The request form, data-page selector and downloader are all driven by one catalog
+(`src/app/lib/researchDatasets.ts`); Ordinances (`ordinances:read`, JSON) is one more entry. "Check
+access" is one real call to `/research/ordinances/?page_size=1` (403 = scope not granted, generic 401,
+429/network as for the other datasets). The download walks `/research/ordinances/?page_size=100`
+through the same safe-pagination code and saves
+`{"dataset": "ordinances", "exported_at", "count", "results": [...]}` as
+`puerto-princesa-ordinances-YYYY-MM-DD.json`, with the R5A records **exactly as returned** (no
+flattening, renamed date roles, merged areas or derived legal interpretation). The same blocking
+consistency checks apply (count mismatch, duplicate ids, a changing total, unsafe/repeated `next`,
+malformed page, page/size caps); a page whose records are not R5A-shaped (`ordinance_number` plus the
+seven nested arrays) aborts the download. The portal shows a short note that legal status and
+relationships are recorded data, not legal advice.

@@ -239,3 +239,106 @@ test("progress is reported per page and the module never logs", async () => {
   }
   assert.deepEqual(logged, [], "no console output at all, so the token cannot leak into logs");
 });
+
+// ------------------------------------------------------------------ Ordinances (Phase 5B)
+const ORDINANCES = RESEARCH_DATASETS.ordinances;
+
+function ordinanceRow(id: string) {
+  return {
+    id, ordinance_number: `N-${id}`, title: `Ordinance ${id}`, issuing_body: "Council", summary: null,
+    legal_status: "active", lifecycle_status: "active", retired_at: null, date_enacted: null, effectivity_date: null,
+    dates: [{ id: `d-${id}`, role: "adoption", date: "2007-04-16", source_document_id: null, source_page: null, verification_status: "unreviewed" }],
+    mpas: [{ id: "m1", name: "Reef", mpa_type: "locally-managed", relationship_scope: "primary", is_primary: true, research_mpa_available: true }],
+    declared_areas: [], sections: [{ id: `s-${id}`, label: "Sec. 1", sequence: 1, title: null, content: "Legal text", category: null, source_document_id: null, source_page: null, verification_status: "verified" }],
+    rules: [], relationships: [], source_documents: [],
+  };
+}
+
+function ordinancesBody(ids: string[], count: number, nextPage: number | null) {
+  return {
+    count,
+    next: nextPage === null ? null : `${BASE}/research/ordinances/?page=${nextPage}&page_size=100`,
+    previous: null,
+    results: ids.map(ordinanceRow),
+  };
+}
+
+test("Ordinances: access check uses a real 1-row scoped call and maps statuses", async () => {
+  const ok = scripted([json(ordinancesBody(["o1"], 7, 2))]);
+  assert.deepEqual(await checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 7 });
+  assert.equal(ok.calls[0].url, `${BASE}/research/ordinances/?page=1&page_size=1`);
+  assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
+  const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [503, "server"]];
+  for (const [status, kind] of cases) {
+    const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
+    const error = await failureOf(checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl, baseUrl: BASE }));
+    assert.equal(error.kind, kind);
+    assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
+  }
+  const network = scripted([new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const malformed = scripted([json({ count: 1, next: null, results: [{ id: "x" }] })]);
+  assert.equal((await failureOf(checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
+});
+
+test("Ordinances: multi-page download sends Bearer on every page and keeps records unchanged", async () => {
+  const bodies = [ordinancesBody(["o1", "o2"], 5, 2), ordinancesBody(["o3", "o4"], 5, 3), ordinancesBody(["o5"], 5, null)];
+  const { fetchImpl, calls } = scripted(bodies.map((body) => json(body)));
+  const prepared = await prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl, baseUrl: BASE, now: () => new Date(2026, 10, 9) });
+  assert.equal(prepared.filename, "puerto-princesa-ordinances-2026-11-09.json");
+  assert.equal(prepared.count, 5);
+  const parsed = JSON.parse(prepared.text);
+  assert.deepEqual([parsed.dataset, parsed.count], ["ordinances", 5]);
+  assert.deepEqual(parsed.results, bodies.flatMap((body) => body.results));
+  assert.deepEqual(calls.map((call) => call.url), [1, 2, 3].map((page) => `${BASE}/research/ordinances/?page=${page}&page_size=100`));
+  for (const call of calls) {
+    assert.equal(headerOf(call, "Authorization"), `Bearer ${TOKEN}`);
+    assert.deepEqual([call.init.cache, call.init.credentials, call.init.referrerPolicy, call.init.redirect], ["no-store", "omit", "no-referrer", "error"]);
+    assert.equal(call.url.includes("ppcr_"), false);
+  }
+  assert.equal(prepared.text.includes(TOKEN), false);
+});
+
+test("Ordinances: tampered or unsafe next links abort without any follow-up request", async () => {
+  for (const evil of [
+    "https://evil.example/api/v1/research/ordinances/?page=2",
+    `${BASE}/research/mpas/?page=2`,
+    `${BASE}/research/ordinances/?page=2&token=stolen`,
+    `${BASE}/research/ordinances/?page=1`,
+    `${BASE}/research/ordinances/?page=2#x`,
+  ]) {
+    const { fetchImpl, calls } = scripted([json({ ...ordinancesBody(["o1"], 2, null), next: evil })]);
+    assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination", evil);
+    assert.equal(calls.length, 1);
+  }
+  const runaway = scripted(Array.from({ length: 205 }, (_, index) => json(ordinancesBody([`o-${index}`], 900, index + 2))));
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: runaway.fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination");
+  assert.equal(runaway.calls.length, 200, "page cap");
+});
+
+test("Ordinances: inconsistent or malformed data is blocked and a retry with the same token succeeds", async () => {
+  const changing = scripted([json(ordinancesBody(["o1", "o2"], 4, 2)), json(ordinancesBody(["o3", "o4"], 5, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: changing.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const duplicate = scripted([json(ordinancesBody(["o1", "o2"], 4, 2)), json(ordinancesBody(["o2", "o3"], 4, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: duplicate.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const mismatch = scripted([json(ordinancesBody(["o1"], 3, null))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: mismatch.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");
+  const malformed = scripted([json({ count: 1, next: null, results: [{ id: "o1", ordinance_number: "1", dates: [] }] })]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
+  const interrupted = scripted([json(ordinancesBody(["o1", "o2"], 4, 2)), new TypeError("Failed to fetch")]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: interrupted.fetchImpl, baseUrl: BASE }))).kind, "network");
+  const retry = scripted([json(ordinancesBody(["o1", "o2"], 4, 2)), json(ordinancesBody(["o3", "o4"], 4, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: retry.fetchImpl, baseUrl: BASE })).count, 4);
+  assert.ok(retry.calls.every((call) => headerOf(call, "Authorization") === `Bearer ${TOKEN}`));
+});
+
+test("Ordinances: repeated downloads reuse the token and an empty dataset is a valid empty export", async () => {
+  const repeated = scripted(Array.from({ length: 3 }, () => json(ordinancesBody(["o1", "o2"], 2, null))));
+  for (let index = 0; index < 3; index += 1) {
+    assert.equal((await prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: repeated.fetchImpl, baseUrl: BASE })).count, 2);
+  }
+  assert.equal(repeated.calls.length, 3);
+  const empty = scripted([json(ordinancesBody([], 0, null))]);
+  const prepared = await prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: empty.fetchImpl, baseUrl: BASE });
+  assert.deepEqual([prepared.count, JSON.parse(prepared.text).results], [0, []]);
+});
