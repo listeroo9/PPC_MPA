@@ -4,6 +4,7 @@ Scope mapping (one scope per endpoint; the access log records one scope):
   mpas:read     -> MPA metadata list/detail
   spatial:read  -> boundary JSON, boundary.geojson, mpas.geojson
   ordinances:read -> ordinance list/detail (recorded legal evidence; R5A)
+  effectiveness:read -> reviewed MEAT assessment list/detail (R6A)
 Spatial features carry only identifying MPA properties (id, name, type).
 """
 
@@ -13,11 +14,17 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 from .data_serializers import ResearchMpaSerializer
+from .effectiveness_selectors import (
+    build_effectiveness_records,
+    eligible_effectiveness_assessments,
+    get_eligible_effectiveness_assessment,
+)
+from .effectiveness_serializers import ResearchEffectivenessAssessmentSerializer
 from .ordinance_selectors import build_ordinance_records, eligible_ordinances, get_eligible_ordinance
 from .ordinance_serializers import ResearchOrdinanceSerializer
 from .pagination import ResearchPageNumberPagination
 from .renderers import GeoJSONRenderer
-from .scopes import MPAS_READ, ORDINANCES_READ, SPATIAL_READ
+from .scopes import EFFECTIVENESS_READ, MPAS_READ, ORDINANCES_READ, SPATIAL_READ
 from .selectors import (
     build_mpa_boundaries,
     count_geojson_features,
@@ -153,3 +160,29 @@ class ResearchOrdinanceDetailView(_ResearchDataView):
         self.research_result_count = 1
         (record,) = build_ordinance_records([ordinance])
         return Response(ResearchOrdinanceSerializer(record).data)
+
+
+class ResearchEffectivenessListView(_ResearchDataView):
+    """Paginated FULL records of reviewed MEAT assessments that pass the publication-integrity rule
+    (see effectiveness_selectors). All reviewed assessments are listed (history); no filters."""
+
+    required_research_scope = EFFECTIVENESS_READ
+
+    def get(self, request):
+        paginator = ResearchPageNumberPagination()
+        page = paginator.paginate_queryset(eligible_effectiveness_assessments(), request, view=self)
+        records = build_effectiveness_records(page)
+        self.research_result_count = len(records)
+        return paginator.get_paginated_response(ResearchEffectivenessAssessmentSerializer(records, many=True).data)
+
+
+class ResearchEffectivenessDetailView(_ResearchDataView):
+    required_research_scope = EFFECTIVENESS_READ
+
+    def get(self, request, assessment_id):
+        assessment = get_eligible_effectiveness_assessment(assessment_id)
+        records = build_effectiveness_records([assessment]) if assessment is not None else []
+        if not records:
+            raise NotFound("Not found.")
+        self.research_result_count = 1
+        return Response(ResearchEffectivenessAssessmentSerializer(records[0]).data)

@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A and R5B
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B and R6A
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -6,8 +6,8 @@ and strict Current+Verified spatial boundaries, incl. GeoJSON), R4A
 access-request/claim domain layer, and R4B request/claim HTTP API, emails,
 Admin review UI and a minimal claim page implemented.**
 R5A adds read-only ordinance (legal) endpoints behind `ordinances:read` (below).
-MEAT/effectiveness, ecosystem, and incident data are **not** available to research
-clients. The public Researcher Portal is R4C (below); R5B adds Ordinances to it (frontend only).
+R6A adds read-only reviewed MEAT effectiveness endpoints behind `effectiveness:read` (below).
+Ecosystem and incident data are **not** available to research clients. The public Researcher Portal is R4C (below); R5B adds Ordinances to it (frontend only); Effectiveness is not in the portal yet (R6B).
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -169,6 +169,8 @@ research credential (`Authorization: Bearer ppcr_…`). Every response (includin
 | `/mpas.geojson` | `spatial:read` | GeoJSON FeatureCollection, all eligible MPAs |
 | `/ordinances/` | `ordinances:read` | Paginated full ordinance records (see R5A) |
 | `/ordinances/{id}/` | `ordinances:read` | One ordinance record (same shape) |
+| `/effectiveness-assessments/` | `effectiveness:read` | Paginated full reviewed MEAT assessments (see R6A) |
+| `/effectiveness-assessments/{id}/` | `effectiveness:read` | One reviewed assessment (same shape) |
 
 One scope per endpoint: `mpas:read` does not grant geometry and `spatial:read`
 does not grant the metadata endpoints. Spatial responses identify the MPA only
@@ -343,8 +345,7 @@ claim link) to the server console; that is the dev delivery channel.
 
 - **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
   selector, GeoJSON download UX, API documentation page).
-- **R5+:** reviewed MEAT effectiveness (no evaluator/reviewer
-  identities), ecosystems (withheld until a verification rule exists),
+- **R6B:** Researcher Portal effectiveness download. **R6+:** ecosystems (withheld until a verification rule exists),
   access-log retention policy, OpenAPI docs, client usage examples. Metadata
   editing (name/contact/purpose) is intentionally not provided; rotate or reissue instead.
 
@@ -422,3 +423,40 @@ consistency checks apply (count mismatch, duplicate ids, a changing total, unsaf
 malformed page, page/size caps); a page whose records are not R5A-shaped (`ordinance_number` plus the
 seven nested arrays) aborts the download. The portal shows a short note that legal status and
 relationships are recorded data, not legal advice.
+
+## Effectiveness (MEAT) endpoints (R6A) — backend only
+
+`GET /api/v1/research/effectiveness-assessments/` and `/effectiveness-assessments/{id}/`, both
+`effectiveness:read`, read-only, with the same headers, throttling, access logging (scope
+`effectiveness:read`, `result_count` = records on the page / 1) and generic 401 as the other datasets.
+The list returns **full records** (same shape as the detail); pagination is `count/next/previous/results`,
+`page_size` ≤ 100, links keep only `page`/`page_size`; there are no filters. Order: `assessment_date`
+newest first, then `mpa_id`, `id`. **All** reviewed assessments are listed (history); there is no
+"latest/current" flag - use `assessment_date`.
+
+**Eligibility (all must hold, otherwise omitted from list/count/pagination and a generic 404 on detail).**
+`status = reviewed` (terminal; the domain service allows no edit, reopen or delete afterwards); the linked MPA is
+not genuinely deleted (archived/inactive MPAs stay listed); the MPA has a `date_established` (the review
+service requires it for the age-gated calculation); the MEAT catalog has exactly 48 items; and the assessment
+has exactly one response for every catalog item. The last conditions are a structural publication-integrity
+guard: completeness of a `reviewed` row is guaranteed by the service layer, not by a DB trigger, so a
+malformed row is never published as a partial or final-looking assessment. Draft, submitted and returned
+assessments are never visible.
+
+**Scoring.** Nothing is stored. `result` is the verbatim output of the domain function
+`calculate_meat_result` (`level_scores`, `total_cumulative_score`, `overall_rating`,
+`management_level_achieved`, `thresholds_satisfied`, `age_years`, `management_focus_scores`); the API adds no
+score, percentage, grade or maximum of its own and does not re-implement any rule (levels are hierarchical,
+threshold items must score full points, unanswered items count as 0, a total of exactly 24 is
+"Unresolved (24)"). `result` is derived at request time from the MPA's **current** `date_established`, which
+is returned as `mpa.date_established` for reproducibility - it is **not** an assessment-time snapshot.
+
+**Record shape.** `id, assessment_date, status, reviewed_at, mpa{id, name, mpa_type, date_established,
+research_mpa_available}, result, responses[]`. `research_mpa_available` is `true` when the MPA is currently in
+the separate Research MPA dataset; it implies nothing about the assessment's validity. `responses[]` has one
+row per catalog item in catalog order: `item_code, sequence, level_number, section_code, title,
+guide_question, max_points, is_threshold, actual_points`.
+
+**Never exposed:** submitter / evaluator / reviewer identity, evaluator organization and role, assessment
+notes, admin feedback (return reasons), per-item remarks, `verification_guidance`, created/updated/returned
+timestamps, audit and notification data.
