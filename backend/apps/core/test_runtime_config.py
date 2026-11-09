@@ -185,6 +185,7 @@ class ProductionEnvironmentValidationTests(SimpleTestCase):
             "CACHE_URL",
             "EMERGENCY_RECOVERY_KEY_HASH",
             "CORS_ALLOWED_ORIGINS",
+            "FRONTEND_BASE_URL",
             "DJANGO_ALLOWED_HOSTS",
             "DB_NAME",
             "DB_USER",

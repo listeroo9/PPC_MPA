@@ -254,6 +254,8 @@ def validate_production_environment(env):
             "CACHE_URL",
             "EMERGENCY_RECOVERY_KEY_HASH",
             "CORS_ALLOWED_ORIGINS",
+            # Base URL of the React app, used in researcher/Admin email links.
+            "FRONTEND_BASE_URL",
         )
         if not env.get(name, "").strip()
     ]

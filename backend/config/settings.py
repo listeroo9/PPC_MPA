@@ -139,6 +139,14 @@ CORS_ALLOWED_ORIGINS = validate_origins(
     CORS_ALLOWED_ORIGINS,
     production=not DEBUG,
 )
+# Origin of the React app, used to build links in emails (Admin request link,
+# researcher claim link). Origin only: no path, query or fragment. HTTPS in production.
+FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "").strip().rstrip("/")
+if not FRONTEND_BASE_URL and DEBUG:
+    FRONTEND_BASE_URL = "http://localhost:5173"
+if FRONTEND_BASE_URL:
+    validate_origins("FRONTEND_BASE_URL", [FRONTEND_BASE_URL], production=not DEBUG)
+
 CSRF_TRUSTED_ORIGINS = validate_origins(
     "CSRF_TRUSTED_ORIGINS",
     env_list(
@@ -172,6 +180,9 @@ REST_FRAMEWORK = {
         "public_gis": os.getenv("API_PUBLIC_GIS_RATE", "45/min"),
         "research_api": os.getenv("API_RESEARCH_RATE", "120/min"),
         "research_api_auth": os.getenv("API_RESEARCH_AUTH_RATE", "240/min"),
+        # Anonymous research access workflow (per IP).
+        "research_request_submit": os.getenv("RESEARCH_REQUEST_SUBMIT_RATE", "5/hour"),
+        "research_claim_redeem": os.getenv("RESEARCH_CLAIM_REDEEM_RATE", "20/hour"),
         "auth_login": os.getenv("LOGIN_THROTTLE_RATE", "5/min"),
         "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
         "auth_mfa_verify": os.getenv("MFA_VERIFY_THROTTLE_RATE", "10/min"),

@@ -36,6 +36,12 @@ function notificationDestination(notification: Notification, role: string) {
   if (notification.type.startsWith('approval_')) {
     return '/dashboard/notifications';
   }
+  if (notification.type === 'research_access_request_submitted' && role === 'admin') {
+    const requestId = notification.entityId;
+    return requestId
+      ? `/dashboard/research-data-requests/${encodeURIComponent(requestId)}`
+      : '/dashboard/research-data-requests';
+  }
   if (notification.type.startsWith('meat_assessment_')) {
     const assessmentId = notification.entityId;
     if (!assessmentId) return '/dashboard/effectiveness';

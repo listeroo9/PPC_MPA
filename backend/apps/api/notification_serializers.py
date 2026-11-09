@@ -50,7 +50,7 @@ class NotificationReadSerializer(serializers.ModelSerializer):
 
     def get_entityId(self, notification):
         key = notification.deduplication_key or ""
-        if key.startswith(("meat_assessment_", "field_incident_")):
+        if key.startswith(("meat_assessment_", "field_incident_", "research_access_request_")):
             parts = key.split(":", 2)
             if len(parts) == 3:
                 return parts[1]

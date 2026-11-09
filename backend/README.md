@@ -367,11 +367,15 @@ the read-only Research Data Access API. **Phase R1 (credential foundation) and
 Phase R2 (Admin credential management at `/api/v1/admin/research-api-clients/`
 plus the Research API Access page) and Phase R3 (read-only MPA metadata and
 strict Current+Verified spatial boundary/GeoJSON endpoints under
-`/api/v1/research/`) are implemented; ordinance, effectiveness, ecosystem and
+`/api/v1/research/`) are implemented, along with the request-and-claim workflow
+(Phase R4A services; Phase R4B public `/api/v1/public/research-access/…` endpoints,
+Admin `/api/v1/admin/research-access-requests/…` review API, emails, and the
+Research Data Requests page). Ordinance, effectiveness, ecosystem and
 incident data are not available.** See `apps/research/README.md` for the credential format, Bearer
-usage, 401/403 behaviour, scopes, expiration, revocation, management API, and
-security rules. Production must set a dedicated, stable
-`RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. Researchers are
+usage, 401/403 behaviour, scopes, expiration, revocation, management API, the
+request/claim API and claim-link security design, and security rules. Production must set a dedicated, stable
+`RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials, and `FRONTEND_BASE_URL`
+(the React app's HTTPS origin, used in email links). Researchers are
 external API clients, not dashboard users: there is no `researcher` role, and
 they never receive PostgreSQL credentials. Later phases add further scoped,
 read-only datasets (ordinances, reviewed effectiveness), which must likewise

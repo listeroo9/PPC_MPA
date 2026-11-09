@@ -1,11 +1,12 @@
-# Research Data Access API — Phases R1–R3 and R4A
+# Research Data Access API — Phases R1–R3, R4A and R4B
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
-and strict Current+Verified spatial boundaries, incl. GeoJSON), and R4A
-access-request/claim domain layer (schema + services only) implemented.**
+and strict Current+Verified spatial boundaries, incl. GeoJSON), R4A
+access-request/claim domain layer, and R4B request/claim HTTP API, emails,
+Admin review UI and a minimal claim page implemented.**
 Ordinance, MEAT/effectiveness, ecosystem, and incident data are **not**
-available to research clients. **R4A has no HTTP endpoint, UI, or email yet.**
+available to research clients. The full public Researcher Portal is Phase R4C.
 
 > **Production requirement:** set a dedicated, stable
 > `RESEARCH_API_TOKEN_HMAC_KEY` before issuing real credentials. It is read
@@ -216,12 +217,12 @@ other incoming query parameters are never echoed.
 `source_checked`, `coordinate_source`, source ordinance links (Phase 4),
 `legacy_mpa_id`, archive metadata, draft/pending history, approvals, audit data.
 
-## Access requests and one-time claims (R4A — domain layer only)
+## Access requests and one-time claims (R4A domain layer, exposed by R4B)
 
 Implemented as schema (`database/migrations/012_research_access_requests.sql`,
 `research_access_requests`, `research_api_claims`) and services
-(`apps/research/access_requests.py`). **No HTTP endpoint, UI, or email exists
-yet (Phase R4B);** nothing here is reachable from the API.
+(`apps/research/access_requests.py`, which owns every business rule). Phase R4B
+exposes them over HTTP — see "Request and claim HTTP API (R4B)" below.
 
 Flow: a researcher (no account) submits a request → an Admin approves or
 rejects → approval issues a **one-time claim secret** (`ppcc_<prefix>_<secret>`,
@@ -263,14 +264,82 @@ credential generator (`services._create_client`). Researchers never get a
   `research_claim_issued`, `research_access_claimed` — ids, prefixes, scopes,
   lifetimes only; never secrets, hashes, or the requester's email. The researcher's
   actions have no actor user.
-- **Not provided in R4A:** public submission endpoint and its throttling, Admin
-  review UI, email delivery of the claim, retention/erasure policy for requester
-  personal data.
+- **Still not provided:** retention/erasure policy for requester personal data.
+
+## Request and claim HTTP API (R4B)
+
+Views only parse input, call the R4A services, map exceptions, and trigger emails;
+no rule is re-implemented in views. No migration was needed.
+
+| Method | Route | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/v1/public/research-access/requests/` | none, throttled | submit a request |
+| `POST` | `/api/v1/public/research-access/claims/redeem/` | none, throttled | redeem a one-time claim (secret in the JSON **body**) |
+| `GET` | `/api/v1/admin/research-access-requests/` (`?status=`, `?search=`) | Admin | list |
+| `GET` | `/api/v1/admin/research-access-requests/{id}/` | Admin | detail (request, claim state, credential state, email delivery state) |
+| `POST` | `/api/v1/admin/research-access-requests/{id}/approve/` | Admin | `granted_scopes`, `claim_lifetime_days`, `token_lifetime_days`, optional `admin_note` |
+| `POST` | `/api/v1/admin/research-access-requests/{id}/reject/` | Admin | `admin_note` (required) |
+| `POST` | `/api/v1/admin/research-access-requests/{id}/reissue-claim/` | Admin | invalidate the live claim and email a new link |
+
+Public endpoints use no authentication class (a stray `Authorization` header cannot
+cause a 401), are per-IP throttled (`research_request_submit` default `5/hour`,
+`research_claim_redeem` default `20/hour`; env `RESEARCH_REQUEST_SUBMIT_RATE`,
+`RESEARCH_CLAIM_REDEEM_RATE`), and send `Cache-Control: no-store`. Staff get 403 on
+admin routes; research tokens get 401. Any active Admin may act on any request.
+
+- **Submit** returns a bare `201 {"status":"received"}` (no ids, no echo) and sends the
+  requester **no** email (the endpoint must not become a mail relay). The email stays
+  unverified and duplicates are allowed.
+- **Redeem** returns `200 {credential, client}` once, or one identical
+  `400 {"detail":"Invalid or expired claim.","code":"claim_invalid"}` for every failure
+  (unknown, malformed, used, expired, invalidated, bad body). 429 only comes from the throttle.
+- Admin approve/reject/re-issue return `{request, email_sent}`. The claim secret is
+  **never** returned to the Admin: it goes only into the researcher's email and is
+  discarded. If the email fails the Admin sees `email_sent:false` and uses **Re-issue
+  claim** to retry.
+
+### Claim link (secret transport)
+Email link: `{FRONTEND_BASE_URL}/research/claim#ppcc_<prefix>_<secret>`. The secret is in
+the URL **fragment**, which browsers never send to any server, so it cannot appear in
+Django/proxy/CDN/Vite access logs or in `Referer`. The React claim page reads it into
+memory, strips it from the address bar and history, sets `referrer: no-referrer`, and
+redeems **only when the researcher presses the button** (link scanners/prefetchers that
+merely fetch the URL cannot consume the claim). The secret is sent only in a POST body;
+the API token is shown once and never stored. A full page reload loses the in-memory
+secret by design: open the email link again. If a redeem response is lost after the
+server consumed the claim, the token cannot be re-shown and an Admin must **Rotate** the
+client in Research API Access (re-issue is refused for claimed requests).
+
+### Emails (`apps/research/emails.py`)
+Reuse Django's email backend exactly like OTP (console in development, SMTP in
+production; no SMTP configuration in this phase). `FRONTEND_BASE_URL` (origin only;
+dev default `http://localhost:5173`; required with HTTPS in production) builds links.
+1. **New request → every active Admin** (in-app notification + email): safe summary and a link to
+   `{FRONTEND_BASE_URL}/dashboard/research-data-requests/{id}`. No purpose text, no requester
+   email, no secrets.
+2. **Approved → researcher:** the claim link, approved scopes, claim deadline and token lifetime.
+   **Never an API token** (none exists until the claim is redeemed).
+3. **Rejected → researcher:** a generic "not approved" notice. The Admin's internal note is **not** sent.
+Delivery outcomes are audited (`research_access_email_sent` / `research_access_email_failed`
+with request id and kind only). Failures never fail the workflow and never log addresses,
+bodies or secrets. The development console backend prints full emails (including the
+claim link) to the server console; that is the dev delivery channel.
+
+### Admin UI and claim page
+- **Administration → Research Data Requests** (`/dashboard/research-data-requests`, deep link
+  `/dashboard/research-data-requests/{id}`): separate from Research API Access. List with status
+  filter and search; detail with requested vs granted scopes, lifetimes (claim 1 default/3/7 days,
+  token 1/3 default/7/14/30 days), claim state (Unclaimed, Claimed, Claim expired, Claim
+  invalidated), credential state, email delivery state; approve, reject (reason required, not
+  emailed) and re-issue (only while unclaimed).
+- **`/research/claim`** is a deliberately minimal public page used only to reveal the one-time
+  token safely. The full researcher landing page, request form, dataset/download UX and API
+  documentation are Phase R4C.
 
 ## Not yet implemented
 
-- **R4B:** public request/claim endpoints (with per-IP throttling) and the Admin
-  review UI.
+- **R4C:** public Researcher Portal (landing page, graphical request form, dataset/download
+  selector, GeoJSON download UX, API documentation page).
 - **R5+:** ordinance endpoints, reviewed MEAT effectiveness (no evaluator/reviewer
   identities), ecosystems (withheld until a verification rule exists),
   access-log retention policy, OpenAPI docs, client usage examples. Metadata

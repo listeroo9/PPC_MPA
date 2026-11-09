@@ -18,6 +18,8 @@ import UserManagement from "./pages/UserManagement";
 import SystemSettings from "./pages/SystemSettings";
 import AuditLogs from "./pages/AuditLogs";
 import ResearchApiAccess from "./pages/ResearchApiAccess";
+import ResearchDataRequests from "./pages/ResearchDataRequests";
+import ResearchClaim from "./pages/ResearchClaim";
 import Landing from "./pages/Landing";
 import PublicMapViewer from "./pages/PublicMapViewer";
 import StaffNotifications from "./pages/StaffNotifications";
@@ -40,6 +42,12 @@ export const router = createBrowserRouter([
   {
     path: "/access-denied",
     Component: AccessDenied,
+  },
+  {
+    // Public, minimal one-time claim page for approved research access (the claim
+    // secret arrives in the URL fragment and is never sent to the server in a URL).
+    path: "/research/claim",
+    Component: ResearchClaim,
   },
   {
     path: "/password-change",
@@ -155,6 +163,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredRole="admin">
             <ResearchApiAccess />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "research-data-requests",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <ResearchDataRequests />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: "research-data-requests/:requestId",
+        element: (
+          <ProtectedRoute requiredRole="admin">
+            <ResearchDataRequests />
           </ProtectedRoute>
         )
       },
