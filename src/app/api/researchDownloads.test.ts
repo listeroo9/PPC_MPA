@@ -608,7 +608,7 @@ test("Ecosystems: repeated downloads reuse the token, empty is a valid empty exp
   const source = readFileSync(new URL("./researchDownloads.ts", import.meta.url), "utf8");
   // Inspect code only: the file's own doc comment legitimately mentions the shared client it avoids.
   const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const imports = code.split("\n").filter((line) => line.startsWith("import "));
+  const imports = code.split(/\r?\n/).filter((line) => line.startsWith("import "));
   assert.deepEqual(imports.filter((line) => line.includes("client.ts")), ['import { apiBaseUrl } from "./client.ts";'], "only the base URL is taken from the shared client");
   for (const forbidden of ["tokenStore", "authTokenStore", "ApiClient", "api.get", "api.post", "mpa_auth_refresh"]) assert.equal(code.includes(forbidden), false, forbidden);
 });
@@ -772,7 +772,7 @@ test("Incident Statistics: repeated downloads reuse the token, empty is a valid 
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("./researchDownloads.ts", import.meta.url), "utf8");
   const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const imports = code.split("\n").filter((line) => line.startsWith("import "));
+  const imports = code.split(/\r?\n/).filter((line) => line.startsWith("import "));
   assert.deepEqual(imports.filter((line) => line.includes("client.ts")), ['import { apiBaseUrl } from "./client.ts";'], "only the base URL is taken from the shared client");
   for (const forbidden of ["tokenStore", "authTokenStore", "ApiClient", "api.get", "api.post", "mpa_auth_refresh"]) assert.equal(code.includes(forbidden), false, forbidden);
 });

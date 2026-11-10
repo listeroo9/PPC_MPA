@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
+import { strFromU8, unzipSync } from "fflate";
 import { createServer, loadEnv, type ViteDevServer } from "vite";
 
 const TOKEN = `ppcr_ba9876543210_${"T".repeat(43)}`;
@@ -203,9 +204,16 @@ async function readDownload(page: Page, click: () => Promise<void>) {
   return { name: download.suggestedFilename(), text: await readFile(path, "utf8") };
 }
 
+/** Select a dataset and its canonical machine-readable format (JSON, or GeoJSON for Spatial): the pre-Excel behaviour. */
+async function pick(page: Page, datasetId: string, format?: string) {
+  await page.locator("#rd-dataset").selectOption(datasetId);
+  await page.locator("#rd-format").selectOption(format ?? (datasetId === "mpa-boundaries" ? "geojson" : "json"));
+}
+
 async function enterToken(page: Page, base: string, token = TOKEN) {
   await page.goto(`${base}/researchers/data`);
   await page.locator("#rd-token").fill(token);
+  await page.locator("#rd-format").selectOption("json");
 }
 
 test("navigation and request form: public, only implemented datasets, safe error handling", { timeout: 120_000 }, async () => {
@@ -296,7 +304,7 @@ test("data page: full multi-page downloads, token never leaks, Blob URLs revoked
     assert.equal(JSON.parse(second.text).count, 250);
 
     // Spatial boundaries.
-    await page.locator("#rd-dataset").selectOption("mpa-boundaries");
+    await pick(page, "mpa-boundaries");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("Access confirmed. 250 boundaries available.").waitFor();
     const geo = await readDownload(page, () => page.getByRole("button", { name: /Download Spatial Boundaries/ }).click());
@@ -369,13 +377,13 @@ test("data page: errors are generic; interrupted download retries with the same 
     await page.locator("#rd-token").fill(TOKEN);
 
     mock.scopes = ["mpas:read"];
-    await page.locator("#rd-dataset").selectOption("mpa-boundaries");
+    await pick(page, "mpa-boundaries");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("Your approved access doesn't include this dataset.").waitFor();
     assert.equal(await page.getByRole("button", { name: /Download/ }).count(), 0);
 
     mock.status = 429;
-    await page.locator("#rd-dataset").selectOption("mpa-records");
+    await pick(page, "mpa-records");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("The service is busy.").waitFor();
     mock.status = 200;
@@ -422,7 +430,7 @@ test("data page: inconsistent datasets are blocked with no file or Blob; tampere
     ];
     for (const [label, mutate, dataset] of scenarios) {
       mock.mutate = undefined;
-      await page.locator("#rd-dataset").selectOption(dataset);
+      await pick(page, dataset);
       await page.getByRole("button", { name: "Check access" }).click();
       await page.getByRole("button", { name: /^Download / }).waitFor();
       mock.mutate = mutate;
@@ -434,7 +442,7 @@ test("data page: inconsistent datasets are blocked with no file or Blob; tampere
 
     // Retry succeeds once the data is consistent, with the same token.
     mock.mutate = undefined;
-    await page.locator("#rd-dataset").selectOption("mpa-records");
+    await pick(page, "mpa-records");
     await page.getByRole("button", { name: "Check access" }).click();
     const ok = await readDownload(page, () => page.getByRole("button", { name: /^Download / }).click());
     assert.equal(JSON.parse(ok.text).count, 250);
@@ -508,8 +516,8 @@ test("data page: Ordinances access check, multi-page JSON download, repeat, Blob
     mock.total = 250;
     const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
     await enterToken(page, base);
-    await page.locator("#rd-dataset").selectOption("ordinances");
-    assert.equal(await page.locator("#rd-dataset option:checked").innerText(), "Ordinances (JSON)");
+    await pick(page, "ordinances");
+    assert.equal(await page.locator("#rd-dataset option:checked").innerText(), "Ordinances");
     await page.getByText("should not be interpreted as legal advice").waitFor();
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("Access confirmed. 250 ordinances available.").waitFor();
@@ -544,7 +552,7 @@ test("data page: Ordinances access check, multi-page JSON download, repeat, Blob
     assert.equal(consoleLines.some((line) => line.includes(TOKEN)), false);
 
     // MPA Records still download as before.
-    await page.locator("#rd-dataset").selectOption("mpa-records");
+    await pick(page, "mpa-records");
     await page.getByRole("button", { name: "Check access" }).click();
     const records = await readDownload(page, () => page.getByRole("button", { name: /Download MPA Records/ }).click());
     assert.equal(JSON.parse(records.text).dataset, "mpa-records");
@@ -564,7 +572,7 @@ test("data page: Ordinances errors are generic; blocked downloads leave no file 
     const blobCount = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[] } }).__blobs.created.length);
 
     await enterToken(page, base, `ppcr_000000000000_${"X".repeat(43)}`);
-    await page.locator("#rd-dataset").selectOption("ordinances");
+    await pick(page, "ordinances");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("This token isn't valid or is no longer active.").waitFor();
     await page.locator("#rd-token").fill(TOKEN);
@@ -689,8 +697,8 @@ test("data page: Effectiveness access check, multi-page JSON download, repeat, B
     mock.total = 250;
     const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
     await enterToken(page, base);
-    await page.locator("#rd-dataset").selectOption("effectiveness-assessments");
-    assert.equal(await page.locator("#rd-dataset option:checked").innerText(), "Effectiveness Assessments (JSON)");
+    await pick(page, "effectiveness-assessments");
+    assert.equal(await page.locator("#rd-dataset option:checked").innerText(), "Effectiveness Assessments");
     await page.getByText(EFFECTIVENESS_NOTE).waitFor();
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("Access confirmed. 250 effectiveness assessments available.").waitFor();
@@ -731,11 +739,11 @@ test("data page: Effectiveness access check, multi-page JSON download, repeat, B
     assert.equal(consoleLines.some((line) => line.includes(TOKEN)), false);
 
     // Ordinances and MPA Records downloads are unchanged.
-    await page.locator("#rd-dataset").selectOption("ordinances");
+    await pick(page, "ordinances");
     await page.getByRole("button", { name: "Check access" }).click();
     const ordinances = await readDownload(page, () => page.getByRole("button", { name: /Download Ordinances/ }).click());
     assert.equal(JSON.parse(ordinances.text).dataset, "ordinances");
-    await page.locator("#rd-dataset").selectOption("mpa-records");
+    await pick(page, "mpa-records");
     await page.getByRole("button", { name: "Check access" }).click();
     const records = await readDownload(page, () => page.getByRole("button", { name: /Download MPA Records/ }).click());
     assert.equal(JSON.parse(records.text).dataset, "mpa-records");
@@ -755,7 +763,7 @@ test("data page: Effectiveness errors are generic; empty means valid access with
     const blobCount = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[] } }).__blobs.created.length);
 
     await enterToken(page, base, `ppcr_000000000000_${"X".repeat(43)}`);
-    await page.locator("#rd-dataset").selectOption("effectiveness-assessments");
+    await pick(page, "effectiveness-assessments");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("This token isn't valid or is no longer active.").waitFor();
     await page.locator("#rd-token").fill(TOKEN);
@@ -785,10 +793,10 @@ test("data page: Effectiveness errors are generic; empty means valid access with
     await page.getByText(EFFECTIVENESS_EMPTY).waitFor();
     assert.equal(await page.getByRole("button", { name: /Download Effectiveness/ }).isDisabled(), true);
     // Other datasets keep the generic empty message.
-    await page.locator("#rd-dataset").selectOption("ordinances");
+    await pick(page, "ordinances");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("no data is currently available for your access").waitFor();
-    await page.locator("#rd-dataset").selectOption("effectiveness-assessments");
+    await pick(page, "effectiveness-assessments");
     mock.total = 250;
 
     await page.getByRole("button", { name: "Check access" }).click();
@@ -906,8 +914,8 @@ test("data page: Ecosystems access check, multi-page JSON export unchanged, repe
     });
     await enterToken(page, base);
     const optionLabels = await page.locator("#rd-dataset option").allInnerTexts();
-    assert.deepEqual(optionLabels, ["MPA Records (JSON)", "Spatial Boundaries (GeoJSON)", "Ordinances (JSON)", "Effectiveness Assessments (JSON)", "Ecosystems (JSON)", "Incident Statistics (JSON)"]);
-    await page.locator("#rd-dataset").selectOption("ecosystems");
+    assert.deepEqual(optionLabels, ["MPA Records", "Spatial Boundaries", "Ordinances", "Effectiveness Assessments", "Ecosystems", "Incident Statistics", "All available datasets (ZIP)"]);
+    await pick(page, "ecosystems");
     await page.getByText(ECOSYSTEMS_NOTE).waitFor();
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("Access confirmed. 250 ecosystem records available.").waitFor();
@@ -962,12 +970,12 @@ test("data page: Ecosystems access check, multi-page JSON export unchanged, repe
 
     // The other four datasets still download unchanged.
     for (const [id, label, dataset] of [["mpa-records", /Download MPA Records/, "mpa-records"], ["ordinances", /Download Ordinances/, "ordinances"], ["effectiveness-assessments", /Download Effectiveness Assessments/, "effectiveness-assessments"]] as const) {
-      await page.locator("#rd-dataset").selectOption(id);
+      await pick(page, id);
       await page.getByRole("button", { name: "Check access" }).click();
       const other = await readDownload(page, () => page.getByRole("button", { name: label }).click());
       assert.equal(JSON.parse(other.text).dataset, dataset);
     }
-    await page.locator("#rd-dataset").selectOption("mpa-boundaries");
+    await pick(page, "mpa-boundaries");
     await page.getByRole("button", { name: "Check access" }).click();
     const geo = await readDownload(page, () => page.getByRole("button", { name: /Download Spatial Boundaries/ }).click());
     assert.equal(JSON.parse(geo.text).type, "FeatureCollection");
@@ -987,7 +995,7 @@ test("data page: Ecosystems errors are generic, empty means valid access with Do
     const blobCount = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[] } }).__blobs.created.length);
 
     await enterToken(page, base, `ppcr_000000000000_${"X".repeat(43)}`);
-    await page.locator("#rd-dataset").selectOption("ecosystems");
+    await pick(page, "ecosystems");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("This token isn't valid or is no longer active.").waitFor();
     await page.locator("#rd-token").fill(TOKEN);
@@ -1145,8 +1153,8 @@ test("data page: Incident Statistics access check, multi-page JSON export unchan
     });
     await enterToken(page, base);
     const optionLabels = await page.locator("#rd-dataset option").allInnerTexts();
-    assert.deepEqual(optionLabels, ["MPA Records (JSON)", "Spatial Boundaries (GeoJSON)", "Ordinances (JSON)", "Effectiveness Assessments (JSON)", "Ecosystems (JSON)", "Incident Statistics (JSON)"]);
-    await page.locator("#rd-dataset").selectOption("incident-statistics");
+    assert.deepEqual(optionLabels, ["MPA Records", "Spatial Boundaries", "Ordinances", "Effectiveness Assessments", "Ecosystems", "Incident Statistics", "All available datasets (ZIP)"]);
+    await pick(page, "incident-statistics");
     await page.getByText(STATS_NOTE).waitFor();
 
     // One research-visible aggregate row: singular wording (the real dev state).
@@ -1206,16 +1214,16 @@ test("data page: Incident Statistics access check, multi-page JSON export unchan
 
     // The other five datasets still download unchanged, with their existing (plural) wording.
     for (const [id, label, dataset] of [["mpa-records", /Download MPA Records/, "mpa-records"], ["ordinances", /Download Ordinances/, "ordinances"], ["effectiveness-assessments", /Download Effectiveness Assessments/, "effectiveness-assessments"], ["ecosystems", /Download Ecosystems/, "ecosystems"]] as const) {
-      await page.locator("#rd-dataset").selectOption(id);
+      await pick(page, id);
       await page.getByRole("button", { name: "Check access" }).click();
       const other = await readDownload(page, () => page.getByRole("button", { name: label }).click());
       assert.equal(JSON.parse(other.text).dataset, dataset);
     }
-    await page.locator("#rd-dataset").selectOption("mpa-boundaries");
+    await pick(page, "mpa-boundaries");
     await page.getByRole("button", { name: "Check access" }).click();
     assert.equal(JSON.parse((await readDownload(page, () => page.getByRole("button", { name: /Download Spatial Boundaries/ }).click())).text).type, "FeatureCollection");
     mock.total = 1;
-    await page.locator("#rd-dataset").selectOption("ordinances");
+    await pick(page, "ordinances");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("Access confirmed. 1 ordinances available.").waitFor();
   } finally {
@@ -1235,7 +1243,7 @@ test("data page: Incident Statistics errors are generic, empty means valid acces
     const rowsOf = (body: Record<string, unknown>) => body.results as Array<Record<string, unknown>>;
 
     await enterToken(page, base, `ppcr_000000000000_${"X".repeat(43)}`);
-    await page.locator("#rd-dataset").selectOption("incident-statistics");
+    await pick(page, "incident-statistics");
     await page.getByRole("button", { name: "Check access" }).click();
     await page.getByText("This token isn't valid or is no longer active.").waitFor();
     await page.locator("#rd-token").fill(TOKEN);
@@ -1323,6 +1331,257 @@ test("data page: Incident Statistics errors are generic, empty means valid acces
       assert.equal(offOrigin.some((url) => url.includes("evil.example")), false);
     }
     assert.equal(downloads.length, 1, "only the consistent download produced a file");
+    assert.equal(await storageHolds(page, TOKEN), false);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+// ------------------------------------------------------------------ Excel export, format selection and "All available datasets"
+async function readDownloadBytes(page: Page, click: () => Promise<void>) {
+  const [download] = await Promise.all([page.waitForEvent("download"), click()]);
+  const path = await download.path();
+  const { readFile } = await import("node:fs/promises");
+  return { name: download.suggestedFilename(), bytes: new Uint8Array(await readFile(path)) };
+}
+
+const sheetNames = (bytes: Uint8Array): string[] => {
+  const parts = unzipSync(bytes);
+  const workbook = strFromU8(parts["xl/workbook.xml"]);
+  return [...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((match) => match[1]);
+};
+const zipText = (bytes: Uint8Array) => Object.values(unzipSync(bytes)).map((part) => strFromU8(part)).join("\n");
+
+test("data page: format select per dataset, Excel is the default, JSON/GeoJSON remain, Spatial keeps GeoJSON first", { timeout: 200_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const mock = newMock();
+    mock.total = 3;
+    const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
+    await page.goto(`${base}/researchers/data`);
+    await page.locator("#rd-token").fill(TOKEN);
+    const formats = async () => page.locator("#rd-format option").allInnerTexts();
+
+    assert.deepEqual(await page.locator("#rd-dataset option").allInnerTexts(), [...DATASET_LABELS, "All available datasets (ZIP)"]);
+    assert.equal(await page.locator("#rd-dataset option", { hasText: "All available datasets" }).count(), 1, "appears exactly once");
+    assert.equal(await page.locator("#rd-dataset").inputValue(), "mpa-records");
+    assert.equal(await page.locator("#rd-format").inputValue(), "xlsx", "Excel is the default for tabular datasets");
+    assert.deepEqual(await formats(), ["Excel (.xlsx)", "JSON"]);
+    await page.locator("#rd-dataset").selectOption("mpa-boundaries");
+    assert.equal(await page.locator("#rd-format").inputValue(), "geojson", "GeoJSON stays the primary spatial export");
+    assert.deepEqual(await formats(), ["GeoJSON", "Excel — attributes only (no geometry)"]);
+    assert.equal(await page.locator("#rd-format-note").count(), 0);
+    await page.locator("#rd-format").selectOption("xlsx");
+    await page.locator("#rd-format-note").waitFor();
+    assert.match(await page.locator("#rd-format-note").innerText(), /boundary attributes only.*no usable geometry.*GeoJSON for GIS/);
+
+    // Every tabular dataset: Excel by default (a real workbook with the expected sheets), JSON still available.
+    const expectedSheets: Record<string, string[]> = {
+      "mpa-records": ["MPAs", "About"],
+      ordinances: ["Ordinances", "Dates", "Linked MPAs", "Declared Areas", "Sections", "Rules", "Relationships", "Source Documents", "About"],
+      "effectiveness-assessments": ["Assessments", "Level Scores", "Focus Scores", "Responses", "About"],
+      ecosystems: ["Ecosystem Records", "About"],
+      "incident-statistics": ["Incident Statistics", "Severity Breakdown", "Resolution Breakdown", "About"],
+      "mpa-boundaries": ["Boundary Components", "About"],
+    };
+    const today = new Date().toLocaleDateString("en-CA");
+    for (const [id, sheets] of Object.entries(expectedSheets)) {
+      await page.locator("#rd-dataset").selectOption(id);
+      if (id !== "mpa-boundaries") assert.equal(await page.locator("#rd-format").inputValue(), "xlsx", `${id}: Excel by default`);
+      else await page.locator("#rd-format").selectOption("xlsx");
+      await page.getByRole("button", { name: "Check access" }).click();
+      const label = RESEARCH_DATASETS_LABEL[id];
+      const file = await readDownloadBytes(page, () => page.getByRole("button", { name: new RegExp(`Download ${label} \\(Excel\\)`) }).click());
+      assert.match(file.name, new RegExp(`^puerto-princesa-.*-${today}\\.xlsx$`), id);
+      assert.deepEqual(sheetNames(file.bytes), sheets, `${id}: sheets`);
+      const all = zipText(file.bytes);
+      assert.equal(all.includes(TOKEN) || all.includes("ppcr_"), false, `${id}: no token in the workbook`);
+      assert.equal(/<f[ >]/.test(all), false, `${id}: no formulas`);
+      assert.equal(await page.locator("#rd-format").count() === 1, true);
+    }
+    // The spatial workbook is attributes only: its data sheet has no geometry (the About sheet only explains that).
+    const spatialFile = await readDownloadBytes(page, () => page.getByRole("button", { name: /Download Spatial Boundaries \(Excel\)/ }).click());
+    assert.equal(/geometry|Polygon|coordinates/.test(strFromU8(unzipSync(spatialFile.bytes)["xl/worksheets/sheet1.xml"])), false);
+    assert.match(strFromU8(unzipSync(spatialFile.bytes)["xl/worksheets/sheet2.xml"]), /no usable geometry/);
+
+    // JSON / GeoJSON remain available and unchanged in shape.
+    for (const [id, label, dataset] of [["mpa-records", /Download MPA Records \(JSON\)/, "mpa-records"], ["incident-statistics", /Download Incident Statistics \(JSON\)/, "incident-statistics"]] as const) {
+      await pick(page, id);
+      await page.getByRole("button", { name: "Check access" }).click();
+      const other = await readDownload(page, () => page.getByRole("button", { name: label }).click());
+      assert.equal(JSON.parse(other.text).dataset, dataset);
+      assert.match(other.name, /\.json$/);
+    }
+    await pick(page, "mpa-boundaries");
+    await page.getByRole("button", { name: "Check access" }).click();
+    const geo = await readDownload(page, () => page.getByRole("button", { name: /Download Spatial Boundaries \(GeoJSON\)/ }).click());
+    assert.equal(JSON.parse(geo.text).type, "FeatureCollection");
+    assert.match(geo.name, /\.geojson$/);
+
+    assert.equal(await storageHolds(page, TOKEN), false);
+    assert.equal(consoleLines.some((line) => line.includes(TOKEN)), false);
+    assert.deepEqual(offOrigin.filter((url) => !url.startsWith(API)), []);
+    assert.ok(downloads.length >= 9);
+    const blobs = await page.evaluate(() => (window as unknown as { __blobs: { created: string[]; revoked: string[] } }).__blobs);
+    await page.waitForTimeout(800);
+    const after = await page.evaluate(() => (window as unknown as { __blobs: { created: string[]; revoked: string[] } }).__blobs);
+    assert.deepEqual([...after.revoked].sort(), [...after.created].sort(), "every Blob URL is revoked");
+    assert.ok(blobs.created.length >= 9);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+const RESEARCH_DATASETS_LABEL: Record<string, string> = {
+  "mpa-records": "MPA Records", "mpa-boundaries": "Spatial Boundaries", ordinances: "Ordinances",
+  "effectiveness-assessments": "Effectiveness Assessments", ecosystems: "Ecosystems", "incident-statistics": "Incident Statistics",
+};
+
+test("data page: All available datasets builds one ZIP of what the token can read, skips the rest and records it in the manifest", { timeout: 220_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const mock = newMock();
+    mock.total = 120;
+    mock.scopes = ["mpas:read", "ordinances:read", "incident-stats:read"];
+    const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
+    const apiRequests: Array<{ url: string; auth: string | undefined; body: string | null }> = [];
+    page.on("request", (request) => { if (request.url().startsWith(API)) apiRequests.push({ url: request.url(), auth: request.headers()["authorization"], body: request.postData() }); });
+    await page.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "admin-refresh-token-must-not-be-used"));
+    await page.goto(`${base}/researchers/data`);
+    await page.locator("#rd-token").fill(TOKEN);
+    await page.locator("#rd-dataset").selectOption("all");
+    assert.equal(await page.locator("#rd-format").count(), 0, "no per-dataset format for All");
+    await page.locator("#rd-all-note").waitFor();
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("Access confirmed. Datasets with data: MPA Records, Ordinances, Incident Statistics. Not included in your access: Spatial Boundaries, Effectiveness Assessments, Ecosystems.").waitFor();
+    const discovery = mock.seen.filter((call) => call.url.includes("page_size=1"));
+    assert.equal(discovery.length, 6, "six existing 1-row access checks");
+
+    const zip = await readDownloadBytes(page, () => page.getByRole("button", { name: "Download all available datasets (ZIP)" }).click());
+    assert.equal(zip.name, `puerto-princesa-research-data-${new Date().toLocaleDateString("en-CA")}.zip`);
+    const files = unzipSync(zip.bytes);
+    assert.deepEqual(Object.keys(files).sort(), [
+      "incident-statistics/incident-statistics.json", "incident-statistics/incident-statistics.xlsx", "manifest.json",
+      "mpa-records/mpa-records.json", "mpa-records/mpa-records.xlsx", "ordinances/ordinances.json", "ordinances/ordinances.xlsx",
+    ]);
+    const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+    const byId = Object.fromEntries(manifest.datasets.map((entry: { id: string }) => [entry.id, entry]));
+    assert.deepEqual(manifest.datasets.map((entry: { id: string }) => entry.id), ["mpa-records", "mpa-boundaries", "ordinances", "effectiveness-assessments", "ecosystems", "incident-statistics"]);
+    assert.deepEqual(["mpa-records", "ordinances", "incident-statistics"].map((id) => [byId[id].status, byId[id].record_count]), [["included", 120], ["included", 120], ["included", 120]]);
+    assert.deepEqual(["mpa-boundaries", "effectiveness-assessments", "ecosystems"].map((id) => [byId[id].status, byId[id].files.length, byId[id].note]), Array(3).fill(["not_included", 0, "Not included in this access."]));
+    const stats = JSON.parse(strFromU8(files["incident-statistics/incident-statistics.json"]));
+    assert.deepEqual(stats.results[0], incidentStatisticsRow("id-0"), "rows are unchanged in the package");
+    assert.ok(stats.results.some((row: { breakdowns_suppressed: boolean; by_severity: unknown }) => row.breakdowns_suppressed && row.by_severity === null));
+    assert.deepEqual(sheetNames(files["incident-statistics/incident-statistics.xlsx"]), ["Incident Statistics", "Severity Breakdown", "Resolution Breakdown", "About"]);
+    await page.getByText(/^Downloaded puerto-princesa-research-data-.*\.zip\. Datasets with data: MPA Records, Ordinances, Incident Statistics\. Not included in your access: Spatial Boundaries, Effectiveness Assessments, Ecosystems\./).waitFor();
+
+    // Security: the token is in no generated file, URL, storage or console, and only Research calls were made with it.
+    const everything = `${strFromU8(files["manifest.json"])}\n${Object.entries(files).filter(([name]) => !name.endsWith("xlsx")).map(([, data]) => strFromU8(data)).join("\n")}\n${Object.entries(files).filter(([name]) => name.endsWith("xlsx")).map(([, data]) => zipText(data)).join("\n")}`;
+    assert.equal(everything.includes(TOKEN) || everything.includes("ppcr_") || everything.includes(":read"), false);
+    assert.equal(await storageHolds(page, TOKEN), false);
+    assert.equal(consoleLines.some((line) => line.includes(TOKEN)), false);
+    assert.deepEqual(offOrigin.filter((url) => !url.startsWith(API)), []);
+    const research = apiRequests.filter((request) => request.url.includes("/research/"));
+    assert.ok(research.every((request) => request.auth === `Bearer ${TOKEN}` && !request.url.includes("ppcr_")), "Bearer only, never in a URL");
+    assert.ok(research.every((request) => !(request.auth ?? "").includes("admin-refresh")), "never an Admin JWT");
+    assert.equal(downloads.length, 1);
+    const blobs = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[]; revoked: string[] } }).__blobs);
+    await page.waitForTimeout(800);
+    const after = await blobs();
+    assert.equal(after.created.length, 1);
+    assert.deepEqual(after.revoked, after.created, "the Blob URL is revoked");
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+test("data page: All with everything authorized but empty yields a manifest-only ZIP; no access yields no file", { timeout: 200_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const mock = newMock();
+    const { page, downloads } = await openPortal(browser, mock);
+    const blobCount = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[] } }).__blobs.created.length);
+    await page.goto(`${base}/researchers/data`);
+    await page.locator("#rd-token").fill(TOKEN);
+    await page.locator("#rd-dataset").selectOption("all");
+
+    // Every scope granted, every dataset empty.
+    mock.total = 0;
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("Access confirmed. None of the datasets you can read has any records. Authorized but empty: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments, Ecosystems, Incident Statistics.").waitFor();
+    const zip = await readDownloadBytes(page, () => page.getByRole("button", { name: "Download all available datasets (ZIP)" }).click());
+    const files = unzipSync(zip.bytes);
+    assert.deepEqual(Object.keys(files), ["manifest.json"]);
+    const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+    assert.ok(manifest.datasets.every((entry: { status: string; record_count: number; files: unknown[] }) => entry.status === "empty" && entry.record_count === 0 && entry.files.length === 0));
+    assert.equal(downloads.length, 1);
+
+    // No scope at all: the usual no-access message and no file.
+    mock.scopes = [];
+    mock.total = 120;
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByText("Your approved access doesn't include this dataset.").waitFor();
+    assert.equal(await page.getByRole("button", { name: /Download all available datasets/ }).count(), 0);
+    assert.equal(downloads.length, 1);
+    assert.equal(await blobCount(), 1);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+test("data page: a failure in any included dataset aborts the whole package with no file or Blob", { timeout: 260_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const mock = newMock();
+    mock.total = 120;
+    const { page, downloads, offOrigin } = await openPortal(browser, mock);
+    const blobCount = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[] } }).__blobs.created.length);
+    await page.goto(`${base}/researchers/data`);
+    await page.locator("#rd-token").fill(TOKEN);
+    await page.locator("#rd-dataset").selectOption("all");
+    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: "Download all available datasets (ZIP)" }).waitFor();
+
+    const scenarios: Array<[string, () => void, string]> = [
+      ["malformed row in a later dataset", () => { mock.mutate = (path, n, body) => (path.includes("/research/incident-statistics") && n === 2 ? { ...body, results: (body.results as Array<Record<string, unknown>>).map((row) => ({ ...row, year: "2026" })) } : body); }, "The service returned something unexpected."],
+      ["duplicate ids in a dataset", () => { mock.mutate = (path, n, body) => (path.includes("/research/ordinances") && n === 2 ? { ...body, results: (body.results as Array<{ id: string }>).map((row, i) => (i === 0 ? { ...row, id: "id-0" } : row)) } : body); }, "The dataset changed while it was being prepared. Please try the download again."],
+      ["count changes between pages", () => { mock.mutate = (path, n, body) => (path.includes("/research/mpas/") && n === 2 ? { ...body, count: 999 } : body); }, "The dataset changed while it was being prepared. Please try the download again."],
+      ["tampered next link", () => { mock.mutate = (path, n, body) => (path.includes("/research/effectiveness") && n === 1 ? { ...body, next: "https://evil.example/api/v1/research/effectiveness-assessments/?page=2" } : body); }, "The service returned something unexpected."],
+    ];
+    for (const [label, arm, message] of scenarios) {
+      mock.mutate = undefined;
+      arm();
+      await page.getByRole("button", { name: "Download all available datasets (ZIP)" }).click();
+      await page.getByText(message).waitFor();
+      assert.equal(downloads.length, 0, `${label}: no download event`);
+      assert.equal(await blobCount(), 0, `${label}: no Blob created`);
+    }
+    assert.equal(offOrigin.some((url) => url.includes("evil.example")), false, "a tampered link is never followed");
+
+    // A dropped connection mid-package.
+    mock.mutate = undefined;
+    mock.failPage = { path: "/research/ordinances/", page: 2, once: true };
+    await page.getByRole("button", { name: "Download all available datasets (ZIP)" }).click();
+    await page.getByText("Couldn't reach the server.").waitFor();
+    assert.equal(downloads.length, 0);
+    assert.equal(await blobCount(), 0);
+
+    // Retrying with the same token and healthy data succeeds.
+    const zip = await readDownloadBytes(page, () => page.getByRole("button", { name: "Download all available datasets (ZIP)" }).click());
+    assert.ok(Object.keys(unzipSync(zip.bytes)).includes("manifest.json"));
+    assert.equal(downloads.length, 1);
     assert.equal(await storageHolds(page, TOKEN), false);
   } finally {
     await browser?.close();

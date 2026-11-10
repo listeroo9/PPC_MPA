@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B, R7C, R8A and R8B
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B, R7C, R8A, R8B and R9
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -642,3 +642,94 @@ expose individual reports, exact locations, identities or free-text incident det
 indicators, not direct measures of ordinance effectiveness or compliance, and should not be interpreted by themselves as
 proof that an ordinance is effective or ineffective. Counts may also reflect patrol intensity, reporting behaviour and
 monitoring coverage."
+
+## Excel exports and "All available datasets" (R9) - frontend only, no API change
+
+The Research API still serves only JSON/GeoJSON; **nothing in the backend changed**. The Researcher Portal now turns the
+already-authorized, already-validated API data into researcher-friendly files in the browser.
+
+**Format per dataset** (a *Format* select under *Dataset*; the first option is the default):
+
+| Dataset | Formats |
+|---|---|
+| MPA Records, Ordinances, Effectiveness Assessments, Ecosystems, Incident Statistics | **Excel (.xlsx)** (default), JSON |
+| Spatial Boundaries | **GeoJSON** (default, the only geometry-preserving export), Excel - attributes only (no geometry) |
+
+Existing JSON/GeoJSON downloads, envelopes and file names are unchanged (`puerto-princesa-<name>-YYYY-MM-DD.json|geojson`);
+Excel files are `puerto-princesa-<name>-YYYY-MM-DD.xlsx`. There is no CSV (multi-sheet relational data does not fit it, and
+CSV cannot carry text starting with `=`, `+`, `-` or `@` without altering it) and no PDF (a later "Research Summary Report"
+feature, see below).
+
+**Workbook design.** Each workbook has static column specs (only fields of the published Research contract are exported),
+child sheets related to their parent through a stable id column, and a final **About** sheet (dataset, export time, record
+count, source, description, caveats). Values are exactly what the API returned: nothing is recalculated, rounded, converted,
+merged or re-sorted. Empty cell = the API returned no value. Dates/datetimes are ISO-8601 **text** exactly as returned.
+Ids, codes and ordinance numbers are text cells (no scientific notation, no lost leading zeros); numbers are numeric cells;
+booleans are boolean cells.
+
+- **MPA Records:** `MPAs`.
+- **Ordinances:** `Ordinances`, `Dates`, `Linked MPAs`, `Declared Areas`, `Sections`, `Rules`, `Relationships` (with the related
+  ordinance flattened into `related_*` columns), `Source Documents`; every child sheet starts with `ordinance_id`.
+- **Effectiveness Assessments:** `Assessments`, `Level Scores` (long form: level, score, threshold_satisfied), `Focus Scores`
+  (actual, max, percentage and item codes as given), `Responses` (all of them); child sheets start with `assessment_id`. The
+  values are the backend-provided reviewed MEAT result.
+- **Ecosystems:** `Ecosystem Records` (recorded area and unit exactly as stored).
+- **Incident Statistics:** `Incident Statistics`, `Severity Breakdown`, `Resolution Breakdown`. The breakdown sheets contain
+  rows **only for statistics that were not suppressed**; a suppressed row (`breakdowns_suppressed` TRUE) has no rows there and
+  its breakdowns are never reconstructed. The observational-indicator caveat is in About.
+- **Spatial Boundaries (Excel):** `Boundary Components` - one row per component with the scalar feature properties only.
+  **It contains no geometry and is not usable in GIS**; About says so and points to the GeoJSON file.
+
+**All available datasets (ZIP).** A page choice (not a catalog dataset; the request form is unchanged). It builds
+`puerto-princesa-research-data-YYYY-MM-DD.zip`:
+
+```
+manifest.json
+mpa-records/{mpa-records.xlsx, mpa-records.json}
+spatial-boundaries/{spatial-boundaries-attributes.xlsx, spatial-boundaries.geojson}
+ordinances/{ordinances.xlsx, ordinances.json}
+effectiveness-assessments/{effectiveness-assessments.xlsx, effectiveness-assessments.json}
+ecosystems/{ecosystems.xlsx, ecosystems.json}
+incident-statistics/{incident-statistics.xlsx, incident-statistics.json}
+```
+
+Each included dataset contributes its Excel workbook **and** the canonical JSON/GeoJSON (the lossless source). Entry names come
+from a fixed constant map and are validated; no API text ever reaches a path.
+
+*Which datasets are included.* The portal never decodes the token. It runs the six existing 1-row access checks (the same
+call as "Check access"): `403` -> the dataset is skipped (listed as `not_included`); a dataset with records -> `included`;
+a readable dataset with zero records -> `empty` (listed in the manifest, **no files**). `401`, `429`, a server error, a
+network failure, a malformed/inconsistent response, or **any later failure of an included dataset** (including a `401`/`403`
+after discovery) aborts the **whole** package: nothing is saved. If **all six** return `403` no file is produced and the
+usual no-access message is shown. If at least one dataset is authorized a package is produced even when every authorized
+dataset is empty (then the ZIP contains `manifest.json` only, a record that the datasets were empty at export time).
+
+*Manifest.* `{package, manifest_version, exported_at, source, datasets: [{id, label, status: included|empty|not_included,
+record_count, files: [{path, format}], note}]}`, always listing all six datasets in catalog order. It never contains the
+token, scope names, credential/user ids or workflow information.
+
+**Size and memory limits.** The existing limits are unchanged and not raised: per-dataset page cap, per-dataset serialized
+cap (`MAX_RESEARCH_EXPORT_CHARS`), and the fetched-JSON character budget is **shared** across the datasets of a package so a
+package never fetches more JSON than one download may. A separate **binary budget** (`MAX_RESEARCH_PACKAGE_BYTES`, 256 MiB)
+bounds the running sum of generated file bytes (JSON + workbooks + manifest) and the final archive; exceeding it fails the
+export before anything is saved. Excel's own limits also fail the workbook (never truncating): 1,048,575 data rows per
+sheet, 32,767 characters per cell, and a total-cell cap. Datasets are fetched and converted one at a time and the ZIP/Blob
+is created only after everything succeeded.
+
+**Formula injection.** Cells are always written as explicit string cells, never as formulas (`<f>` is never emitted).
+Strings starting with `=`, `+`, `-`, `@`, TAB or CR (also after leading whitespace) additionally get Excel's *quote prefix*
+text style, so spreadsheet software keeps them as text even when edited. The visible text is not altered. XML-illegal control
+characters are replaced with U+FFFD in the workbook only (counted in About); JSON is untouched.
+
+**Security.** Unchanged: the token is memory-only and is sent only as the Bearer header of Research API requests
+(`cache: no-store`, `credentials: omit`, `referrerPolicy: no-referrer`, `redirect: error`, validated next links), never in a
+URL, storage, cookie, console, file, workbook, manifest or ZIP entry name. No privacy rules changed: no incident ids,
+locations, narratives or identities; no ecosystem provenance; no evaluator/reviewer identities; no extra spatial provenance.
+
+**Implementation.** `fflate` (pinned, MIT, no dependencies; already a transitive dependency of `jspdf`) provides ZIP; a small
+in-repo writer (`src/app/lib/researchXlsx.ts`) produces the workbooks (string/number/boolean cells, a bold header, a frozen
+header row, column widths; no formulas, merged cells, charts, macros or other advanced features). If it ever proves
+unreliable it should be replaced by a maintained XLSX library rather than extended.
+
+**Future (not implemented): Research Summary Report (PDF).** Formatted summary tables, charts, dataset descriptions and a
+per-MPA report. PDF is for reading, not a replacement for the Excel/JSON/GeoJSON data exports.

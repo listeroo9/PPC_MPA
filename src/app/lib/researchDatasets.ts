@@ -13,6 +13,9 @@ export type ResearchDatasetId =
   | "ecosystems"
   | "incident-statistics";
 
+/** Export formats the portal can produce for a dataset (xlsx is built in the browser from the validated API data). */
+export type ResearchFormat = "xlsx" | "json" | "geojson";
+
 export interface ResearchDataset {
   id: ResearchDatasetId;
   scope: ResearchScope;
@@ -26,6 +29,8 @@ export interface ResearchDataset {
   mime: "application/json" | "application/geo+json";
   filenameStem: string;
   extension: "json" | "geojson";
+  /** Formats offered on the data page; the first one is the default. The canonical API format is always included. */
+  formats: ResearchFormat[];
   /** `dataset` value inside the JSON export envelope (records datasets only). */
   exportName: string;
   /** Plural noun for "N … available" and "Downloaded N …". */
@@ -52,6 +57,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     mime: "application/json",
     filenameStem: "puerto-princesa-mpa-records",
     extension: "json",
+    formats: ["xlsx", "json"],
     exportName: "mpa-records",
     availableNoun: "records",
     downloadedNoun: "records",
@@ -67,6 +73,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     mime: "application/geo+json",
     filenameStem: "puerto-princesa-mpa-boundaries",
     extension: "geojson",
+    formats: ["geojson", "xlsx"],
     exportName: "mpa-boundaries",
     availableNoun: "boundaries",
     downloadedNoun: "features",
@@ -82,6 +89,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     mime: "application/json",
     filenameStem: "puerto-princesa-ordinances",
     extension: "json",
+    formats: ["xlsx", "json"],
     exportName: "ordinances",
     availableNoun: "ordinances",
     downloadedNoun: "ordinances",
@@ -98,6 +106,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     mime: "application/json",
     filenameStem: "puerto-princesa-effectiveness-assessments",
     extension: "json",
+    formats: ["xlsx", "json"],
     exportName: "effectiveness-assessments",
     availableNoun: "effectiveness assessments",
     downloadedNoun: "effectiveness assessments",
@@ -115,6 +124,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     mime: "application/json",
     filenameStem: "puerto-princesa-ecosystems",
     extension: "json",
+    formats: ["xlsx", "json"],
     exportName: "ecosystems",
     availableNoun: "ecosystem records",
     downloadedNoun: "ecosystem records",
@@ -132,6 +142,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     mime: "application/json",
     filenameStem: "puerto-princesa-incident-statistics",
     extension: "json",
+    formats: ["xlsx", "json"],
     exportName: "incident-statistics",
     availableNoun: "incident statistic records",
     downloadedNoun: "incident statistic records",
@@ -153,6 +164,22 @@ export const RESEARCH_DATASET_LIST: ResearchDataset[] = [
 
 /** The only scopes the public request form may submit. */
 export const REQUESTABLE_SCOPES: ResearchScope[] = RESEARCH_DATASET_LIST.map((dataset) => dataset.scope);
+
+export const RESEARCH_FORMAT_LABELS: Record<ResearchFormat, string> = {
+  xlsx: "Excel (.xlsx)",
+  json: "JSON",
+  geojson: "GeoJSON",
+};
+
+/** Spatial's workbook is attribute-only; its label says so wherever the format is shown. */
+export function formatLabel(dataset: ResearchDataset, format: ResearchFormat): string {
+  if (dataset.kind === "features" && format === "xlsx") return "Excel — attributes only (no geometry)";
+  return RESEARCH_FORMAT_LABELS[format];
+}
+
+export function defaultFormat(dataset: ResearchDataset): ResearchFormat {
+  return dataset.formats[0];
+}
 
 /** Noun for "N … available" / "Downloaded N …": the singular form when the count is exactly 1 and one is defined. */
 export function datasetNoun(dataset: ResearchDataset, use: "available" | "downloaded", count: number): string {

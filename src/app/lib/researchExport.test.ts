@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RESEARCH_DATASETS, RESEARCH_DATASET_LIST, REQUESTABLE_SCOPES, COMING_SOON_DATASETS, datasetNoun } from "./researchDatasets.ts";
+import { RESEARCH_DATASETS, RESEARCH_DATASET_LIST, REQUESTABLE_SCOPES, COMING_SOON_DATASETS, datasetNoun, defaultFormat, formatLabel } from "./researchDatasets.ts";
 import {
   INCONSISTENT_DATASET_MESSAGE,
   RESEARCH_DATA_MESSAGES,
@@ -631,4 +631,23 @@ test("Incident Statistics guard rejects structurally invalid rows", () => {
     assert.throws(() => statsPage([row as Record<string, unknown>], 1), (error: unknown) => error instanceof ResearchDataError && error.kind === "invalid_response", JSON.stringify(row)?.slice(0, 90));
   }
   assert.equal(readRecordsPage({ count: 1, next: null, previous: null, results: [{ id: "a" }] }).results.length, 1, "the guard is opt-in");
+});
+
+// ------------------------------------------------------------------ Export formats (Excel export phase)
+test("each dataset offers Excel plus its canonical format; Spatial keeps GeoJSON first and its Excel is attributes-only", () => {
+  for (const dataset of RESEARCH_DATASET_LIST) {
+    if (dataset.id === "mpa-boundaries") continue;
+    assert.deepEqual(dataset.formats, ["xlsx", "json"], dataset.id);
+    assert.equal(defaultFormat(dataset), "xlsx", `${dataset.id}: Excel is the default`);
+  }
+  const spatial = RESEARCH_DATASETS["mpa-boundaries"];
+  assert.deepEqual(spatial.formats, ["geojson", "xlsx"]);
+  assert.equal(defaultFormat(spatial), "geojson", "GeoJSON stays the primary spatial export");
+  assert.equal(formatLabel(spatial, "geojson"), "GeoJSON");
+  assert.equal(formatLabel(spatial, "xlsx"), "Excel — attributes only (no geometry)");
+  assert.equal(formatLabel(RESEARCH_DATASETS.ordinances, "xlsx"), "Excel (.xlsx)");
+  assert.equal(formatLabel(RESEARCH_DATASETS.ordinances, "json"), "JSON");
+  for (const dataset of RESEARCH_DATASET_LIST) assert.ok(dataset.formats.includes(dataset.extension as "json" | "geojson"), `${dataset.id} keeps its canonical format`);
+  assert.equal(RESEARCH_DATASET_LIST.length, 6, '"All available datasets" is a page choice, never a catalog dataset');
+  assert.equal(REQUESTABLE_SCOPES.length, 6);
 });
