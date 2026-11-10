@@ -1,50 +1,110 @@
 import { Link } from "react-router";
+import { ShieldCheck } from "lucide-react";
 import ResearcherPortalShell from "../components/ResearcherPortalShell";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { RESEARCH_DATASET_LIST, shortFormatLabel } from "../lib/researchDatasets";
 
 const STEPS = [
-  "Send a short access request describing your research. An administrator reviews it, so approval is needed.",
-  "If approved, you receive a one-time link by email. Opening it takes you to the claim page.",
-  "Claim your access there. Your access token is shown once, so copy it and keep it somewhere safe.",
-  "Paste the token on the download page to get the data you were approved for.",
+  {
+    title: "Request access",
+    body: "Send a short request describing your research and the datasets you need. An administrator reviews it, so approval is needed.",
+  },
+  {
+    title: "Claim your Research token",
+    body: "If approved, you receive a one-time link by email. Opening it takes you to the claim page, where your token is shown once. Copy it and keep it somewhere safe.",
+  },
+  {
+    title: "Download authorized datasets",
+    body: "Paste the token on the Download data page, check your access and download the datasets you were approved for.",
+  },
+];
+
+const PRIVACY = [
+  "The token stays in this page's memory only. It is not saved in browser storage, cookies or the page address.",
+  "It is cleared when you press Finish, leave the page or close the tab.",
+  "It is sent only to the Research API, and only the datasets your approved access includes can be downloaded.",
+];
+
+const ABOUT_ACCESS = [
+  "Approved access is temporary.",
+  "The token is shown once after you claim your access. Copy it straight away.",
+  "You can reuse the token for as many downloads as you need while your access is active.",
+  "Downloading data does not use up your token.",
+  "When access expires, or an administrator revokes it, the token stops working.",
 ];
 
 export default function ResearcherPortal() {
   return (
-    <ResearcherPortalShell title="Research data access">
-      <p className="mb-6 text-slate-700">
-        Researchers can request temporary access to Puerto Princesa Marine Protected Area data. No account is needed.
-      </p>
-      <div className="mb-8 flex flex-wrap gap-3">
-        <Button asChild><Link to="/researchers/request">Request access</Link></Button>
-        <Button asChild variant="outline"><Link to="/researchers/data">I have a token — download data</Link></Button>
-      </div>
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle className="text-lg">How it works</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-700">
-            {STEPS.map((step) => <li key={step}>{step}</li>)}
+    <ResearcherPortalShell
+      title="Research data from Puerto Princesa's marine protected areas"
+      lead="Researchers can request temporary access to Puerto Princesa Marine Protected Area data and download it as Excel, JSON or GeoJSON. No account is needed."
+    >
+      <div className="space-y-14">
+        <div className="flex flex-wrap gap-3">
+          <Button asChild size="lg"><Link to="/researchers/request">Request access</Link></Button>
+          <Button asChild size="lg" variant="outline"><Link to="/researchers/data">I have a token — download data</Link></Button>
+        </div>
+
+        <section aria-labelledby="how-it-works" className="space-y-5">
+          <h2 id="how-it-works" className="text-xl font-semibold text-fg">How it works</h2>
+          <ol className="grid gap-6 md:grid-cols-3 md:gap-0">
+            {STEPS.map((step, index) => (
+              <li key={step.title} className="relative flex gap-4 md:block md:pr-8">
+                <span
+                  aria-hidden="true"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-base font-semibold text-link"
+                >
+                  {index + 1}
+                </span>
+                {index < STEPS.length - 1 && (
+                  <span aria-hidden="true" className="absolute left-[2.25rem] right-3 top-[1.125rem] hidden h-px bg-line-strong md:block" />
+                )}
+                <div className="space-y-1.5 md:mt-4">
+                  <h3 className="text-base font-semibold text-fg">{step.title}</h3>
+                  <p className="text-[0.9375rem] leading-relaxed text-fg-secondary">{step.body}</p>
+                </div>
+              </li>
+            ))}
           </ol>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">About your token</CardTitle>
-          <CardDescription>Good to know before you start</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="list-disc space-y-2 pl-5 text-sm text-slate-700">
-            <li>Approved access is temporary.</li>
-            <li>The token is shown once after you claim your access. Copy it straight away.</li>
-            <li>You can reuse the token for as many downloads as you need while your access is active.</li>
-            <li>Downloading data does not use up your token.</li>
-            <li>When access expires, or an administrator revokes it, the token stops working.</li>
+        </section>
+
+        <section aria-labelledby="datasets" className="space-y-5">
+          <div className="space-y-1">
+            <h2 id="datasets" className="text-xl font-semibold text-fg">Available datasets</h2>
+            <p className="text-[0.9375rem] text-fg-secondary">Request the ones you need. You can only download what your approved access includes.</p>
+          </div>
+          <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+            {RESEARCH_DATASET_LIST.map((dataset) => (
+              <li key={dataset.id} className="space-y-2 border-t border-line pt-4">
+                <h3 className="text-base font-semibold text-fg">{dataset.label}</h3>
+                <p className="text-[0.9375rem] leading-relaxed text-fg-secondary">{dataset.summary}</p>
+                <p className="text-sm text-fg-muted">{dataset.formats.map((format) => shortFormatLabel(dataset, format)).join(" · ")}</p>
+              </li>
+            ))}
           </ul>
-        </CardContent>
-      </Card>
+        </section>
+
+        <section aria-labelledby="privacy" className="rounded-lg border border-line bg-surface p-5 sm:p-6">
+          <div className="mb-4 flex items-center gap-2">
+            <ShieldCheck className="size-5 text-link" aria-hidden="true" />
+            <h2 id="privacy" className="text-xl font-semibold text-fg">Your token and your privacy</h2>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2 md:gap-10">
+            <div className="space-y-2">
+              <h3 className="text-base font-semibold text-fg">How the portal handles your token</h3>
+              <ul className="list-disc space-y-2 pl-5 text-[0.9375rem] leading-relaxed text-fg-secondary">
+                {PRIVACY.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-base font-semibold text-fg">About your access</h3>
+              <ul className="list-disc space-y-2 pl-5 text-[0.9375rem] leading-relaxed text-fg-secondary">
+                {ABOUT_ACCESS.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
     </ResearcherPortalShell>
   );
 }

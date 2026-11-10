@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, KeyRound } from "lucide-react";
+import { Link } from "react-router";
+import { Check, Copy } from "lucide-react";
 import { ApiError, getApiErrorMessage } from "../api/errors";
 import { RESEARCH_SCOPE_DETAILS } from "../api/researchClients";
 import { redeemResearchClaim, type RedeemedResearchCredential } from "../api/researchRequests";
+import { InlineAlert } from "../components/ds/InlineAlert";
+import ResearcherPortalShell from "../components/ResearcherPortalShell";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
-import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { Textarea } from "../components/ui/textarea";
 
 /**
- * Minimal one-time claim page for approved research access (Phase 4B).
- * This is NOT the Researcher Portal (Phase 4C): it exists only so the one-time
- * API token can be revealed safely.
+ * One-time claim page for approved research access (Phase 4B). It uses the Researcher Portal shell in its
+ * `minimal` form (brand only, no navigation) so the one-time reveal cannot be interrupted by a stray click.
  *
  * Why this shape:
  * - The claim secret arrives in the URL FRAGMENT (`/research/claim#ppcc_…`), which
@@ -60,6 +61,7 @@ export default function ResearchClaim() {
   const [result, setResult] = useState<RedeemedResearchCredential | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const redeeming = useRef(false);
   const pendingFragment = useRef(false);
@@ -84,6 +86,7 @@ export default function ResearchClaim() {
     setResult(null);
     setError(null);
     setCopied(false);
+    setCopyFailed(false);
     setPhase("ready");
   };
 
@@ -150,8 +153,10 @@ export default function ResearchClaim() {
     try {
       await navigator.clipboard.writeText(result.credential);
       setCopied(true);
+      setCopyFailed(false);
     } catch {
       setCopied(false);
+      setCopyFailed(true);
     }
   };
 
@@ -161,88 +166,93 @@ export default function ResearchClaim() {
     setSecret(null);
     setResult(null);
     setCopied(false);
+    setCopyFailed(false);
     setPhase("done");
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <Card className="w-full max-w-xl">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-xl">
-            <KeyRound className="h-5 w-5" aria-hidden="true" />
-            Claim research data access
-          </CardTitle>
-          <CardDescription>Puerto Princesa MPA research data access</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {phase === "missing" && (
-            <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              This claim link is missing or incomplete. Open the full link from your approval email.
-            </p>
-          )}
+    <ResearcherPortalShell title="Claim your research data access" minimal>
+      <div className="max-w-xl space-y-6">
+        {phase === "missing" && (
+          <InlineAlert tone="warning" role="alert">
+            <p>This claim link is missing or incomplete. Open the full link from your approval email.</p>
+          </InlineAlert>
+        )}
 
-          {(phase === "ready" || phase === "redeeming") && (
-            <>
-              <p className="text-sm text-slate-700">
-                Your request was approved. Press the button to claim your access. Your API token will be shown
-                once, on this page only, and cannot be shown again.
+        {(phase === "ready" || phase === "redeeming") && (
+          <section aria-labelledby="claim-ready" className="space-y-5 rounded-lg border border-line bg-surface p-5 sm:p-6">
+            <div className="space-y-2">
+              <h2 id="claim-ready" className="text-lg font-semibold text-fg">Your request was approved</h2>
+              <p className="text-[0.9375rem] leading-relaxed text-fg-secondary">
+                Press the button to claim your access. Your Research token will be shown once, on this page only, and cannot be shown again.
               </p>
-              {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-              <Button type="button" disabled={phase === "redeeming"} onClick={() => void redeem()}>
-                {phase === "redeeming" ? "Claiming…" : "Claim my access"}
-              </Button>
-            </>
-          )}
+            </div>
+            {error && <InlineAlert tone="danger" role="alert"><p>{error}</p></InlineAlert>}
+            <Button type="button" size="lg" loading={phase === "redeeming"} onClick={() => void redeem()}>
+              {phase === "redeeming" ? "Claiming…" : "Claim my access"}
+            </Button>
+          </section>
+        )}
 
-          {phase === "invalid" && (
-            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-              Invalid or expired claim. Contact the program office if you need a new link.
-            </p>
-          )}
+        {phase === "invalid" && (
+          <InlineAlert tone="danger" role="alert">
+            <p>Invalid or expired claim. Contact the program office if you need a new link.</p>
+          </InlineAlert>
+        )}
 
-          {phase === "revealed" && result && (
-            <div className="space-y-3">
-              <p className="text-sm font-medium text-slate-900">Copy your API token now. It will not be shown again.</p>
-              <div className="space-y-1">
-                <Label htmlFor="research-claim-token">API token</Label>
-                <Input
-                  id="research-claim-token"
-                  readOnly
-                  value={result.credential}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono text-xs"
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-              </div>
-              <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-                <dt className="font-medium text-slate-700">Access</dt>
-                <dd>{result.client.scopes.map((scope) => RESEARCH_SCOPE_DETAILS[scope].label).join(", ")}</dd>
-                <dt className="font-medium text-slate-700">Valid until</dt>
-                <dd>{result.client.expiresAt ? new Date(result.client.expiresAt).toLocaleString() : "No expiry"}</dd>
-              </dl>
-              <p className="text-xs text-slate-600">
-                Send it as <code>Authorization: Bearer &lt;token&gt;</code>. Never put it in a URL. The token
-                works repeatedly until it expires.
-              </p>
-              {copied && <p role="status" className="text-xs text-emerald-700">Copied to clipboard.</p>}
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" onClick={() => void copy()}>
-                  <Copy className="mr-1 h-4 w-4" aria-hidden="true" />
-                  Copy
+        {phase === "revealed" && result && (
+          <section aria-labelledby="claim-token-heading" className="space-y-5">
+            <InlineAlert tone="warning">
+              <p id="claim-token-heading" className="font-semibold">Copy your Research token now. It will not be shown again.</p>
+              <p className="text-fg-secondary">Keep it somewhere safe, such as a password manager. Anyone who has it can download the data you were approved for.</p>
+            </InlineAlert>
+            <div className="space-y-2 rounded-lg border border-line-strong bg-surface p-5 sm:p-6">
+              <Label htmlFor="research-claim-token">Research token</Label>
+              <Textarea
+                id="research-claim-token"
+                readOnly
+                rows={3}
+                value={result.credential}
+                autoComplete="off"
+                spellCheck={false}
+                className="resize-none break-all bg-canvas font-mono text-sm"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Button type="button" size="lg" onClick={() => void copy()}>
+                  {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                  {copied ? "Copied" : "Copy token"}
                 </Button>
-                <Button type="button" onClick={finish}>Done</Button>
+                <p role="status" className="text-sm text-fg-secondary">
+                  {copied ? "Copied to clipboard." : copyFailed ? "Couldn't copy automatically. Select the token above and copy it." : ""}
+                </p>
               </div>
             </div>
-          )}
+            <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-[0.9375rem]">
+              <dt className="text-fg-muted">Access</dt>
+              <dd className="text-fg">{result.client.scopes.map((scope) => RESEARCH_SCOPE_DETAILS[scope].label).join(", ")}</dd>
+              <dt className="text-fg-muted">Valid until</dt>
+              <dd className="text-fg">{result.client.expiresAt ? new Date(result.client.expiresAt).toLocaleString() : "No expiry"}</dd>
+            </dl>
+            <p className="text-sm text-fg-muted">
+              The token works repeatedly until it expires. Never put it in a URL. Programs can send it as <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>.
+            </p>
+            <div className="border-t border-line pt-5">
+              <Button type="button" variant="outline" onClick={finish}>I have saved my token</Button>
+            </div>
+          </section>
+        )}
 
-          {phase === "done" && (
-            <p role="status" className="text-sm text-slate-700">
+        {phase === "done" && (
+          <section aria-labelledby="claim-done" className="space-y-4 rounded-lg border border-line bg-surface p-5 sm:p-6">
+            <h2 id="claim-done" className="text-lg font-semibold text-fg">Access claimed</h2>
+            <p role="status" className="text-[0.9375rem] leading-relaxed text-fg-secondary">
               Your access has been claimed. The token can no longer be shown here. You can close this page.
             </p>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+            <Button asChild size="lg"><Link to="/researchers/data">Open Download data</Link></Button>
+          </section>
+        )}
+      </div>
+    </ResearcherPortalShell>
   );
 }

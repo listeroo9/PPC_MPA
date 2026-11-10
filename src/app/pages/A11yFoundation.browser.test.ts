@@ -24,7 +24,7 @@ async function startServer(): Promise<{ vite: ViteDevServer; base: string }> {
   return { vite, base: `http://127.0.0.1:${address.port}` };
 }
 
-const ROUTES = ["/researchers", "/researchers/request", "/researchers/data"];
+const ROUTES = ["/researchers", "/researchers/request", "/researchers/data", "/research/claim"];
 const VIEWPORTS = [{ name: "phone", width: 390, height: 844 }, { name: "laptop", width: 1366, height: 768 }];
 
 test("Researcher Portal routes introduce no new serious/critical accessibility rules", { timeout: 180_000 }, async () => {

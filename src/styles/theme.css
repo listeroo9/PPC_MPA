@@ -132,6 +132,18 @@
   --sidebar-ring: var(--focus-ring);
 }
 
+/*
+ * Device safe areas (notch / Dynamic Island / home indicator / landscape cutouts). Theme-independent.
+ * The values are 0px unless the page opts in with `viewport-fit=cover` (or runs standalone), so normal browsers are
+ * unchanged. Apply these ONLY at outer shell / fixed / sticky surfaces, never per element.
+ */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
 /* Future Light theme: redefine the same token names here. Intentionally NOT implemented yet.
 :root[data-theme="light"] {
   --bg-canvas: ...;

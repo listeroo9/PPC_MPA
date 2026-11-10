@@ -21,6 +21,8 @@ export interface ResearchDataset {
   scope: ResearchScope;
   label: string;
   description: string;
+  /** One plain-language line for overview lists (the full `description` stays on the request form). */
+  summary: string;
   format: "JSON" | "GeoJSON";
   /** Research API path (relative to the API base URL). */
   path: "/research/mpas/" | "/research/mpas.geojson" | "/research/ordinances/" | "/research/effectiveness-assessments/" | "/research/ecosystems/" | "/research/incident-statistics/";
@@ -50,6 +52,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     id: "mpa-records",
     scope: "mpas:read",
     label: "MPA Records",
+    summary: "Names, classification, location and descriptive details for each MPA.",
     description: "Marine protected area records: names, classification, location and descriptive details, with a summary of the verified boundary available for each MPA (full coordinates are in the spatial export).",
     format: "JSON",
     path: "/research/mpas/",
@@ -66,6 +69,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     id: "mpa-boundaries",
     scope: "spatial:read",
     label: "Spatial Boundaries",
+    summary: "Verified, current MPA boundaries for use in GIS tools.",
     description: "Verified, currently authoritative MPA boundaries as GeoJSON, ready for GIS tools.",
     format: "GeoJSON",
     path: "/research/mpas.geojson",
@@ -82,6 +86,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     id: "ordinances",
     scope: "ordinances:read",
     label: "Ordinances",
+    summary: "Ordinance records with dates, rules, declared areas and linked MPAs.",
     description: "Legal ordinance records: dates, rules, declared areas, linked MPAs, ordinance relationships and source-document references available for research.",
     format: "JSON",
     path: "/research/ordinances/",
@@ -99,6 +104,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     id: "effectiveness-assessments",
     scope: "effectiveness:read",
     label: "Effectiveness Assessments",
+    summary: "Reviewed MEAT effectiveness assessments, scores and management levels.",
     description: "Reviewed MPA effectiveness assessments with MEAT scores, management levels and item-level results available for research.",
     format: "JSON",
     path: "/research/effectiveness-assessments/",
@@ -117,6 +123,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     id: "ecosystems",
     scope: "ecosystems:read",
     label: "Ecosystems",
+    summary: "Verified ecosystem baseline and monitoring records.",
     description: "Verified ecosystem baseline and monitoring records for Puerto Princesa MPAs, including recorded area values and observation dates where applicable.",
     format: "JSON",
     path: "/research/ecosystems/",
@@ -135,6 +142,7 @@ export const RESEARCH_DATASETS: Record<ResearchDatasetId, ResearchDataset> = {
     id: "incident-statistics",
     scope: "incident-stats:read",
     label: "Incident Statistics",
+    summary: "Aggregated yearly counts from approved incident reports.",
     description: "Aggregated yearly incident statistics for Puerto Princesa MPAs, based on approved field incident reports. Individual reports, exact locations, identities and free-text incident details are not included.",
     format: "JSON",
     path: "/research/incident-statistics/",
@@ -170,6 +178,12 @@ export const RESEARCH_FORMAT_LABELS: Record<ResearchFormat, string> = {
   json: "JSON",
   geojson: "GeoJSON",
 };
+
+/** Short format names for lists and chips. */
+export function shortFormatLabel(dataset: ResearchDataset, format: ResearchFormat): string {
+  if (dataset.kind === "features" && format === "xlsx") return "Excel (attributes only)";
+  return { xlsx: "Excel", json: "JSON", geojson: "GeoJSON" }[format];
+}
 
 /** Spatial's workbook is attribute-only; its label says so wherever the format is shown. */
 export function formatLabel(dataset: ResearchDataset, format: ResearchFormat): string {
