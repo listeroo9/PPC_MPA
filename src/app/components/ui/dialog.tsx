@@ -39,7 +39,7 @@ const DialogOverlay = React.forwardRef<
       ref={ref}
       data-slot="dialog-overlay"
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-scrim",
         className,
       )}
       {...props}
@@ -48,16 +48,35 @@ const DialogOverlay = React.forwardRef<
 });
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+/**
+ * Structured sizes: sm 420 (confirmations), md 720 (forms), lg 960 (editors). A sized dialog is a flex column:
+ * <DialogHeader/> and <DialogFooter/> stay put and only <DialogBody/> scrolls. md and lg become a full-screen sheet
+ * on phones. Dialogs that pass no size keep their own layout (they only gain the viewport-height safety net).
+ */
+type DialogSize = "sm" | "md" | "lg";
+
+const SIZE_CLASSES: Record<DialogSize, string> = {
+  sm: "sm:max-w-[420px]",
+  md: "sm:max-w-[720px] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
+  lg: "sm:max-w-[960px] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
+};
+
+const STRUCTURE =
+  "flex flex-col gap-0 overflow-hidden p-0 [&>[data-slot=dialog-header]]:shrink-0 [&>[data-slot=dialog-header]]:border-b [&>[data-slot=dialog-header]]:border-line [&>[data-slot=dialog-header]]:px-5 [&>[data-slot=dialog-header]]:py-4 [&>[data-slot=dialog-header]]:pr-14 max-sm:[&>[data-slot=dialog-header]]:pt-[calc(1rem+var(--safe-top))] " +
+  "[&>[data-slot=dialog-body]]:min-h-0 [&>[data-slot=dialog-body]]:flex-1 [&>[data-slot=dialog-body]]:overflow-y-auto [&>[data-slot=dialog-body]]:overscroll-contain [&>[data-slot=dialog-body]]:px-5 [&>[data-slot=dialog-body]]:py-5 " +
+  "[&>[data-slot=dialog-footer]]:shrink-0 [&>[data-slot=dialog-footer]]:border-t [&>[data-slot=dialog-footer]]:border-line [&>[data-slot=dialog-footer]]:bg-surface [&>[data-slot=dialog-footer]]:px-5 [&>[data-slot=dialog-footer]]:py-3 max-sm:[&>[data-slot=dialog-footer]]:pb-[calc(0.75rem+var(--safe-bottom))]";
+
 type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   overlayClassName?: string;
   onCloseButtonClick?: () => void;
   closeButtonDisabled?: boolean;
+  size?: DialogSize;
 };
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, overlayClassName, onCloseButtonClick, closeButtonDisabled, ...props }, ref) => {
+>(({ className, children, overlayClassName, onCloseButtonClick, closeButtonDisabled, size, ...props }, ref) => {
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay className={overlayClassName} />
@@ -65,7 +84,9 @@ const DialogContent = React.forwardRef<
         ref={ref}
         data-slot="dialog-content"
         className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
+          "bg-overlay text-fg border-line data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
+          size && SIZE_CLASSES[size],
+          size && STRUCTURE,
           className,
         )}
         {...props}
@@ -75,7 +96,7 @@ const DialogContent = React.forwardRef<
           <button
             type="button"
             data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 max-sm:top-[calc(0.5rem+var(--safe-top))] rounded-md p-2 pointer-coarse:p-3 opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
             aria-label="Close"
             disabled={closeButtonDisabled}
             onClick={onCloseButtonClick}
@@ -84,7 +105,7 @@ const DialogContent = React.forwardRef<
             <span className="sr-only">Close</span>
           </button>
         ) : (
-          <DialogPrimitive.Close data-slot="dialog-close" aria-label="Close" disabled={closeButtonDisabled} className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+          <DialogPrimitive.Close data-slot="dialog-close" aria-label="Close" disabled={closeButtonDisabled} className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 max-sm:top-[calc(0.5rem+var(--safe-top))] rounded-md p-2 pointer-coarse:p-3 opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
             <XIcon />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
@@ -116,6 +137,10 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
       {...props}
     />
   );
+}
+
+function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  return <div data-slot="dialog-body" className={cn("space-y-4", className)} {...props} />;
 }
 
 const DialogTitle = React.forwardRef<
@@ -153,6 +178,7 @@ export {
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogBody,
   DialogFooter,
   DialogHeader,
   DialogOverlay,

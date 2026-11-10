@@ -29,8 +29,8 @@ const files = walk(join(SRC, "app"));
 const read = (path: string) => readFileSync(path, "utf8");
 const count = (pattern: RegExp, text: string) => (text.match(pattern) ?? []).length;
 
-/** Baselines measured at the end of UI-3. They must never increase. */
-const BASELINE = { paletteClasses: 2831, hexColours: 44, importantInGlobals: 243 };
+/** Baselines measured at the end of UI-4. They must never increase. */
+const BASELINE = { paletteClasses: 833, hexColours: 26, importantInGlobals: 243 };
 
 test("hard-coded palette classes and hex colours in components never increase", () => {
   const totals = files.reduce((sum, file) => { const text = read(file); return { palette: sum.palette + count(PALETTE, text), hex: sum.hex + count(HEX, text) }; }, { palette: 0, hex: 0 });
@@ -42,6 +42,18 @@ test("the !important override layer in globals.css never grows", () => {
   const important = count(/!important/g, read(join(SRC, "styles", "globals.css")));
   assert.ok(important <= BASELINE.importantInGlobals, `!important grew: ${important} > ${BASELINE.importantInGlobals}`);
 });
+
+/** UI-4: operational screens and forms migrated to semantic tokens. They must stay palette-free and hex-free. */
+const UI4_FILES = [
+  "pages/Dashboard", "pages/AdminApprovals", "pages/ResearchDataRequests", "pages/ResearchApiAccess", "pages/StaffNotifications", "pages/AuditLogs",
+  "pages/UserManagement", "pages/BackendOrdinances", "pages/FieldIncidentManagement", "pages/SystemSettings", "pages/Profile", "pages/Reports",
+  "pages/ManagementEffectiveness", "pages/FieldIncidentLog",
+  "components/MeatAssessmentForm", "components/MeatAssessmentResults", "components/ManualMpaEntryForm", "components/OrdinanceRecordEditor",
+  "components/OrdinanceDeleteConfirmation", "components/OrdinanceDetailsPresentation", "components/BackendOrdinanceReadDetails",
+  "components/BackendOrdinanceAdminTools", "components/MpaBoundaryApprovalsTab", "components/MpaBoundaryRevisionDialog",
+  "components/BackendBoundaryDraftDialog", "components/MpaMetadataDialog", "components/SubmitMpaRequestDialog", "components/ManualBoundaryComponentCard",
+  "components/OrdinanceIconSelector", "components/OrdinanceIconLibraryManager", "components/ListPagination", "components/PasswordInput",
+].map((name) => `app/${name}.tsx`);
 
 /** Files that are already token-only. They must stay free of palette classes and raw hex values. */
 const CLEAN_FILES = [
@@ -55,13 +67,14 @@ const CLEAN_FILES = [
   "app/pages/ResearchClaim.tsx",
   // UI-3: the authenticated shell.
   "app/layouts/RootLayout.tsx",
+  ...UI4_FILES,
   ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
 ].filter((rel) => count(PALETTE, read(join(SRC, rel))) === 0 && count(HEX, read(join(SRC, rel))) === 0);
 
 /** Migrated screens must be token-only OUTRIGHT (not just "currently clean"), so a regression cannot drop out of the list. */
 const MIGRATED = [
   "app/components/ResearcherPortalShell.tsx", "app/pages/ResearcherPortal.tsx", "app/pages/ResearcherRequestAccess.tsx", "app/pages/ResearcherDataAccess.tsx", "app/pages/ResearchClaim.tsx",
-  "app/layouts/RootLayout.tsx", "app/layouts/navigation.ts",
+  "app/layouts/RootLayout.tsx", "app/layouts/navigation.ts", ...UI4_FILES,
   ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
 ];
 

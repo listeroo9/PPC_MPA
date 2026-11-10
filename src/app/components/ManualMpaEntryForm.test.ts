@@ -99,7 +99,7 @@ test("manual MPA section D is MPA-wide and keeps ecosystem coverage summary", ()
 
 test("manual MPA entry keeps the dark scrollable shell and fixed action area", () => {
   assert.match(formSource, /manual-mpa-modal manual-mpa-dark[^"]*h-\[88vh\]/);
-  assert.match(formSource, /shrink-0 border-b[^"]*bg-slate-100/);
+  assert.match(formSource, /shrink-0 border-b[^"]*bg-surface-raised/);
   assert.match(formSource, /min-h-0 flex-1 space-y-6 overflow-y-auto/);
   assert.match(formSource, /\* Required fields\. A submitted polygon requires at least three valid points\./);
   assert.match(formSource, />Cancel</);

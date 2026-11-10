@@ -55,9 +55,9 @@ export function BackendOrdinanceReadDetails({
     refreshRules,
     refreshMpaLegalData,
   } = useOrdinances();
-  const text = dark ? "text-slate-100" : "text-slate-900";
-  const secondary = dark ? "text-slate-300" : "text-slate-600";
-  const surface = dark ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-slate-50";
+  const text = dark ? "text-fg" : "text-fg";
+  const secondary = dark ? "text-fg-secondary" : "text-fg-secondary";
+  const surface = dark ? "border-line-strong bg-surface" : "border-line bg-surface-raised";
   const currentRuleKey = ordinanceId ? ordinanceRuleCacheKey(ordinanceId, componentId) : "";
 
   useEffect(() => {
@@ -96,7 +96,7 @@ export function BackendOrdinanceReadDetails({
       return <p className={secondary} role="status">Loading backend ordinance associations and legal resolution…</p>;
     }
     if (resolutionErrors[mpaId]) {
-      return <p className="text-sm text-red-600" role="alert">Backend ordinance data unavailable: {resolutionErrors[mpaId]}</p>;
+      return <p className="text-sm text-danger" role="alert">Backend ordinance data unavailable: {resolutionErrors[mpaId]}</p>;
     }
     if (!data) return null;
     const resolution = data.resolution;
@@ -108,7 +108,7 @@ export function BackendOrdinanceReadDetails({
       : undefined;
     const key = currentId ? ordinanceRuleCacheKey(currentId, componentId) : "";
     return (
-      <section className={`space-y-3 rounded-md border p-3 ${dark ? "border-slate-700" : "border-slate-200"}`} aria-label="Backend ordinance and legal data">
+      <section className={`space-y-3 rounded-md border p-3 ${dark ? "border-line-strong" : "border-line"}`} aria-label="Backend ordinance and legal data">
         <div>
           <h3 className={`text-sm font-semibold ${text}`}>Ordinance &amp; legal basis</h3>
           <p className={`text-xs ${secondary}`}>Associations, legal resolution, relationships, and rules are read from the management service.</p>
@@ -143,7 +143,7 @@ export function BackendOrdinanceReadDetails({
             {(detailLoading[currentId] || (resolutionLoading[mpaId] && data)) && (
               <p className={`text-xs ${secondary}`} role="status">Refreshing backend ordinance detail…</p>
             )}
-            {detailErrors[currentId] && <p className="text-sm text-red-600" role="alert">Ordinance detail unavailable: {detailErrors[currentId]}</p>}
+            {detailErrors[currentId] && <p className="text-sm text-danger" role="alert">Ordinance detail unavailable: {detailErrors[currentId]}</p>}
             <p className={`font-semibold ${text}`}>
               {current
                 ? `Ordinance No. ${current.number} — ${current.title}`
@@ -202,7 +202,7 @@ export function BackendOrdinanceReadDetails({
   return (
     <section className="space-y-4" aria-label="Backend ordinance detail">
       {detailLoading[ordinanceId] && <p className={secondary} role="status">Loading ordinance details…</p>}
-      {detailErrors[ordinanceId] && <p className="text-sm text-red-600" role="alert">Ordinance detail unavailable: {detailErrors[ordinanceId]}</p>}
+      {detailErrors[ordinanceId] && <p className="text-sm text-danger" role="alert">Ordinance detail unavailable: {detailErrors[ordinanceId]}</p>}
       {detail && (
         <>
           <div className={`rounded-md border p-3 ${surface}`}>
@@ -257,11 +257,11 @@ function RuleList({
   error?: string;
   dark: boolean;
 }) {
-  const text = dark ? "text-slate-100" : "text-slate-900";
-  const secondary = dark ? "text-slate-300" : "text-slate-600";
+  const text = dark ? "text-fg" : "text-fg";
+  const secondary = dark ? "text-fg-secondary" : "text-fg-secondary";
   const [ordinanceId, componentId] = cacheKey.split("::");
   if (loading) return <p className={`text-xs ${secondary}`} role="status">Loading backend ordinance rules…</p>;
-  if (error) return <p className="text-xs text-red-600" role="alert">Ordinance rules unavailable: {error}</p>;
+  if (error) return <p className="text-xs text-danger" role="alert">Ordinance rules unavailable: {error}</p>;
   if (!rules) return null;
   const visibleRules = componentId && componentId !== "all"
     ? rules.filter((rule) => rule.scopeType === "entire_mpa" || rule.spatialComponentId === componentId)
@@ -280,9 +280,9 @@ function RuleList({
                 <h5 className={`text-xs font-semibold ${secondary}`}>{label}</h5>
                 <ul className="mt-1 space-y-1">
                   {group.map((rule) => (
-                    <li key={rule.id} className={`rounded border p-2 text-xs ${dark ? "border-slate-700 bg-slate-950 text-slate-200" : "border-slate-200 bg-white text-slate-700"}`}>
+                    <li key={rule.id} className={`rounded border p-2 text-xs ${dark ? "border-line-strong bg-surface text-fg-secondary" : "border-line bg-surface text-fg-secondary"}`}>
                       <p>{rule.description}</p>
-                      <p className="mt-1 text-slate-500">
+                      <p className="mt-1 text-fg-muted">
                         Scope: {rule.scopeType === "entire_mpa"
                           ? rule.scope || "Entire MPA"
                           : rule.component?.name || `Component unavailable (${rule.spatialComponentId})`}
@@ -313,10 +313,10 @@ function RelationshipList({
   error?: string;
   dark: boolean;
 }) {
-  const text = dark ? "text-slate-100" : "text-slate-900";
-  const secondary = dark ? "text-slate-300" : "text-slate-600";
+  const text = dark ? "text-fg" : "text-fg";
+  const secondary = dark ? "text-fg-secondary" : "text-fg-secondary";
   if (loading) return <p className={`text-xs ${secondary}`} role="status">Loading legal relationships…</p>;
-  if (error) return <p className="text-xs text-red-600" role="alert">Relationships unavailable: {error}</p>;
+  if (error) return <p className="text-xs text-danger" role="alert">Relationships unavailable: {error}</p>;
   if (!relationships) return null;
   return (
     <div>
@@ -329,7 +329,7 @@ function RelationshipList({
               ? relationship.targetOrdinance
               : relationship.sourceOrdinance;
             return (
-              <li key={relationship.id} className={`rounded border p-2 text-xs ${dark ? "border-slate-700 bg-slate-950" : "border-slate-200 bg-white"}`}>
+              <li key={relationship.id} className={`rounded border p-2 text-xs ${dark ? "border-line-strong bg-surface" : "border-line bg-surface"}`}>
                 <span className={`font-medium ${text}`}>
                   {relationship.direction === "outgoing" ? "This ordinance" : `Ordinance No. ${related.number}`}
                   {` ${relationship.type} `}

@@ -55,6 +55,7 @@ export const STATUS_STYLES: Record<string, StatusStyle> = {
   reviewed: entry("success", "Reviewed"),
   resolved: entry("success", "Resolved"),
   claimed: entry("success", "Claimed"),
+  success: entry("success", "Success"),
   // warning: needs attention
   returned: entry("warning", "Returned"),
   suspended: entry("warning", "Suspended"),
@@ -68,6 +69,7 @@ export const STATUS_STYLES: Record<string, StatusStyle> = {
   repealed: entry("danger", "Repealed"),
   revoked: entry("danger", "Revoked"),
   invalidated: entry("danger", "Invalidated"),
+  failed: entry("danger", "Failed"),
   // muted: no longer live
   archived: entry("muted", "Archived"),
   retired: entry("muted", "Retired"),

@@ -37,7 +37,7 @@ test("recovery-key visibility actions use recovery-key labels", () => {
 
 test("visibility button is keyboard focusable and has a visible focus ring", () => {
   assert.match(component, /focus-visible:ring-2/);
-  assert.match(component, /focus-visible:ring-cyan-500/);
+  assert.match(component, /focus-visible:ring-\[var\(--focus-ring\)\]/);
 });
 
 test("login password uses the shared visibility control and current-password autofill", () => {
@@ -67,7 +67,7 @@ test("Emergency Recovery fields unmount when dismissed, resetting local visibili
 });
 
 test("recovery acknowledgement uses readable foreground on the dark modal", () => {
-  assert.match(userManagement, /flex items-start gap-2 text-sm text-slate-200/);
+  assert.match(userManagement, /flex items-start gap-2 text-sm text-fg/);
   assert.doesNotMatch(userManagement, /flex items-start gap-2 text-sm text-slate-800/);
   assert.match(userManagement, /disabled=\{!recoveryAcknowledged\}/);
 });

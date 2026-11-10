@@ -20,7 +20,7 @@ export function ListPagination({
   const lastItem = Math.min(page * pageSize, count);
 
   return (
-    <div className="mt-4 flex items-center justify-between gap-3 text-sm text-slate-600">
+    <div className="mt-4 flex items-center justify-between gap-3 text-sm text-fg-secondary">
       <span>Showing {firstItem}–{lastItem} of {count}</span>
       <div className="flex gap-2">
         <Button

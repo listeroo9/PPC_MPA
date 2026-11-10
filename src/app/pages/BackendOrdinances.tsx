@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Calendar, FileText, RefreshCw, ScrollText, Search } from "lucide-react";
+import { Calendar, FileText, Pencil, RefreshCw, ScrollText, FilePlus2, Replace, Ban } from "lucide-react";
 import { useNavigate } from "react-router";
 import {
   correctOrdinance,
@@ -24,10 +24,16 @@ import {
   OrdinanceForceDeleteConfirmation,
 } from "../components/OrdinanceDeleteConfirmation";
 import { OrdinanceRecordEditor, ordinanceRulesDraft, type OrdinanceRuleGroup } from "../components/OrdinanceRecordEditor";
+import { EmptyState } from "../components/ds/EmptyState";
+import { FilterBar } from "../components/ds/FilterBar";
+import { InlineAlert } from "../components/ds/InlineAlert";
+import { PageHeader } from "../components/ds/PageHeader";
+import { RowActions, type RowAction } from "../components/ds/RowActions";
+import { Stat, StatStrip } from "../components/ds/Stat";
+import { StatusBadge } from "../components/ds/StatusBadge";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
-import { Input } from "../components/ui/input";
+import { Skeleton } from "../components/ui/skeleton";
 import { useAuth } from "../contexts/AuthContext";
 import { useOrdinances } from "../contexts/OrdinanceContext";
 import { useMpa } from "../contexts/MpaContext";
@@ -416,118 +422,117 @@ export function BackendOrdinances() {
     });
   };
 
+  const filtersActive = search.trim() !== "" || statusFilter !== "all";
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h1 ref={ordinanceListHeadingRef} tabIndex={-1} className="text-3xl font-bold text-gray-900">Legal Ordinances Repository</h1>
-          <p className="mt-1 text-gray-600">Authenticated ordinance and legal data from the management service.</p>
-        </div>
-        {isAdmin ? (
+      <PageHeader
+        size="page"
+        title="Legal Ordinances Repository"
+        titleRef={ordinanceListHeadingRef}
+        titleTabIndex={-1}
+        titleClassName="focus:outline-none"
+        description="Authenticated ordinance and legal data from the management service."
+        actions={isAdmin ? (
           <Button type="button" onClick={openCreate}>Register Ordinance</Button>
         ) : (
-          <Badge variant="outline" className="w-fit">Read-only · ordinance changes require Admin access</Badge>
+          <Badge variant="neutral" className="w-fit">Read-only · ordinance changes require Admin access</Badge>
         )}
-      </header>
+      />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Ordinance totals">
-        <Card className="border-l-4 border-l-blue-600">
-          <CardHeader className="pb-3">          <CardDescription>Matching ordinances</CardDescription><CardTitle className="text-3xl">{count}</CardTitle></CardHeader>
-          <CardContent><p className="text-sm text-gray-600">Backend result count across all pages</p></CardContent>
-        </Card>
-        {(["active", "amended", "repealed", "replaced"] as const).map((status) => (
-          <Card key={status} className="border-l-4 border-l-slate-500">
-            <CardHeader className="pb-3"><CardDescription>{statusLabels[status]}</CardDescription><CardTitle className="text-3xl">{legalCounts[status]}</CardTitle></CardHeader>
-            <CardContent><p className="text-sm text-gray-600">Current result set</p></CardContent>
-          </Card>
-        ))}
-      </section>
+      <StatStrip label="Ordinance totals" className="xl:grid-cols-5">
+        <Stat label="Matching ordinances" value={count} description="Backend result count across all pages" />
+        <Stat label={statusLabels.active} value={legalCounts.active} tone="success" description="Current result set" />
+        <Stat label={statusLabels.amended} value={legalCounts.amended} tone="warning" description="Current result set" />
+        <Stat label={statusLabels.repealed} value={legalCounts.repealed} tone="danger" description="Current result set" />
+        <Stat label={statusLabels.replaced} value={legalCounts.replaced} description="Current result set" />
+      </StatStrip>
 
-      <Card>
-        <CardContent className="space-y-4 pt-6">
-          <div className="flex flex-col gap-3 lg:flex-row">
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-              <Input
-                placeholder="Search ordinance number, title, or issuing body"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="pl-10"
-                aria-label="Search ordinances"
-              />
-            </div>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by legal status">
-              {(["all", "active", "amended", "repealed", "replaced"] as const).map((status) => (
-                <Button
-                  key={status}
-                  type="button"
-                  size="sm"
-                  variant={statusFilter === status ? "default" : "outline"}
-                  aria-pressed={statusFilter === status}
-                  onClick={() => setStatusFilter(status)}
-                >
-                  {status === "all" ? "All" : statusLabels[status]}
-                </Button>
-              ))}
-            </div>
-            <Button type="button" variant="outline" onClick={() => void refreshOrdinances(filters)} disabled={listLoading}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${listLoading ? "animate-spin" : ""}`} />
-              Refresh
+      <FilterBar
+        search={{ label: "Search ordinances", placeholder: "Search ordinance number, title, or issuing body", value: search, onChange: setSearch }}
+        resetVisible={filtersActive}
+        onReset={() => { setSearch(""); setStatusFilter("all"); }}
+      >
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by legal status">
+          {(["all", "active", "amended", "repealed", "replaced"] as const).map((status) => (
+            <Button
+              key={status}
+              type="button"
+              size="sm"
+              variant={statusFilter === status ? "default" : "outline"}
+              aria-pressed={statusFilter === status}
+              onClick={() => setStatusFilter(status)}
+            >
+              {status === "all" ? "All" : statusLabels[status]}
             </Button>
-          </div>
-          {listLoading && <p className="text-sm text-slate-600" role="status">Loading ordinances from the backend…</p>}
-          {listError && (
-            <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
-              Ordinances could not be loaded: {listError}
-            </div>
-          )}
-          {editorError && !editorOpen && (
-            <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
-              Ordinance details could not be loaded: {editorError}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          ))}
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => void refreshOrdinances(filters)} disabled={listLoading}>
+          <RefreshCw className={listLoading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />
+          Refresh
+        </Button>
+      </FilterBar>
 
-      <div className="space-y-4" aria-live="polite">
-        {!listLoading && !listError && ordinances.length === 0 && (
-          <Card><CardContent className="py-12 text-center">
-            <FileText className="mx-auto mb-4 h-12 w-12 text-gray-400" aria-hidden="true" />
-            <p className="text-gray-700">{search.trim() || statusFilter !== "all" ? "No backend ordinances match these filters." : "No ordinances are recorded in the backend."}</p>
-          </CardContent></Card>
+      {listError && (
+        <InlineAlert tone="danger" role="alert"><p>Ordinances could not be loaded: {listError}</p></InlineAlert>
+      )}
+      {editorError && !editorOpen && (
+        <InlineAlert tone="danger" role="alert"><p>Ordinance details could not be loaded: {editorError}</p></InlineAlert>
+      )}
+
+      <div aria-live="polite">
+        {listLoading && (
+          <div role="status" aria-label="Loading ordinances from the backend" className="space-y-3">
+            {[0, 1, 2].map((row) => <Skeleton key={row} className="h-32 w-full" />)}
+          </div>
         )}
-        {ordinances.map((ordinance) => (
-          <OrdinanceSummaryCard
-            key={ordinance.id}
-            ordinance={ordinance}
-            summary={details[ordinance.id]?.summary}
-            detailLoading={Boolean(detailLoading[ordinance.id])}
-            detailError={detailErrors[ordinance.id]}
-            relationships={relationships[ordinance.id]}
-            relationshipError={relationshipErrors[ordinance.id]}
-            isAdmin={isAdmin}
-            onViewDetails={() => void loadEditorRecord(ordinance.id, "view")}
-            onEdit={() => void loadEditorRecord(ordinance.id, "correct")}
-            onAmend={() => void openLegalOperation(ordinance.id, "amend")}
-            onReplace={() => void openLegalOperation(ordinance.id, "replace")}
-            onRepeal={() => void openLegalOperation(ordinance.id, "repeal")}
-            onLoadDetails={() => {
-              if (!details[ordinance.id]) {
-                void refreshOrdinance(ordinance.id).catch(() => undefined);
-              }
-              if (!relationships[ordinance.id] && !relationshipErrors[ordinance.id]) {
-                void refreshRelationships(ordinance.id).catch(() => undefined);
-              }
-            }}
-          />
-        ))}
+        {!listLoading && !listError && ordinances.length === 0 && (
+          <div className="rounded-lg border border-line bg-surface">
+            <EmptyState
+              icon={FileText}
+              title={filtersActive ? "No backend ordinances match these filters." : "No ordinances are recorded in the backend."}
+              description={filtersActive ? "Try clearing the search or status filter." : isAdmin ? "Register an ordinance to add the first legal record." : "Ordinance records added by Admins appear here."}
+              action={!filtersActive && isAdmin ? <Button type="button" size="sm" onClick={openCreate}>Register Ordinance</Button> : undefined}
+            />
+          </div>
+        )}
+        {ordinances.length > 0 && (
+          <ul className="space-y-3">
+            {ordinances.map((ordinance) => (
+              <li key={ordinance.id}>
+                <OrdinanceSummaryCard
+                  ordinance={ordinance}
+                  summary={details[ordinance.id]?.summary}
+                  detailLoading={Boolean(detailLoading[ordinance.id])}
+                  detailError={detailErrors[ordinance.id]}
+                  relationships={relationships[ordinance.id]}
+                  relationshipError={relationshipErrors[ordinance.id]}
+                  isAdmin={isAdmin}
+                  onViewDetails={() => void loadEditorRecord(ordinance.id, "view")}
+                  onEdit={() => void loadEditorRecord(ordinance.id, "correct")}
+                  onAmend={() => void openLegalOperation(ordinance.id, "amend")}
+                  onReplace={() => void openLegalOperation(ordinance.id, "replace")}
+                  onRepeal={() => void openLegalOperation(ordinance.id, "repeal")}
+                  onLoadDetails={() => {
+                    if (!details[ordinance.id]) {
+                      void refreshOrdinance(ordinance.id).catch(() => undefined);
+                    }
+                    if (!relationships[ordinance.id] && !relationshipErrors[ordinance.id]) {
+                      void refreshRelationships(ordinance.id).catch(() => undefined);
+                    }
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {editorMode === "view" && editorLoading && (
-        <p className="text-sm text-slate-600" role="status">Loading Ordinance details…</p>
+        <p className="text-sm text-fg-secondary" role="status">Loading Ordinance details…</p>
       )}
       {editorError && editorOpen && (
-        <p className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">{editorError}</p>
+        <InlineAlert tone="danger" role="alert"><p>{editorError}</p></InlineAlert>
       )}
       {editorOpen && <OrdinanceRecordEditor
         open
@@ -697,67 +702,53 @@ function OrdinanceSummaryCard({
     return `${verb}${relationship.direction === "incoming" ? " by" : ""} ${related.number}`.trim();
   });
 
+  const secondaryActions: RowAction[] = isAdmin ? [
+    { label: "Edit", icon: Pencil, onSelect: onEdit },
+    { label: "Amend Ordinance", icon: FilePlus2, onSelect: onAmend },
+    { label: "Replace Ordinance", icon: Replace, onSelect: onReplace },
+    { label: "Repeal Ordinance", icon: Ban, destructive: true, onSelect: onRepeal },
+  ] : [];
+
   return (
     <div ref={cardRef}>
-    <Card
-      data-testid="ordinance-summary-card"
-      className="rounded-lg border border-slate-700 bg-slate-900 text-slate-100 shadow-sm transition-shadow hover:shadow-lg"
-    >
-      <CardContent className="p-5 sm:p-6">
+      <article
+        data-testid="ordinance-summary-card"
+        className="rounded-lg border border-line bg-surface p-4 transition-colors hover:bg-hover sm:p-5"
+      >
         <div className="flex items-start gap-4">
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800">
-            <ScrollText className="size-6 text-sky-300" aria-hidden="true" />
-          </div>
-          <div className="min-w-0 flex-1">
+          <span className="hidden size-11 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-raised sm:flex">
+            <ScrollText className="size-5 text-link" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xl font-bold text-slate-100">{ordinance.number}</h2>
-              <Badge className="border border-emerald-700 bg-emerald-950 text-emerald-200">
-                {statusLabels[ordinance.legalStatus]}
-              </Badge>
+              <h2 className="text-lg font-semibold text-fg">{ordinance.number}</h2>
+              <StatusBadge status={ordinance.legalStatus} label={statusLabels[ordinance.legalStatus]} />
               {relationshipBadges.map((label, index) => (
-                <Badge key={`${ordinance.id}-relationship-${index}`} variant="outline" className="border-slate-600 text-slate-200">
+                <Badge key={`${ordinance.id}-relationship-${index}`} variant="neutral">
                   {label}
                 </Badge>
               ))}
             </div>
-            <h3 className="mt-2 text-lg font-semibold text-slate-200">{ordinance.title}</h3>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-300">
+            <h3 className="text-base font-medium text-fg-secondary">{ordinance.title}</h3>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg-secondary">
               {summary?.trim() || (detailLoading ? "Loading ordinance summary…" : detailError ? "Summary unavailable." : "Summary not recorded.")}
             </p>
-            <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-300">
-              <span className="inline-flex items-center gap-2">
-                <Calendar className="size-4 text-slate-400" aria-hidden="true" />
-                Enacted: {ordinance.dateEnacted || "Not recorded"}
-              </span>
-            </div>
+            <p className="inline-flex items-center gap-2 text-sm text-fg-muted">
+              <Calendar className="size-4" aria-hidden="true" />
+              Enacted: {ordinance.dateEnacted || "Not recorded"}
+            </p>
             {relationshipError && (
-              <p className="mt-2 text-xs text-amber-300" role="status">Legal relationship badges are unavailable.</p>
+              <p className="text-xs text-warning" role="status">Legal relationship badges are unavailable.</p>
             )}
-            <div className="mt-5 flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline" className="border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white" onClick={onViewDetails}>
-                View Details
-              </Button>
-              {isAdmin && (
-                <>
-                  <Button type="button" size="sm" variant="outline" className="border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white" onClick={onEdit}>
-                    Edit
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" className="border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white" onClick={onAmend}>
-                    Amend Ordinance
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" className="border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white" onClick={onReplace}>
-                    Replace Ordinance
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" className="border-slate-600 bg-slate-800 text-slate-100 hover:!bg-slate-700 hover:!text-white" onClick={onRepeal}>
-                    Repeal Ordinance
-                  </Button>
-                </>
-              )}
-            </div>
+            <RowActions
+              className="flex flex-wrap items-center gap-2 pt-2"
+              subject={`Ordinance ${ordinance.number}`}
+              primary={<Button type="button" size="sm" variant="outline" onClick={onViewDetails}>View Details</Button>}
+              items={secondaryActions}
+            />
           </div>
         </div>
-      </CardContent>
-    </Card>
+      </article>
     </div>
   );
 }

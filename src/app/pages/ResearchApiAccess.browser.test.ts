@@ -112,6 +112,24 @@ async function openPage(browser: Browser, base: string, options: MockOptions) {
   return { page, context, adminCalls };
 }
 
+/**
+ * Secondary row actions (Access logs, Rotate, Revoke) live in the row's overflow menu. Opens it and returns the item.
+ * Callers that only inspect the item press Escape afterwards.
+ */
+async function menuItem(page: Page, clientId: string, name: string) {
+  await page.getByRole("menu").waitFor({ state: "detached" }).catch(() => undefined);
+  await page.locator(`[data-research-client="${clientId}"]`).getByRole("button", { name: /^More actions for/ }).click();
+  return page.getByRole("menuitem", { name });
+}
+
+async function menuItemDisabled(page: Page, clientId: string, name: string): Promise<boolean> {
+  const item = await menuItem(page, clientId, name);
+  const disabled = (await item.getAttribute("aria-disabled")) === "true" || (await item.getAttribute("data-disabled")) !== null;
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "detached" }); // let the closing animation finish before the next menu opens
+  return disabled;
+}
+
 async function storageAndUrlContain(page: Page, secret: string): Promise<boolean> {
   return page.evaluate((value) => {
     const all = [
@@ -141,10 +159,10 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     assert.equal(await page.locator('[data-research-client="expired1"] [data-research-status]').innerText(), "Expired");
     assert.equal(await page.locator('[data-research-client="revoked1"] [data-research-status]').innerText(), "Revoked");
     await page.locator('[data-research-client="active01"]').getByText("Spatial boundaries").waitFor();
-    assert.equal(await page.locator('[data-research-client="expired1"]').getByRole("button", { name: "Rotate" }).isDisabled(), true);
-    assert.equal(await page.locator('[data-research-client="revoked1"]').getByRole("button", { name: "Revoke" }).isDisabled(), true);
-    assert.equal(await page.locator('[data-research-client="revoked1"]').getByRole("button", { name: "Rotate" }).isDisabled(), true);
-    assert.equal(await page.locator('[data-research-client="expired1"]').getByRole("button", { name: "Revoke" }).isEnabled(), true);
+    assert.equal(await menuItemDisabled(page, "expired1", "Rotate"), true);
+    assert.equal(await menuItemDisabled(page, "revoked1", "Revoke"), true);
+    assert.equal(await menuItemDisabled(page, "revoked1", "Rotate"), true);
+    assert.equal(await menuItemDisabled(page, "expired1", "Revoke"), false);
     assert.equal((await page.content()).includes("token_hash"), false);
 
     // Create: validation
@@ -192,7 +210,7 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     await detail.getByRole("button", { name: "Close" }).first().click();
 
     // Rotate
-    await page.locator('[data-research-client="active01"]').getByRole("button", { name: "Rotate" }).click();
+    await (await menuItem(page, "active01", "Rotate")).click();
     const rotateDialog = page.getByRole("alertdialog", { name: "Rotate Active Lab?" });
     await rotateDialog.getByText("The existing credential will stop working immediately. A new credential will be generated and shown once.").waitFor();
     await rotateDialog.getByRole("button", { name: "Rotate credential" }).click();
@@ -205,7 +223,7 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     await page.locator('[data-research-client="active01"] [data-research-status]').getByText("Revoked").waitFor();
 
     // Revoke requires a reason
-    await page.locator('[data-research-client="rotated1"]').getByRole("button", { name: "Revoke" }).click();
+    await (await menuItem(page, "rotated1", "Revoke")).click();
     const revokeDialog = page.getByRole("alertdialog", { name: "Revoke Active Lab?" });
     await revokeDialog.getByText("Revoking this credential immediately blocks future Research API requests.", { exact: false }).waitFor();
     await revokeDialog.getByRole("button", { name: "Revoke credential" }).click();
@@ -215,12 +233,12 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     await revokeDialog.getByRole("button", { name: "Revoke credential" }).click();
     await revokeDialog.waitFor({ state: "detached" });
     await page.locator('[data-research-client="rotated1"] [data-research-status]').getByText("Revoked").waitFor();
-    assert.equal(await page.locator('[data-research-client="rotated1"]').getByRole("button", { name: "Revoke" }).isDisabled(), true);
+    assert.equal(await menuItemDisabled(page, "rotated1", "Revoke"), true);
     const revokeCall = adminCalls.find((call) => call.path.endsWith("/revoke/"));
     assert.deepEqual(revokeCall?.body, { reason: "Live verification complete" });
 
     // Access logs
-    await page.locator('[data-research-client="expired1"]').getByRole("button", { name: "Access logs" }).click();
+    await (await menuItem(page, "expired1", "Access logs")).click();
     const logsDialog = page.getByRole("dialog", { name: "Access logs — Expired Lab" });
     const logRows = logsDialog.getByRole("table", { name: "Research API access logs" }).locator("tbody tr");
     await logRows.first().waitFor();

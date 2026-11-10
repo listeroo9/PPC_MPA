@@ -1,5 +1,5 @@
 import { CheckCircle2, Info, TriangleAlert, XCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 import { cn } from "../ui/utils";
 
@@ -10,7 +10,7 @@ const TONES = {
   danger: { box: "border-danger-line bg-danger-bg", icon: "text-danger", Icon: XCircle },
 } as const;
 
-export interface InlineAlertProps {
+export interface InlineAlertProps extends Omit<HTMLAttributes<HTMLDivElement>, "role" | "children"> {
   tone: keyof typeof TONES;
   /** `alert` interrupts (use for failures); `status` is announced politely; omit for static notes. */
   role?: "alert" | "status";
@@ -20,10 +20,10 @@ export interface InlineAlertProps {
 }
 
 /** Inline message with a semantic tint, an icon and text: the state is never colour alone. */
-export function InlineAlert({ tone, role, id, className, children }: InlineAlertProps) {
+export function InlineAlert({ tone, role, id, className, children, ...rest }: InlineAlertProps) {
   const { box, icon, Icon } = TONES[tone];
   return (
-    <div id={id} role={role} className={cn("flex items-start gap-3 rounded-lg border px-4 py-3 text-sm text-fg", box, className)}>
+    <div {...rest} id={id} role={role} className={cn("flex items-start gap-3 rounded-lg border px-4 py-3 text-sm text-fg", box, className)}>
       <Icon className={cn("mt-0.5 size-4 shrink-0", icon)} aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1 break-words">{children}</div>
     </div>

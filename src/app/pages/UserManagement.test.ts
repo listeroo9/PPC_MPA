@@ -88,7 +88,7 @@ test("closing the result removes the one-time password from component state", ()
   assert.match(source, /This temporary password is shown only once\./);
   assert.match(source, /cannot use it until the account is deliberately reactivated/);
   assert.match(source, /required to change this password/);
-  assert.match(source, /flex items-start gap-2 text-sm text-slate-200/);
+  assert.match(source, /flex items-start gap-2 text-sm text-fg/);
 });
 
 test("recovery credentials and result are not written to browser storage", () => {
@@ -150,7 +150,7 @@ test("permanent deletion refreshes the list on success and displays backend erro
   assert.match(handler, /await permanentlyDeleteUser\(deleteTarget\.userId/);
   assert.match(handler, /closeDeleteDialog\(\);\s*setSelected\(null\);\s*await reloadUsers\(\)/);
   assert.match(handler, /catch \(deleteError\)[\s\S]*?setDeleteError\(message\)/);
-  assert.match(source, /\{deleteError && <p className="text-sm text-red-700" role="alert">\{deleteError\}<\/p>\}/);
+  assert.match(source, /\{deleteError && <InlineAlert tone="danger" role="alert"><p>\{deleteError\}<\/p><\/InlineAlert>\}/);
 });
 
 test("permanent deletion is unavailable for the acting user's own account", () => {

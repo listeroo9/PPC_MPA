@@ -168,7 +168,7 @@ export function BackendBoundaryDraftDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        overlayClassName="!z-[2100] bg-black/60"
+        overlayClassName="!z-[2100] bg-surface"
         className="!z-[2110] max-h-[90vh] max-w-3xl overflow-y-auto"
       >
         <DialogHeader>
@@ -241,9 +241,9 @@ export function BackendBoundaryDraftDialog({
             </div>
           </div>
           {draft && <p className="text-xs text-muted-foreground">Draft ID: {draft.id}</p>}
-          {dirty && draft && <p className="text-xs text-amber-700" role="status">Save changes before submitting for approval.</p>}
+          {dirty && draft && <p className="text-xs text-warning" role="status">Save changes before submitting for approval.</p>}
           {canApply && applyBlockedReason && (
-            <p id="boundary-apply-blocked-reason" className="text-xs text-amber-800" role="status">
+            <p id="boundary-apply-blocked-reason" className="text-xs text-warning" role="status">
               {applyBlockedReason} You can still Save Draft.
             </p>
           )}

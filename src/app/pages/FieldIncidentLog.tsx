@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ds/PageHeader";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlertTriangle, ArrowLeft, MapPin, Save, Send } from "lucide-react";
@@ -227,23 +228,27 @@ export default function FieldIncidentLog() {
     return <Card><CardHeader><CardTitle>Staff access required</CardTitle></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
   }
 
-  if (loading) return <p className="p-6 text-sm text-slate-600" role="status">Loading incident report…</p>;
+  if (loading) return <p className="p-6 text-sm text-fg-secondary" role="status">Loading incident report…</p>;
   if (loadError) return <Card><CardHeader><CardTitle>Incident report unavailable</CardTitle><CardDescription>{loadError}</CardDescription></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
-      <header className="flex items-start gap-3">
-        <Button type="button" variant="outline" size="icon" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" /></Button>
-        <div><h1 className="text-3xl font-bold text-slate-950">{incident ? "Incident Report Draft" : "New Field Incident"}</h1><p className="mt-1 text-slate-600">Save incomplete reports and submit them when required details are ready.</p></div>
-      </header>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex items-start gap-3">
+        <Button type="button" variant="outline" size="icon" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></Button>
+        <PageHeader
+          size="page"
+          title={incident ? "Incident Report Draft" : "New Field Incident"}
+          description="Save incomplete reports and submit them when required details are ready."
+        />
+      </div>
 
       {incident?.reviewStatus === "returned" && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <div className="rounded-md border border-warning-line bg-warning-bg p-4 text-sm text-warning">
           <strong>Returned for revision.</strong> {incident.reviewFeedback || "Review the report and resubmit when ready."}
         </div>
       )}
       {incident && incident.reviewStatus !== "draft" && incident.reviewStatus !== "returned" && (
-        <div className="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">This report is {incident.reviewStatus.replace("_", " ")} and is read-only.</div>
+        <div className="rounded-md border border-info-line bg-info-bg p-4 text-sm text-info">This report is {incident.reviewStatus.replace("_", " ")} and is read-only.</div>
       )}
 
       <form onSubmit={(event) => { void saveDraft(event); }} className="space-y-5">
@@ -256,7 +261,7 @@ export default function FieldIncidentLog() {
                 <option value="">Not selected</option>
                 {activeMpas.map((mpa) => <option key={mpa.id} value={mpa.id}>{mpa.name}</option>)}
               </select>
-              {mpaName && <p className="text-xs text-slate-500">Associated MPA: {mpaName}</p>}
+              {mpaName && <p className="text-xs text-fg-muted">Associated MPA: {mpaName}</p>}
             </div>
             <div className="space-y-2"><Label htmlFor="incident-type">Violation / incident type</Label><Input id="incident-type" value={form.violationType} disabled={!isEditable} maxLength={150} onChange={(event) => updateForm("violationType", event.target.value)} /></div>
             <div className="space-y-2">
@@ -300,7 +305,7 @@ export default function FieldIncidentLog() {
             </div>
             <Button type="button" variant="outline" disabled={!isEditable} onClick={() => setMapOpen((open) => !open)}><MapPin className="mr-2 h-4 w-4" />{mapOpen ? "Hide map picker" : "Choose point on map (optional)"}</Button>
             {mapOpen && <div className="h-[320px] overflow-hidden rounded-md border"><SimpleMapView mpas={activeMpas} onCoordinateClick={(latitude, longitude) => { updateForm("latitude", latitude.toFixed(7)); updateForm("longitude", longitude.toFixed(7)); }} hideLegend hideBaseMapControls /></div>}
-            <p className="text-xs text-slate-500">Point coordinates are stored as WGS84 longitude/latitude. The MPA association and observed location may differ.</p>
+            <p className="text-xs text-fg-muted">Point coordinates are stored as WGS84 longitude/latitude. The MPA association and observed location may differ.</p>
           </CardContent>
         </Card>
 
@@ -324,7 +329,7 @@ export default function FieldIncidentLog() {
           {isEditable && <Button type="button" disabled={saving} onClick={submitForReview}><Send className="mr-2 h-4 w-4" />{incident?.reviewStatus === "returned" ? "Resubmit for review" : "Submit for review"}</Button>}
         </div>
         {form.locationCertainty === "exact" && !(form.latitude && form.longitude) && (
-          <p className="flex items-start gap-2 text-sm text-amber-800"><AlertTriangle className="h-4 w-4 shrink-0" />Exact location requires both coordinates before submission.</p>
+          <p className="flex items-start gap-2 text-sm text-warning"><AlertTriangle className="h-4 w-4 shrink-0" />Exact location requires both coordinates before submission.</p>
         )}
       </form>
     </div>

@@ -60,10 +60,10 @@ export function OrdinanceDetailsPresentation({ ordinanceId }: { ordinanceId: str
 
   return (
     <div data-testid="ordinance-details-content">
-      {detailLoading[ordinanceId] && !detail && <p className="p-5 text-sm text-slate-600" role="status">Loading ordinance details…</p>}
-      {detailError && <p className="m-5 rounded border border-red-800 bg-red-950/60 p-3 text-sm text-red-200" role="alert">Ordinance details could not be loaded: {detailError}</p>}
-      {waitingForRules && <p className="p-5 text-sm text-slate-600" role="status">Loading ordinance rules…</p>}
-      {rulesError && <p className="m-5 rounded border border-red-800 bg-red-950/60 p-3 text-sm text-red-200" role="alert">Ordinance rules could not be loaded: {rulesError}</p>}
+      {detailLoading[ordinanceId] && !detail && <p className="p-5 text-sm text-fg-secondary" role="status">Loading ordinance details…</p>}
+      {detailError && <p className="m-5 rounded border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Ordinance details could not be loaded: {detailError}</p>}
+      {waitingForRules && <p className="p-5 text-sm text-fg-secondary" role="status">Loading ordinance rules…</p>}
+      {rulesError && <p className="m-5 rounded border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Ordinance rules could not be loaded: {rulesError}</p>}
       {historicalOrdinance && ordinanceRules && !rulesError && (
         <OrdinanceRecordDetails
           ordinance={historicalOrdinance}
@@ -80,10 +80,10 @@ export function OrdinanceDetailsPresentation({ ordinanceId }: { ordinanceId: str
         />
       )}
       {detail && !linkedMpa && linkedMpaRefs.length > 0 && linkedMpaRefs.some(({ mpa }) => componentLoading[mpa.id]) && (
-        <p className="m-5 text-sm text-slate-600" role="status">Loading linked MPA boundary…</p>
+        <p className="m-5 text-sm text-fg-secondary" role="status">Loading linked MPA boundary…</p>
       )}
       {detail && !linkedMpa && linkedMpaRefs.some(({ mpa }) => componentErrors[mpa.id]) && (
-        <p className="m-5 rounded border border-red-800 bg-red-950/60 p-3 text-sm text-red-200" role="alert">
+        <p className="m-5 rounded border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">
           Linked MPA boundary could not be loaded: {linkedMpaRefs.map(({ mpa }) => componentErrors[mpa.id]).filter(Boolean).join(" ")}
         </p>
       )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Inbox } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
 import { getApiErrorMessage } from "../api/errors";
@@ -19,9 +19,14 @@ import {
   type ResearchRequestStatus,
 } from "../api/researchRequests";
 import { ListPagination } from "../components/ListPagination";
-import { Badge } from "../components/ui/badge";
+import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
+import { EmptyState } from "../components/ds/EmptyState";
+import { Field } from "../components/ds/Field";
+import { FilterBar } from "../components/ds/FilterBar";
+import { InlineAlert } from "../components/ds/InlineAlert";
+import { PageHeader } from "../components/ds/PageHeader";
+import { StatusBadge } from "../components/ds/StatusBadge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,21 +37,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 
 const PAGE_SIZE = 25;
 const LIST_PATH = "/dashboard/research-data-requests";
 
 const STATUS_LABELS: Record<ResearchRequestStatus, string> = { pending: "Pending", approved: "Approved", rejected: "Rejected" };
-const STATUS_CLASSES: Record<ResearchRequestStatus, string> = {
-  pending: "border-amber-300 bg-amber-50 text-amber-900",
-  approved: "border-emerald-300 bg-emerald-50 text-emerald-800",
-  rejected: "border-slate-300 bg-slate-100 text-slate-700",
-};
 const CLAIM_LABELS: Record<ResearchClaimState, string> = {
   none: "No claim",
   active: "Unclaimed (link active)",
@@ -54,13 +52,17 @@ const CLAIM_LABELS: Record<ResearchClaimState, string> = {
   invalidated: "Claim invalidated",
   claimed: "Claimed",
 };
-const CLAIM_CLASSES: Record<ResearchClaimState, string> = {
-  none: "border-slate-300 bg-slate-100 text-slate-700",
-  active: "border-blue-300 bg-blue-50 text-blue-900",
-  expired: "border-amber-300 bg-amber-50 text-amber-900",
-  invalidated: "border-amber-300 bg-amber-50 text-amber-900",
-  claimed: "border-emerald-300 bg-emerald-50 text-emerald-800",
+/** Claim state -> shared status key (the visible label is always the existing text above). */
+const CLAIM_STATUS_KEY: Record<ResearchClaimState, string> = {
+  none: "draft",
+  active: "pending",
+  expired: "expired",
+  invalidated: "invalidated",
+  claimed: "claimed",
 };
+
+const SELECT_CLASS =
+  "h-10 rounded-md border border-line-strong bg-surface-raised px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] pointer-coarse:h-11";
 
 function formatDateTime(value: string | null, empty = "—"): string {
   if (!value) return empty;
@@ -76,23 +78,32 @@ function dayOption(value: number, defaultValue: number): string {
   return `${value} day${value === 1 ? "" : "s"}${value === defaultValue ? " (default)" : ""}`;
 }
 
-function StatusBadge({ status }: { status: ResearchRequestStatus }) {
-  return <Badge variant="outline" className={STATUS_CLASSES[status]} data-request-status={status}>{STATUS_LABELS[status]}</Badge>;
+function RequestStatus({ status }: { status: ResearchRequestStatus }) {
+  return <StatusBadge status={status} label={STATUS_LABELS[status]} data-request-status={status} />;
 }
 
 function ClaimBadge({ state }: { state: ResearchClaimState }) {
-  return <Badge variant="outline" className={CLAIM_CLASSES[state]} data-claim-state={state}>{CLAIM_LABELS[state]}</Badge>;
+  return <StatusBadge status={CLAIM_STATUS_KEY[state]} label={CLAIM_LABELS[state]} data-claim-state={state} />;
 }
 
 function ScopeChips({ scopes }: { scopes: ResearchScope[] }) {
   return (
     <div className="flex flex-wrap gap-1">
       {scopes.map((scope) => (
-        <span key={scope} title={scope} className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-700">
+        <span key={scope} title={scope} className="rounded border border-line-strong bg-surface-raised px-1.5 py-0.5 text-xs text-fg-secondary">
           {RESEARCH_SCOPE_DETAILS[scope].label}
         </span>
       ))}
     </div>
+  );
+}
+
+function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="font-medium text-fg-secondary">{label}</dt>
+      <dd className="min-w-0 break-words text-fg">{children}</dd>
+    </>
   );
 }
 
@@ -270,271 +281,288 @@ export default function ResearchDataRequests() {
   };
 
   const canReissue = detail?.status === "approved" && detail.claim.state !== "claimed";
+  const filtersActive = statusFilter !== "all" || search !== "";
+  const resetFilters = () => { setPage(1); setStatusFilter("all"); setSearchInput(""); setSearch(""); };
+  const openRow = (row: ResearchAccessRequestRecord) => navigate(`${LIST_PATH}/${row.id}`);
+  const rowAction = (row: ResearchAccessRequestRecord) => (row.status === "pending" ? "Review" : "View");
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-950">
-          <Inbox className="h-6 w-6" aria-hidden="true" />
-          Research Data Requests
-        </h1>
-        <p className="text-sm text-slate-600">
-          Review requests from external researchers. Approval emails the researcher a one-time claim link; the API
-          credential is created only when it is claimed. Manage issued credentials in Research API Access.
-        </p>
-      </div>
+      <PageHeader
+        size="page"
+        title="Research Data Requests"
+        description="Review requests from external researchers. Approval emails the researcher a one-time claim link; the API credential is created only when it is claimed. Manage issued credentials in Research API Access."
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Requests ({count})</CardTitle>
-          <CardDescription>Requester email addresses are unverified.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}
+      <FilterBar
+        search={{ id: "research-request-search", label: "Search", placeholder: "Name, email or organization", value: searchInput, onChange: setSearchInput, maxLength: 200 }}
+        onSubmit={() => { setPage(1); setSearch(searchInput.trim()); }}
+        resetVisible={filtersActive || searchInput !== ""}
+        onReset={resetFilters}
+        resultCount={loading ? undefined : `${count} request${count === 1 ? "" : "s"}`}
+      >
+        <div className="flex items-center gap-2">
+          <label htmlFor="research-request-status-filter" className="text-sm font-medium text-fg-secondary">Status</label>
+          <select
+            id="research-request-status-filter"
+            className={SELECT_CLASS}
+            value={statusFilter}
+            onChange={(event) => { setPage(1); setStatusFilter(event.target.value as "all" | ResearchRequestStatus); }}
           >
-            <div className="space-y-1">
-              <Label htmlFor="research-request-status-filter">Status</Label>
-              <select
-                id="research-request-status-filter"
-                className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                value={statusFilter}
-                onChange={(event) => { setPage(1); setStatusFilter(event.target.value as "all" | ResearchRequestStatus); }}
-              >
-                <option value="all">All</option>
-                <option value="pending">Pending</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="research-request-search">Search</Label>
-              <Input id="research-request-search" value={searchInput} maxLength={200} placeholder="Name, email or organization" onChange={(event) => setSearchInput(event.target.value)} />
-            </div>
-            <Button type="submit" variant="outline">Search</Button>
-          </form>
+            <option value="all">All</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        <Button type="submit" variant="outline">Search</Button>
+      </FilterBar>
 
-          {loadError && (
-            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-              Unable to load research requests: {loadError}
-            </p>
-          )}
+      <section aria-labelledby="research-requests-heading" className="space-y-3">
+        <div>
+          <h2 id="research-requests-heading" className="text-base font-semibold text-fg">Requests ({count})</h2>
+          <p className="text-sm text-fg-muted">Requester email addresses are unverified.</p>
+        </div>
+
+        {loadError && (
+          <InlineAlert tone="danger" role="alert">
+            <p>Unable to load research requests: {loadError}</p>
+          </InlineAlert>
+        )}
+
+        {/* Desktop and tablet: a real table. */}
+        <div className="hidden md:block">
+          <DataTable label="Research data requests (scrollable)" tableLabel="Research data requests">
+            <THead>
+              <tr>
+                <Th>Requester</Th>
+                <Th>Status</Th>
+                <Th>Claim</Th>
+                <Th>Requested access</Th>
+                <Th>Submitted</Th>
+                <Th className="text-right">Actions</Th>
+              </tr>
+            </THead>
+            <TBody>
+              {loading ? (
+                <TableSkeletonRows columns={6} rows={4} />
+              ) : rows.length === 0 && !loadError ? (
+                <TableMessageRow columns={6}>
+                  <EmptyState icon={Inbox} title="No research data requests match." description={filtersActive ? "Try clearing the filters." : "Requests submitted through the Researcher Portal appear here."} />
+                </TableMessageRow>
+              ) : (
+                rows.map((row) => (
+                  <Tr key={row.id} data-research-request={row.id}>
+                    <Td>
+                      <p className="font-medium text-fg">{row.requesterName}</p>
+                      <p className="text-xs text-fg-muted">{row.organization ?? "Independent researcher"}</p>
+                    </Td>
+                    <Td><RequestStatus status={row.status} /></Td>
+                    <Td>{row.status === "approved" ? <ClaimBadge state={row.claim.state} /> : <span className="text-xs text-fg-muted">—</span>}</Td>
+                    <Td><ScopeChips scopes={row.requestedScopes} /></Td>
+                    <Td className="text-xs text-fg-secondary">{formatDateTime(row.submittedAt)}</Td>
+                    <Td className="text-right">
+                      <Button type="button" size="sm" variant="outline" onClick={() => openRow(row)}>{rowAction(row)}</Button>
+                    </Td>
+                  </Tr>
+                ))
+              )}
+            </TBody>
+          </DataTable>
+        </div>
+
+        {/* Phones: one record card per request (same data, one action). */}
+        <div className="md:hidden">
           {loading ? (
-            <p role="status" className="text-sm text-slate-600">Loading research requests…</p>
-          ) : rows.length === 0 && !loadError ? (
-            <p className="text-sm text-slate-600">No research data requests match.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table aria-label="Research data requests">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Requester</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Claim</TableHead>
-                    <TableHead>Requested access</TableHead>
-                    <TableHead>Submitted</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row) => (
-                    <TableRow key={row.id} data-research-request={row.id}>
-                      <TableCell>
-                        <p className="font-medium text-slate-900">{row.requesterName}</p>
-                        <p className="text-xs text-slate-600">{row.organization ?? "Independent researcher"}</p>
-                      </TableCell>
-                      <TableCell><StatusBadge status={row.status} /></TableCell>
-                      <TableCell>{row.status === "approved" ? <ClaimBadge state={row.claim.state} /> : <span className="text-xs text-slate-500">—</span>}</TableCell>
-                      <TableCell><ScopeChips scopes={row.requestedScopes} /></TableCell>
-                      <TableCell className="text-xs">{formatDateTime(row.submittedAt)}</TableCell>
-                      <TableCell className="text-right">
-                        <Button type="button" size="sm" variant="outline" onClick={() => navigate(`${LIST_PATH}/${row.id}`)}>
-                          {row.status === "pending" ? "Review" : "View"}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+            <div role="status" aria-label="Loading research requests" className="space-y-3">
+              {[0, 1, 2].map((item) => <Skeleton key={item} className="h-24 w-full" />)}
             </div>
+          ) : rows.length === 0 && !loadError ? (
+            <EmptyState icon={Inbox} title="No research data requests match." description={filtersActive ? "Try clearing the filters." : "Requests submitted through the Researcher Portal appear here."} />
+          ) : (
+            <ul className="space-y-3">
+              {rows.map((row) => (
+                <li key={row.id} data-research-card={row.id} className="space-y-2 rounded-lg border border-line bg-surface p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-fg">{row.requesterName}</p>
+                      <p className="text-xs text-fg-muted">{row.organization ?? "Independent researcher"}</p>
+                    </div>
+                    <RequestStatus status={row.status} />
+                  </div>
+                  {row.status === "approved" && <ClaimBadge state={row.claim.state} />}
+                  <ScopeChips scopes={row.requestedScopes} />
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <p className="text-xs text-fg-muted">Submitted {formatDateTime(row.submittedAt)}</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => openRow(row)}>{rowAction(row)}</Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
-          {count > PAGE_SIZE && (
-            <ListPagination count={count} page={page} pageSize={PAGE_SIZE} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />
-          )}
-        </CardContent>
-      </Card>
+        </div>
+
+        {count > PAGE_SIZE && (
+          <ListPagination count={count} page={page} pageSize={PAGE_SIZE} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />
+        )}
+      </section>
 
       {/* Detail (route-driven so email deep links open it) */}
       <Dialog open={Boolean(requestId)} onOpenChange={(open) => { if (!open && !busy) closeDetail(); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>{detail ? `Request from ${detail.requesterName}` : "Research data request"}</DialogTitle>
             <DialogDescription>Review the request, then approve or reject it.</DialogDescription>
           </DialogHeader>
 
-          {detailLoading && <p role="status" className="text-sm text-slate-600">Loading request…</p>}
-          {detailError && <p role="alert" className="text-sm text-red-700">Unable to load this request: {detailError}</p>}
-          {notice && (
-            <p
-              role={notice.tone === "warning" ? "alert" : "status"}
-              data-notice={notice.tone}
-              className={`rounded-md border px-3 py-2 text-sm ${notice.tone === "warning" ? "border-amber-300 bg-amber-50 text-amber-900" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}
-            >
-              {notice.text}
-            </p>
-          )}
+          <DialogBody>
+            {detailLoading && (
+              <div role="status" aria-label="Loading request" className="space-y-3">
+                <Skeleton className="h-5 w-1/2" /><Skeleton className="h-4 w-2/3" /><Skeleton className="h-20 w-full" />
+              </div>
+            )}
+            {detailError && <InlineAlert tone="danger" role="alert"><p>Unable to load this request: {detailError}</p></InlineAlert>}
+            {notice && (
+              <InlineAlert tone={notice.tone} role={notice.tone === "warning" ? "alert" : "status"} data-notice={notice.tone}>
+                <p>{notice.text}</p>
+              </InlineAlert>
+            )}
 
-          {detail && (
-            <div className="space-y-3">
-              <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-                <dt className="font-medium text-slate-700">Status</dt>
-                <dd className="flex flex-wrap items-center gap-2">
-                  <StatusBadge status={detail.status} />
-                  {detail.status === "approved" && <ClaimBadge state={detail.claim.state} />}
-                </dd>
-                <dt className="font-medium text-slate-700">Requester</dt>
-                <dd>{detail.requesterName}</dd>
-                <dt className="font-medium text-slate-700">Email</dt>
-                <dd>{detail.requesterEmail} <span className="text-xs text-amber-800">(unverified)</span></dd>
-                <dt className="font-medium text-slate-700">Organization</dt>
-                <dd>{detail.organization ?? "Independent researcher"}</dd>
-                <dt className="font-medium text-slate-700">Purpose</dt>
-                <dd className="whitespace-pre-wrap">{detail.purpose}</dd>
-                <dt className="font-medium text-slate-700">Requested access</dt>
-                <dd><ScopeChips scopes={detail.requestedScopes} /></dd>
-                <dt className="font-medium text-slate-700">Submitted</dt>
-                <dd>{formatDateTime(detail.submittedAt)}</dd>
-                {detail.status !== "pending" && (
-                  <>
-                    <dt className="font-medium text-slate-700">Reviewed</dt>
-                    <dd>{formatDateTime(detail.reviewedAt)}{detail.reviewedBy ? ` by ${detail.reviewedBy.displayName}` : ""}</dd>
-                    <dt className="font-medium text-slate-700">Admin note</dt>
-                    <dd className="whitespace-pre-wrap">{detail.adminNote ?? "—"} <span className="text-xs text-slate-500">(internal)</span></dd>
-                  </>
-                )}
-                {detail.status === "approved" && (
-                  <>
-                    <dt className="font-medium text-slate-700">Granted access</dt>
-                    <dd>{detail.grantedScopes ? <ScopeChips scopes={detail.grantedScopes} /> : "—"}</dd>
-                    <dt className="font-medium text-slate-700">Claim window</dt>
-                    <dd>{days(detail.claimLifetimeDays)}</dd>
-                    <dt className="font-medium text-slate-700">API token lifetime</dt>
-                    <dd>{days(detail.tokenLifetimeDays)} <span className="text-xs text-slate-500">(starts when claimed)</span></dd>
-                    <dt className="font-medium text-slate-700">Claim link</dt>
-                    <dd className="space-y-0.5">
-                      <p>{CLAIM_LABELS[detail.claim.state]}{detail.claim.claimsIssued > 1 ? ` · ${detail.claim.claimsIssued} links issued (older ones no longer work)` : ""}</p>
-                      {detail.claim.state !== "claimed" && detail.claim.expiresAt && <p className="text-xs">Expires {formatDateTime(detail.claim.expiresAt)}</p>}
-                      {detail.claim.claimedAt && <p className="text-xs">Claimed {formatDateTime(detail.claim.claimedAt)}</p>}
-                      <p className="text-xs">Claim email: {detail.claimEmail === "none" ? "not recorded" : detail.claimEmail}</p>
-                    </dd>
-                    {detail.credential && (
-                      <>
-                        <dt className="font-medium text-slate-700">API credential</dt>
-                        <dd className="space-y-0.5">
-                          <p>
-                            <code className="text-xs">ppcr_{detail.credential.tokenPrefix}_…</code>{" "}
-                            <Badge variant="outline" data-credential-status={detail.credential.effectiveStatus}>
-                              {detail.credential.effectiveStatus === "active" ? "Active" : detail.credential.effectiveStatus === "expired" ? "Expired" : "Revoked"}
-                            </Badge>
-                          </p>
-                          <p className="text-xs">Expires {formatDateTime(detail.credential.expiresAt)} · Last used {formatDateTime(detail.credential.lastUsedAt, "never")}</p>
-                          <p className="text-xs text-slate-600">Revoke or rotate it in Research API Access.</p>
-                        </dd>
-                      </>
-                    )}
-                  </>
-                )}
-                {detail.status === "rejected" && (
-                  <>
-                    <dt className="font-medium text-slate-700">Rejection email</dt>
-                    <dd>{detail.rejectionEmail === "none" ? "not recorded" : detail.rejectionEmail}</dd>
-                  </>
-                )}
-              </dl>
+            {detail && (
+              <div className="space-y-4">
+                <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-2">
+                  <DetailRow label="Status">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <RequestStatus status={detail.status} />
+                      {detail.status === "approved" && <ClaimBadge state={detail.claim.state} />}
+                    </span>
+                  </DetailRow>
+                  <DetailRow label="Requester">{detail.requesterName}</DetailRow>
+                  <DetailRow label="Email">{detail.requesterEmail} <span className="text-xs text-warning">(unverified)</span></DetailRow>
+                  <DetailRow label="Organization">{detail.organization ?? "Independent researcher"}</DetailRow>
+                  <DetailRow label="Purpose"><span className="whitespace-pre-wrap">{detail.purpose}</span></DetailRow>
+                  <DetailRow label="Requested access"><ScopeChips scopes={detail.requestedScopes} /></DetailRow>
+                  <DetailRow label="Submitted">{formatDateTime(detail.submittedAt)}</DetailRow>
+                  {detail.status !== "pending" && (
+                    <>
+                      <DetailRow label="Reviewed">{formatDateTime(detail.reviewedAt)}{detail.reviewedBy ? ` by ${detail.reviewedBy.displayName}` : ""}</DetailRow>
+                      <DetailRow label="Admin note"><span className="whitespace-pre-wrap">{detail.adminNote ?? "—"}</span> <span className="text-xs text-fg-muted">(internal)</span></DetailRow>
+                    </>
+                  )}
+                  {detail.status === "approved" && (
+                    <>
+                      <DetailRow label="Granted access">{detail.grantedScopes ? <ScopeChips scopes={detail.grantedScopes} /> : "—"}</DetailRow>
+                      <DetailRow label="Claim window">{days(detail.claimLifetimeDays)}</DetailRow>
+                      <DetailRow label="API token lifetime">{days(detail.tokenLifetimeDays)} <span className="text-xs text-fg-muted">(starts when claimed)</span></DetailRow>
+                      <DetailRow label="Claim link">
+                        <span className="block space-y-0.5">
+                          <span className="block">{CLAIM_LABELS[detail.claim.state]}{detail.claim.claimsIssued > 1 ? ` · ${detail.claim.claimsIssued} links issued (older ones no longer work)` : ""}</span>
+                          {detail.claim.state !== "claimed" && detail.claim.expiresAt && <span className="block text-xs text-fg-secondary">Expires {formatDateTime(detail.claim.expiresAt)}</span>}
+                          {detail.claim.claimedAt && <span className="block text-xs text-fg-secondary">Claimed {formatDateTime(detail.claim.claimedAt)}</span>}
+                          <span className="block text-xs text-fg-secondary">Claim email: {detail.claimEmail === "none" ? "not recorded" : detail.claimEmail}</span>
+                        </span>
+                      </DetailRow>
+                      {detail.credential && (
+                        <DetailRow label="API credential">
+                          <span className="block space-y-0.5">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <code className="font-mono text-xs">ppcr_{detail.credential.tokenPrefix}_…</code>
+                              <StatusBadge
+                                status={detail.credential.effectiveStatus}
+                                label={detail.credential.effectiveStatus === "active" ? "Active" : detail.credential.effectiveStatus === "expired" ? "Expired" : "Revoked"}
+                                data-credential-status={detail.credential.effectiveStatus}
+                              />
+                            </span>
+                            <span className="block text-xs text-fg-secondary">Expires {formatDateTime(detail.credential.expiresAt)} · Last used {formatDateTime(detail.credential.lastUsedAt, "never")}</span>
+                            <span className="block text-xs text-fg-muted">Revoke or rotate it in Research API Access.</span>
+                          </span>
+                        </DetailRow>
+                      )}
+                    </>
+                  )}
+                  {detail.status === "rejected" && (
+                    <DetailRow label="Rejection email">{detail.rejectionEmail === "none" ? "not recorded" : detail.rejectionEmail}</DetailRow>
+                  )}
+                </dl>
 
-              {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
+                {actionError && <InlineAlert tone="danger" role="alert"><p>{actionError}</p></InlineAlert>}
 
-              {mode === "approve" && (
-                <form
-                  className="space-y-3 rounded-md border border-slate-200 p-3"
-                  noValidate
-                  onSubmit={(event) => { event.preventDefault(); void submitApprove(); }}
-                >
-                  <h3 className="text-sm font-semibold">Approve request</h3>
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">Grant access (only requested scopes can be granted)</legend>
-                    {detail.requestedScopes.map((scope) => (
-                      <label key={scope} className="flex items-start gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="mt-1"
-                          aria-label={RESEARCH_SCOPE_DETAILS[scope].label}
-                          checked={grantedScopes.includes(scope)}
-                          onChange={(event) => toggleScope(scope, event.target.checked)}
-                        />
-                        <span>{RESEARCH_SCOPE_DETAILS[scope].label} <code className="text-xs text-slate-500">{scope}</code></span>
-                      </label>
-                    ))}
-                  </fieldset>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <Label htmlFor="research-claim-lifetime">Claim link valid for</Label>
-                      <select id="research-claim-lifetime" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={claimDays} onChange={(event) => setClaimDays(Number(event.target.value))}>
-                        {CLAIM_LIFETIME_OPTIONS.map((value) => <option key={value} value={value}>{dayOption(value, CLAIM_LIFETIME_DEFAULT)}</option>)}
-                      </select>
+                {mode === "approve" && (
+                  <form
+                    className="space-y-4 rounded-lg border border-line bg-surface-raised p-4"
+                    noValidate
+                    onSubmit={(event) => { event.preventDefault(); void submitApprove(); }}
+                  >
+                    <h3 className="text-sm font-semibold text-fg">Approve request</h3>
+                    <fieldset className="space-y-2">
+                      <legend className="mb-1 text-sm font-medium text-fg">Grant access (only requested scopes can be granted)</legend>
+                      {detail.requestedScopes.map((scope) => (
+                        <label key={scope} className="flex min-h-9 items-start gap-2 text-sm text-fg pointer-coarse:min-h-11">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 size-4 accent-[var(--brand)] pointer-coarse:size-5"
+                            aria-label={RESEARCH_SCOPE_DETAILS[scope].label}
+                            checked={grantedScopes.includes(scope)}
+                            onChange={(event) => toggleScope(scope, event.target.checked)}
+                          />
+                          <span>{RESEARCH_SCOPE_DETAILS[scope].label} <code className="font-mono text-xs text-fg-muted">{scope}</code></span>
+                        </label>
+                      ))}
+                    </fieldset>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field id="research-claim-lifetime" label="Claim link valid for">
+                        <select id="research-claim-lifetime" className={`${SELECT_CLASS} w-full`} value={claimDays} onChange={(event) => setClaimDays(Number(event.target.value))}>
+                          {CLAIM_LIFETIME_OPTIONS.map((value) => <option key={value} value={value}>{dayOption(value, CLAIM_LIFETIME_DEFAULT)}</option>)}
+                        </select>
+                      </Field>
+                      <Field id="research-token-lifetime" label="API token valid for">
+                        <select id="research-token-lifetime" className={`${SELECT_CLASS} w-full`} value={tokenDays} onChange={(event) => setTokenDays(Number(event.target.value))}>
+                          {TOKEN_LIFETIME_OPTIONS.map((value) => <option key={value} value={value}>{dayOption(value, TOKEN_LIFETIME_DEFAULT)}</option>)}
+                        </select>
+                      </Field>
                     </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="research-token-lifetime">API token valid for</Label>
-                      <select id="research-token-lifetime" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={tokenDays} onChange={(event) => setTokenDays(Number(event.target.value))}>
-                        {TOKEN_LIFETIME_OPTIONS.map((value) => <option key={value} value={value}>{dayOption(value, TOKEN_LIFETIME_DEFAULT)}</option>)}
-                      </select>
+                    <p className="text-xs text-fg-muted">The token lifetime starts when the researcher claims their access, not when you approve.</p>
+                    <Field id="research-approve-note" label="Note (optional, internal)">
+                      <Textarea id="research-approve-note" maxLength={2000} value={approveNote} onChange={(event) => setApproveNote(event.target.value)} />
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit" loading={busy} disabled={busy}>{busy ? "Approving…" : "Approve and email claim link"}</Button>
+                      <Button type="button" variant="outline" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
                     </div>
-                  </div>
-                  <p className="text-xs text-slate-600">The token lifetime starts when the researcher claims their access, not when you approve.</p>
-                  <div className="space-y-1">
-                    <Label htmlFor="research-approve-note">Note (optional, internal)</Label>
-                    <Textarea id="research-approve-note" maxLength={2000} value={approveNote} onChange={(event) => setApproveNote(event.target.value)} />
-                  </div>
-                  <div className="flex gap-2">
-                    <Button type="submit" disabled={busy}>{busy ? "Approving…" : "Approve and email claim link"}</Button>
-                    <Button type="button" variant="outline" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
-                  </div>
-                </form>
-              )}
+                  </form>
+                )}
 
-              {mode === "reject" && (
-                <form
-                  className="space-y-3 rounded-md border border-slate-200 p-3"
-                  noValidate
-                  onSubmit={(event) => { event.preventDefault(); void submitReject(); }}
-                >
-                  <h3 className="text-sm font-semibold">Reject request</h3>
-                  <div className="space-y-1">
-                    <Label htmlFor="research-reject-reason">Reason *</Label>
-                    <Textarea id="research-reject-reason" maxLength={2000} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} />
-                    <p className="text-xs text-slate-600">This note is internal and is not emailed. The researcher receives a generic notice.</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button type="submit" variant="destructive" disabled={busy}>{busy ? "Rejecting…" : "Reject request"}</Button>
-                    <Button type="button" variant="outline" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
+                {mode === "reject" && (
+                  <form
+                    className="space-y-4 rounded-lg border border-line bg-surface-raised p-4"
+                    noValidate
+                    onSubmit={(event) => { event.preventDefault(); void submitReject(); }}
+                  >
+                    <h3 className="text-sm font-semibold text-fg">Reject request</h3>
+                    <Field id="research-reject-reason" label="Reason *" hint="This note is internal and is not emailed. The researcher receives a generic notice.">
+                      <Textarea id="research-reject-reason" maxLength={2000} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} aria-describedby="research-reject-reason-hint" />
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit" variant="destructive" loading={busy} disabled={busy}>{busy ? "Rejecting…" : "Reject request"}</Button>
+                      <Button type="button" variant="outline" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+          </DialogBody>
 
           <DialogFooter className="gap-2">
-            {detail?.status === "pending" && mode === "view" && (
-              <>
-                <Button type="button" onClick={() => { setActionError(null); setMode("approve"); }}>Approve…</Button>
-                <Button type="button" variant="outline" onClick={() => { setActionError(null); setMode("reject"); }}>Reject…</Button>
-              </>
-            )}
+            <Button type="button" variant="outline" disabled={busy} onClick={closeDetail}>Close</Button>
             {canReissue && mode === "view" && (
               <Button type="button" variant="outline" onClick={() => { setActionError(null); setReissueOpen(true); }}>Re-issue claim</Button>
             )}
-            <Button type="button" variant="outline" disabled={busy} onClick={closeDetail}>Close</Button>
+            {detail?.status === "pending" && mode === "view" && (
+              <>
+                <Button type="button" variant="outline" onClick={() => { setActionError(null); setMode("reject"); }}>Reject…</Button>
+                <Button type="button" onClick={() => { setActionError(null); setMode("approve"); }}>Approve…</Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -361,7 +361,7 @@ export function BackendOrdinanceAdminTools({
   };
 
   return (
-    <section className="space-y-4 rounded-md border border-blue-200 bg-blue-50/40 p-4" aria-label="Admin ordinance commands">
+    <section className="space-y-4 rounded-md border border-info-line bg-info-bg p-4" aria-label="Admin ordinance commands">
       <div>
         <h3 className="text-sm font-semibold">Admin ordinance commands</h3>
         <p className="text-xs text-muted-foreground">
@@ -558,7 +558,7 @@ export function BackendOrdinanceAdminTools({
       </details>
       </fieldset>
 
-      <details className="rounded border border-amber-300 bg-background p-3">
+      <details className="rounded border border-warning-line bg-background p-3">
         <summary className="cursor-pointer text-sm font-medium">Administrative lifecycle</summary>
         <p className="mt-2 text-xs text-muted-foreground">
           Administrative retirement does not set legal status to repealed or replaced.

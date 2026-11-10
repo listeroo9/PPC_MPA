@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ds/PageHeader";
 import { useEffect, useState, type FormEvent } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
@@ -71,29 +72,25 @@ export function Profile() {
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
-      <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">Account</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Profile</h1>
-        <p className="mt-2 text-sm text-slate-600">View your account and update your display name or password.</p>
-      </header>
+      <PageHeader size="page" title="Profile" description="View your account and update your display name or password." />
 
-      <Card className="border-slate-200">
+      <Card className="border-line">
         <CardContent className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center">
-          <Avatar className="h-20 w-20 shrink-0 border border-slate-200">
+          <Avatar className="h-20 w-20 shrink-0 border border-line">
             <AvatarImage alt={user.name} />
-            <AvatarFallback className="bg-teal-700 text-xl text-white">{initials(user.name)}</AvatarFallback>
+            <AvatarFallback className="bg-brand text-xl text-brand-fg">{initials(user.name)}</AvatarFallback>
           </Avatar>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-xl font-semibold text-slate-950">{user.name}</h2>
-            <p className="mt-1 break-words text-sm text-slate-600">{user.email}</p>
+            <h2 className="truncate text-xl font-semibold text-fg">{user.name}</h2>
+            <p className="mt-1 break-words text-sm text-fg-secondary">{user.email}</p>
             <div className="mt-3 flex gap-2">
-              <Badge className="bg-slate-900 text-white hover:bg-slate-900">
+              <Badge className="bg-surface text-fg hover:bg-surface">
                 <ShieldCheck className="mr-1 h-3.5 w-3.5" />{roleLabel(user.role)}
               </Badge>
               <Badge variant={user.status === "active" ? "outline" : "destructive"}>{user.status}</Badge>
             </div>
           </div>
-          <div className="text-left text-xs text-slate-500 sm:text-right">
+          <div className="text-left text-xs text-fg-muted sm:text-right">
             <p>Authenticated account</p>
             <p className="mt-1">ID: {user.id}</p>
           </div>
@@ -121,13 +118,13 @@ export function Profile() {
               </div>
               <div className="space-y-2">
                 <Label>Email address</Label>
-                <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700">{user.email}</p>
+                <p className="rounded-md border border-line bg-surface-raised px-3 py-2.5 text-sm text-fg-secondary">{user.email}</p>
               </div>
               <div className="space-y-2">
                 <Label>Role and status</Label>
-                <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700">{roleLabel(user.role)} · {user.status}</p>
+                <p className="rounded-md border border-line bg-surface-raised px-3 py-2.5 text-sm text-fg-secondary">{roleLabel(user.role)} · {user.status}</p>
               </div>
-              {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+              {error && <p className="text-sm text-danger" role="alert">{error}</p>}
               <Button type="submit" disabled={isLoading || isSaving}>
                 {isSaving ? "Saving..." : "Save display name"}
               </Button>
@@ -137,7 +134,7 @@ export function Profile() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-teal-700" />Security</CardTitle>
+            <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-link" />Security</CardTitle>
             <CardDescription>Change your password using your current credentials.</CardDescription>
           </CardHeader>
           <CardContent>

@@ -77,6 +77,7 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
   --space-12: 3rem;
+  --scrim: rgba(3, 10, 16, 0.7); /* modal overlay: dark, no blur */
   --radius: 0.5rem; /* panels 8px; controls use calc(var(--radius) - 2px) = 6px */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-2: 0 8px 20px rgba(0, 0, 0, 0.3);
@@ -249,6 +250,7 @@ html:has(.mpa-shell) *::-webkit-scrollbar-thumb:active {
   --color-surface: var(--bg-surface);
   --color-surface-raised: var(--bg-surface-raised);
   --color-overlay: var(--bg-overlay);
+  --color-scrim: var(--scrim);
   --color-hover-solid: var(--bg-hover-solid);
   --color-line: var(--border-subtle);
   --color-line-strong: var(--border-control);

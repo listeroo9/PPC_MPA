@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ds/PageHeader";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { BarChart3, CircleAlert, Map, RefreshCw, Sprout, Trees, Waves, Leaf } from "lucide-react";
@@ -212,37 +213,33 @@ export function EcosystemInventory() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">Management inventory</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Ecosystem Inventory</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-600">
-            Backend-recorded ecosystem coverage and dated monitoring observations for Puerto Princesa MPAs. Only verified records (complete, sourced, in hectares) can be released for research; verified records cannot be edited until returned to unreviewed.
-          </p>
-        </div>
-        {canWrite && (
+      <PageHeader
+        size="page"
+        title="Ecosystem Inventory"
+        description="Backend-recorded ecosystem coverage and dated monitoring observations for Puerto Princesa MPAs. Only verified records (complete, sourced, in hectares) can be released for research; verified records cannot be edited until returned to unreviewed."
+        actions={canWrite ? (
           <Button type="button" onClick={openCreate} disabled={activeMpas.length === 0}>
             Add ecosystem record
           </Button>
-        )}
-      </header>
+        ) : undefined}
+      />
 
-      <Card className="border-teal-200 bg-teal-50/50">
-        <CardContent className="flex items-start gap-3 p-4 text-sm text-teal-950">
+      <Card className="border-brand bg-selected">
+        <CardContent className="flex items-start gap-3 p-4 text-sm text-link">
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p>
             Baseline records describe declared MPA ecosystem coverage. Monitoring records are dated observations and are shown as history, not added to baseline totals. Legacy records without a kind remain “Unknown / legacy.”
           </p>
         </CardContent>
       </Card>
-      {error && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">Ecosystem records could not be loaded: {error}</p>}
-      {writeError && !formOpen && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">{writeError}</p>}
+      {error && <p className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Ecosystem records could not be loaded: {error}</p>}
+      {writeError && !formOpen && <p className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">{writeError}</p>}
 
       <section>
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-950">Baseline coverage totals</h2>
-            <p className="text-sm text-slate-500">Unambiguous baseline records explicitly measured in hectares.</p>
+            <h2 className="text-lg font-semibold text-fg">Baseline coverage totals</h2>
+            <p className="text-sm text-fg-muted">Unambiguous baseline records explicitly measured in hectares.</p>
           </div>
           <div className="flex items-center gap-2">
             <Badge variant="outline">{recordMpaIds.size} MPA{recordMpaIds.size === 1 ? "" : "s"} with records</Badge>
@@ -255,23 +252,23 @@ export function EcosystemInventory() {
           {ECOSYSTEM_TYPES.map((type) => {
             const Icon = icons[type];
             return (
-              <Card key={type} className="border-slate-200">
+              <Card key={type} className="border-line">
                 <CardContent className="flex items-start justify-between p-5">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{ECOSYSTEM_LABELS[type]}</p>
-                    <p className="mt-2 text-3xl font-semibold text-slate-950">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{ECOSYSTEM_LABELS[type]}</p>
+                    <p className="mt-2 text-3xl font-semibold text-fg">
                       {loading ? "Loading" : error ? "Unavailable" : `${formatArea(coverage.totalsByType[type])} ha`}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">Baseline only</p>
+                    <p className="mt-1 text-xs text-fg-muted">Baseline only</p>
                   </div>
-                  <Icon className="h-6 w-6 text-teal-700" aria-hidden="true" />
+                  <Icon className="h-6 w-6 text-link" aria-hidden="true" />
                 </CardContent>
               </Card>
             );
           })}
         </div>
         {(coverage.ambiguousMpaTypeGroups > 0 || coverage.excludedNonHectareRecords > 0) && (
-          <p className="mt-3 text-sm text-amber-800" role="status">
+          <p className="mt-3 text-sm text-warning" role="status">
             {coverage.ambiguousMpaTypeGroups > 0 && `${coverage.ambiguousMpaTypeGroups} MPA/ecosystem group(s) with multiple baseline records are excluded from totals to avoid double-counting. `}
             {coverage.excludedNonHectareRecords > 0 && `${coverage.excludedNonHectareRecords} baseline record(s) in non-hectare units are excluded from hectare totals.`}
           </p>
@@ -299,9 +296,9 @@ export function EcosystemInventory() {
               <SelectContent><SelectItem value="all">All ecosystems</SelectItem>{ECOSYSTEM_TYPES.map((type) => <SelectItem key={type} value={type}>{ECOSYSTEM_LABELS[type]}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="overflow-x-auto">
+          <div role="region" aria-label="Ecosystem records (scrollable)" tabIndex={0} className="relative overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
-              <thead><tr className="border-b text-left text-xs uppercase tracking-wide text-slate-500">
+              <thead><tr className="border-b text-left text-xs uppercase tracking-wide text-fg-muted">
                 <th className="p-3">MPA</th><th className="p-3">Location / Area Covered</th>
                 {ECOSYSTEM_TYPES.map((type) => <th key={type} className="p-3 text-right">{ECOSYSTEM_LABELS[type]} baseline</th>)}
                 <th className="p-3 text-right">Records</th>
@@ -309,16 +306,16 @@ export function EcosystemInventory() {
               <tbody>{filteredMpas.map((mpa) => {
                 const count = records.filter((record) => record.mpaId === mpa.id).length;
                 return (
-                  <tr key={mpa.id} className="border-b last:border-0 hover:bg-slate-50">
-                    <td className="p-3 font-medium text-slate-900">{mpa.name}</td>
-                    <td className="p-3 text-slate-600">{mpa.barangay || "Not available"}</td>
+                  <tr key={mpa.id} className="border-b last:border-0 hover:bg-surface-raised">
+                    <td className="p-3 font-medium text-fg">{mpa.name}</td>
+                    <td className="p-3 text-fg-secondary">{mpa.barangay || "Not available"}</td>
                     {ECOSYSTEM_TYPES.map((type) => <td key={type} className="p-3 text-right">{loading ? "Loading" : error ? "Unavailable" : baselineLabel(records, mpa.id, type)}</td>)}
                     <td className="p-3 text-right">{loading || error ? "—" : count}</td>
                   </tr>
                 );
               })}</tbody>
             </table>
-            {!loading && filteredMpas.length === 0 && <p className="py-8 text-center text-sm text-slate-500">No MPAs match the selected filters.</p>}
+            {!loading && filteredMpas.length === 0 && <p className="py-8 text-center text-sm text-fg-muted">No MPAs match the selected filters.</p>}
           </div>
         </CardContent>
       </Card>
@@ -328,33 +325,33 @@ export function EcosystemInventory() {
           <CardHeader><CardTitle>Baseline area by ecosystem</CardTitle><CardDescription>Hectare totals only; dated monitoring values are not accumulated here.</CardDescription></CardHeader>
           <CardContent>
             {loading
-              ? <p className="py-8 text-center text-sm text-slate-500" role="status">Loading ecosystem records…</p>
+              ? <p className="py-8 text-center text-sm text-fg-muted" role="status">Loading ecosystem records…</p>
               : error
-                ? <p className="py-8 text-center text-sm text-red-700" role="alert">Baseline totals are unavailable until ecosystem records can be loaded.</p>
+                ? <p className="py-8 text-center text-sm text-danger" role="alert">Baseline totals are unavailable until ecosystem records can be loaded.</p>
                 : <ResponsiveContainer width="100%" height={260}><BarChart data={chartData} margin={{ left: 8, right: 12 }}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis /><Tooltip formatter={(value) => [`${formatArea(Number(value))} ha`, "Baseline area"]} /><Bar dataKey="area" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer>}
           </CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle>Record history</CardTitle><CardDescription>Separate backend rows preserve baseline, monitoring, and legacy-unclassified records.</CardDescription></CardHeader>
           <CardContent className="space-y-3">
-            {loading && <p className="text-sm text-slate-500" role="status">Loading ecosystem records…</p>}
-            {!loading && filteredRecords.length === 0 && <p className="py-5 text-sm text-slate-500">{error ? "Records are unavailable until the backend can be reached." : "No ecosystem records are available for this filter."}</p>}
+            {loading && <p className="text-sm text-fg-muted" role="status">Loading ecosystem records…</p>}
+            {!loading && filteredRecords.length === 0 && <p className="py-5 text-sm text-fg-muted">{error ? "Records are unavailable until the backend can be reached." : "No ecosystem records are available for this filter."}</p>}
             {filteredRecords.map((record) => (
               <div key={record.id} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-slate-900">{record.mpaName} · {ECOSYSTEM_LABELS[record.ecosystemType]}</span>
+                    <span className="font-medium text-fg">{record.mpaName} · {ECOSYSTEM_LABELS[record.ecosystemType]}</span>
                     <Badge variant={record.recordKind === "baseline" ? "default" : record.recordKind === "monitoring" ? "secondary" : "outline"}>{ecosystemRecordKindLabel(record.recordKind)}</Badge>
                     <Badge variant={record.verificationStatus === "verified" ? "default" : "outline"} data-testid="ecosystem-verification-badge">{ecosystemVerificationLabel(record.verificationStatus)}</Badge>
                   </div>
-                  <p className="text-sm text-slate-700">
+                  <p className="text-sm text-fg-secondary">
                     {record.areaValue === null ? "Area not recorded" : `${formatArea(Number(record.areaValue))} ${record.areaUnit}`}
                     {record.observationDate ? ` · Observed ${record.observationDate}` : ""}
                     {record.status ? ` · ${record.status}` : ""}
                   </p>
-                  {record.sourceReference && <p className="text-xs text-slate-500">Source: {record.sourceReference}</p>}
-                  {record.notes && <p className="whitespace-pre-wrap text-sm text-slate-600">{record.notes}</p>}
-                  <p className="font-mono text-[11px] text-slate-400">Record ID: {record.id}</p>
+                  {record.sourceReference && <p className="text-xs text-fg-muted">Source: {record.sourceReference}</p>}
+                  {record.notes && <p className="whitespace-pre-wrap text-sm text-fg-secondary">{record.notes}</p>}
+                  <p className="font-mono text-[11px] text-fg-muted">Record ID: {record.id}</p>
                 </div>
                 {canWrite && (() => {
                   const actions = ecosystemRecordActions(record, canWrite, Boolean(record.mpaId) && activeMpas.some((mpa) => mpa.id === record.mpaId));
@@ -373,11 +370,11 @@ export function EcosystemInventory() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-4 w-4 text-slate-600" />Historical ecosystem monitoring</CardTitle><CardDescription>Monitoring entries are retained as individual dated observations.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-4 w-4 text-fg-secondary" />Historical ecosystem monitoring</CardTitle><CardDescription>Monitoring entries are retained as individual dated observations.</CardDescription></CardHeader>
         <CardContent>
           {filteredRecords.some((record) => record.recordKind === "monitoring")
-            ? <p className="text-sm text-slate-600">Monitoring history contains {filteredRecords.filter((record) => record.recordKind === "monitoring").length} dated record(s). Add another observation to preserve, not replace, prior records.</p>
-            : <p className="text-sm text-slate-600">No dated monitoring records are available for the current filter.</p>}
+            ? <p className="text-sm text-fg-secondary">Monitoring history contains {filteredRecords.filter((record) => record.recordKind === "monitoring").length} dated record(s). Add another observation to preserve, not replace, prior records.</p>
+            : <p className="text-sm text-fg-secondary">No dated monitoring records are available for the current filter.</p>}
         </CardContent>
       </Card>
 

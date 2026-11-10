@@ -71,28 +71,28 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-modal-nested-content="true"
-        overlayClassName="!z-[2300] bg-black/60"
-        className="manual-mpa-modal manual-mpa-dark !z-[2310] max-h-[84vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-sm border border-slate-400 bg-white text-slate-900 shadow-2xl"
+        overlayClassName="!z-[2300] bg-surface"
+        className="manual-mpa-modal manual-mpa-dark !z-[2310] max-h-[84vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-sm border border-line-strong bg-surface text-fg shadow-2xl"
       >
         <DialogHeader className="pr-8 text-left">
-          <DialogTitle className="text-lg font-bold text-slate-900">{icon ? "Edit Icon" : "Add Icon"}</DialogTitle>
-          <DialogDescription className="text-slate-700">Manage a reusable activity icon for ordinance entries.</DialogDescription>
+          <DialogTitle className="text-lg font-bold text-fg">{icon ? "Edit Icon" : "Add Icon"}</DialogTitle>
+          <DialogDescription className="text-fg-secondary">Manage a reusable activity icon for ordinance entries.</DialogDescription>
         </DialogHeader>
         <div className="space-y-5 pt-1">
           <div className="space-y-2">
-            <Label className="text-sm font-semibold text-slate-800" aria-required="true">Icon Category *</Label>
+            <Label className="text-sm font-semibold text-fg" aria-required="true">Icon Category *</Label>
             <Tabs value={category} onValueChange={(value) => setCategory(value as OrdinanceIconCategory)}>
-              <TabsList aria-label="Icon Category" className="grid h-10 w-full grid-cols-2 gap-0 overflow-hidden rounded-sm border border-slate-700 bg-slate-900 p-0">
-                <TabsTrigger value="allowed" className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-slate-300 hover:!bg-slate-700 hover:!text-white data-[state=active]:bg-blue-700 data-[state=active]:text-white data-[state=active]:hover:!bg-blue-700 data-[state=active]:hover:!text-white data-[state=active]:shadow-none">Allowed</TabsTrigger>
-                <TabsTrigger value="prohibited" className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-slate-300 hover:!bg-slate-700 hover:!text-white data-[state=active]:bg-red-800 data-[state=active]:text-white data-[state=active]:hover:!bg-red-800 data-[state=active]:hover:!text-white data-[state=active]:shadow-none">Prohibited</TabsTrigger>
+              <TabsList aria-label="Icon Category" className="grid h-10 w-full grid-cols-2 gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0">
+                <TabsTrigger value="allowed" className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-fg-secondary hover:!bg-surface hover:!text-brand-fg data-[state=active]:bg-brand data-[state=active]:text-brand-fg data-[state=active]:hover:!bg-brand/90 data-[state=active]:hover:!text-brand-fg data-[state=active]:shadow-none">Allowed</TabsTrigger>
+                <TabsTrigger value="prohibited" className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-fg-secondary hover:!bg-surface hover:!text-fg data-[state=active]:bg-danger-bg data-[state=active]:text-fg data-[state=active]:hover:!bg-danger-bg data-[state=active]:hover:!text-fg data-[state=active]:shadow-none">Prohibited</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ordinance-icon-name" className="text-sm font-semibold text-slate-800">Icon Name *</Label>
+            <Label htmlFor="ordinance-icon-name" className="text-sm font-semibold text-fg">Icon Name *</Label>
             <Input
               id="ordinance-icon-name"
-              className="h-10 border-slate-400 bg-white text-slate-900 placeholder:text-slate-500 focus-visible:border-blue-700 focus-visible:ring-2 focus-visible:ring-blue-700/20"
+              className="h-10 border-line-strong bg-surface text-fg placeholder:text-fg-muted focus-visible:border-info-line focus-visible:ring-2 focus-visible:ring-info-line"
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={80}
@@ -100,38 +100,38 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ordinance-icon-file" className="text-sm font-semibold text-slate-800">Icon Image *</Label>
+            <Label htmlFor="ordinance-icon-file" className="text-sm font-semibold text-fg">Icon Image *</Label>
             <Input
               id="ordinance-icon-file"
               type="file"
               accept="image/png,image/jpeg,image/webp,image/gif"
               required={!icon?.imageUrl && !icon?.imageBlob}
-              className="h-10 border-slate-400 bg-white text-slate-900 file:mr-3 file:rounded-sm file:border-0 file:bg-slate-100 file:px-2 file:py-1 file:text-sm file:font-medium file:text-slate-800"
+              className="h-10 border-line-strong bg-surface text-fg file:mr-3 file:rounded-sm file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-sm file:font-medium file:text-fg"
               onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
             />
-            <p className="text-xs text-slate-600">PNG, JPEG, WebP, or GIF; maximum 5 MB.</p>
-            {file && <p className="text-xs text-slate-700">Selected file: {file.name}</p>}
+            <p className="text-xs text-fg-secondary">PNG, JPEG, WebP, or GIF; maximum 5 MB.</p>
+            {file && <p className="text-xs text-fg-secondary">Selected file: {file.name}</p>}
             {(fileError || validationError) && (
-              <p role={fileError ? "alert" : "status"} className={`text-sm ${fileError ? "text-red-800" : "text-amber-700"}`}>
+              <p role={fileError ? "alert" : "status"} className={`text-sm ${fileError ? "text-danger" : "text-warning"}`}>
                 {fileError || validationError}
               </p>
             )}
             {!validationError && null}
           </div>
           {previewUrl && (
-            <div className="flex items-center gap-3 rounded-sm border border-slate-300 bg-slate-50 p-3">
-              <img src={previewUrl} alt="Icon preview" className="size-14 rounded-sm border border-slate-200 bg-white object-contain p-1" />
-              <span className="text-sm font-medium text-slate-900">{name || "Icon preview"}</span>
+            <div className="flex items-center gap-3 rounded-sm border border-line bg-surface-raised p-3">
+              <img src={previewUrl} alt="Icon preview" className="size-14 rounded-sm border border-line bg-surface object-contain p-1" />
+              <span className="text-sm font-medium text-fg">{name || "Icon preview"}</span>
             </div>
           )}
-          <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <p role="status" className="rounded-sm border border-warning-line bg-warning-bg p-3 text-sm text-warning">
             Icon storage is not available yet. This preview will not be saved.
           </p>
-          <div className="flex items-center justify-between gap-2 border-t border-slate-300 pt-3">
-            <div>{icon && <Button type="button" variant="ghost" className="rounded-sm text-red-700" disabled title="Icon deletion is not available yet">Delete</Button>}</div>
+          <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
+            <div>{icon && <Button type="button" variant="ghost" className="rounded-sm text-danger" disabled title="Icon deletion is not available yet">Delete</Button>}</div>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" className="rounded-sm border-slate-500 bg-white text-slate-900 hover:!bg-slate-100 hover:!text-slate-900" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="button" className="rounded-sm bg-blue-800 text-white" disabled title="Icon storage is not available yet">Save Icon</Button>
+              <Button type="button" variant="outline" className="rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button type="button" className="rounded-sm bg-info-bg text-fg" disabled title="Icon storage is not available yet">Save Icon</Button>
             </div>
           </div>
         </div>
@@ -181,8 +181,8 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           data-modal-nested-content="true"
-          overlayClassName="!z-[2190] bg-black/60"
-          className="manual-mpa-modal manual-mpa-dark !z-[2200] flex h-[82vh] w-[calc(100%-2rem)] max-w-5xl flex-col gap-0 overflow-hidden rounded-sm border border-slate-400 bg-white p-0 text-slate-900 shadow-2xl"
+          overlayClassName="!z-[2190] bg-surface"
+          className="manual-mpa-modal manual-mpa-dark !z-[2200] flex h-[82vh] w-[calc(100%-2rem)] max-w-5xl flex-col gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0 text-fg shadow-2xl"
           onPointerDownOutside={(event) => {
             if (editorOpen || pendingDelete || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
           }}
@@ -190,14 +190,14 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
             if (editorOpen || pendingDelete || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
           }}
         >
-          <DialogHeader className="shrink-0 border-b border-slate-300 bg-slate-100 px-5 py-4 text-left sm:px-7">
+          <DialogHeader className="shrink-0 border-b border-line bg-surface-raised px-5 py-4 text-left sm:px-7">
             <div className="grid min-h-12 grid-cols-[minmax(0,1fr)_12rem] items-center gap-3">
               <div className="min-w-0 self-start">
-                <DialogTitle className="text-lg font-bold text-slate-900">Icon Library</DialogTitle>
-                <DialogDescription className="mt-1 text-sm text-slate-700">Reusable icons for permitted and prohibited activities.</DialogDescription>
+                <DialogTitle className="text-lg font-bold text-fg">Icon Library</DialogTitle>
+                <DialogDescription className="mt-1 text-sm text-fg-secondary">Reusable icons for permitted and prohibited activities.</DialogDescription>
               </div>
               {isAdmin && (
-                <Button type="button" className="justify-self-center rounded-sm bg-blue-800 text-white hover:!bg-blue-900 hover:!text-white" onClick={() => {
+                <Button type="button" className="justify-self-center rounded-sm bg-info-bg text-fg hover:!bg-info-bg hover:!text-fg" onClick={() => {
                   setEditingIcon(undefined);
                   setEditorOpen(true);
                 }}>
@@ -209,11 +209,11 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 sm:px-7">
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-                <Input aria-label="Search icon library" className="h-10 border-slate-400 bg-white pl-9 text-slate-900 placeholder:text-slate-500" placeholder="Search icon names" value={query} onChange={(event) => setQuery(event.target.value)} />
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-muted" />
+                <Input aria-label="Search icon library" className="h-10 border-line-strong bg-surface pl-9 text-fg placeholder:text-fg-muted" placeholder="Search icon names" value={query} onChange={(event) => setQuery(event.target.value)} />
               </div>
               <Select value={filter} onValueChange={(value) => setFilter(value as IconCategoryFilter)}>
-                <SelectTrigger aria-label="Filter icon library" className="manual-icon-library-filter-trigger h-10 border-slate-700 bg-slate-900 text-slate-100">
+                <SelectTrigger aria-label="Filter icon library" className="manual-icon-library-filter-trigger h-10 border-line-strong bg-surface text-fg">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="manual-mpa-select-content manual-icon-library-filter-content">
@@ -224,29 +224,29 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
               </Select>
             </div>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
-              {loadError && <p role="alert" className="py-8 text-center text-sm text-red-700">{loadError}</p>}
+              {loadError && <p role="alert" className="py-8 text-center text-sm text-danger">{loadError}</p>}
               {!loadError && filteredIcons.map((icon) => (
-                <div key={icon.id} className="flex items-center justify-between gap-3 rounded-sm border border-slate-300 bg-white p-3">
+                <div key={icon.id} className="flex items-center justify-between gap-3 rounded-sm border border-line bg-surface p-3">
                   <div className="flex min-w-0 items-center gap-3">
                     {icon.imageUrl
-                      ? <img src={icon.imageUrl} alt="" className="size-12 rounded-sm border border-slate-200 bg-white object-contain p-1" />
-                      : <div className="flex size-12 items-center justify-center rounded-sm border border-slate-300 bg-slate-100"><ImagePlus className="size-5 text-slate-500" /></div>}
+                      ? <img src={icon.imageUrl} alt="" className="size-12 rounded-sm border border-line bg-surface object-contain p-1" />
+                      : <div className="flex size-12 items-center justify-center rounded-sm border border-line bg-surface-raised"><ImagePlus className="size-5 text-fg-muted" /></div>}
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">{icon.name}</p>
-                      <p className="mt-0.5 text-xs text-slate-600">{icon.source === "bundled" ? "Bundled" : "Uploaded"}</p>
+                      <p className="truncate text-sm font-semibold text-fg">{icon.name}</p>
+                      <p className="mt-0.5 text-xs text-fg-secondary">{icon.source === "bundled" ? "Bundled" : "Uploaded"}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700">{icon.category}</span>
+                    <span className="rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fg-secondary">{icon.category}</span>
                     {isAdmin && (
                       <div className="flex items-center gap-1">
-                        <Button type="button" variant="outline" size="sm" className="h-8 rounded-sm border-slate-400 bg-white text-slate-900" onClick={() => {
+                        <Button type="button" variant="outline" size="sm" className="h-8 rounded-sm border-line-strong bg-surface text-fg" onClick={() => {
                           setEditingIcon(icon);
                           setEditorOpen(true);
                         }}>
                           <Pencil className="mr-1 size-3.5" />Edit
                         </Button>
-                        <Button type="button" variant="ghost" size="sm" className="h-8 rounded-sm text-red-700" onClick={() => setPendingDelete(icon)}>
+                        <Button type="button" variant="ghost" size="sm" className="h-8 rounded-sm text-danger" onClick={() => setPendingDelete(icon)}>
                           <ShieldAlert className="mr-1 size-3.5" />Delete
                         </Button>
                       </div>
@@ -254,7 +254,7 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
                   </div>
                 </div>
               ))}
-              {!loadError && filteredIcons.length === 0 && <p className="py-10 text-center text-sm text-slate-600">No icons match this filter.</p>}
+              {!loadError && filteredIcons.length === 0 && <p className="py-10 text-center text-sm text-fg-secondary">No icons match this filter.</p>}
             </div>
           </div>
         </DialogContent>
@@ -263,17 +263,17 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
       <AlertDialog open={Boolean(pendingDelete)} onOpenChange={(nextOpen) => {
         if (!nextOpen) setPendingDelete(null);
       }}>
-        <AlertDialogContent overlayClassName="!z-[2400] bg-black/60" className="manual-mpa-dark !z-[2410] border-slate-400 bg-white text-slate-900">
+        <AlertDialogContent overlayClassName="!z-[2400] bg-surface" className="manual-mpa-dark !z-[2410] border-line-strong bg-surface text-fg">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-slate-900">Delete icon?</AlertDialogTitle>
-            <AlertDialogDescription className="text-slate-700">
+            <AlertDialogTitle className="text-fg">Delete icon?</AlertDialogTitle>
+            <AlertDialogDescription className="text-fg-secondary">
               {pendingDelete?.source === "bundled"
                 ? "Bundled system icons are protected and cannot be deleted."
                 : "Icon deletion is unavailable until custom icon persistence is supported."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="border-slate-400 bg-white text-slate-900 hover:!bg-slate-100 hover:!text-slate-900">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg">Cancel</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

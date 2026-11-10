@@ -83,26 +83,26 @@ function RequestRow({
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            className="flex w-full items-start justify-between gap-4 p-5 text-left hover:bg-gray-50 transition-colors"
+            className="flex w-full items-start justify-between gap-4 p-5 text-left hover:bg-surface-raised transition-colors"
           >
             <div className="flex items-start gap-3 min-w-0">
-              <div className="rounded-lg bg-blue-100 p-2 text-blue-800 shrink-0">
+              <div className="rounded-lg bg-info-bg p-2 text-info shrink-0">
                 {actionIcon}
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-semibold text-gray-900 truncate">
+                  <h3 className="font-semibold text-fg truncate">
                     {request.mpa.name}
                   </h3>
                   <Badge variant="outline" className="capitalize text-xs">
                     {request.action}
                   </Badge>
                 </div>
-                <p className="mt-1 text-sm text-gray-600">
+                <p className="mt-1 text-sm text-fg-secondary">
                   By {request.submittedByName} ·{" "}
                   {new Date(request.submittedAt).toLocaleString()}
                 </p>
-                <p className="text-sm text-gray-500 mt-0.5">
+                <p className="text-sm text-fg-muted mt-0.5">
                   {formatArea(proposedBoundaryMpa.area)} ha · {request.mpa.barangay} ·{" "}
                   {request.mpa.ordinanceNumber}
                 </p>
@@ -110,36 +110,36 @@ function RequestRow({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {request.status === "pending" && (
-                <Badge className="bg-yellow-100 text-yellow-800 gap-1">
+                <Badge className="bg-warning-bg text-warning gap-1">
                   <Clock className="h-3 w-3" />
                   Pending
                 </Badge>
               )}
               {request.status === "approved" && (
-                <Badge className="bg-green-100 text-green-800 gap-1">
+                <Badge className="bg-success-bg text-success gap-1">
                   <CheckCircle2 className="h-3 w-3" />
                   Approved
                 </Badge>
               )}
               {request.status === "rejected" && (
-                <Badge className="bg-red-100 text-red-800 gap-1">
+                <Badge className="bg-danger-bg text-danger gap-1">
                   <XCircle className="h-3 w-3" />
                   Rejected
                 </Badge>
               )}
               <ChevronDown
-                className={`h-5 w-5 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`}
+                className={`h-5 w-5 text-fg-muted transition-transform ${open ? "rotate-180" : ""}`}
               />
             </div>
           </button>
         </CollapsibleTrigger>
 
         <CollapsibleContent>
-          <div className="border-t px-5 pb-5 pt-4 space-y-4 bg-gray-50/50">
+          <div className="border-t px-5 pb-5 pt-4 space-y-4 bg-surface-raised">
             <MpaPolygonPreview mpa={proposedBoundaryMpa} height={240} />
 
             {request.boundaryRevision && (
-              <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+              <div className="rounded-lg border border-info-line bg-info-bg p-3 text-sm text-info">
                 <p className="font-semibold">Proposed component boundary revision</p>
                 <p>Component ID: {request.boundaryRevision.componentId}</p>
                 <p>Version ID: {request.boundaryRevision.versionId}</p>
@@ -147,8 +147,8 @@ function RequestRow({
                 {verificationReadiness && (
                   <div className="mt-2 space-y-1">
                     <p>Geometry: {verificationReadiness.geometryStatus} · Containment: {verificationReadiness.containmentStatus} · Provenance: {verificationReadiness.provenanceStatus}</p>
-                    {verificationReadiness.blockingReasons.map((message) => <p key={message} className="font-medium text-red-800">{message}</p>)}
-                    {verificationReadiness.warnings.map((message) => <p key={message} className="text-amber-900">{message}</p>)}
+                    {verificationReadiness.blockingReasons.map((message) => <p key={message} className="font-medium text-danger">{message}</p>)}
+                    {verificationReadiness.warnings.map((message) => <p key={message} className="text-warning">{message}</p>)}
                     <p>{verificationReadiness.eligible ? "Eligible for Admin verification; warnings are advisory." : "Verification is blocked until required checks pass."}</p>
                   </div>
                 )}
@@ -157,32 +157,32 @@ function RequestRow({
 
             <div className="grid gap-3 sm:grid-cols-2 text-sm">
               <div>
-                <p className="text-gray-500">Type</p>
+                <p className="text-fg-muted">Type</p>
                 <p className="font-medium capitalize">
                   {request.mpa.type.replace("-", " ")}
                 </p>
               </div>
               <div>
-                <p className="text-gray-500">Vertices</p>
+                <p className="text-fg-muted">Vertices</p>
                 <p className="font-medium">
                   {proposedBoundaryMpa.coordinates.length} points
                 </p>
               </div>
               <div>
-                <p className="text-gray-500 flex items-center gap-1">
+                <p className="text-fg-muted flex items-center gap-1">
                   <MapPin className="h-3 w-3" />
                   Location / Area Covered
                 </p>
                 <p className="font-medium">{request.mpa.barangay}</p>
               </div>
               <div>
-                <p className="text-gray-500">Established</p>
+                <p className="text-fg-muted">Established</p>
                 <p className="font-medium">{request.mpa.dateEstablished}</p>
               </div>
             </div>
 
-            <div className="text-sm rounded-lg bg-white border p-3">
-              <p className="text-gray-500 mb-1">Ecosystems (ha)</p>
+            <div className="text-sm rounded-lg bg-surface border p-3">
+              <p className="text-fg-muted mb-1">Ecosystems (ha)</p>
               <p>
                 Mangrove {formatArea(request.mpa.ecosystems.mangrove)} · Seagrass{" "}
                 {formatArea(request.mpa.ecosystems.seagrass)} · Coral{" "}
@@ -191,12 +191,12 @@ function RequestRow({
             </div>
 
             {request.previousMpa && (
-              <div className="text-sm rounded-lg border border-amber-200 bg-amber-50 p-3">
-                <p className="text-xs font-medium text-amber-800 mb-1">
+              <div className="text-sm rounded-lg border border-warning-line bg-warning-bg p-3">
+                <p className="text-xs font-medium text-warning mb-1">
                   PREVIOUS BOUNDARY
                 </p>
                 <p className="font-medium">{request.previousMpa.name}</p>
-                <p className="text-amber-900">
+                <p className="text-warning">
                   {Number.isFinite(request.previousMpa.area) ? `${formatArea(request.previousMpa.area)} ha` : "Calculated area unavailable"} ·{" "}
                   {request.previousMpa.ordinanceNumber}
                 </p>
@@ -204,13 +204,13 @@ function RequestRow({
             )}
 
             {request.status === "rejected" && request.rejectionReason && (
-              <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
+              <div className="rounded-lg bg-danger-bg p-3 text-sm text-danger">
                 Rejected: {request.rejectionReason}
               </div>
             )}
 
             {request.status === "approved" && request.reviewedByName && (
-              <div className="rounded-lg bg-green-50 p-3 text-sm text-green-800">
+              <div className="rounded-lg bg-success-bg p-3 text-sm text-success">
                 Approved by {request.reviewedByName} on{" "}
                 {request.reviewedAt
                   ? new Date(request.reviewedAt).toLocaleString()
@@ -221,7 +221,7 @@ function RequestRow({
             {showActions && (
               <div className="flex gap-2 pt-1">
                 <Button
-                  className="flex-1 gap-2 bg-green-600 hover:bg-green-700"
+                  className="flex-1 gap-2 bg-success hover:bg-success"
                   onClick={() => onApprove(request)}
                 >
                   <CheckCircle2 className="h-4 w-4" />
@@ -299,7 +299,7 @@ export function MpaBoundaryApprovalsTab() {
   return (
     <>
       {!mpaWritesEnabled && (
-        <Card className="mb-4 border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" role="status">
+        <Card className="mb-4 border-warning-line bg-warning-bg p-4 text-sm text-warning" role="status">
           MPA boundary decisions are read-only during the API migration. Approval actions will be restored with the backend approval integration.
         </Card>
       )}
@@ -308,7 +308,7 @@ export function MpaBoundaryApprovalsTab() {
           <TabsTrigger value="pending" className="gap-2">
             Pending
             {pending.length > 0 && (
-              <Badge className="bg-yellow-500 text-white">{pending.length}</Badge>
+              <Badge className="bg-warning text-brand-fg">{pending.length}</Badge>
             )}
           </TabsTrigger>
           <TabsTrigger value="approved">Approved ({approved.length})</TabsTrigger>
@@ -318,11 +318,11 @@ export function MpaBoundaryApprovalsTab() {
         <TabsContent value="pending">
           {pending.length === 0 ? (
             <Card className="p-12 text-center">
-              <Clock className="mx-auto h-12 w-12 text-gray-400" />
-              <h3 className="mt-4 font-semibold text-gray-900">
+              <Clock className="mx-auto h-12 w-12 text-fg-muted" />
+              <h3 className="mt-4 font-semibold text-fg">
                 No pending MPA boundary requests
               </h3>
-              <p className="mt-2 text-sm text-gray-600">
+              <p className="mt-2 text-sm text-fg-secondary">
                 Staff map editor submissions will appear here
               </p>
             </Card>
@@ -343,7 +343,7 @@ export function MpaBoundaryApprovalsTab() {
 
         <TabsContent value="approved">
           {approved.length === 0 ? (
-            <Card className="p-12 text-center text-gray-600">
+            <Card className="p-12 text-center text-fg-secondary">
               No approved boundary requests yet
             </Card>
           ) : (
@@ -362,7 +362,7 @@ export function MpaBoundaryApprovalsTab() {
 
         <TabsContent value="rejected">
           {rejected.length === 0 ? (
-            <Card className="p-12 text-center text-gray-600">
+            <Card className="p-12 text-center text-fg-secondary">
               No rejected boundary requests
             </Card>
           ) : (

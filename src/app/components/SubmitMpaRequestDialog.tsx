@@ -78,54 +78,54 @@ export function SubmitMpaRequestDialog({
 
         <div className="space-y-4">
           <div className="flex items-center gap-2">
-            <Badge className="bg-blue-100 text-blue-800 capitalize">
+            <Badge className="bg-info-bg text-info capitalize">
               {action}
             </Badge>
-            <span className="text-sm text-gray-600">{actionLabel}</span>
+            <span className="text-sm text-fg-secondary">{actionLabel}</span>
           </div>
 
           <MpaPolygonPreview mpa={mpa} height={220} />
 
-          <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 space-y-3">
-            <h4 className="font-semibold text-gray-900 flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-blue-600" />
+          <div className="rounded-lg border border-info-line bg-info-bg p-4 space-y-3">
+            <h4 className="font-semibold text-fg flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-info" />
               {mpa.name}
             </h4>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div>
-                <p className="text-gray-500">Type</p>
+                <p className="text-fg-muted">Type</p>
                 <p className="font-medium capitalize">
                   {mpa.type.replace("-", " ")}
                 </p>
               </div>
               <div>
-                <p className="text-gray-500">Area</p>
+                <p className="text-fg-muted">Area</p>
                 <p className="font-medium">{Number.isFinite(mpa.area) ? `${formatArea(mpa.area)} hectares` : "Calculated area unavailable"}</p>
               </div>
               <div>
-                <p className="text-gray-500">Location / Area Covered</p>
+                <p className="text-fg-muted">Location / Area Covered</p>
                 <p className="font-medium">{mpa.barangay}</p>
               </div>
               <div>
-                <p className="text-gray-500">Ordinance</p>
+                <p className="text-fg-muted">Ordinance</p>
                 <p className="font-medium">{mpa.ordinanceNumber}</p>
               </div>
               <div>
-                <p className="text-gray-500">Established</p>
+                <p className="text-fg-muted">Established</p>
                 <p className="font-medium">{mpa.dateEstablished}</p>
               </div>
               <div>
-                <p className="text-gray-500">Boundary points</p>
+                <p className="text-fg-muted">Boundary points</p>
                 <p className="font-medium">{mpa.coordinates.length} vertices</p>
               </div>
               <div>
-                <p className="text-gray-500">Spatial components</p>
+                <p className="text-fg-muted">Spatial components</p>
                 <p className="font-medium">{mpa.spatialComponents?.length || 0}</p>
               </div>
             </div>
 
             {mpa.multiPolygonRings && mpa.multiPolygonRings.length > 1 && (
-              <p className="text-xs text-blue-700">
+              <p className="text-xs text-info">
                 Multi-area MPA: {mpa.multiPolygonRings.length} polygon sections
               </p>
             )}
@@ -133,7 +133,7 @@ export function SubmitMpaRequestDialog({
             <Separator />
 
             <div className="text-sm">
-              <p className="text-gray-500 mb-1 flex items-center gap-1">
+              <p className="text-fg-muted mb-1 flex items-center gap-1">
                 <FileText className="w-3 h-3" />
                 Ecosystem coverage (ha)
               </p>
@@ -146,7 +146,7 @@ export function SubmitMpaRequestDialog({
           </div>
 
           {action === "delete" && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+            <div className="rounded-lg border border-danger-line bg-danger-bg p-3 text-sm text-danger">
               <p className="font-medium">This will request removal of an active MPA.</p>
               <p className="mt-1">
                 The boundary stays on public maps until an admin approves deletion.
@@ -155,16 +155,16 @@ export function SubmitMpaRequestDialog({
           )}
 
           {action === "update" && previousMpa && (
-            <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
-              <p className="text-xs font-medium text-gray-500 mb-1">
+            <div className="rounded-lg border border-line bg-surface-raised p-3 text-sm">
+              <p className="text-xs font-medium text-fg-muted mb-1">
                 PREVIOUS VERSION
               </p>
               <p className="font-medium">{previousMpa.name}</p>
-              <p className="text-gray-600">
+              <p className="text-fg-secondary">
                 {Number.isFinite(previousMpa.area) ? `${formatArea(previousMpa.area)} ha` : "Calculated area unavailable"} · {previousMpa.ordinanceNumber}
               </p>
               {componentChangeSummary && (
-                <p className="mt-2 text-gray-600">
+                <p className="mt-2 text-fg-secondary">
                   Components: {componentChangeSummary.total} total · {componentChangeSummary.added} added · {componentChangeSummary.removed} removed · {componentChangeSummary.changed} changed
                 </p>
               )}
@@ -172,7 +172,7 @@ export function SubmitMpaRequestDialog({
           )}
 
           {boundaryRevision && (
-            <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+            <div className="rounded-lg border border-info-line bg-info-bg p-3 text-sm text-info">
               <p className="font-semibold">Proposed boundary revision</p>
               <p>{pendingRevisionComponent?.name || "Spatial component"} · {pendingRevision?.effectiveDate || "Effective date not recorded"}</p>
               {pendingRevision && <p>{pendingRevision.calculatedAreaHa === undefined ? "Area not available" : `${formatArea(pendingRevision.calculatedAreaHa)} ha`} · Supporting ordinance ID: {pendingRevision.sourceOrdinanceId}</p>}
@@ -180,7 +180,7 @@ export function SubmitMpaRequestDialog({
             </div>
           )}
 
-          <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+          <div className="flex items-start gap-2 rounded-lg bg-warning-bg border border-warning-line p-3 text-sm text-warning">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <p>
               This boundary will not appear on public maps until an admin
@@ -195,7 +195,7 @@ export function SubmitMpaRequestDialog({
             Cancel
           </Button>
           <Button
-            className="bg-gradient-to-r from-blue-600 to-teal-600"
+            className="bg-surface"
             onClick={() => {
               onConfirm();
               onOpenChange(false);

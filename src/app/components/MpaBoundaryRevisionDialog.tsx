@@ -119,7 +119,7 @@ export function MpaBoundaryRevisionDialog({
             This creates a separate boundary version. The current version remains active until an Admin approves a Staff request.
           </DialogDescription>
         </DialogHeader>
-        {loadError && <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{loadError}</p>}
+        {loadError && <p role="alert" className="rounded border border-danger-line bg-danger-bg p-3 text-sm text-danger">{loadError}</p>}
         {!loadError && (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -135,7 +135,7 @@ export function MpaBoundaryRevisionDialog({
                     ))}
                   </SelectContent>
                 </Select>
-                {ordinances.length === 0 && <p className="text-xs text-amber-800">No registered ordinance is linked to this MPA. Add or associate the legal instrument before revising the boundary.</p>}
+                {ordinances.length === 0 && <p className="text-xs text-warning">No registered ordinance is linked to this MPA. Add or associate the legal instrument before revising the boundary.</p>}
               </div>
               <div className="space-y-1">
                 <Label htmlFor="revision-effective-date">Effective date *</Label>

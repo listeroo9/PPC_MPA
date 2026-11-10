@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Bell, CheckCircle2, Clock, ExternalLink, FileText, RefreshCw, XCircle } from 'lucide-react';
+import { Bell, CheckCircle2, CheckCheck, Clock, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router';
+import { EmptyState } from '../components/ds/EmptyState';
+import { FilterBar } from '../components/ds/FilterBar';
+import { InlineAlert } from '../components/ds/InlineAlert';
+import { PageHeader } from '../components/ds/PageHeader';
+import { RowActions, type RowAction } from '../components/ds/RowActions';
+import { Section } from '../components/ds/Section';
+import { StatusBadge } from '../components/ds/StatusBadge';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { Skeleton } from '../components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { useAuth } from '../contexts/AuthContext';
 import { useApprovals } from '../contexts/ApprovalContext';
@@ -60,6 +67,99 @@ function notificationDestination(notification: Notification, role: string) {
   return '/dashboard/notifications';
 }
 
+const FILTERS = [
+  ['all', 'All'],
+  ['unread', 'Unread'],
+  ['mpa', 'MPA Requests'],
+  ['ordinance', 'Ordinance Requests'],
+  ['meat', 'MEAT'],
+  ['incident', 'Field Incidents'],
+] as const;
+
+type NotificationFilter = (typeof FILTERS)[number][0];
+
+/** One notification: unread marker + title, message, context, time, and one primary action (more in the menu). */
+function NotificationRow({ notification, onMarkRead, onOpen }: {
+  notification: Notification;
+  onMarkRead: (notification: Notification) => void;
+  onOpen: (notification: Notification) => void;
+}) {
+  const canOpen = Boolean(notification.entityId || notification.requestId || notification.mpaId);
+  const unread = !notification.read;
+  const subject = notification.title;
+  const markRead: RowAction = { label: 'Mark read', icon: CheckCheck, onSelect: () => onMarkRead(notification) };
+  return (
+    <li className={`flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5 ${unread ? 'bg-selected' : ''}`}>
+      <div className="flex min-w-0 items-start gap-3">
+        <span className={`mt-1 flex size-8 shrink-0 items-center justify-center rounded-full border ${unread ? 'border-info-line bg-info-bg text-info' : 'border-line bg-surface-raised text-fg-muted'}`}>
+          <Bell className="size-4" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-medium text-fg">{notification.title}</h3>
+            {unread && <Badge variant="info">Unread</Badge>}
+          </div>
+          <p className="break-words text-sm text-fg-secondary">{notification.message}</p>
+          {(notification.mpaName || notification.ordinanceNumber || notification.requestId) && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+              {notification.mpaName && <span>MPA: {notification.mpaName}</span>}
+              {notification.ordinanceNumber && <span>Ordinance: {notification.ordinanceNumber}</span>}
+              {notification.requestId && <span>Request tracked separately</span>}
+            </div>
+          )}
+          <p className="text-xs text-fg-muted">{formatDate(notification.createdAt)}</p>
+        </div>
+      </div>
+      <div className="shrink-0 self-start">
+        {canOpen ? (
+          <RowActions
+            subject={subject}
+            primary={<Button size="sm" variant="outline" onClick={() => onOpen(notification)}><ExternalLink aria-hidden="true" /> Open</Button>}
+            items={unread ? [markRead] : []}
+          />
+        ) : unread ? (
+          <Button size="sm" variant="outline" onClick={() => onMarkRead(notification)}>Mark read</Button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/** A Staff member's own approval request, with the decision (or "awaiting review") spelled out in text. */
+function RequestRow({ request }: { request: ApprovalRequestSummary }) {
+  return (
+    <li className="space-y-2 px-4 py-4 sm:px-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold text-fg">{requestSubject(request)}</h3>
+            <Badge variant="neutral">{requestType(request)}</Badge>
+          </div>
+          <p className="mt-1 text-sm text-fg-muted">Submitted {formatDate(request.submittedAt)}</p>
+        </div>
+        <StatusBadge status={request.status} />
+      </div>
+      <p className="text-sm text-fg-secondary">Action: <span className="font-medium capitalize text-fg">{request.action}</span></p>
+      {request.targetMpaName && <p className="text-sm text-fg-secondary">MPA: {request.targetMpaName}</p>}
+      {request.targetBoundaryVersionId && <p className="break-all text-xs text-fg-muted">Boundary version: {request.targetBoundaryVersionId}</p>}
+      {request.reason && <p className="whitespace-pre-wrap text-sm text-fg-secondary">Reason: {request.reason}</p>}
+      {request.status === 'pending' && <InlineAlert tone="warning"><p>Awaiting Administrator review.</p></InlineAlert>}
+      {request.status === 'approved' && (
+        <InlineAlert tone="success">
+          <p>Approved by {request.reviewerName || 'Administrator'} on {request.reviewedAt ? formatDate(request.reviewedAt) : 'an unknown date'}.</p>
+          {request.decisionNote && <p>Notes: {request.decisionNote}</p>}
+        </InlineAlert>
+      )}
+      {request.status === 'rejected' && (
+        <InlineAlert tone="danger">
+          <p>Rejected by {request.reviewerName || 'Administrator'} on {request.reviewedAt ? formatDate(request.reviewedAt) : 'an unknown date'}.</p>
+          {request.rejectionReason && <p className="font-medium">Reason: {request.rejectionReason}</p>}
+        </InlineAlert>
+      )}
+    </li>
+  );
+}
+
 export default function StaffNotifications() {
   const { user } = useAuth();
   const { requests: myRequests, listLoading: requestsLoading, listError: requestsError, refreshRequests } = useApprovals();
@@ -71,7 +171,7 @@ export default function StaffNotifications() {
     markNotificationsRead,
   } = useMpa();
   const navigate = useNavigate();
-  const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread' | 'mpa' | 'ordinance' | 'meat' | 'incident'>('all');
+  const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>('all');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [notificationCount, setNotificationCount] = useState(0);
   const [notificationPage, setNotificationPage] = useState(1);
@@ -130,88 +230,6 @@ export default function StaffNotifications() {
     return true;
   };
 
-  const NotificationItem = ({ notification }: { notification: Notification }) => (
-    <div className={`border-b px-4 py-4 last:border-0 ${notification.read ? 'bg-white' : 'bg-blue-50/60'}`}>
-      <div className="flex items-start gap-3">
-        <div className={`mt-0.5 rounded-full p-2 ${notification.read ? 'bg-slate-100 text-slate-500' : 'bg-blue-100 text-blue-700'}`}>
-          <Bell className="h-4 w-4" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-medium text-slate-900">{notification.title}</h3>
-            {!notification.read && <Badge className="bg-blue-600 text-white">Unread</Badge>}
-          </div>
-          <p className="mt-1 break-words text-sm text-slate-700">{notification.message}</p>
-          {(notification.mpaName || notification.ordinanceNumber || notification.requestId) && (
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-              {notification.mpaName && <span>MPA: {notification.mpaName}</span>}
-              {notification.ordinanceNumber && <span>Ordinance: {notification.ordinanceNumber}</span>}
-              {notification.requestId && <span>Request tracked separately</span>}
-            </div>
-          )}
-          <p className="mt-2 text-xs text-slate-500">{formatDate(notification.createdAt)}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
-          {!notification.read && (
-            <Button size="sm" variant="outline" onClick={() => markRead(notification)}>
-              Mark read
-            </Button>
-          )}
-          {(notification.entityId || notification.requestId || notification.mpaId) && (
-            <Button size="sm" variant="ghost" onClick={() => {
-              void markRead(notification);
-              navigate(notificationDestination(notification, user.role));
-            }}>
-              <ExternalLink className="mr-1 h-3.5 w-3.5" /> Open
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
-  const RequestCard = ({ request }: { request: ApprovalRequestSummary }) => {
-    const title = requestSubject(request);
-    const requestLabel = requestType(request);
-    const actionLabel = request.action;
-
-    return (
-      <Card>
-        <CardContent className="p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-semibold text-slate-900">{title}</h3>
-                <Badge variant="outline">{requestLabel}</Badge>
-              </div>
-              <p className="mt-1 text-sm text-slate-500">Submitted {formatDate(request.submittedAt)}</p>
-            </div>
-            <Badge className={request.status === 'approved' ? 'bg-green-100 text-green-800' : request.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}>
-              {request.status}
-            </Badge>
-          </div>
-          <p className="mt-4 text-sm text-slate-700">Action: <span className="font-medium capitalize">{actionLabel}</span></p>
-          {request.targetMpaName && <p className="mt-1 text-sm text-slate-600">MPA: {request.targetMpaName}</p>}
-          {request.targetBoundaryVersionId && <p className="mt-1 break-all text-xs text-slate-500">Boundary version: {request.targetBoundaryVersionId}</p>}
-          {request.reason && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">Reason: {request.reason}</p>}
-          {request.status === 'pending' && <p className="mt-3 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Awaiting Administrator review.</p>}
-          {request.status === 'approved' && (
-            <div className="mt-3 rounded-md bg-green-50 p-3 text-sm text-green-900">
-              <p>Approved by {request.reviewerName || 'Administrator'} on {request.reviewedAt ? formatDate(request.reviewedAt) : 'an unknown date'}.</p>
-              {request.decisionNote && <p className="mt-1">Notes: {request.decisionNote}</p>}
-            </div>
-          )}
-          {request.status === 'rejected' && (
-            <div className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-900">
-              <p>Rejected by {request.reviewerName || 'Administrator'} on {request.reviewedAt ? formatDate(request.reviewedAt) : 'an unknown date'}.</p>
-              {request.rejectionReason && <p className="mt-1 font-medium">Reason: {request.rejectionReason}</p>}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    );
-  };
-
   const requestGroups = {
     pending: getPendingApprovalRequests(myRequests),
     approved: myRequests.filter((request) => request.status === 'approved'),
@@ -219,102 +237,127 @@ export default function StaffNotifications() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 md:p-8">
-      <div className="mx-auto max-w-5xl space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">{user.role === 'admin' ? 'Admin workspace' : 'Staff workspace'}</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Notifications</h1>
-            <p className="mt-2 text-sm text-slate-600">In-app updates for approval, MEAT, and field incident workflows.</p>
-          </div>
-          <div className="flex items-center gap-2">
+    <div className="space-y-6">
+      <PageHeader
+        size="page"
+        title="Notifications"
+        description="In-app updates for approval, MEAT, and field incident workflows."
+        actions={(
+          <>
             {user.role === 'admin' && <Button variant="outline" onClick={() => navigate('/dashboard/admin-approvals')}>Review approvals</Button>}
             <Button variant="outline" onClick={() => { void loadNotifications(); void refreshNotifications(); }} disabled={notificationLoading}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${notificationLoading ? 'animate-spin' : ''}`} />Refresh
+              <RefreshCw className={notificationLoading ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden="true" />Refresh
             </Button>
-            <Badge className="bg-blue-100 text-blue-800">{unreadCount} unread</Badge>
+            <Badge variant="info">{unreadCount} unread</Badge>
+          </>
+        )}
+      />
+
+      {notificationError && (
+        <InlineAlert tone="danger" role="alert">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>Notifications could not be loaded or updated: {notificationError}</p>
+            <Button size="sm" variant="outline" onClick={() => void refreshNotifications()}>Retry</Button>
           </div>
-        </header>
+        </InlineAlert>
+      )}
 
-        {notificationError && <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">
-          Notifications could not be loaded or updated: {notificationError}
-          <Button className="ml-2" size="sm" variant="outline" onClick={() => void refreshNotifications()}>Retry</Button>
-        </div>}
+      <FilterBar resultCount={notificationLoading && notifications.length === 0 ? undefined : `${notificationCount} notification${notificationCount === 1 ? '' : 's'}`}>
+        <div role="group" aria-label="Filter notifications" className="flex flex-wrap gap-2">
+          {FILTERS.map(([filter, label]) => (
+            <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'outline'} aria-pressed={notificationFilter === filter} onClick={() => { setNotificationFilter(filter); setNotificationPage(1); }}>
+              {label}
+            </Button>
+          ))}
+        </div>
+        {unreadCount > 0 && (
+          <Button variant="outline" size="sm" className="sm:ml-auto" onClick={async () => { await markNotificationsRead(); await loadNotifications(); }}>
+            <CheckCheck aria-hidden="true" />Mark all read
+          </Button>
+        )}
+      </FilterBar>
 
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <CardTitle>Notification center</CardTitle>
-                <CardDescription>Notifications are private to your authenticated account and stored by the backend.</CardDescription>
-              </div>
-              {unreadCount > 0 && <Button variant="outline" onClick={async () => { await markNotificationsRead(); await loadNotifications(); }}>Mark all read</Button>}
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="border-y px-4 py-3">
-              <div className="flex flex-wrap gap-2">
-                {(['all', 'unread', 'mpa', 'ordinance', 'meat', 'incident'] as const).map((filter) => (
-                  <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'outline'} onClick={() => { setNotificationFilter(filter); setNotificationPage(1); }}>
-                    {filter === 'all' ? 'All' : filter === 'unread' ? 'Unread' : filter === 'mpa' ? 'MPA Requests' : filter === 'ordinance' ? 'Ordinance Requests' : filter === 'meat' ? 'MEAT' : 'Field Incidents'}
-                  </Button>
-                ))}
-              </div>
-            </div>
-            {notificationListError && <p className="p-4 text-sm text-red-700" role="alert">{notificationListError}</p>}
-            {notificationLoading && notifications.length === 0 ? (
-              <div className="p-10 text-center text-sm text-slate-600" role="status">Loading notifications…</div>
-            ) : notifications.length === 0 ? (
-              <div className="p-10 text-center">
-                <Bell className="mx-auto h-10 w-10 text-slate-300" />
-                <p className="mt-3 text-sm text-slate-600">{notificationFilter === 'unread' ? "You're all caught up." : 'No notifications match your filter.'}</p>
-              </div>
-            ) : notifications.map((notification) => <NotificationItem key={notification.id} notification={notification} />)}
-            <div className="px-4 pb-4">
-              <ListPagination
-                count={notificationCount}
-                page={notificationPage}
-                pageSize={notificationPageSize}
-                hasPrevious={notificationHasPrevious}
-                hasNext={notificationHasNext}
-                onPageChange={setNotificationPage}
+      <Section
+        variant="framed"
+        title="Notification center"
+        description="Notifications are private to your authenticated account and stored by the backend."
+        className="[&>div:last-child]:p-0"
+      >
+        {notificationListError && <InlineAlert tone="danger" role="alert" className="m-4"><p>{notificationListError}</p></InlineAlert>}
+        {notificationLoading && notifications.length === 0 ? (
+          <div role="status" aria-label="Loading notifications" className="space-y-4 p-5">
+            {[0, 1, 2].map((row) => <div key={row} className="space-y-2"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-4 w-3/4" /></div>)}
+          </div>
+        ) : notifications.length === 0 ? (
+          <EmptyState
+            icon={Bell}
+            title={notificationFilter === 'unread' ? "You're all caught up." : 'No notifications match your filter.'}
+            description={notificationFilter === 'all' ? 'Updates about approvals, assessments and incidents will appear here.' : undefined}
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {notifications.map((notification) => (
+              <NotificationRow
+                key={notification.id}
+                notification={notification}
+                onMarkRead={(item) => void markRead(item)}
+                onOpen={(item) => {
+                  void markRead(item);
+                  navigate(notificationDestination(item, user.role));
+                }}
               />
-            </div>
-          </CardContent>
-        </Card>
+            ))}
+          </ul>
+        )}
+        <div className="px-4 pb-4">
+          <ListPagination
+            count={notificationCount}
+            page={notificationPage}
+            pageSize={notificationPageSize}
+            hasPrevious={notificationHasPrevious}
+            hasNext={notificationHasNext}
+            onPageChange={setNotificationPage}
+          />
+        </div>
+      </Section>
 
-        {user.role === 'staff' && <section>
-          <div className="mb-4 flex items-center gap-2">
-            <FileText className="h-5 w-5 text-slate-600" />
-            <div>
-              <h2 className="text-xl font-semibold text-slate-950">Request tracking</h2>
-              <p className="text-sm text-slate-600">Your request list is scoped by the backend to your authenticated account.</p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={() => void refreshRequests()} disabled={requestsLoading}>Refresh requests</Button>
-          </div>
-          {requestsError && <div className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">
-            Requests could not be loaded: {requestsError}
-            <Button className="ml-2" size="sm" variant="outline" onClick={() => void refreshRequests()}>Retry</Button>
-          </div>}
-          {requestsLoading && <p className="mb-4 text-sm text-slate-600" role="status">Loading your backend requests…</p>}
+      {user.role === 'staff' && (
+        <Section
+          title="Request tracking"
+          description="Your request list is scoped by the backend to your authenticated account."
+          action={<Button type="button" size="sm" variant="outline" onClick={() => void refreshRequests()} disabled={requestsLoading}>Refresh requests</Button>}
+        >
+          {requestsError && (
+            <InlineAlert tone="danger" role="alert" className="mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p>Requests could not be loaded: {requestsError}</p>
+                <Button size="sm" variant="outline" onClick={() => void refreshRequests()}>Retry</Button>
+              </div>
+            </InlineAlert>
+          )}
+          {requestsLoading && <p className="mb-4 text-sm text-fg-secondary" role="status">Loading your backend requests…</p>}
           <Tabs defaultValue="pending">
             <TabsList className="mb-4">
-              <TabsTrigger value="pending"><Clock className="mr-1 h-4 w-4" />Pending ({requestGroups.pending.length})</TabsTrigger>
-              <TabsTrigger value="approved"><CheckCircle2 className="mr-1 h-4 w-4" />Approved ({requestGroups.approved.length})</TabsTrigger>
-              <TabsTrigger value="rejected"><XCircle className="mr-1 h-4 w-4" />Rejected ({requestGroups.rejected.length})</TabsTrigger>
+              <TabsTrigger value="pending"><Clock aria-hidden="true" />Pending ({requestGroups.pending.length})</TabsTrigger>
+              <TabsTrigger value="approved"><CheckCircle2 aria-hidden="true" />Approved ({requestGroups.approved.length})</TabsTrigger>
+              <TabsTrigger value="rejected"><XCircle aria-hidden="true" />Rejected ({requestGroups.rejected.length})</TabsTrigger>
             </TabsList>
             {(['pending', 'approved', 'rejected'] as const).map((status) => (
               <TabsContent key={status} value={status}>
                 {requestsError ? null : requestsLoading ? (
-                  <Card><CardContent className="p-10 text-center text-sm text-slate-600">Loading your requests…</CardContent></Card>
+                  <div className="space-y-3 rounded-lg border border-line bg-surface p-5"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-4 w-2/3" /></div>
                 ) : requestGroups[status].length === 0 ? (
-                  <Card><CardContent className="p-10 text-center text-sm text-slate-600">No {status} requests.</CardContent></Card>
-                ) : <div className="space-y-4">{requestGroups[status].map((request) => <RequestCard key={request.id} request={request} />)}</div>}
+                  <div className="rounded-lg border border-line bg-surface"><EmptyState title={`No ${status} requests.`} className="py-8" /></div>
+                ) : (
+                  <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+                    {requestGroups[status].map((request) => <RequestRow key={request.id} request={request} />)}
+                  </ul>
+                )}
               </TabsContent>
             ))}
           </Tabs>
-        </section>}
-      </div>
+        </Section>
+      )}
     </div>
   );
 }

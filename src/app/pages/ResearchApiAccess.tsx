@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Copy, KeyRound, Plus } from "lucide-react";
+import { Copy, KeyRound, Plus, RefreshCcw, ScrollText, Ban } from "lucide-react";
 import {
   RESEARCH_SCOPES,
   RESEARCH_SCOPE_DETAILS,
@@ -15,11 +15,18 @@ import {
 } from "../api/researchClients";
 import { getApiErrorMessage } from "../api/errors";
 import { ListPagination } from "../components/ListPagination";
-import { Badge } from "../components/ui/badge";
+import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
+import { EmptyState } from "../components/ds/EmptyState";
+import { Field } from "../components/ds/Field";
+import { FormSection } from "../components/ds/FormSection";
+import { InlineAlert } from "../components/ds/InlineAlert";
+import { PageHeader } from "../components/ds/PageHeader";
+import { RowActions, type RowAction } from "../components/ds/RowActions";
+import { StatusBadge } from "../components/ds/StatusBadge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -37,9 +44,8 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
+import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 
 const PAGE_SIZE = 25;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -50,12 +56,6 @@ const STATUS_LABELS: Record<ResearchClientEffectiveStatus, string> = {
   revoked: "Revoked",
 };
 
-const STATUS_CLASSES: Record<ResearchClientEffectiveStatus, string> = {
-  active: "border-emerald-300 bg-emerald-50 text-emerald-800",
-  expired: "border-amber-300 bg-amber-50 text-amber-900",
-  revoked: "border-slate-300 bg-slate-100 text-slate-700",
-};
-
 function formatDateTime(value: string | null, empty = "—"): string {
   if (!value) return empty;
   const date = new Date(value);
@@ -63,11 +63,7 @@ function formatDateTime(value: string | null, empty = "—"): string {
 }
 
 export function ResearchStatusBadge({ status }: { status: ResearchClientEffectiveStatus }) {
-  return (
-    <Badge variant="outline" className={STATUS_CLASSES[status]} data-research-status={status}>
-      {STATUS_LABELS[status]}
-    </Badge>
-  );
+  return <StatusBadge status={status} label={STATUS_LABELS[status]} data-research-status={status} />;
 }
 
 function ScopeChips({ scopes }: { scopes: ResearchScope[] }) {
@@ -77,7 +73,7 @@ function ScopeChips({ scopes }: { scopes: ResearchScope[] }) {
         <span
           key={scope}
           title={`${scope} — ${RESEARCH_SCOPE_DETAILS[scope].availability}`}
-          className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-700"
+          className="rounded border border-line-strong bg-surface-raised px-1.5 py-0.5 text-xs text-fg-secondary"
         >
           {RESEARCH_SCOPE_DETAILS[scope].label}
         </span>
@@ -313,118 +309,145 @@ export default function ResearchApiAccess() {
     setLogsClient(client);
   };
 
+  /** Secondary actions in the overflow menu; Revoke is separated and still goes through its confirmation dialog. */
+  const clientActions = (client: ResearchApiClient): RowAction[] => [
+    { label: "Access logs", icon: ScrollText, onSelect: () => openLogs(client) },
+    { label: "Rotate", icon: RefreshCcw, disabled: client.effectiveStatus !== "active", onSelect: () => { setRotateError(null); setRotateTarget(client); } },
+    { label: "Revoke", icon: Ban, destructive: true, disabled: client.status === "revoked", onSelect: () => { setRevokeReason(""); setRevokeError(null); setRevokeTarget(client); } },
+  ];
+
+  const emptyClients = (
+    <EmptyState
+      icon={KeyRound}
+      title="No research clients have been created."
+      description="Approved researchers receive a client when they claim their access. You can also create one here for a known research partner."
+      action={<Button type="button" size="sm" onClick={openCreate}><Plus aria-hidden="true" />Create Research Client</Button>}
+    />
+  );
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <PageHeader
+        size="page"
+        title="Research API Access"
+        description="Manage read-only credentials for approved external research clients."
+        actions={(
+          <Button type="button" onClick={openCreate}>
+            <Plus aria-hidden="true" />
+            Create Research Client
+          </Button>
+        )}
+      />
+
+      <InlineAlert tone="info">
+        <p>
+          MPA metadata, Current/Verified spatial boundary (including GeoJSON), ordinance, reviewed effectiveness
+          and verified ecosystem endpoints are available. Researchers download them through the Researcher Portal.
+        </p>
+      </InlineAlert>
+
+      <section aria-labelledby="research-clients-heading" className="space-y-3">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-950">
-            <KeyRound className="h-6 w-6" aria-hidden="true" />
-            Research API Access
-          </h1>
-          <p className="text-sm text-slate-600">
-            Manage read-only credentials for approved external research clients.
-          </p>
+          <h2 id="research-clients-heading" className="text-base font-semibold text-fg">Research clients ({count})</h2>
+          <p className="text-sm text-fg-muted">Credentials are shown once at creation or rotation and cannot be retrieved later.</p>
         </div>
-        <Button type="button" onClick={openCreate}>
-          <Plus className="mr-1 h-4 w-4" aria-hidden="true" />
-          Create Research Client
-        </Button>
-      </div>
 
-      <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950">
-        MPA metadata, Current/Verified spatial boundary (including GeoJSON), ordinance, reviewed effectiveness
-        and verified ecosystem endpoints are available. Researchers download them through the Researcher Portal.
-      </p>
+        {loadError && (
+          <InlineAlert tone="danger" role="alert"><p>Unable to load research clients: {loadError}</p></InlineAlert>
+        )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Research clients ({count})</CardTitle>
-          <CardDescription>Credentials are shown once at creation or rotation and cannot be retrieved later.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadError && (
-            <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-              Unable to load research clients: {loadError}
-            </p>
-          )}
+        <div className="hidden md:block">
+          <DataTable label="Research API clients (scrollable)" tableLabel="Research API clients">
+            <THead>
+              <tr>
+                <Th>Client</Th>
+                <Th>Status</Th>
+                <Th>Scopes</Th>
+                <Th>Expires</Th>
+                <Th>Last used</Th>
+                <Th>Token prefix</Th>
+                <Th>Created</Th>
+                <Th className="text-right">Actions</Th>
+              </tr>
+            </THead>
+            <TBody>
+              {loading ? (
+                <TableSkeletonRows columns={8} rows={4} />
+              ) : clients.length === 0 && !loadError ? (
+                <TableMessageRow columns={8}>{emptyClients}</TableMessageRow>
+              ) : (
+                clients.map((client) => (
+                  <Tr key={client.id} data-research-client={client.id}>
+                    <Td>
+                      <p className="font-medium text-fg">{client.name}</p>
+                      <p className="text-xs text-fg-muted">{client.organization}</p>
+                    </Td>
+                    <Td><ResearchStatusBadge status={client.effectiveStatus} /></Td>
+                    <Td><ScopeChips scopes={client.scopes} /></Td>
+                    <Td className="text-xs text-fg-secondary">{formatDateTime(client.expiresAt, "Never")}</Td>
+                    <Td className="text-xs text-fg-secondary">{formatDateTime(client.lastUsedAt, "Never")}</Td>
+                    <Td><code className="font-mono text-xs">ppcr_{client.tokenPrefix}_…</code></Td>
+                    <Td className="text-xs text-fg-secondary">{formatDateTime(client.createdAt)}</Td>
+                    <Td>
+                      <RowActions
+                        subject={client.name}
+                        primary={<Button type="button" size="sm" variant="outline" onClick={() => setDetailClient(client)}>View</Button>}
+                        items={clientActions(client)}
+                      />
+                    </Td>
+                  </Tr>
+                ))
+              )}
+            </TBody>
+          </DataTable>
+        </div>
+
+        <div className="md:hidden">
           {loading ? (
-            <p role="status" className="text-sm text-slate-600">Loading research clients…</p>
-          ) : clients.length === 0 && !loadError ? (
-            <p className="text-sm text-slate-600">No research clients have been created.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table aria-label="Research API clients">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Client</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Scopes</TableHead>
-                    <TableHead>Expires</TableHead>
-                    <TableHead>Last used</TableHead>
-                    <TableHead>Token prefix</TableHead>
-                    <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {clients.map((client) => (
-                    <TableRow key={client.id} data-research-client={client.id}>
-                      <TableCell>
-                        <p className="font-medium text-slate-900">{client.name}</p>
-                        <p className="text-xs text-slate-600">{client.organization}</p>
-                      </TableCell>
-                      <TableCell><ResearchStatusBadge status={client.effectiveStatus} /></TableCell>
-                      <TableCell><ScopeChips scopes={client.scopes} /></TableCell>
-                      <TableCell className="text-xs">{formatDateTime(client.expiresAt, "Never")}</TableCell>
-                      <TableCell className="text-xs">{formatDateTime(client.lastUsedAt, "Never")}</TableCell>
-                      <TableCell><code className="text-xs">ppcr_{client.tokenPrefix}_…</code></TableCell>
-                      <TableCell className="text-xs">{formatDateTime(client.createdAt)}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap justify-end gap-1">
-                          <Button type="button" size="sm" variant="outline" onClick={() => setDetailClient(client)}>View</Button>
-                          <Button type="button" size="sm" variant="outline" onClick={() => openLogs(client)}>Access logs</Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={client.effectiveStatus !== "active"}
-                            onClick={() => { setRotateError(null); setRotateTarget(client); }}
-                          >
-                            Rotate
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            disabled={client.status === "revoked"}
-                            onClick={() => { setRevokeReason(""); setRevokeError(null); setRevokeTarget(client); }}
-                          >
-                            Revoke
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+            <div role="status" aria-label="Loading research clients" className="space-y-3">
+              {[0, 1, 2].map((item) => <Skeleton key={item} className="h-28 w-full" />)}
             </div>
+          ) : clients.length === 0 && !loadError ? (
+            emptyClients
+          ) : (
+            <ul className="space-y-3">
+              {clients.map((client) => (
+                <li key={client.id} data-research-card={client.id} className="space-y-2 rounded-lg border border-line bg-surface p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-fg">{client.name}</p>
+                      <p className="text-xs text-fg-muted">{client.organization}</p>
+                    </div>
+                    <ResearchStatusBadge status={client.effectiveStatus} />
+                  </div>
+                  <ScopeChips scopes={client.scopes} />
+                  <p className="text-xs text-fg-muted"><code className="font-mono">ppcr_{client.tokenPrefix}_…</code> · Expires {formatDateTime(client.expiresAt, "Never")} · Last used {formatDateTime(client.lastUsedAt, "Never")}</p>
+                  <RowActions
+                    subject={client.name}
+                    primary={<Button type="button" size="sm" variant="outline" onClick={() => setDetailClient(client)}>View</Button>}
+                    items={clientActions(client)}
+                  />
+                </li>
+              ))}
+            </ul>
           )}
-          {count > PAGE_SIZE && (
-            <ListPagination
-              count={count}
-              page={page}
-              pageSize={PAGE_SIZE}
-              hasPrevious={hasPrevious}
-              hasNext={hasNext}
-              onPageChange={setPage}
-            />
-          )}
-        </CardContent>
-      </Card>
+        </div>
+
+        {count > PAGE_SIZE && (
+          <ListPagination
+            count={count}
+            page={page}
+            pageSize={PAGE_SIZE}
+            hasPrevious={hasPrevious}
+            hasNext={hasNext}
+            onPageChange={setPage}
+          />
+        )}
+      </section>
 
       {/* Create */}
       <Dialog open={createOpen} onOpenChange={(open) => { if (!submitting) setCreateOpen(open); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>Create Research Client</DialogTitle>
             <DialogDescription>
@@ -432,61 +455,67 @@ export default function ResearchApiAccess() {
             </DialogDescription>
           </DialogHeader>
           <form
-            className="space-y-3"
+            className="flex min-h-0 flex-1 flex-col"
             noValidate
             onSubmit={(event) => { event.preventDefault(); void submitCreate(); }}
           >
-            <div className="space-y-1">
-              <Label htmlFor="research-client-name">Client name *</Label>
-              <Input id="research-client-name" maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="research-client-organization">Organization *</Label>
-              <Input id="research-client-organization" maxLength={255} value={form.organization} onChange={(event) => setForm({ ...form, organization: event.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="research-client-email">Contact email *</Label>
-              <Input id="research-client-email" type="email" maxLength={320} value={form.contactEmail} onChange={(event) => setForm({ ...form, contactEmail: event.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="research-client-purpose">Purpose *</Label>
-              <Textarea id="research-client-purpose" maxLength={4000} value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} />
-            </div>
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Scopes * (read-only)</legend>
-              {RESEARCH_SCOPES.map((scope) => (
-                <label key={scope} className="flex items-start gap-2 rounded-md border border-slate-200 p-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    aria-label={RESEARCH_SCOPE_DETAILS[scope].label}
-                    checked={form.scopes.includes(scope)}
-                    onChange={(event) => toggleScope(scope, event.target.checked)}
-                  />
-                  <span>
-                    <span className="font-medium">{RESEARCH_SCOPE_DETAILS[scope].label}</span>{" "}
-                    <code className="text-xs text-slate-500">{scope}</code>
-                    <span className="block text-xs text-slate-600">{RESEARCH_SCOPE_DETAILS[scope].description}</span>
-                    <span className="block text-xs text-slate-500">
-                      {RESEARCH_SCOPE_DETAILS[scope].availability}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <div className="space-y-1">
-              <Label htmlFor="research-client-expiry">Expiration (optional)</Label>
-              <Input id="research-client-expiry" type="datetime-local" value={form.expiresAt} onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} />
-              <p className="text-xs text-slate-600">Leave blank for a credential that does not expire automatically.</p>
-            </div>
-            {formErrors.length > 0 && (
-              <ul role="alert" className="list-disc rounded-md border border-red-200 bg-red-50 py-2 pl-6 pr-3 text-sm text-red-900">
-                {formErrors.map((error) => <li key={error}>{error}</li>)}
-              </ul>
-            )}
+            <DialogBody className="space-y-6">
+              <FormSection id="rc-client" title="Client" as="h3">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field id="research-client-name" label="Client name *">
+                    <Input id="research-client-name" maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+                  </Field>
+                  <Field id="research-client-organization" label="Organization *">
+                    <Input id="research-client-organization" maxLength={255} value={form.organization} onChange={(event) => setForm({ ...form, organization: event.target.value })} />
+                  </Field>
+                  <Field id="research-client-email" label="Contact email *" className="sm:col-span-2">
+                    <Input id="research-client-email" type="email" maxLength={320} value={form.contactEmail} onChange={(event) => setForm({ ...form, contactEmail: event.target.value })} />
+                  </Field>
+                  <Field id="research-client-purpose" label="Purpose *" className="sm:col-span-2">
+                    <Textarea id="research-client-purpose" maxLength={4000} value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} />
+                  </Field>
+                </div>
+              </FormSection>
+
+              <FormSection id="rc-access" title="Access" as="h3">
+                <div className="space-y-4">
+                  <fieldset className="space-y-2">
+                    <legend className="mb-1 text-sm font-medium text-fg">Scopes * (read-only)</legend>
+                    {RESEARCH_SCOPES.map((scope) => (
+                      <label key={scope} className="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 text-sm transition-colors hover:bg-hover has-[:checked]:border-brand has-[:checked]:bg-selected">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-4 accent-[var(--brand)] pointer-coarse:size-5"
+                          aria-label={RESEARCH_SCOPE_DETAILS[scope].label}
+                          checked={form.scopes.includes(scope)}
+                          onChange={(event) => toggleScope(scope, event.target.checked)}
+                        />
+                        <span className="min-w-0">
+                          <span className="font-medium text-fg">{RESEARCH_SCOPE_DETAILS[scope].label}</span>{" "}
+                          <code className="font-mono text-xs text-fg-muted">{scope}</code>
+                          <span className="block text-xs text-fg-secondary">{RESEARCH_SCOPE_DETAILS[scope].description}</span>
+                          <span className="block text-xs text-fg-muted">{RESEARCH_SCOPE_DETAILS[scope].availability}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <Field id="research-client-expiry" label="Expiration (optional)" hint="Leave blank for a credential that does not expire automatically.">
+                    <Input id="research-client-expiry" type="datetime-local" value={form.expiresAt} onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} aria-describedby="research-client-expiry-hint" />
+                  </Field>
+                </div>
+              </FormSection>
+
+              {formErrors.length > 0 && (
+                <InlineAlert tone="danger" role="alert">
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {formErrors.map((error) => <li key={error}>{error}</li>)}
+                  </ul>
+                </InlineAlert>
+              )}
+            </DialogBody>
             <DialogFooter>
               <Button type="button" variant="outline" disabled={submitting} onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={submitting}>{submitting ? "Generating…" : "Generate Key"}</Button>
+              <Button type="submit" loading={submitting} disabled={submitting}>{submitting ? "Generating…" : "Generate Key"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -495,7 +524,7 @@ export default function ResearchApiAccess() {
       {/* One-time reveal. Backdrop/Escape cannot dismiss it; Done discards the secret. */}
       <Dialog open={reveal !== null} onOpenChange={(open) => { if (!open) closeReveal(); }}>
         <DialogContent
-          className="sm:max-w-xl"
+          size="sm"
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => event.preventDefault()}
           onCloseButtonClick={closeReveal}
@@ -506,28 +535,32 @@ export default function ResearchApiAccess() {
               {reveal?.clientName}. Copy this credential now. It will not be shown again.
             </DialogDescription>
           </DialogHeader>
-          {reveal && (
-            <div className="space-y-2">
-              <Label htmlFor="research-credential-value">Credential</Label>
-              <Input
-                id="research-credential-value"
-                readOnly
-                value={reveal.credential}
-                autoComplete="off"
-                spellCheck={false}
-                className="font-mono text-xs"
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              <p className="text-xs text-slate-600">
-                Send it as <code>Authorization: Bearer &lt;credential&gt;</code>. Never place it in a URL.
-                If it is lost, rotate the credential or create a new one.
-              </p>
-              {copied && <p role="status" className="text-xs text-emerald-700">Copied to clipboard.</p>}
-            </div>
-          )}
+          <DialogBody>
+            {reveal && (
+              <div className="space-y-2">
+                <Field id="research-credential-value" label="Credential">
+                  <Textarea
+                    id="research-credential-value"
+                    readOnly
+                    rows={3}
+                    value={reveal.credential}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="resize-none break-all bg-canvas font-mono text-sm"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                </Field>
+                <p className="text-xs text-fg-muted">
+                  Send it as <code className="font-mono">Authorization: Bearer &lt;credential&gt;</code>. Never place it in a URL.
+                  If it is lost, rotate the credential or create a new one.
+                </p>
+                <p role="status" className="text-xs text-success">{copied ? "Copied to clipboard." : ""}</p>
+              </div>
+            )}
+          </DialogBody>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => void copyCredential()}>
-              <Copy className="mr-1 h-4 w-4" aria-hidden="true" />
+              <Copy aria-hidden="true" />
               Copy
             </Button>
             <Button type="button" onClick={closeReveal}>Done</Button>
@@ -537,54 +570,56 @@ export default function ResearchApiAccess() {
 
       {/* Detail */}
       <Dialog open={detailClient !== null} onOpenChange={(open) => { if (!open) setDetailClient(null); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>{detailClient?.name}</DialogTitle>
             <DialogDescription>{detailClient?.organization}</DialogDescription>
           </DialogHeader>
-          {detailClient && (
-            <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-              <dt className="font-medium text-slate-700">Status</dt>
-              <dd><ResearchStatusBadge status={detailClient.effectiveStatus} /></dd>
-              <dt className="font-medium text-slate-700">Contact</dt>
-              <dd>{detailClient.contactEmail}</dd>
-              <dt className="font-medium text-slate-700">Purpose</dt>
-              <dd className="whitespace-pre-wrap">{detailClient.purpose}</dd>
-              <dt className="font-medium text-slate-700">Scopes</dt>
-              <dd className="space-y-1">
-                {detailClient.scopes.map((scope) => (
-                  <p key={scope}>{RESEARCH_SCOPE_DETAILS[scope].label} <code className="text-xs text-slate-500">{scope}</code></p>
-                ))}
-              </dd>
-              <dt className="font-medium text-slate-700">Token prefix</dt>
-              <dd><code className="text-xs">ppcr_{detailClient.tokenPrefix}_…</code></dd>
-              <dt className="font-medium text-slate-700">Created</dt>
-              <dd>{formatDateTime(detailClient.createdAt)} by {detailClient.createdBy.displayName}</dd>
-              <dt className="font-medium text-slate-700">Expires</dt>
-              <dd>{formatDateTime(detailClient.expiresAt, "Never")}</dd>
-              <dt className="font-medium text-slate-700">Last used</dt>
-              <dd>{formatDateTime(detailClient.lastUsedAt, "Never")}</dd>
-              {detailClient.revokedAt && (
-                <>
-                  <dt className="font-medium text-slate-700">Revoked</dt>
-                  <dd>
-                    {formatDateTime(detailClient.revokedAt)}
-                    {detailClient.revokedBy ? ` by ${detailClient.revokedBy.displayName}` : ""}
-                    {detailClient.revocationReason ? ` — ${detailClient.revocationReason}` : ""}
-                  </dd>
-                </>
-              )}
-              {(detailClient.rotatedFromClientId || detailClient.rotatedToClientId) && (
-                <>
-                  <dt className="font-medium text-slate-700">Rotation</dt>
-                  <dd className="text-xs">
-                    {detailClient.rotatedFromClientId && <p>Replaces credential {detailClient.rotatedFromClientId}</p>}
-                    {detailClient.rotatedToClientId && <p>Replaced by credential {detailClient.rotatedToClientId}</p>}
-                  </dd>
-                </>
-              )}
-            </dl>
-          )}
+          <DialogBody>
+            {detailClient && (
+              <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-2">
+                <dt className="font-medium text-fg-secondary">Status</dt>
+                <dd><ResearchStatusBadge status={detailClient.effectiveStatus} /></dd>
+                <dt className="font-medium text-fg-secondary">Contact</dt>
+                <dd className="break-words text-fg">{detailClient.contactEmail}</dd>
+                <dt className="font-medium text-fg-secondary">Purpose</dt>
+                <dd className="whitespace-pre-wrap text-fg">{detailClient.purpose}</dd>
+                <dt className="font-medium text-fg-secondary">Scopes</dt>
+                <dd className="space-y-1 text-fg">
+                  {detailClient.scopes.map((scope) => (
+                    <p key={scope}>{RESEARCH_SCOPE_DETAILS[scope].label} <code className="font-mono text-xs text-fg-muted">{scope}</code></p>
+                  ))}
+                </dd>
+                <dt className="font-medium text-fg-secondary">Token prefix</dt>
+                <dd><code className="font-mono text-xs text-fg">ppcr_{detailClient.tokenPrefix}_…</code></dd>
+                <dt className="font-medium text-fg-secondary">Created</dt>
+                <dd className="text-fg">{formatDateTime(detailClient.createdAt)} by {detailClient.createdBy.displayName}</dd>
+                <dt className="font-medium text-fg-secondary">Expires</dt>
+                <dd className="text-fg">{formatDateTime(detailClient.expiresAt, "Never")}</dd>
+                <dt className="font-medium text-fg-secondary">Last used</dt>
+                <dd className="text-fg">{formatDateTime(detailClient.lastUsedAt, "Never")}</dd>
+                {detailClient.revokedAt && (
+                  <>
+                    <dt className="font-medium text-fg-secondary">Revoked</dt>
+                    <dd className="text-fg">
+                      {formatDateTime(detailClient.revokedAt)}
+                      {detailClient.revokedBy ? ` by ${detailClient.revokedBy.displayName}` : ""}
+                      {detailClient.revocationReason ? ` — ${detailClient.revocationReason}` : ""}
+                    </dd>
+                  </>
+                )}
+                {(detailClient.rotatedFromClientId || detailClient.rotatedToClientId) && (
+                  <>
+                    <dt className="font-medium text-fg-secondary">Rotation</dt>
+                    <dd className="text-xs text-fg-secondary">
+                      {detailClient.rotatedFromClientId && <p>Replaces credential {detailClient.rotatedFromClientId}</p>}
+                      {detailClient.rotatedToClientId && <p>Replaced by credential {detailClient.rotatedToClientId}</p>}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            )}
+          </DialogBody>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setDetailClient(null)}>Close</Button>
           </DialogFooter>
@@ -600,16 +635,16 @@ export default function ResearchApiAccess() {
               Revoking this credential immediately blocks future Research API requests. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="space-y-1">
-            <Label htmlFor="research-revoke-reason">Reason *</Label>
+          <Field id="research-revoke-reason" label="Reason *" error={revokeError}>
             <Textarea
               id="research-revoke-reason"
               maxLength={1000}
               value={revokeReason}
               onChange={(event) => setRevokeReason(event.target.value)}
+              aria-invalid={revokeError ? true : undefined}
+              aria-describedby={revokeError ? "research-revoke-reason-error" : undefined}
             />
-            {revokeError && <p role="alert" className="text-sm text-red-700">{revokeError}</p>}
-          </div>
+          </Field>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={actionBusy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
@@ -631,7 +666,7 @@ export default function ResearchApiAccess() {
               The existing credential will stop working immediately. A new credential will be generated and shown once.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {rotateError && <p role="alert" className="text-sm text-red-700">{rotateError}</p>}
+          {rotateError && <InlineAlert tone="danger" role="alert"><p>{rotateError}</p></InlineAlert>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={actionBusy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
@@ -646,56 +681,58 @@ export default function ResearchApiAccess() {
 
       {/* Access logs */}
       <Dialog open={logsClient !== null} onOpenChange={(open) => { if (!open) setLogsClient(null); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>Access logs — {logsClient?.name}</DialogTitle>
             <DialogDescription>Newest first. Credentials and query strings are never recorded.</DialogDescription>
           </DialogHeader>
-          {logsError && <p role="alert" className="text-sm text-red-700">Unable to load access logs: {logsError}</p>}
-          {logsLoading ? (
-            <p role="status" className="text-sm text-slate-600">Loading access logs…</p>
-          ) : logs.length === 0 && !logsError ? (
-            <p className="text-sm text-slate-600">No Research API requests have been recorded for this credential.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table aria-label="Research API access logs">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Time</TableHead>
-                    <TableHead>Request</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Scope</TableHead>
-                    <TableHead>Results</TableHead>
-                    <TableHead>IP</TableHead>
-                    <TableHead>User agent</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+          <DialogBody>
+            {logsError && <InlineAlert tone="danger" role="alert"><p>Unable to load access logs: {logsError}</p></InlineAlert>}
+            {logsLoading ? (
+              <div role="status" aria-label="Loading access logs" className="space-y-2">
+                {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-5 w-full" />)}
+              </div>
+            ) : logs.length === 0 && !logsError ? (
+              <EmptyState title="No Research API requests have been recorded for this credential." />
+            ) : (
+              <DataTable label="Research API access logs (scrollable)" tableLabel="Research API access logs">
+                <THead>
+                  <tr>
+                    <Th>Time</Th>
+                    <Th>Request</Th>
+                    <Th numeric>Status</Th>
+                    <Th>Scope</Th>
+                    <Th numeric>Results</Th>
+                    <Th>IP</Th>
+                    <Th>User agent</Th>
+                  </tr>
+                </THead>
+                <TBody>
                   {logs.map((log) => (
-                    <TableRow key={log.id}>
-                      <TableCell className="text-xs">{formatDateTime(log.requestedAt)}</TableCell>
-                      <TableCell className="text-xs"><code>{log.method} {log.path}</code></TableCell>
-                      <TableCell className="text-xs">{log.statusCode}</TableCell>
-                      <TableCell className="text-xs">{log.scope ?? "—"}</TableCell>
-                      <TableCell className="text-xs">{log.resultCount ?? "—"}</TableCell>
-                      <TableCell className="text-xs">{log.ipAddress ?? "—"}</TableCell>
-                      <TableCell className="max-w-[16rem] truncate text-xs" title={log.userAgent ?? undefined}>{log.userAgent ?? "—"}</TableCell>
-                    </TableRow>
+                    <Tr key={log.id}>
+                      <Td className="text-xs">{formatDateTime(log.requestedAt)}</Td>
+                      <Td className="text-xs"><code className="font-mono">{log.method} {log.path}</code></Td>
+                      <Td numeric className="text-xs">{log.statusCode}</Td>
+                      <Td className="text-xs">{log.scope ?? "—"}</Td>
+                      <Td numeric className="text-xs">{log.resultCount ?? "—"}</Td>
+                      <Td className="text-xs">{log.ipAddress ?? "—"}</Td>
+                      <Td className="max-w-[16rem] truncate text-xs" title={log.userAgent ?? undefined}>{log.userAgent ?? "—"}</Td>
+                    </Tr>
                   ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          {logsCount > PAGE_SIZE && (
-            <ListPagination
-              count={logsCount}
-              page={logsPage}
-              pageSize={PAGE_SIZE}
-              hasPrevious={logsHasPrevious}
-              hasNext={logsHasNext}
-              onPageChange={setLogsPage}
-            />
-          )}
+                </TBody>
+              </DataTable>
+            )}
+            {logsCount > PAGE_SIZE && (
+              <ListPagination
+                count={logsCount}
+                page={logsPage}
+                pageSize={PAGE_SIZE}
+                hasPrevious={logsHasPrevious}
+                hasNext={logsHasNext}
+                onPageChange={setLogsPage}
+              />
+            )}
+          </DialogBody>
         </DialogContent>
       </Dialog>
     </div>

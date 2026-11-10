@@ -31,8 +31,8 @@ test("the historical Ordinance record adapter preserves structured backend rule 
   assert.ok(adapterSource.includes('boundaryHeading="G. Linked MPA Boundary"'));
   assert.match(historicalSource, /function OrdinanceInformationSection/);
   assert.match(historicalSource, /function SubjectAreaSection/);
-  assert.match(historicalSource, /space-y-4 bg-white p-5 text-sm text-slate-700/);
-  assert.match(historicalSource, /rounded-md border border-slate-300 bg-slate-50 p-4/);
+  assert.match(historicalSource, /space-y-4 bg-surface p-5 text-sm text-fg-secondary/);
+  assert.match(historicalSource, /rounded-md border border-line bg-surface-raised p-4/);
   assert.match(historicalSource, /h-\[300px\]/);
 });
 

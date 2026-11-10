@@ -3,24 +3,31 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 /**
- * Admin (Management Overview) and Staff (Staff Overview) KPI strips must use the same text hierarchy: primary text for
- * the card label and the supporting line. A card label left on the default muted CardDescription style reads as disabled.
+ * Admin (Management Overview) and Staff (Staff Overview) share one stat-strip pattern: the same Stat component (primary
+ * label, tone-coloured figure, muted supporting line) and the same semantic tones. Nothing is left on a muted
+ * "disabled" label style, and no card-per-KPI markup comes back.
  */
-const source = readFileSync(new URL("./Dashboard.tsx", import.meta.url), "utf8");
+const dashboard = readFileSync(new URL("./Dashboard.tsx", import.meta.url), "utf8");
+const stat = readFileSync(new URL("../components/ds/Stat.tsx", import.meta.url), "utf8");
 
-const PRIMARY = /\b(?:text-fg|text-slate-800)\b/;
-
-test("Admin and Staff KPI strips both use primary text for the card label and the supporting line", () => {
-  const labels = [...source.matchAll(/<CardDescription([^>]*)>\{label\}<\/CardDescription>/g)];
-  assert.equal(labels.length, 2, "one KPI strip per role");
-  for (const [, attributes] of labels) assert.match(attributes, PRIMARY, "KPI label is not left on the muted default");
-
-  const supporting = [...source.matchAll(/<p className="text-sm ([^"]+)">\{description\}<\/p>/g)];
-  assert.equal(supporting.length, 2, "one supporting line per role");
-  for (const [, classes] of supporting) assert.match(classes, PRIMARY, "KPI supporting text is primary, not a disabled-looking gray");
+test("both roles render their KPIs through the same StatStrip/Stat components", () => {
+  assert.equal((dashboard.match(/<StatStrip label="Key figures">/g) ?? []).length, 2, "one strip per role");
+  assert.equal((dashboard.match(/<Stat key=\{kpi\.label\}/g) ?? []).length, 2);
+  assert.equal(/<Card\b|CardDescription|border-t-4/.test(dashboard), false, "no card-per-KPI markup");
 });
 
-test("the headline value keeps its semantic status colour in both strips", () => {
-  const values = [...source.matchAll(/<CardTitle className=\{`text-3xl \$\{color\}`\}>\{value\}<\/CardTitle>/g)];
-  assert.equal(values.length, 2);
+test("equivalent KPIs keep the same semantic tone in both roles", () => {
+  const blocks = [...dashboard.matchAll(/const kpis: [^=]+= \[([\s\S]*?)\n {4}\];/g)].map((match) => match[1]);
+  assert.equal(blocks.length, 2, "one KPI list per role");
+  const [admin, staff] = blocks.map((block) => Object.fromEntries([...block.matchAll(/label: "([^"]+)", value: .*tone: "(\w+)" \}/g)].map((match) => [match[1], match[2]])));
+  assert.deepEqual(admin, { "Active MPAs": "info", "Pending Approvals": "warning", "Open Incidents": "danger", "Reviewed MEAT Assessments": "success" });
+  assert.deepEqual(staff, { "Active MPAs": "info", "My Pending Work": "warning", "Open Incidents": "danger", Assessments: "success" });
+  assert.equal(admin["Active MPAs"], staff["Active MPAs"]);
+  assert.equal(admin["Open Incidents"], staff["Open Incidents"]);
+});
+
+test("Stat uses the secondary label hierarchy, tabular numerals and semantic tokens only", () => {
+  assert.match(stat, /text-fg-secondary/);
+  assert.match(stat, /tabular-nums/);
+  assert.equal(/\b(?:bg|text|border)-(?:slate|gray|red|green|blue|amber|white|black)\b/.test(stat), false);
 });

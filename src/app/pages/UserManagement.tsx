@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Pencil, Search, UserPlus, UserRound, KeyRound, Trash2 } from "lucide-react";
+import { Pencil, UserPlus, KeyRound, ShieldAlert, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
+import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
+import { EmptyState } from "../components/ds/EmptyState";
+import { FilterBar } from "../components/ds/FilterBar";
+import { InlineAlert } from "../components/ds/InlineAlert";
+import { PageHeader } from "../components/ds/PageHeader";
+import { RowActions, type RowAction } from "../components/ds/RowActions";
+import { Section } from "../components/ds/Section";
+import { Stat, StatStrip } from "../components/ds/Stat";
+import { StatusBadge } from "../components/ds/StatusBadge";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -353,144 +361,169 @@ export default function UserManagement() {
     }
   };
 
+  const rowActions = (candidate: ManagedUser): RowAction[] => {
+    const actions: RowAction[] = [
+      { label: "Edit", icon: Pencil, onSelect: () => openEdit(candidate) },
+      {
+        label: "Reset password",
+        icon: KeyRound,
+        disabled: candidate.userId === currentUser?.id,
+        onSelect: () => { setFormError(""); clearPasswordResetState(); setResetTarget(candidate); },
+      },
+    ];
+    if (canEmergencyRecoverAdmin(currentUser ? { id: currentUser.id, role: currentUser.role } : null, candidate)) {
+      actions.push({
+        label: "Emergency recover Admin",
+        icon: ShieldAlert,
+        destructive: true,
+        onSelect: () => {
+          clearEmergencyCredentials();
+          setEmergencyError("");
+          setEmergencyTarget(candidate);
+        },
+      });
+    }
+    return actions;
+  };
+
+  const filtersActive = search !== "" || roleFilter !== "all" || statusFilter !== "all";
+
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-700">Administration</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">User Management</h1>
-          <p className="mt-2 text-sm text-slate-600">Manage backend Admin and Staff accounts.</p>
-        </div>
-        <Button onClick={() => { setFormError(""); setAddOpen(true); }}>
-          <UserPlus className="mr-2 h-4 w-4" />Add User
-        </Button>
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        size="page"
+        title="User Management"
+        description="Manage backend Admin and Staff accounts."
+        actions={(
+          <Button onClick={() => { setFormError(""); setAddOpen(true); }}>
+            <UserPlus aria-hidden="true" />Add User
+          </Button>
+        )}
+      />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Matching users</p><p className="mt-2 text-3xl font-semibold">{userCount}</p></CardContent></Card>
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active Admins on this page</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length}</p></CardContent></Card>
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Staff on this page</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.role === "staff").length}</p></CardContent></Card>
-        <Card><CardContent className="p-5"><p className="text-xs uppercase tracking-wide text-slate-500">Active users on this page</p><p className="mt-2 text-3xl font-semibold">{users.filter((candidate) => candidate.status === "active").length}</p></CardContent></Card>
-      </div>
+      <StatStrip label="Account counts">
+        <Stat label="Matching users" value={userCount} />
+        <Stat label="Active Admins on this page" value={users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length} />
+        <Stat label="Staff on this page" value={users.filter((candidate) => candidate.role === "staff").length} />
+        <Stat label="Active users on this page" value={users.filter((candidate) => candidate.status === "active").length} tone="success" />
+      </StatStrip>
 
-      <Card>
-        <CardContent className="grid gap-3 p-4 md:grid-cols-[1fr_180px_180px]">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input className="pl-9" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search by name or email" aria-label="Search users" />
+      <FilterBar
+        search={{ label: "Search users", placeholder: "Search by name or email", value: search, onChange: (value) => { setSearch(value); setPage(1); } }}
+        resetVisible={filtersActive}
+        onReset={() => { setSearch(""); setRoleFilter("all"); setStatusFilter("all"); setPage(1); }}
+      >
+        <Select value={roleFilter} onValueChange={(value) => { setRoleFilter(value as "all" | AccountRole); setPage(1); }}>
+          <SelectTrigger aria-label="Filter by role" className="w-full sm:w-40"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">All roles</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value as "all" | AccountStatus); setPage(1); }}>
+          <SelectTrigger aria-label="Filter by status" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="inactive">Inactive</SelectItem>
+            <SelectItem value="suspended">Suspended</SelectItem>
+          </SelectContent>
+        </Select>
+      </FilterBar>
+
+      {error && <InlineAlert tone="danger" role="alert"><p>{error}</p></InlineAlert>}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <section aria-labelledby="accounts-heading" className="min-w-0 space-y-3">
+          <div>
+            <h2 id="accounts-heading" className="text-base font-semibold text-fg">Internal accounts</h2>
+            <p className="text-sm text-fg-muted">{userCount} matching account{userCount === 1 ? "" : "s"}.</p>
           </div>
-          <Select value={roleFilter} onValueChange={(value) => { setRoleFilter(value as "all" | AccountRole); setPage(1); }}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="all">All roles</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent>
-          </Select>
-          <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value as "all" | AccountStatus); setPage(1); }}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="inactive">Inactive</SelectItem>
-              <SelectItem value="suspended">Suspended</SelectItem>
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
-
-      {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
-      <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle>Internal accounts</CardTitle>
-            <CardDescription>{userCount} matching account{userCount === 1 ? "" : "s"}.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? <p className="py-10 text-center text-sm text-slate-500">Loading accounts...</p>
-              : visibleUsers.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{userCount ? "No users on this page." : "No backend accounts match the selected filters."}</p>
-                : <div className="space-y-3">
-                  {visibleUsers.map((candidate) => (
-                    <div key={candidate.userId} className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 p-4">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-700 text-sm font-semibold text-white">{initials(candidate.displayName)}</div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-slate-950">{candidate.displayName}</p>
-                        <p className="truncate text-sm text-slate-500">{candidate.email}</p>
+          <DataTable label="Internal accounts (scrollable)" tableLabel="Internal accounts">
+            <THead>
+              <tr>
+                <Th>Account</Th>
+                <Th>Role</Th>
+                <Th>Status</Th>
+                <Th>Email</Th>
+                <Th className="text-right">Actions</Th>
+              </tr>
+            </THead>
+            <TBody>
+              {isLoading ? <TableSkeletonRows columns={5} rows={5} />
+                : visibleUsers.length === 0 ? (
+                  <TableMessageRow columns={5}>
+                    <EmptyState icon={Users} title={userCount ? "No users on this page." : "No backend accounts match the selected filters."} description={filtersActive ? "Try clearing the filters." : undefined} />
+                  </TableMessageRow>
+                ) : visibleUsers.map((candidate) => (
+                  <Tr key={candidate.userId} selected={selected?.userId === candidate.userId}>
+                    <Td>
+                      <div className="flex items-center gap-3">
+                        <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-sm font-semibold text-fg">{initials(candidate.displayName)}</span>
+                        <div className="min-w-0">
+                          <p className="max-w-[16rem] truncate font-medium text-fg">{candidate.displayName}</p>
+                          <p className="max-w-[16rem] truncate text-xs text-fg-muted">{candidate.email}</p>
+                        </div>
                       </div>
-                      <Badge variant={candidate.role === "admin" ? "default" : "secondary"}>{roleLabel(candidate.role)}</Badge>
-                      <Badge variant={candidate.status === "active" ? "outline" : "destructive"}>{candidate.status}</Badge>
-                      <Badge variant={candidate.emailVerified ? "outline" : "secondary"}>
-                        {candidate.emailVerified ? "Email verified" : "Email unverified"}
-                      </Badge>
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="ghost" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}><UserRound className="h-4 w-4" /></Button>
-                        <Button size="sm" variant="outline" onClick={() => openEdit(candidate)} aria-label={`Edit ${candidate.displayName}`}><Pencil className="h-4 w-4" /></Button>
-                        <Button size="sm" variant="outline" disabled={candidate.userId === currentUser?.id} onClick={() => { setFormError(""); clearPasswordResetState(); setResetTarget(candidate); }} aria-label={`Reset password for ${candidate.displayName}`}><KeyRound className="h-4 w-4" /></Button>
-                        {canEmergencyRecoverAdmin(
-                          currentUser ? { id: currentUser.id, role: currentUser.role } : null,
-                          candidate,
-                        ) && <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => {
-                            clearEmergencyCredentials();
-                            setEmergencyError("");
-                            setEmergencyTarget(candidate);
-                          }}
-                          aria-label={`Emergency recover Admin ${candidate.displayName}`}
-                        >
-                          Emergency Recover Admin
-                        </Button>}
-                      </div>
-                    </div>
-                  ))}
-                </div>}
-            <ListPagination count={userCount} page={page} pageSize={pageSize} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />
-          </CardContent>
-        </Card>
+                    </Td>
+                    <Td><Badge variant={candidate.role === "admin" ? "info" : "neutral"}>{roleLabel(candidate.role)}</Badge></Td>
+                    <Td><StatusBadge status={candidate.status} /></Td>
+                    <Td><Badge variant={candidate.emailVerified ? "success" : "neutral"}>{candidate.emailVerified ? "Email verified" : "Email unverified"}</Badge></Td>
+                    <Td>
+                      <RowActions
+                        subject={candidate.displayName}
+                        primary={<Button size="sm" variant="outline" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}>View</Button>}
+                        items={rowActions(candidate)}
+                      />
+                    </Td>
+                  </Tr>
+                ))}
+            </TBody>
+          </DataTable>
+          <ListPagination count={userCount} page={page} pageSize={pageSize} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />
+        </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>User details</CardTitle>
-            <CardDescription>{selected ? "Account data from the backend." : "Select an account to inspect it."}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {selected ? <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-teal-700 font-semibold text-white">{initials(selected.displayName)}</div>
-                <div><p className="font-semibold">{selected.displayName}</p><p className="text-sm text-slate-500">{selected.email}</p></div>
-              </div>
-              <div className="space-y-2 text-sm">
-                <p><span className="text-slate-500">Role:</span> {roleLabel(selected.role)}</p>
-                <p><span className="text-slate-500">Status:</span> {selected.status}</p>
-                <p>
-                  <span className="text-slate-500">Email ownership:</span>{" "}
-                  {selected.emailVerified
-                    ? `Verified ${formatDate(selected.emailVerifiedAt)}`
-                    : "Unverified"}
-                </p>
-                <p><span className="text-slate-500">Last login:</span> {formatDate(selected.lastLoginAt)}</p>
-                <p><span className="text-slate-500">Created:</span> {formatDate(selected.createdAt)}</p>
-                <p className="break-all text-xs text-slate-400">ID: {selected.userId}</p>
-              </div>
-              <div className="rounded-md border border-slate-200 p-3 text-xs text-slate-600">
-                Changing an email address clears its verification and active challenges. Role changes revoke sessions. Inactive and suspended accounts cannot sign in.
-              </div>
-              <Button
-                type="button"
-                variant="destructive"
-                className="w-full"
-                disabled={selected.userId === currentUser?.id}
-                onClick={() => {
-                  setDeleteCurrentPassword("");
-                  setDeleteError("");
-                  setDeleteTarget(selected);
-                }}
-              >
-                <Trash2 className="mr-2 h-4 w-4" />Delete Account
-              </Button>
-              {selected.userId === currentUser?.id && (
-                <p className="text-xs text-slate-500">You cannot delete your own account.</p>
-              )}
-            </div> : <p className="text-sm text-slate-500">Select an account from the list.</p>}
-          </CardContent>
-        </Card>
+        <Section
+          variant="framed"
+          title="User details"
+          description={selected ? "Account data from the backend." : "Select an account to inspect it."}
+          className="h-fit"
+        >
+          {selected ? <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <span aria-hidden="true" className="flex size-12 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-raised font-semibold text-fg">{initials(selected.displayName)}</span>
+              <div className="min-w-0"><p className="truncate font-semibold text-fg">{selected.displayName}</p><p className="truncate text-sm text-fg-muted">{selected.email}</p></div>
+            </div>
+            <div className="space-y-2 text-sm text-fg">
+              <p><span className="text-fg-muted">Role:</span> {roleLabel(selected.role)}</p>
+              <p className="flex items-center gap-2"><span className="text-fg-muted">Status:</span> <StatusBadge status={selected.status} /></p>
+              <p>
+                <span className="text-fg-muted">Email ownership:</span>{" "}
+                {selected.emailVerified
+                  ? `Verified ${formatDate(selected.emailVerifiedAt)}`
+                  : "Unverified"}
+              </p>
+              <p><span className="text-fg-muted">Last login:</span> {formatDate(selected.lastLoginAt)}</p>
+              <p><span className="text-fg-muted">Created:</span> {formatDate(selected.createdAt)}</p>
+              <p className="break-all text-xs text-fg-muted">ID: {selected.userId}</p>
+            </div>
+            <InlineAlert tone="info">
+              <p>Changing an email address clears its verification and active challenges. Role changes revoke sessions. Inactive and suspended accounts cannot sign in.</p>
+            </InlineAlert>
+            <Button
+              type="button"
+              variant="destructive"
+              className="w-full"
+              disabled={selected.userId === currentUser?.id}
+              onClick={() => {
+                setDeleteCurrentPassword("");
+                setDeleteError("");
+                setDeleteTarget(selected);
+              }}
+            >
+              <Trash2 aria-hidden="true" />Delete Account
+            </Button>
+            {selected.userId === currentUser?.id && (
+              <p className="text-xs text-fg-muted">You cannot delete your own account.</p>
+            )}
+          </div> : <p className="text-sm text-fg-muted">Select an account from the list.</p>}
+        </Section>
       </div>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
@@ -500,8 +533,8 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="new-display-name">Display name</Label><Input id="new-display-name" value={newUser.displayName} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} maxLength={200} required /></div>
             <div className="space-y-2"><Label htmlFor="new-email">Email</Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
-            <div className="space-y-2"><Label htmlFor="initial-password">Initial password</Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-slate-500">At least 8 characters.</p></div>
-            {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
+            <div className="space-y-2"><Label htmlFor="initial-password">Initial password</Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-fg-muted">At least 8 characters.</p></div>
+            {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
           </form>
         </DialogContent>
@@ -515,7 +548,7 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="edit-email">Email</Label><Input id="edit-email" type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={editForm.role} disabled={editUser.userId === currentUser?.id} onValueChange={(role) => setEditForm({ ...editForm, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Status</Label><Select value={editForm.status} disabled={editUser.userId === currentUser?.id} onValueChange={(status) => setEditForm({ ...editForm, status: status as AccountStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="suspended">Suspended</SelectItem></SelectContent></Select></div>
-            {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
+            {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setEditUser(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Saving..." : "Save changes"}</Button></DialogFooter>
           </form>}
         </DialogContent>
@@ -532,10 +565,10 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password</Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
             <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password</Label><PasswordInput id="confirm-temporary-password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
             {resetTarget?.role === "admin" && <>
-              <div className="space-y-2"><Label htmlFor="reset-current-admin-password">Current Admin password</Label><PasswordInput id="reset-current-admin-password" autoComplete="current-password" visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white" value={resetCurrentPassword} onChange={(event) => setResetCurrentPassword(event.target.value)} required /></div>
-              <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key</Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
+              <div className="space-y-2"><Label htmlFor="reset-current-admin-password">Current Admin password</Label><PasswordInput id="reset-current-admin-password" autoComplete="current-password" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetCurrentPassword} onChange={(event) => setResetCurrentPassword(event.target.value)} required /></div>
+              <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key</Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
             </>}
-            {formError && <p className="text-sm text-red-700" role="alert">{formError}</p>}
+            {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
           </form>
         </DialogContent>
@@ -568,7 +601,7 @@ export default function UserManagement() {
                 value={emergencyCurrentPassword}
                 onChange={(event) => setEmergencyCurrentPassword(event.target.value)}
                 required
-                visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg"
               />
             </div>
             <div className="space-y-2">
@@ -577,13 +610,13 @@ export default function UserManagement() {
                 id="emergency-recovery-key"
                 autoComplete="off"
                 visibilityLabel="recovery key"
-                visibilityButtonClassName="text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg"
                 value={emergencyRecoveryKey}
                 onChange={(event) => setEmergencyRecoveryKey(event.target.value)}
                 required
               />
             </div>
-            <label className="flex items-start gap-2 text-sm text-red-800">
+            <label className="flex items-start gap-2 text-sm text-danger">
               <Input
                 type="checkbox"
                 className="mt-1 h-4 w-4"
@@ -592,7 +625,7 @@ export default function UserManagement() {
               />
               I confirm emergency recovery of {emergencyTarget?.displayName}.
             </label>
-            {emergencyError && <p className="text-sm text-red-700" role="alert">{emergencyError}</p>}
+            {emergencyError && <InlineAlert tone="danger" role="alert"><p>{emergencyError}</p></InlineAlert>}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={requestEmergencyDialogClose}>Cancel</Button>
               <Button type="submit" variant="destructive" disabled={isSaving || !emergencyConfirmed}>
@@ -620,11 +653,11 @@ export default function UserManagement() {
           </DialogHeader>
           {deleteTarget && (
             <form onSubmit={savePermanentDelete} className="space-y-4">
-              <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+              <InlineAlert tone="danger">
                 <p className="font-semibold break-all">{deleteTarget.email}</p>
-                <p className="mt-1">Role: {roleLabel(deleteTarget.role)}</p>
+                <p>Role: {roleLabel(deleteTarget.role)}</p>
                 <p>Status: {statusLabel(deleteTarget.status)}</p>
-              </div>
+              </InlineAlert>
               <div className="space-y-2">
                 <Label htmlFor="delete-current-admin-password">Enter your current Admin password</Label>
                 <PasswordInput
@@ -635,7 +668,7 @@ export default function UserManagement() {
                   required
                 />
               </div>
-              {deleteError && <p className="text-sm text-red-700" role="alert">{deleteError}</p>}
+              {deleteError && <InlineAlert tone="danger" role="alert"><p>{deleteError}</p></InlineAlert>}
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={closeDeleteDialog} disabled={isSaving}>Cancel</Button>
                 <Button
@@ -693,15 +726,15 @@ export default function UserManagement() {
               will be required to change this password.
             </DialogDescription>
           </DialogHeader>
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-4">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-900">
+          <div className="rounded-lg border border-warning-line bg-warning-bg p-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-warning">
               Shown once; it cannot be retrieved after closing
             </p>
-            <code className="break-all text-sm text-slate-950">
+            <code className="break-all font-mono text-sm text-fg">
               {recoveryResult?.temporaryPassword}
             </code>
           </div>
-          <label className="flex items-start gap-2 text-sm text-slate-200">
+          <label className="flex items-start gap-2 text-sm text-fg">
             <Input
               type="checkbox"
               className="mt-1 h-4 w-4"

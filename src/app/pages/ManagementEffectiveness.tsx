@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/ds/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Eye, Plus } from "lucide-react";
@@ -35,10 +36,10 @@ import {
 
 function statusBadge(status: MeatAssessment["status"]) {
   const colors: Record<MeatAssessment["status"], string> = {
-    Draft: "bg-slate-100 text-slate-700",
-    Submitted: "bg-blue-100 text-blue-800",
-    Reviewed: "bg-green-100 text-green-800",
-    Returned: "bg-amber-100 text-amber-800",
+    Draft: "bg-surface-raised text-fg-secondary",
+    Submitted: "bg-info-bg text-info",
+    Reviewed: "bg-success-bg text-success",
+    Returned: "bg-warning-bg text-warning",
   };
   return <Badge className={colors[status]}>{status}</Badge>;
 }
@@ -242,12 +243,11 @@ export function ManagementEffectiveness() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-950">Management Effectiveness Tracking</h1>
-          <p className="mt-1 text-slate-600">Backend-authoritative MPA MEAT assessments (2011 tool).</p>
-        </div>
-        {isStaff && (
+      <PageHeader
+        size="page"
+        title="Management Effectiveness Tracking"
+        description="Backend-authoritative MPA MEAT assessments (2011 tool)."
+        actions={isStaff ? (
           <Button
             disabled={!canCreateAssessment}
             onClick={() => {
@@ -256,15 +256,14 @@ export function ManagementEffectiveness() {
               setMeatViewTab("details");
               setMeatFormOpen(true);
             }}
-            className="bg-gradient-to-r from-blue-600 to-teal-600"
           >
-            <Plus className="mr-2 h-4 w-4" />New Assessment
+            <Plus aria-hidden="true" />New Assessment
           </Button>
-        )}
-      </header>
+        ) : undefined}
+      />
 
-      {loadError && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">Backend MEAT data is unavailable: {loadError}</p>}
-      {!loadError && !isLoading && activeMpas.length === 0 && <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">No active backend MPA records are available for a new assessment.</p>}
+      {loadError && <p className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Backend MEAT data is unavailable: {loadError}</p>}
+      {!loadError && !isLoading && activeMpas.length === 0 && <p className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning">No active backend MPA records are available for a new assessment.</p>}
 
       <Card>
         <CardHeader>
@@ -304,7 +303,7 @@ export function ManagementEffectiveness() {
                         <td className="px-3 py-3">{progress.answered} / {progress.total} items</td>
                         <td className="px-3 py-3">
                           {statusBadge(assessment.status)}
-                          {assessment.adminFeedback && <p className="mt-1 max-w-[220px] text-xs text-amber-800">{assessment.adminFeedback}</p>}
+                          {assessment.adminFeedback && <p className="mt-1 max-w-[220px] text-xs text-warning">{assessment.adminFeedback}</p>}
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex flex-wrap gap-1">
@@ -337,8 +336,8 @@ export function ManagementEffectiveness() {
               onPageChange={setAssessmentPage}
             />
             {meatReturningId && (
-              <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4">
-                <p className="text-sm font-semibold text-amber-900">Return MEAT assessment to Staff</p>
+              <div className="mt-4 rounded-lg border border-warning-line bg-warning-bg p-4">
+                <p className="text-sm font-semibold text-warning">Return MEAT assessment to Staff</p>
                 <Textarea
                   value={meatReturnReason}
                   onChange={(event) => setMeatReturnReason(event.target.value)}
@@ -360,11 +359,11 @@ export function ManagementEffectiveness() {
         <DialogContent className="manual-mpa-modal manual-mpa-dark flex h-[96vh] max-h-[96vh] w-[calc(100%-1rem)] !max-w-[96vw] flex-col gap-0 overflow-hidden p-0 sm:w-[96vw]">
           {meatEditing && (meatEditing.status === "Submitted" || meatEditing.status === "Reviewed") ? (
             <>
-              <DialogHeader className="shrink-0 border-b border-slate-700 bg-slate-900 px-5 py-4 pr-14 text-left sm:px-7">
+              <DialogHeader className="shrink-0 border-b border-line-strong bg-surface px-5 py-4 pr-14 text-left sm:px-7">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <DialogTitle className="text-xl font-semibold text-slate-100">MPA MEAT Assessment</DialogTitle>
-                    <DialogDescription className="mt-1 text-sm text-slate-300">Calculated result summary and read-only assessment details.</DialogDescription>
+                    <DialogTitle className="text-xl font-semibold text-fg">MPA MEAT Assessment</DialogTitle>
+                    <DialogDescription className="mt-1 text-sm text-fg-secondary">Calculated result summary and read-only assessment details.</DialogDescription>
                   </div>
                   {isAdmin && meatEditing.status === "Submitted" && (
                     <div className="flex flex-wrap gap-2">
@@ -375,7 +374,7 @@ export function ManagementEffectiveness() {
                 </div>
               </DialogHeader>
               <Tabs value={meatViewTab} onValueChange={(value) => setMeatViewTab(value as "results" | "details")} className="flex min-h-0 flex-1 flex-col space-y-3">
-                <TabsList className="mx-4 mt-3 grid w-[calc(100%-2rem)] grid-cols-2 border border-slate-700 bg-slate-900 text-slate-300 sm:mx-6 sm:w-[calc(100%-3rem)]">
+                <TabsList className="mx-4 mt-3 grid w-[calc(100%-2rem)] grid-cols-2 border border-line-strong bg-surface text-fg-secondary sm:mx-6 sm:w-[calc(100%-3rem)]">
                   <TabsTrigger value="results">Results Summary</TabsTrigger>
                   <TabsTrigger value="details">Assessment Details</TabsTrigger>
                 </TabsList>

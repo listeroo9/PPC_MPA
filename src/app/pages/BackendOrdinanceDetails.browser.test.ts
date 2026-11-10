@@ -401,10 +401,15 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       // explicitly instead of relying on an earlier click happening to scroll the page.
       await card.scrollIntoViewIfNeeded();
       await card.evaluate((element) => element.setAttribute("data-card-identity-check", "retained"));
-      for (const action of ["View Details", "Edit", "Amend Ordinance", "Replace Ordinance", "Repeal Ordinance"]) {
-        await card.getByRole("button", { name: action, exact: true }).waitFor();
+      // One primary action is visible; the secondary actions live in the row's overflow menu.
+      await card.getByRole("button", { name: "View Details", exact: true }).waitFor();
+      await card.getByRole("button", { name: /^More actions for/ }).click();
+      for (const action of ["Edit", "Amend Ordinance", "Replace Ordinance", "Repeal Ordinance"]) {
+        await page.getByRole("menuitem", { name: action, exact: true }).waitFor();
       }
+      assert.equal(await page.getByRole("menuitem", { name: "Delete", exact: true }).count(), 0);
       assert.equal(await card.getByRole("button", { name: "Delete", exact: true }).count(), 0);
+      await page.keyboard.press("Escape");
       await card.getByText("Marine protection summary.", { exact: true }).waitFor();
       await card.getByText(`Ordinance ${number} Title`, { exact: true }).waitFor();
       await card.getByText(`Enacted: ${number === "325" ? "2006" : "2007"}-01-01`, { exact: true }).waitFor();
@@ -490,7 +495,8 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
 
       const listReadsBeforeEdit = ordinanceListReads;
       delayOrdinanceDetails = true;
-      await card.getByRole("button", { name: "Edit", exact: true }).click();
+      await card.getByRole("button", { name: /^More actions for/ }).click();
+      await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
       await card.getByText("Marine protection summary.", { exact: true }).waitFor();
       assert.equal(await card.getByText("Loading ordinance summary…", { exact: true }).count(), 0);
       assert.equal(await card.getAttribute("data-card-identity-check"), "retained");
@@ -518,7 +524,8 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       ]) {
         const listReadsBeforeAction = ordinanceListReads;
         delayOrdinanceDetails = true;
-        await card.getByRole("button", { name: action, exact: true }).click();
+        await card.getByRole("button", { name: /^More actions for/ }).click();
+        await page.getByRole("menuitem", { name: action, exact: true }).click();
         await card.getByText("Marine protection summary.", { exact: true }).waitFor();
         assert.equal(await card.getByText("Loading ordinance summary…", { exact: true }).count(), 0);
         assert.equal(await card.getAttribute("data-card-identity-check"), "retained");
