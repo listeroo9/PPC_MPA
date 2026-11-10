@@ -118,7 +118,7 @@ export interface FeaturesPage {
   features: Array<Record<string, unknown>>;
 }
 
-const ORDINANCE_NESTED_KEYS = ["dates", "mpas", "declared_areas", "sections", "rules", "relationships", "source_documents"] as const;
+const ORDINANCE_NESTED_KEYS = ["dates", "mpas", "declared_areas", "rules", "relationships", "source_documents"] as const;
 
 /**
  * Light shape guard for Ordinance records (presence/array-ness only; values are never interpreted or

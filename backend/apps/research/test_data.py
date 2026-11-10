@@ -406,10 +406,11 @@ class ResearchDataApiTests(TestCase):
         self.assertEqual(
             set(listing),
             {"id", "name", "short_name", "mpa_type", "sitio", "barangay", "municipality", "province",
-             "declared_area_ha", "location_description", "status", "date_established",
+             "declared_area_ha", "boundary", "location_description", "status", "date_established",
              "public_description", "public_history", "created_at", "updated_at"},
         )
         self.assertIsInstance(listing["declared_area_ha"], float)
+        self.assertEqual(set(listing["boundary"]), {"available", "calculated_area_ha", "component_count"})
         detail = self.get(f"{LIST_URL}{mpa.mpa_id}/", "mpas").json()
         self.assertEqual(set(detail), set(listing))
         boundary = self.get(self.boundary_url(mpa)).json()
@@ -486,3 +487,85 @@ class ResearchDataApiTests(TestCase):
             self.hierarchy(f"Scale {index}")
         large = {path: count(path) for path in (LIST_URL, GEOJSON_URL)}
         self.assertEqual(small, large)
+
+    # ---------- MPA boundary summary (Research data contract cleanup) ----------
+    def mpa_row(self, mpa):
+        listing = {row["id"]: row for row in self.get(LIST_URL + "?page_size=100", "mpas").json()["results"]}
+        detail = self.get(f"{LIST_URL}{mpa.mpa_id}/", "mpas").json()
+        self.assertEqual(listing[str(mpa.mpa_id)]["boundary"], detail["boundary"], "list and detail agree")
+        return detail
+
+    def geojson_feature_count(self, mpa):
+        return len(self.get(self.boundary_url(mpa, "boundary.geojson")).json()["features"])
+
+    def test_boundary_summary_equals_the_spatial_output_and_keeps_declared_area_distinct(self):
+        mpa, *_ = self.hierarchy("Summary MPA")
+        Mpa.objects.filter(pk=mpa.mpa_id).update(declared_area_ha="70.0000")
+        body = self.get(self.boundary_url(mpa)).json()
+        row = self.mpa_row(mpa)
+        boundary = row["boundary"]
+        self.assertTrue(boundary["available"])
+        self.assertAlmostEqual(boundary["calculated_area_ha"], body["extent_area_ha"], places=9)
+        self.assertEqual(boundary["component_count"], len(body["components"]))
+        self.assertEqual(boundary["component_count"], self.geojson_feature_count(mpa))
+        self.assertEqual(boundary["component_count"], 3, "all levels, so the zones are counted")
+        # Declared (MPA record) and calculated (GIS) areas are separate values and neither overwrites the other.
+        self.assertEqual(row["declared_area_ha"], 70.0)
+        self.assertNotAlmostEqual(row["declared_area_ha"], boundary["calculated_area_ha"], places=1)
+        self.assertEqual(set(boundary), {"available", "calculated_area_ha", "component_count"})
+
+    def test_boundary_summary_never_falls_back_to_non_current_verified_geometry(self):
+        mpa = self.mpa("No eligible geometry")
+        for index, (status, verification) in enumerate([
+            ("draft", "unreviewed"), ("pending", "unreviewed"), ("rejected", "rejected"), ("historical", "verified"),
+            ("current", "unreviewed"), ("current", None), ("current", "rejected"), ("draft", "verified"),
+        ]):
+            component_id = self.component(mpa, f"EXCLUDED {status}/{verification}", order=index)
+            self.version(component_id, status=status, verification=verification)
+        retired = self.component(mpa, "EXCLUDED retired", order=50, status="retired")
+        self.version(retired, status="current", verification="verified")
+        self.component(mpa, "EXCLUDED legacy boundary", order=51, boundary_wkt=PARENT_CW, verification="verified")
+        self.assertEqual(self.mpa_row(mpa)["boundary"], {"available": False, "calculated_area_ha": None, "component_count": 0})
+        self.assertEqual(self.geojson_feature_count(mpa), 0)
+        bare = self.mpa("No components at all")
+        self.assertEqual(self.mpa_row(bare)["boundary"], {"available": False, "calculated_area_ha": None, "component_count": 0})
+
+    def test_boundary_summary_for_an_incomplete_hierarchy_has_no_area_and_drops_orphans(self):
+        mpa = self.mpa("Partial summary")
+        top_ok, _ = self.eligible_component(mpa, "Top OK", order=0, wkt=PARENT_CW)
+        top_draft = self.component(mpa, "Top Draft", order=1)
+        self.version(top_draft, status="draft", verification="unreviewed", wkt=OTHER_TOP)
+        self.eligible_component(mpa, "Orphan child", parent=top_draft, order=2, wkt=CHILD_A)
+        self.eligible_component(mpa, "Kept child", parent=top_ok, order=3, wkt=CHILD_B)
+        spatial = self.get(self.boundary_url(mpa)).json()
+        self.assertFalse(spatial["extent_complete"])
+        boundary = self.mpa_row(mpa)["boundary"]
+        self.assertEqual(boundary, {"available": True, "calculated_area_ha": None, "component_count": 2})
+        self.assertEqual(boundary["component_count"], len(spatial["components"]))
+        self.assertEqual(boundary["component_count"], self.geojson_feature_count(mpa))
+
+    def test_boundary_summary_contains_no_coordinates_and_mpa_records_stay_non_spatial(self):
+        mpa, *_ = self.hierarchy("Summary only MPA")
+        text = self.get(LIST_URL + "?page_size=100", "mpas").content.decode() + self.get(f"{LIST_URL}{mpa.mpa_id}/", "mpas").content.decode()
+        for needle in ("coordinates", "geometry", "MultiPolygon", "Polygon", "119.1", "extent", "boundary_version_id", "effective_date"):
+            self.assertNotIn(needle, text, needle)
+        self.assertIn('"boundary"', text)
+
+    def test_archived_and_inactive_mpas_have_no_summary_because_they_are_not_listed(self):
+        archived = self.mpa("Archived summary", status="archived", archived_at=timezone.now(), archive_reason="closed")
+        self.eligible_component(archived, "Zone")
+        names = [row["name"] for row in self.get(LIST_URL + "?page_size=100", "mpas").json()["results"]]
+        self.assertNotIn("Archived summary", names)
+        self.assertEqual(self.get(f"{LIST_URL}{archived.mpa_id}/", "mpas").status_code, 404)
+
+    def test_summary_matches_spatial_for_several_mpas_in_one_page(self):
+        built = [self.hierarchy(f"Multi {index}")[0] for index in range(3)]
+        single = self.mpa("Single zone")
+        self.eligible_component(single, "Only", wkt=OTHER_TOP)
+        built.append(single)
+        rows = {row["id"]: row["boundary"] for row in self.get(LIST_URL + "?page_size=100", "mpas").json()["results"]}
+        for mpa in built:
+            spatial = self.get(self.boundary_url(mpa)).json()
+            summary = rows[str(mpa.mpa_id)]
+            self.assertAlmostEqual(summary["calculated_area_ha"], spatial["extent_area_ha"], places=9)
+            self.assertEqual(summary["component_count"], len(spatial["components"]))

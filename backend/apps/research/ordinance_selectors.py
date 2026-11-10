@@ -11,6 +11,16 @@ lifecycle statuses and all four legal statuses are returned exactly as recorded.
 draft/pending state for ordinances in the schema, so there is nothing else to filter on.
 Nested rows with verification_status = 'rejected' are omitted; every other status is shown
 (as a field) so researchers can judge confidence themselves.
+
+Sections: the backend keeps its ordinance section tables and data, but they are deliberately NOT part
+of the researcher-facing contract (current entry no longer creates sections, so legacy and new
+ordinances would look inconsistent). Neither `sections` nor `rules[].section_id` is read or exposed;
+traceability is `source_document_id` + `source_page`. Researchers needing the full legal text use the
+ordinance's source document.
+
+Source documents: `source_documents[]` lists every document the ordinance directly owns
+(source_documents.ordinance_id), independent of any citing row, so a document is never hidden because only a
+section (or nothing) cites it. Citations on dates/rules/declared areas/relationships remain as `source_document_id`.
 """
 
 from django.db.models import Q
@@ -23,7 +33,6 @@ from apps.domain.models import (
     OrdinanceMpa,
     OrdinanceRelationship,
     OrdinanceRule,
-    OrdinanceSection,
     SourceDocument,
 )
 
@@ -62,20 +71,12 @@ def build_ordinance_records(ordinances):
             "source_document_id", "source_page", "verification_status",
         )
     )
-    sections = _group(
-        _not_rejected(OrdinanceSection.objects.filter(ordinance_id__in=ids))
-        .order_by("sequence_number", "section_label", "section_id")
-        .values(
-            "ordinance_id", "section_id", "section_label", "sequence_number", "title", "content",
-            "category", "source_document_id", "source_page", "verification_status",
-        )
-    )
     rules = _group(
         _not_rejected(OrdinanceRule.objects.filter(ordinance_id__in=ids))
         .order_by("created_at", "rule_id")
         .values(
             "ordinance_id", "rule_id", "rule_type", "rule_label", "description", "scope",
-            "spatial_component_id", "section_id", "penalty_amount", "penalty_currency",
+            "spatial_component_id", "penalty_amount", "penalty_currency",
             "source_document_id", "source_page", "verification_status",
         )
     )
@@ -124,37 +125,37 @@ def build_ordinance_records(ordinances):
         for row in rows
         if row["spatial_component_id"] is not None
     }
-    # A component id is only exposed when its MPA is currently available through the Research
-    # MPA dataset, so no ineligible/internal component id leaks.
-    visible_components = set()
+    # A component id (and its descriptive name) is only exposed when its MPA is currently available
+    # through the Research MPA dataset and the component is active, so no ineligible/internal
+    # component leaks. The name is a plain label: no type, no geometry.
+    visible_components = {}
     if component_ids:
-        visible_components = set(
+        visible_components = dict(
             MpaSpatialComponent.objects.filter(
                 spatial_component_id__in=component_ids,
+                status="active",
                 mpa__status="active",
                 mpa__archived_at__isnull=True,
                 mpa__deleted_at__isnull=True,
-            ).values_list("spatial_component_id", flat=True)
+            ).values_list("spatial_component_id", "name")
         )
 
-    referenced = set()
-    for grouped in (dates, sections, rules, areas):
-        for rows in grouped.values():
-            referenced.update(row["source_document_id"] for row in rows if row["source_document_id"])
-    for row in relationship_rows:
-        if row["source_document_id"]:
-            referenced.add(row["source_document_id"])
-    documents = {}
-    if referenced:
-        documents = _group(
-            SourceDocument.objects.filter(source_document_id__in=referenced, ordinance_id__in=ids)
-            .order_by("document_type", "source_document_id")
-            .values("ordinance_id", "source_document_id", "document_type", "page_count", "verification_status")
-        )
+    # Source documents come from the authoritative direct relationship (source_documents.ordinance_id), NOT
+    # from which nested rows happen to cite them: every document the ordinance owns is listed, whether it is
+    # cited by dates/rules/declared areas/relationships, by a (hidden) section, or by nothing. Only these four
+    # safe fields are read; file name, storage key, checksum, MIME type, metadata and uploader never are.
+    documents = _group(
+        SourceDocument.objects.filter(ordinance_id__in=ids)
+        .order_by("document_type", "source_document_id")
+        .values("ordinance_id", "source_document_id", "document_type", "page_count", "verification_status")
+    )
 
     def component_for(row):
         component_id = row["spatial_component_id"]
         return component_id if component_id in visible_components else None
+
+    def component_name_for(row):
+        return visible_components.get(row["spatial_component_id"])
 
     records = []
     for ordinance in ordinances:
@@ -221,27 +222,18 @@ def build_ordinance_records(ordinances):
                         "id": row["declared_area_id"], "area_name": row["area_name"],
                         "declared_value": row["declared_value"], "unit": row["unit"],
                         "area_type": row["area_type"], "scope": row["scope"],
-                        "component_id": component_for(row),
+                        "component_id": component_for(row), "component_name": component_name_for(row),
                         "source_document_id": row["source_document_id"], "source_page": row["source_page"],
                         "verification_status": row["verification_status"],
                     }
                     for row in areas.get(oid, [])
-                ],
-                "sections": [
-                    {
-                        "id": row["section_id"], "label": row["section_label"], "sequence": row["sequence_number"],
-                        "title": row["title"], "content": row["content"], "category": row["category"],
-                        "source_document_id": row["source_document_id"], "source_page": row["source_page"],
-                        "verification_status": row["verification_status"],
-                    }
-                    for row in sections.get(oid, [])
                 ],
                 "rules": [
                     {
                         "id": row["rule_id"], "rule_type": row["rule_type"], "label": row["rule_label"],
                         "description": row["description"], "scope": row["scope"],
                         "applies_to": "component" if row["spatial_component_id"] else "entire_mpa",
-                        "component_id": component_for(row), "section_id": row["section_id"],
+                        "component_id": component_for(row), "component_name": component_name_for(row),
                         "penalty_amount": row["penalty_amount"], "penalty_currency": row["penalty_currency"],
                         "source_document_id": row["source_document_id"], "source_page": row["source_page"],
                         "verification_status": row["verification_status"],

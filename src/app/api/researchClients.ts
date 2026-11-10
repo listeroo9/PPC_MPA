@@ -37,7 +37,7 @@ export const RESEARCH_SCOPE_DETAILS: Record<ResearchScope, { label: string; desc
   },
   "ordinances:read": {
     label: "Ordinances",
-    description: "Registered ordinances, sections, rules and MPA links.",
+    description: "Registered ordinances, dates, rules, declared areas and MPA links.",
     availability: "Available: ordinance list and detail endpoints.",
   },
   "ecosystems:read": {

@@ -201,7 +201,6 @@ function ordinanceRecord(id: string, extra: Record<string, unknown> = {}) {
     dates: [{ id: `d-${id}`, role: "mayor_approved", date: "2006-11-09", verification_status: "verified" }],
     mpas: [{ id: "m1", name: "MPA", mpa_type: "x", relationship_scope: "primary", is_primary: true, research_mpa_available: false }],
     declared_areas: [{ id: "a1", declared_value: 21.105, unit: "hectares" }],
-    sections: [{ id: "s1", label: "Sec. 1", content: "Text" }],
     rules: [], relationships: [{ id: "r1", direction: "incoming", relationship_type: "amends", effective_date: null, related: { id: "o2" } }],
     source_documents: [], ...extra,
   };
@@ -244,7 +243,7 @@ test("Ordinance record guard rejects pages that are not Phase 5A-shaped", () => 
   const page = (row: unknown) => readRecordsPage({ count: 1, next: null, previous: null, results: [row] }, isOrdinanceRecord);
   assert.equal(page(good).results.length, 1);
   const { ordinance_number: _number, ...noNumber } = good;
-  const bad: unknown[] = [noNumber, { ...good, ordinance_number: 325 }, { ...good, dates: null }, { ...good, sections: "x" }, { ...good, relationships: {} }, { ...good, id: "" }];
+  const bad: unknown[] = [noNumber, { ...good, ordinance_number: 325 }, { ...good, dates: null }, { ...good, rules: "x" }, { ...good, relationships: {} }, { ...good, id: "" }];
   for (const row of bad) {
     assert.throws(() => page(row), (error: unknown) => error instanceof ResearchDataError && error.kind === "invalid_response");
   }

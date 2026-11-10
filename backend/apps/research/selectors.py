@@ -86,11 +86,18 @@ def _component_rows(mpa_ids):
     )
 
 
-def _extent_rows(mpa_ids):
+def _extent_rows(mpa_ids, include_geometry=True):
     """Top-level components only: totals, eligible count and their union.
 
     Children never contribute, so internal zones cannot inflate the extent.
+    `include_geometry=False` skips ST_AsGeoJSON (used by the light MPA boundary summary); the union
+    area is computed by the very same expression either way.
     """
+    extent_json = (
+        f"ST_AsGeoJSON(ST_Multi(ST_ForcePolygonCCW(geometry)), {_GEOJSON_DIGITS})"
+        if include_geometry
+        else "NULL::text"
+    )
     return _fetch_dicts(
         f"""
         WITH top_level AS (
@@ -120,7 +127,7 @@ def _extent_rows(mpa_ids):
             total_top_level,
             eligible_top_level,
             CASE WHEN geometry IS NULL THEN NULL
-                 ELSE ST_AsGeoJSON(ST_Multi(ST_ForcePolygonCCW(geometry)), {_GEOJSON_DIGITS})
+                 ELSE {extent_json}
             END AS extent_json,
             CASE WHEN geometry IS NULL THEN NULL
                  ELSE ST_Area(geometry::geography) / 10000.0
@@ -210,16 +217,9 @@ def build_mpa_boundaries(mpas):
     return projections
 
 
-def count_geojson_features():
-    """Exact total component features across ALL eligible MPAs (all pages).
-
-    Applies the same eligibility predicate and orphan rule as the projection but
-    reads only ids, so it stays cheap. Backs the GeoJSON `numberMatched`.
-    """
-    mpa_ids = list(eligible_mpas().values_list("mpa_id", flat=True))
-    if not mpa_ids:
-        return 0
-    rows = _fetch_dicts(
+def _eligible_component_refs(mpa_ids):
+    """Ids only (no geometry) of every component with an eligible boundary."""
+    return _fetch_dicts(
         f"""
         SELECT c.mpa_id, c.spatial_component_id, c.parent_component_id
         FROM mpa_spatial_components AS c
@@ -229,8 +229,61 @@ def count_geojson_features():
           AND c.status = 'active'
           AND {ELIGIBLE_BOUNDARY_SQL}
         """,
-        [mpa_ids],
+        [list(mpa_ids)],
     )
+
+
+def build_boundary_summaries(mpas):
+    """Light, geometry-free boundary summary per MPA id, derived from the SAME strict rules as Spatial.
+
+        available             at least one eligible component (the MPA appears in the Spatial dataset)
+        calculated_area_ha    Spatial's `extent_area_ha` (union of the top-level components); null unless every
+                              top-level component is eligible, so a partial union is never presented
+        component_count       number of GeoJSON features Spatial returns for the MPA (orphans already dropped)
+
+    No fallback: draft / pending / rejected / historical / legacy geometry never counts.
+    """
+    mpa_ids = [mpa.mpa_id for mpa in mpas]
+    if not mpa_ids:
+        return {}
+    refs_by_mpa = {}
+    for row in _eligible_component_refs(mpa_ids):
+        refs_by_mpa.setdefault(row["mpa_id"], []).append(row)
+    extent_by_mpa = {row["mpa_id"]: row for row in _extent_rows(mpa_ids, include_geometry=False)}
+    summaries = {}
+    for mpa_id in mpa_ids:
+        kept = _keep_with_eligible_ancestors(refs_by_mpa.get(mpa_id, []))
+        extent = extent_by_mpa.get(mpa_id)
+        total = extent["total_top_level"] if extent else 0
+        eligible = extent["eligible_top_level"] if extent else 0
+        complete = total > 0 and eligible == total and extent["extent_area_ha"] is not None
+        summaries[mpa_id] = {
+            "available": len(kept) > 0,
+            "calculated_area_ha": float(extent["extent_area_ha"]) if complete else None,
+            "component_count": len(kept),
+        }
+    return summaries
+
+
+def attach_boundary_summaries(mpas):
+    """Set `research_boundary` on each Mpa instance (two queries per call, whatever the page size)."""
+    mpas = list(mpas)
+    summaries = build_boundary_summaries(mpas)
+    for mpa in mpas:
+        mpa.research_boundary = summaries[mpa.mpa_id]
+    return mpas
+
+
+def count_geojson_features():
+    """Exact total component features across ALL eligible MPAs (all pages).
+
+    Applies the same eligibility predicate and orphan rule as the projection but
+    reads only ids, so it stays cheap. Backs the GeoJSON `numberMatched`.
+    """
+    mpa_ids = list(eligible_mpas().values_list("mpa_id", flat=True))
+    if not mpa_ids:
+        return 0
+    rows = _eligible_component_refs(mpa_ids)
     by_mpa = {}
     for row in rows:
         by_mpa.setdefault(row["mpa_id"], []).append(row)

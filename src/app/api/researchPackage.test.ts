@@ -256,7 +256,7 @@ test("package: any failure after discovery aborts the whole package (nothing is 
 
 test("package: a workbook that cannot be built (over-long cell) aborts the whole package", async () => {
   const data = fullData();
-  data.ordinances = [ordinanceRow("o1", { sections: [{ id: "s", label: "L", sequence: 1, title: null, content: "x".repeat(32768), category: null, source_document_id: null, source_page: 1, verification_status: "verified" }] })];
+  data.ordinances = [ordinanceRow("o1", { rules: [{ id: "r", rule_type: "x", label: null, description: "x".repeat(32768), scope: null, applies_to: "entire_mpa", component_id: null, component_name: null, penalty_amount: null, penalty_currency: null, source_document_id: null, source_page: null, verification_status: "verified" }] })];
   const api = fakeApi(data);
   assert.equal((await failureOf(prepareResearchPackage(TOKEN, { fetchImpl: api.fetchImpl, baseUrl: BASE, now: NOW }))).kind, "too_large");
 });
@@ -311,8 +311,8 @@ test("hostile API text stays data: formula text is text, never a formula, and ne
   const sheetXml = strFromU8(unzip(files["mpa-records/mpa-records.xlsx"])["xl/worksheets/sheet1.xml"]);
   assert.equal(/<f[ >]/.test(sheetXml), false);
   const mpas = sheetByName(readWorkbook(files["mpa-records/mpa-records.xlsx"]), "MPAs");
-  assert.equal(mpas.rows[0][mpas.header.indexOf("name")], "=cmd|' /C calc'!A0");
-  assert.equal(mpas.rows[0][mpas.header.indexOf("barangay")], "+SUM(1,1)");
+  assert.equal(mpas.rows[0][mpas.header.indexOf("MPA Name")], "=cmd|' /C calc'!A0");
+  assert.equal(mpas.rows[0][mpas.header.indexOf("Barangay")], "+SUM(1,1)");
   assert.equal(Object.keys(files).some((name) => /cmd|calc|SUM/.test(name)), false);
 });
 
@@ -327,7 +327,7 @@ test("single Excel download: filename, count, sheets, and nothing is returned wh
   assert.equal(sheetByName(sheets, "Ordinances").rows.length, 2);
   assert.equal(sheets.at(-1)?.name, "About");
 
-  const bad = fakeApi({ ordinances: [ordinanceRow("o1"), { ...ordinanceRow("o2"), sections: "oops" }] });
+  const bad = fakeApi({ ordinances: [ordinanceRow("o1"), { ...ordinanceRow("o2"), dates: "oops" }] });
   assert.equal((await failureOf(prepareResearchWorkbook(TOKEN, RESEARCH_DATASETS.ordinances, { fetchImpl: bad.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
   const dup = fakeApi({ ordinances: [ordinanceRow("o1"), ordinanceRow("o1")] });
   assert.equal((await failureOf(prepareResearchWorkbook(TOKEN, RESEARCH_DATASETS.ordinances, { fetchImpl: dup.fetchImpl, baseUrl: BASE }))).kind, "inconsistent");

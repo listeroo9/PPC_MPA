@@ -249,7 +249,7 @@ function ordinanceRow(id: string) {
     legal_status: "active", lifecycle_status: "active", retired_at: null, date_enacted: null, effectivity_date: null,
     dates: [{ id: `d-${id}`, role: "adoption", date: "2007-04-16", source_document_id: null, source_page: null, verification_status: "unreviewed" }],
     mpas: [{ id: "m1", name: "Reef", mpa_type: "locally-managed", relationship_scope: "primary", is_primary: true, research_mpa_available: true }],
-    declared_areas: [], sections: [{ id: `s-${id}`, label: "Sec. 1", sequence: 1, title: null, content: "Legal text", category: null, source_document_id: null, source_page: null, verification_status: "verified" }],
+    declared_areas: [],
     rules: [], relationships: [], source_documents: [],
   };
 }

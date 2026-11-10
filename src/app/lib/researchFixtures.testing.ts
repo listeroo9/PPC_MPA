@@ -4,7 +4,8 @@ export function mpaRow(id: string, extra: Record<string, unknown> = {}) {
   return {
     id, name: `MPA ${id}`, short_name: null, mpa_type: "marine reserve", sitio: null, barangay: "Binduyan", municipality: "Puerto Princesa",
     province: "Palawan", declared_area_ha: 70.5, location_description: null, status: "active", date_established: "2006-11-09",
-    public_description: "Line 1\nLine 2", public_history: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z", ...extra,
+    public_description: "Line 1\nLine 2", public_history: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z",
+    boundary: { available: true, calculated_area_ha: 21.8297, component_count: 1 }, ...extra,
   };
 }
 
@@ -14,12 +15,14 @@ export function ordinanceRow(id: string, extra: Record<string, unknown> = {}) {
     lifecycle_status: "active", retired_at: null, date_enacted: "2006-11-09", effectivity_date: null,
     dates: [{ id: `d-${id}`, role: "mayor_approved", date: "2006-11-09", source_document_id: null, source_page: null, verification_status: "verified" }],
     mpas: [{ id: MPA_ID, name: "Reef", mpa_type: "marine reserve", relationship_scope: "primary", is_primary: true, research_mpa_available: false }],
-    declared_areas: [{ id: `a-${id}`, area_name: "Zone", declared_value: 21.105, unit: "hectares", area_type: "declared", scope: null, component_id: null, source_document_id: "doc-1", source_page: 1, verification_status: "verified" }],
-    sections: [
-      { id: `s1-${id}`, label: "Sec. 1", sequence: 1, title: null, content: "Legal text", category: null, source_document_id: null, source_page: 2, verification_status: "verified" },
-      { id: `s2-${id}`, label: "Sec. 2", sequence: 2, title: "Penalties", content: "=1+1 is not a formula", category: "penalty", source_document_id: null, source_page: 3, verification_status: "unreviewed" },
+    declared_areas: [
+      { id: `a-${id}`, area_name: "Zone", declared_value: 21.105, unit: "hectares", area_type: "declared", scope: null, component_id: "comp-1", component_name: "Martafe", source_document_id: "doc-1", source_page: 1, verification_status: "verified" },
+      { id: `a2-${id}`, area_name: "Whole reserve", declared_value: 7000, unit: "hectares", area_type: "declared", scope: null, component_id: null, component_name: null, source_document_id: "doc-1", source_page: 2, verification_status: "unreviewed" },
     ],
-    rules: [{ id: `r-${id}`, rule_type: "prohibition", label: null, description: "No fishing", scope: null, applies_to: "entire_mpa", component_id: null, section_id: `s1-${id}`, penalty_amount: 5000, penalty_currency: "PHP", source_document_id: null, source_page: null, verification_status: "verified" }],
+    rules: [
+      { id: `r-${id}`, rule_type: "prohibition", label: null, description: "No fishing", scope: null, applies_to: "entire_mpa", component_id: null, component_name: null, penalty_amount: 5000, penalty_currency: "PHP", source_document_id: "doc-1", source_page: 4, verification_status: "verified" },
+      { id: `r2-${id}`, rule_type: "restriction", label: "Zone rule", description: "=1+1 is not a formula", scope: "zone", applies_to: "component", component_id: "comp-1", component_name: "Martafe", penalty_amount: null, penalty_currency: null, source_document_id: null, source_page: null, verification_status: "unreviewed" },
+    ],
     relationships: [{ id: `rel-${id}`, direction: "incoming", relationship_type: "amends", effective_date: null, affected_section: "Sec. 3", source_page: null, verification_status: "unreviewed", related: { id: "other-id", ordinance_number: "9", title: "Other", legal_status: "active", lifecycle_status: "active" } }],
     source_documents: [{ id: "doc-1", document_type: "ordinance", page_count: 4, verification_status: "verified" }],
     ...extra,
@@ -57,7 +60,7 @@ export function incidentRow(id: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-export function featureRow(id: string) {
+export function featureRow(id: string): { type: string; id: string; geometry: unknown; properties: Record<string, unknown> } {
   return {
     type: "Feature", id, geometry: { type: "Polygon", coordinates: [[[1, 2], [3, 4], [5, 6], [1, 2]]] },
     properties: {

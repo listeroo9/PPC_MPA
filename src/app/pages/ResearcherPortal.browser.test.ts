@@ -53,7 +53,6 @@ function ordinanceRecord(id: string): Record<string, unknown> {
     dates: [{ id: `d-${id}`, role: "mayor_approved", date: "2006-11-09", source_document_id: null, source_page: null, verification_status: "verified" }],
     mpas: [{ id: "mpa-1", name: "Reef", mpa_type: "locally-managed", relationship_scope: "primary", is_primary: true, research_mpa_available: false }],
     declared_areas: [{ id: `a-${id}`, area_name: "Zone", declared_value: 21.105, unit: "hectares", area_type: "declared", scope: null, component_id: null, source_document_id: null, source_page: 1, verification_status: "verified" }],
-    sections: [{ id: `s-${id}`, label: "Sec. 1", sequence: 1, title: null, content: "Legal text", category: null, source_document_id: null, source_page: 2, verification_status: "verified" }],
     rules: [], relationships: [{ id: `r-${id}`, direction: "incoming", relationship_type: "amends", effective_date: null, affected_section: null, source_page: null, verification_status: "unreviewed", related: { id: "other", ordinance_number: "9", title: "Other", legal_status: "active", lifecycle_status: "active" } }],
     source_documents: [],
   };
@@ -466,7 +465,7 @@ test("data page: inconsistent datasets are blocked with no file or Blob; tampere
 });
 
 // ------------------------------------------------------------------ Ordinances (Phase 5B)
-const ORDINANCE_KEYS = ["id", "ordinance_number", "title", "legal_status", "lifecycle_status", "dates", "mpas", "declared_areas", "sections", "rules", "relationships", "source_documents"];
+const ORDINANCE_KEYS = ["id", "ordinance_number", "title", "legal_status", "lifecycle_status", "dates", "mpas", "declared_areas", "rules", "relationships", "source_documents"];
 
 test("request form: Ordinances is selectable and only the selected scopes are sent", { timeout: 150_000 }, async () => {
   const { vite, base } = await startServer();
@@ -480,7 +479,7 @@ test("request form: Ordinances is selectable and only the selected scopes are se
     assert.equal(await page.getByRole("checkbox").count(), 6);
     assert.equal(await page.getByRole("checkbox", { disabled: true }).count(), 0, "no dataset is left coming soon");
     assert.equal(await page.getByRole("checkbox", { name: /Ordinances/ }).isEnabled(), true);
-    await page.getByText("Legal ordinance records, dates, sections, rules, declared areas, linked MPAs and ordinance relationships available for research.").waitFor();
+    await page.getByText("Legal ordinance records: dates, rules, declared areas, linked MPAs, ordinance relationships and source-document references available for research.").waitFor();
     await page.getByText("should not be interpreted as legal advice").first().waitFor();
     assert.deepEqual(await page.locator("label span.font-medium").allInnerTexts(), DATASET_LABELS, "exactly the six datasets, no raw incident dataset");
 
@@ -1381,7 +1380,7 @@ test("data page: format select per dataset, Excel is the default, JSON/GeoJSON r
     // Every tabular dataset: Excel by default (a real workbook with the expected sheets), JSON still available.
     const expectedSheets: Record<string, string[]> = {
       "mpa-records": ["MPAs", "About"],
-      ordinances: ["Ordinances", "Dates", "Linked MPAs", "Declared Areas", "Sections", "Rules", "Relationships", "Source Documents", "About"],
+      ordinances: ["Ordinances", "Dates", "Linked MPAs", "Declared Areas", "Rules", "Relationships", "Source Documents", "About"],
       "effectiveness-assessments": ["Assessments", "Level Scores", "Focus Scores", "Responses", "About"],
       ecosystems: ["Ecosystem Records", "About"],
       "incident-statistics": ["Incident Statistics", "Severity Breakdown", "Resolution Breakdown", "About"],
@@ -1397,6 +1396,15 @@ test("data page: format select per dataset, Excel is the default, JSON/GeoJSON r
       const file = await readDownloadBytes(page, () => page.getByRole("button", { name: new RegExp(`Download ${label} \\(Excel\\)`) }).click());
       assert.match(file.name, new RegExp(`^puerto-princesa-.*-${today}\\.xlsx$`), id);
       assert.deepEqual(sheetNames(file.bytes), sheets, `${id}: sheets`);
+      const firstSheet = strFromU8(unzipSync(file.bytes)["xl/worksheets/sheet1.xml"]);
+      if (id === "mpa-records") {
+        for (const header of ["MPA Name", "Declared Legal Area (ha)", "Verified Boundary Available", "Calculated GIS Area (ha)", "Boundary Components", "Reference ID"]) assert.ok(firstSheet.includes(`>${header}<`), `MPAs sheet has "${header}"`);
+        assert.equal(/coordinates|geometry|Polygon/.test(firstSheet), false, "no coordinates in the MPA workbook");
+      }
+      if (id === "ordinances") {
+        assert.equal(sheetNames(file.bytes).some((name) => /section/i.test(name)), false, "no Sections sheet");
+        assert.ok(firstSheet.includes(">Ordinance Number<") && firstSheet.includes(">Reference ID<"));
+      }
       const all = zipText(file.bytes);
       assert.equal(all.includes(TOKEN) || all.includes("ppcr_"), false, `${id}: no token in the workbook`);
       assert.equal(/<f[ >]/.test(all), false, `${id}: no formulas`);

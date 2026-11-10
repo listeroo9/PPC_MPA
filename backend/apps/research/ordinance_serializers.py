@@ -3,6 +3,10 @@
 Explicit field lists only (never ModelSerializer / __all__). The selector already emits plain
 dicts with exactly the safe keys; these serializers pin the public contract and types.
 
+Not part of the contract: ordinance sections (and rules[].section_id). The backend keeps its section
+data, but the researcher-facing contract does not present that legacy structure; use the ordinance's
+source document for the full legal text.
+
 Excluded on purpose: created_by, retired_by, retirement_reason, legacy_ordinance_id, is_active,
 created_at/updated_at, source_reference (all tables), provenance, icon_key, source document
 file_name/mime_type/storage_key/checksum/metadata/uploader, map references, spatial sources and
@@ -45,16 +49,9 @@ class OrdinanceDeclaredAreaSerializer(_Source):
     unit = serializers.CharField()
     area_type = serializers.CharField(allow_null=True)
     scope = serializers.CharField(allow_null=True)
+    # Both null unless the component's MPA is currently in the Research MPA dataset (R-cleanup).
     component_id = serializers.UUIDField(allow_null=True)
-
-
-class OrdinanceSectionSerializer(_Source):
-    id = serializers.UUIDField()
-    label = serializers.CharField()
-    sequence = serializers.IntegerField()
-    title = serializers.CharField(allow_null=True)
-    content = serializers.CharField()
-    category = serializers.CharField(allow_null=True)
+    component_name = serializers.CharField(allow_null=True)
 
 
 class OrdinanceRuleSerializer(_Source):
@@ -65,7 +62,7 @@ class OrdinanceRuleSerializer(_Source):
     scope = serializers.CharField(allow_null=True)
     applies_to = serializers.ChoiceField(choices=["entire_mpa", "component"])
     component_id = serializers.UUIDField(allow_null=True)
-    section_id = serializers.UUIDField(allow_null=True)
+    component_name = serializers.CharField(allow_null=True)
     penalty_amount = serializers.FloatField(allow_null=True)
     penalty_currency = serializers.CharField(allow_null=True)
 
@@ -113,7 +110,6 @@ class ResearchOrdinanceSerializer(serializers.Serializer):
     dates = OrdinanceDateSerializer(many=True)
     mpas = OrdinanceMpaSerializer(many=True)
     declared_areas = OrdinanceDeclaredAreaSerializer(many=True)
-    sections = OrdinanceSectionSerializer(many=True)
     rules = OrdinanceRuleSerializer(many=True)
     relationships = OrdinanceRelationshipSerializer(many=True)
     source_documents = OrdinanceSourceDocumentSerializer(many=True)

@@ -43,6 +43,7 @@ from .scopes import (
     SPATIAL_READ,
 )
 from .selectors import (
+    attach_boundary_summaries,
     build_mpa_boundaries,
     count_geojson_features,
     eligible_mpas,
@@ -82,6 +83,7 @@ class ResearchMpaListView(_ResearchDataView):
         paginator = ResearchPageNumberPagination()
         page = paginator.paginate_queryset(eligible_mpas(), request, view=self)
         self.research_result_count = len(page)
+        attach_boundary_summaries(page)
         return paginator.get_paginated_response(ResearchMpaSerializer(page, many=True).data)
 
 
@@ -91,6 +93,7 @@ class ResearchMpaDetailView(_ResearchDataView):
     def get(self, request, mpa_id):
         mpa = _require_mpa(mpa_id)
         self.research_result_count = 1
+        attach_boundary_summaries([mpa])
         return Response(ResearchMpaSerializer(mpa).data)
 
 

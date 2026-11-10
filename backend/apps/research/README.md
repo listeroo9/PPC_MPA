@@ -1,4 +1,4 @@
-# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B, R7C, R8A, R8B and R9
+# Research Data Access API — Phases R1–R3, R4A, R4B, R4C, R5A, R5B, R6A, R6B, R7A, R7B, R7C, R8A, R8B, R9 and R10
 
 Status: **R1 credential/authentication/scope/rate-limit/access-log foundation,
 R2 Admin credential management (API + UI), R3 first datasets (MPA metadata
@@ -64,7 +64,7 @@ an Admin/Staff endpoint is `401`/`403`; it can never authenticate there.
 |---|---|
 | `mpas:read` | Approved MPA records |
 | `spatial:read` | Current + Verified boundary geometry only |
-| `ordinances:read` | Registered ordinances, sections, rules, relationships, MPA links |
+| `ordinances:read` | Registered ordinances, dates, rules, declared areas, relationships, MPA links and source-document references (no section text, see R10) |
 | `ecosystems:read` | **Verified** ecosystem baseline and monitoring records only (R7A release rule, served since R7B). Unreviewed and `SIMULATED` rows are never exposed. |
 | `effectiveness:read` | Phase 5: **reviewed** MEAT assessments only; evaluator and reviewer user identities are **not** exposed by default. |
 | `incident-stats:read` | **Anonymous aggregated** incident statistics per MPA and reporting year (R8A). Never raw incidents. |
@@ -394,7 +394,7 @@ both directions (`outgoing` = this ordinance amends/replaces/repeals/references 
 
 **Record shape.** `id, ordinance_number, title, issuing_body, summary, legal_status,
 lifecycle_status, retired_at, date_enacted, effectivity_date, dates[], mpas[], declared_areas[],
-sections[], rules[], relationships[], source_documents[]`.
+rules[], relationships[], source_documents[]` (`sections[]` and `rules[].section_id` were removed in R10).
 - `date_enacted` and `effectivity_date` are the recorded columns; `dates[]` keeps each stored
   `role` (free text, e.g. `adopted`, `mayor_approved`, `adoption`, `approval`) with its date. Roles are
   never normalised or merged (legacy aliases: `adopted`≈adoption, `approved`/`mayor_approved`≈approval).
@@ -405,7 +405,8 @@ sections[], rules[], relationships[], source_documents[]`.
   Research MPA dataset and `false` when the link is preserved but the MPA is not available there. It says
   nothing about the ordinance's legal validity or the historical relationship.
 - `component_id` (rules, declared areas) is returned only for components of currently available MPAs.
-- `source_documents[]` lists only documents referenced by the record: `id, document_type, page_count,
+- `source_documents[]` lists every document the ordinance directly owns (`source_documents.ordinance_id`),
+  whether or not any date, rule, declared area, relationship or section cites it: `id, document_type, page_count,
   verification_status`. File names, storage keys, checksums, MIME types, metadata and uploader are
   never exposed and there is no download route.
 
@@ -667,11 +668,11 @@ merged or re-sorted. Empty cell = the API returned no value. Dates/datetimes are
 Ids, codes and ordinance numbers are text cells (no scientific notation, no lost leading zeros); numbers are numeric cells;
 booleans are boolean cells.
 
+- *(Sheet and column layout below was reworked in R10; see "Research data contract cleanup (R10)".)*
 - **MPA Records:** `MPAs`.
-- **Ordinances:** `Ordinances`, `Dates`, `Linked MPAs`, `Declared Areas`, `Sections`, `Rules`, `Relationships` (with the related
-  ordinance flattened into `related_*` columns), `Source Documents`; every child sheet starts with `ordinance_id`.
-- **Effectiveness Assessments:** `Assessments`, `Level Scores` (long form: level, score, threshold_satisfied), `Focus Scores`
-  (actual, max, percentage and item codes as given), `Responses` (all of them); child sheets start with `assessment_id`. The
+- **Ordinances:** `Ordinances`, `Dates`, `Linked MPAs`, `Declared Areas`, `Rules`, `Relationships`, `Source Documents`.
+- **Effectiveness Assessments:** `Assessments`, `Level Scores` (long form: level, score, threshold satisfied), `Focus Scores`
+  (actual, max, percentage and item codes as given), `Responses` (all of them). The
   values are the backend-provided reviewed MEAT result.
 - **Ecosystems:** `Ecosystem Records` (recorded area and unit exactly as stored).
 - **Incident Statistics:** `Incident Statistics`, `Severity Breakdown`, `Resolution Breakdown`. The breakdown sheets contain
@@ -733,3 +734,70 @@ unreliable it should be replaced by a maintained XLSX library rather than extend
 
 **Future (not implemented): Research Summary Report (PDF).** Formatted summary tables, charts, dataset descriptions and a
 per-MPA report. PDF is for reading, not a replacement for the Excel/JSON/GeoJSON data exports.
+
+## Research data contract cleanup (R10)
+
+A usability correction of the Research data after real portal testing. **No migration, no schema change, no change to
+operational/Admin ordinance behaviour, and no backend section data was deleted or altered.**
+
+**Ordinances: `sections` are no longer part of the Research contract.** The backend still keeps its ordinance section tables
+and data (admin endpoints and the corrections service are untouched), but current ordinance entry no longer creates sections,
+so legacy ordinances (e.g. 325, 12 sections) and new ones (e.g. 345, none) would look inconsistent to researchers. The Research
+Ordinance response therefore has **no `sections` array and no `rules[].section_id`** (an orphan uuid once sections are gone).
+Traceability stays through `source_document_id` + `source_page`. **This is an intentional change of the Ordinance JSON bytes.**
+`source_documents[]` is built from the authoritative direct ordinance-to-document relationship (every document the ordinance
+owns, cited or not), so hiding sections can never hide a source document; citations by dates, rules, declared areas and
+relationships remain as `source_document_id`. The Research API and portal expose source-document **metadata only** (`document_type`, `page_count`,
+`verification_status`); there is **no researcher download of the actual ordinance file** and no storage path or key is exposed.
+For the complete legal text, refer to the ordinance's source document held by the system owner; the Research dataset is the
+structured record (a future "source document access" feature would be a separate phase).
+
+**Ordinances: `component_name` added (additive).** `declared_areas[]` and `rules[]` now carry `component_name` next to
+`component_id`, under the same visibility rule (component active and its MPA currently in the Research MPA dataset; otherwise
+both are null). It is a plain label: no type, no geometry.
+
+**MPA Records: `boundary` summary added (additive).**
+```json
+"boundary": {"available": true, "calculated_area_ha": 21.8297, "component_count": 1}
+```
+It is derived with the **same strict rules as Spatial Boundaries** (component active; boundary version `current` **and**
+`verified`; geometry present, non-empty and valid; orphans dropped) and never falls back to draft, pending, rejected, historical
+or legacy geometry.
+- `available`: at least one eligible component exists (the MPA appears in the Spatial dataset). No eligible boundary ->
+  `{"available": false, "calculated_area_ha": null, "component_count": 0}`.
+- `calculated_area_ha`: exactly the Spatial API's `extent_area_ha` (area of the union of the **top-level** components); **null**
+  when the top-level hierarchy is incomplete, so a partial union is never shown as the MPA area.
+- `component_count`: the number of features the Spatial GeoJSON returns for this MPA (all levels).
+- **Declared and calculated areas are different measures:** `declared_area_ha` (as recorded on the MPA record) is never merged
+  with or overwritten by `boundary.calculated_area_ha` (GIS). Example: Lacson Reef has declared 70 ha and a calculated
+  boundary of 21.8297 ha; neither corrects the other.
+- No coordinates, extents, version ids, dates or centroid are copied into MPA Records: full geometry exists **only** in Spatial
+  Boundaries (GeoJSON is the canonical geometry representation). A centroid was deliberately not added: it is ambiguous for
+  multipart MPAs and easily mistaken for the MPA location or boundary.
+
+**Identifier audit (what stays in JSON).** Stable ids that link records stay: MPA `id` (joins every dataset), ordinance `id`,
+`source_documents[].id` and `*.source_document_id` (which document backs a fact), `component_id` (joins Spatial), effectiveness /
+ecosystem / incident-statistics `id` and `mpa.id`, and the Spatial ids and `boundary_version_id` (Spatial contract unchanged).
+Nested row ids (dates, declared areas, rules, relationships) stay as harmless stable row identifiers. Removed: `sections` and
+`rules[].section_id`.
+
+**Excel: a researcher view, not a database dump.** The Excel projection no longer mirrors JSON field-for-field. Columns use
+readable Title Case labels and **natural keys** instead of uuid joins: child sheets repeat the parent's natural identifiers
+(Ordinance Number and Title; MPA Name and Assessment Date; MPA Name and Year), MPAs are shown by name, components and parent
+components by name, and ordinance source documents by document type with the source page. Each sheet keeps **one** trailing
+technical column - `Reference ID` (the JSON `id`) on primary sheets, `<Parent> Reference ID` on child sheets - because MPA
+names, ordinance numbers and (MPA, date) pairs are not guaranteed unique by the schema. No other uuid appears. Layouts:
+- **MPAs:** MPA Name, Short Name, Type, Sitio, Barangay, Municipality, Province, Location Description, Status, Date
+  Established, **Declared Legal Area (ha)**, **Verified Boundary Available**, **Calculated GIS Area (ha)**, **Boundary
+  Components**, Public Description, Public History, Record Last Updated, Reference ID. About states the workbook has no
+  coordinates and that the Spatial GeoJSON is canonical.
+- **Ordinances** (no Sections sheet): Ordinances; Dates; Linked MPAs; Declared Areas (Component by name); Rules (Component by
+  name, Source Document type, Source Page); Relationships (this and the related ordinance by number and title); Source Documents.
+- **Effectiveness:** Assessments; Level Scores; Focus Scores; Responses - child rows carry MPA Name and Assessment Date.
+- **Ecosystems:** MPA Name, MPA Type, Ecosystem Type, Record Kind, Observation Date, Recorded Area, Area Unit, Verified At, ...
+- **Incident Statistics:** MPA Name, Year, Total Incidents, Breakdowns Suppressed; breakdown sheets only for unsuppressed rows.
+- **Spatial (attributes only):** MPA Name, Component Name, Component Type, Parent Component, Top-Level Component, areas, Effective
+  Date, Component Reference ID; no geometry and no `boundary_version_id`.
+Booleans stay boolean cells, dates stay ISO text, nothing is recalculated or invented, and the formula-injection protection is
+unchanged. The All-datasets ZIP simply contains these cleaned files (the manifest shape is unchanged); polygon coordinates
+appear only in the Spatial GeoJSON file.

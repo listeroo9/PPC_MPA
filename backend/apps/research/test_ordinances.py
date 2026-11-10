@@ -36,21 +36,17 @@ LIST_URL = "/api/v1/research/ordinances/"
 
 ORDINANCE_KEYS = {
     "id", "ordinance_number", "title", "issuing_body", "summary", "legal_status", "lifecycle_status",
-    "retired_at", "date_enacted", "effectivity_date", "dates", "mpas", "declared_areas", "sections",
+    "retired_at", "date_enacted", "effectivity_date", "dates", "mpas", "declared_areas",
     "rules", "relationships", "source_documents",
 }
 DATE_KEYS = {"id", "role", "date", "source_document_id", "source_page", "verification_status"}
 MPA_KEYS = {"id", "name", "mpa_type", "relationship_scope", "is_primary", "research_mpa_available"}
 AREA_KEYS = {
-    "id", "area_name", "declared_value", "unit", "area_type", "scope", "component_id",
+    "id", "area_name", "declared_value", "unit", "area_type", "scope", "component_id", "component_name",
     "source_document_id", "source_page", "verification_status",
 }
-SECTION_KEYS = {
-    "id", "label", "sequence", "title", "content", "category", "source_document_id", "source_page",
-    "verification_status",
-}
 RULE_KEYS = {
-    "id", "rule_type", "label", "description", "scope", "applies_to", "component_id", "section_id",
+    "id", "rule_type", "label", "description", "scope", "applies_to", "component_id", "component_name",
     "penalty_amount", "penalty_currency", "source_document_id", "source_page", "verification_status",
 }
 RELATIONSHIP_KEYS = {
@@ -70,7 +66,7 @@ FORBIDDEN_KEYS = [
     "storage_key", "checksum", "file_name", "mime_type", "provenance", "created_by", "retired_by",
     "retirement_reason", "icon_key", "raw_declared_value", "source_reference", "legacy_ordinance_id",
     "uploaded_by", "uploaded_at", "metadata", "legal_effect", "archived_at", "is_active", "note",
-    "approval", "audit", "notification",
+    "approval", "audit", "notification", "sections", "section_id", "section_label",
 ]
 
 
@@ -359,17 +355,22 @@ class ResearchOrdinanceApiTests(TestCase):
         self.assertEqual(row, detail.json(), "list item and detail share one shape")
         for key, expected in (
             ("dates", DATE_KEYS), ("mpas", MPA_KEYS), ("declared_areas", AREA_KEYS),
-            ("sections", SECTION_KEYS), ("rules", RULE_KEYS), ("relationships", RELATIONSHIP_KEYS),
+            ("rules", RULE_KEYS), ("relationships", RELATIONSHIP_KEYS),
             ("source_documents", DOCUMENT_KEYS),
         ):
             self.assertTrue(row[key], key)
             for item in row[key]:
                 self.assertEqual(set(item), expected, key)
         self.assertEqual(set(row["relationships"][0]["related"]), RELATED_KEYS)
+        # Sections are not part of the researcher contract, even though the backend still holds them.
+        self.assertNotIn("sections", row)
+        self.assertTrue(all("section_id" not in rule for rule in row["rules"]))
         for response in (listing, detail):
             text = response.content.decode()
             for marker in INTERNAL_MARKERS:
                 self.assertNotIn(marker, text, marker)
+            for legacy in ("Legal text", "Rejected text", "Sec. 1", "Sec. 2"):
+                self.assertNotIn(legacy, text, f"section text {legacy!r} must not leak")
             for key in FORBIDDEN_KEYS:
                 self.assertNotIn(f'"{key}"', text, key)
             self.assertNotIn(self.tokens["ordinances"].token, text)
@@ -390,22 +391,91 @@ class ResearchOrdinanceApiTests(TestCase):
             [("adopted", "2006-10-23", "verified"), ("mayor_approved", "2006-11-09", "verified")],
         )  # roles exactly as stored; the 'rejected' date row is omitted
 
-    def test_sections_rules_declared_areas_and_source_documents(self):
+    def test_rules_declared_areas_and_source_documents_without_sections(self):
         ordinance, mpa = self.rich_ordinance()
+        sections_before = list(OrdinanceSection.objects.order_by("section_id").values_list("section_id", "section_label", "content", "verification_status"))
+        self.assertEqual(len(sections_before), 2, "the backend still holds both section rows")
         row = self.get(self.detail_url(ordinance)).json()
-        self.assertEqual([s["label"] for s in row["sections"]], ["Sec. 1"])  # rejected Sec. 2 omitted
-        self.assertEqual(row["sections"][0]["content"], "Legal text")
+        self.assertNotIn("sections", row)
+        self.assertTrue(all("section_id" not in rule for rule in row["rules"]), "no orphan section uuid on rules")
+        # Traceability stays through the source document and page.
+        penalty = next(r for r in row["rules"] if r["rule_type"] == "penalty")
+        self.assertEqual(penalty["source_page"], 4)
+        self.assertIsNotNone(penalty["source_document_id"])
         applies = {r["rule_type"]: r["applies_to"] for r in row["rules"]}
         self.assertEqual(applies, {"penalty": "entire_mpa", "prohibited": "component"})
         component_rule = next(r for r in row["rules"] if r["applies_to"] == "component")
         self.assertIsNotNone(component_rule["component_id"], "component of an available MPA is resolvable")
+        self.assertEqual(component_rule["component_name"], "Component", "the component name is exposed with its id")
+        self.assertIsNone(penalty["component_id"])
+        self.assertIsNone(penalty["component_name"])
         area = row["declared_areas"][0]
         self.assertEqual((area["declared_value"], area["unit"]), (21.105, "hectares"))
+        self.assertEqual((area["component_id"] is not None, area["component_name"]), (True, "Component"))
         # Declared legal area is independent of the MPA-level declared area and any GIS value.
         self.assertEqual(float(Mpa.objects.get(pk=mpa.mpa_id).declared_area_ha), 70.0)
         self.assertNotIn("declared_area_ha", json.dumps(row))
         self.assertEqual(len(row["source_documents"]), 1)
         self.assertEqual(row["source_documents"][0]["page_count"], 10)
+        # Reading the API changed nothing in the section data.
+        self.assertEqual(sections_before, list(OrdinanceSection.objects.order_by("section_id").values_list("section_id", "section_label", "content", "verification_status")))
+
+    def test_a_document_cited_only_by_a_hidden_section_is_still_listed(self):
+        ordinance = self.ordinance("777", "Section-only citation", date_enacted=date(2010, 1, 1))
+        document = self.document(ordinance)
+        now = timezone.now()
+        OrdinanceSection.objects.create(
+            section_id=uuid.uuid4(), ordinance=ordinance, source_document=document, section_label="Sec. 1",
+            sequence_number=1, content="Only a section cites this document", verification_status="verified",
+            created_at=now, updated_at=now,
+        )
+        row = self.get(self.detail_url(ordinance)).json()
+        self.assertEqual([d["id"] for d in row["source_documents"]], [str(document.source_document_id)])
+        self.assertNotIn("Only a section cites", json.dumps(row), "the section text itself stays hidden")
+        self.assertNotIn("sections", row)
+        self.assertEqual(OrdinanceSection.objects.filter(ordinance=ordinance).count(), 1)
+
+    def test_an_owned_document_cited_nowhere_is_listed(self):
+        ordinance = self.ordinance("778", "Uncited document", date_enacted=date(2010, 1, 1))
+        document = self.document(ordinance)
+        self.assertEqual(OrdinanceSection.objects.filter(ordinance=ordinance).count(), 0)
+        row = self.get(self.detail_url(ordinance)).json()
+        self.assertEqual([d["id"] for d in row["source_documents"]], [str(document.source_document_id)])
+        for nested in ("dates", "declared_areas", "rules", "relationships"):
+            self.assertEqual(row[nested], [], nested)
+        listing = next(r for r in self.get(LIST_URL).json()["results"] if r["ordinance_number"] == "778")
+        self.assertEqual(listing, row, "list and detail agree")
+
+    def test_a_document_of_another_ordinance_is_never_included(self):
+        mine = self.ordinance("779", "Mine", date_enacted=date(2010, 1, 1))
+        other = self.ordinance("780", "Someone else", date_enacted=date(2011, 1, 1))
+        my_doc = self.document(mine, document_type="municipal_ordinance")
+        other_doc = self.document(other, document_type="amendment")
+        # Even a citation pointing at the other ordinance's document does not pull it in.
+        OrdinanceDate.objects.create(
+            ordinance_date_id=uuid.uuid4(), ordinance=mine, date_role="adopted", date_value=date(2010, 1, 1),
+            source_document=other_doc, source_page=1, verification_status="verified",
+        )
+        row = self.get(self.detail_url(mine)).json()
+        self.assertEqual([d["id"] for d in row["source_documents"]], [str(my_doc.source_document_id)])
+        other_row = self.get(self.detail_url(other)).json()
+        self.assertEqual([d["id"] for d in other_row["source_documents"]], [str(other_doc.source_document_id)])
+
+    def test_every_owned_document_is_listed_with_exactly_the_safe_fields(self):
+        ordinance = self.ordinance("781", "Two documents", date_enacted=date(2010, 1, 1))
+        first = self.document(ordinance, document_type="municipal_ordinance", page_count=10)
+        second = self.document(ordinance, document_type="annex", page_count=None, verification_status="unreviewed")
+        none_ordinance = self.ordinance("782", "No documents", date_enacted=date(2012, 1, 1))
+        row = self.get(self.detail_url(ordinance)).json()
+        self.assertEqual({d["id"] for d in row["source_documents"]}, {str(first.source_document_id), str(second.source_document_id)})
+        for document in row["source_documents"]:
+            self.assertEqual(set(document), DOCUMENT_KEYS)
+        self.assertEqual(self.get(self.detail_url(none_ordinance)).json()["source_documents"], [])
+        text = json.dumps(row)
+        for marker in ("secret-upload-name.pdf", "s3://secret/storage/path.pdf", "deadbeefcafe", "application/x-internal-mime", "INTERNAL-METADATA"):
+            self.assertNotIn(marker, text, marker)
+        for key in ("file_name", "storage_key", "checksum", "mime_type", "uploaded_by", "uploaded_at", "metadata"):
+            self.assertNotIn(f'"{key}"', text, key)
 
     def test_component_ids_of_unavailable_mpas_are_not_exposed(self):
         ordinance, mpa = self.rich_ordinance()
@@ -413,7 +483,9 @@ class ResearchOrdinanceApiTests(TestCase):
         row = self.get(self.detail_url(ordinance)).json()
         component_rule = next(r for r in row["rules"] if r["applies_to"] == "component")
         self.assertIsNone(component_rule["component_id"])
+        self.assertIsNone(component_rule["component_name"])
         self.assertIsNone(row["declared_areas"][0]["component_id"])
+        self.assertIsNone(row["declared_areas"][0]["component_name"])
         self.assertFalse(row["mpas"][0]["research_mpa_available"])
 
     def test_relationships_are_recorded_evidence_not_legal_conclusions(self):
