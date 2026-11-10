@@ -1,11 +1,9 @@
+import { Suspense, lazy } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { RootLayout } from "./layouts/RootLayout";
-import { Dashboard } from "./pages/Dashboard";
-import { MapEditor } from "./pages/MapEditor";
 import { AuthenticatedMap } from "./pages/AuthenticatedMap";
 import { EcosystemInventory } from "./pages/EcosystemInventory";
 import { ManagementEffectiveness } from "./pages/ManagementEffectiveness";
-import { Reports } from "./pages/Reports";
 import { BackendOrdinances } from "./pages/BackendOrdinances";
 import { Login } from "./pages/Login";
 import { Profile } from "./pages/Profile";
@@ -24,10 +22,17 @@ import ResearcherPortal from "./pages/ResearcherPortal";
 import ResearcherRequestAccess from "./pages/ResearcherRequestAccess";
 import ResearcherDataAccess from "./pages/ResearcherDataAccess";
 import Landing from "./pages/Landing";
-import PublicMapViewer from "./pages/PublicMapViewer";
 import StaffNotifications from "./pages/StaffNotifications";
 import NotFound from "./pages/NotFound";
 import { RequiredPasswordChange } from "./pages/RequiredPasswordChange";
+import { RouteFallback } from "./components/ds/RouteFallback";
+
+// Route-level code splitting for the heaviest screens (map editor, public map, reports, dashboard charts). The
+// shell wraps the dashboard <Outlet/> in <Suspense>; the public map, which has no shell, is wrapped here.
+const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
+const MapEditor = lazy(() => import("./pages/MapEditor").then((module) => ({ default: module.MapEditor })));
+const Reports = lazy(() => import("./pages/Reports").then((module) => ({ default: module.Reports })));
+const PublicMapViewer = lazy(() => import("./pages/PublicMapViewer"));
 
 export const router = createBrowserRouter([
   {
@@ -36,7 +41,7 @@ export const router = createBrowserRouter([
   },
   {
     path: "/view-map",
-    Component: PublicMapViewer,
+    element: <Suspense fallback={<RouteFallback />}><PublicMapViewer /></Suspense>,
   },
   {
     path: "/login",
@@ -75,7 +80,7 @@ export const router = createBrowserRouter([
       </ProtectedRoute>
     ),
     children: [
-      { index: true, Component: Dashboard },
+      { index: true, element: <Dashboard /> },
       {
         path: "map",
         element: (

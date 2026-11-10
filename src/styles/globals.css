@@ -59,55 +59,50 @@ button, a, input, textarea, select {
 }
 
 .mpa-shell {
-	background: radial-gradient(circle at 80% -10%, rgba(30, 91, 111, 0.38), transparent 34%), var(--app-bg) !important;
 	color: var(--text-primary);
 }
 
-.mpa-shell header {
+.mpa-shell :where(main) header {
 	background: var(--app-bg) !important;
 	border-color: var(--mpa-line) !important;
 	box-shadow: 0 12px 34px rgba(0, 0, 0, 0.2) !important;
 }
 
-.mpa-shell aside {
+.mpa-shell :where(main) aside {
 	background: var(--surface-1) !important;
 	border-color: var(--mpa-line) !important;
 }
 
-.mpa-shell main {
-	background: linear-gradient(135deg, var(--surface-2), var(--app-bg));
-}
-
-.mpa-shell aside .text-slate-500,
-.mpa-shell aside .text-gray-500,
-.mpa-shell aside .text-gray-600,
-.mpa-shell aside .text-slate-700,
-.mpa-shell aside .text-gray-700,
-.mpa-shell header .text-gray-600 {
+.mpa-shell :where(main) aside .text-slate-500,
+.mpa-shell :where(main) aside .text-gray-500,
+.mpa-shell :where(main) aside .text-gray-600,
+.mpa-shell :where(main) aside .text-slate-700,
+.mpa-shell :where(main) aside .text-gray-700,
+.mpa-shell :where(main) header .text-gray-600 {
 	color: var(--mpa-muted) !important;
 }
 
-.mpa-shell aside .text-slate-800,
-.mpa-shell aside .text-gray-900,
-.mpa-shell header .text-gray-900 {
+.mpa-shell :where(main) aside .text-slate-800,
+.mpa-shell :where(main) aside .text-gray-900,
+.mpa-shell :where(main) header .text-gray-900 {
 	color: var(--mpa-text) !important;
 }
 
-.mpa-shell aside .hover\:bg-gray-100:hover,
-.mpa-shell aside .hover\:bg-gray-50:hover,
-.mpa-shell header .hover\:bg-gray-50:hover {
+.mpa-shell :where(main) aside .hover\:bg-gray-100:hover,
+.mpa-shell :where(main) aside .hover\:bg-gray-50:hover,
+.mpa-shell :where(main) header .hover\:bg-gray-50:hover {
 	background: rgba(85, 212, 223, 0.1) !important;
 }
 
-.mpa-shell aside [data-state='active'],
-.mpa-shell aside .bg-gradient-to-r {
+.mpa-shell :where(main) aside [data-state='active'],
+.mpa-shell :where(main) aside .bg-gradient-to-r {
 	background: linear-gradient(100deg, #167083, #24506b) !important;
 	box-shadow: 0 8px 20px rgba(22, 112, 131, 0.22);
 }
 
-.mpa-shell aside .border-gray-100,
-.mpa-shell aside .border-gray-200,
-.mpa-shell header .border-gray-200 {
+.mpa-shell :where(main) aside .border-gray-100,
+.mpa-shell :where(main) aside .border-gray-200,
+.mpa-shell :where(main) header .border-gray-200 {
 	border-color: var(--mpa-line) !important;
 }
 
@@ -590,10 +585,6 @@ html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-opti
 	border-color: #9f2d38 !important;
 	background: #9f2d38 !important;
 	color: #fff !important;
-}
-
-@media (max-width: 1023px) {
-	.mpa-shell main { padding: 1rem; }
 }
 
 .mpa-public {

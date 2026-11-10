@@ -201,13 +201,13 @@ export default function ResearchClaim() {
         )}
 
         {phase === "revealed" && result && (
-          <section aria-labelledby="claim-token-heading" className="space-y-5">
+          <div className="space-y-5">
             <InlineAlert tone="warning">
-              <p id="claim-token-heading" className="font-semibold">Copy your Research token now. It will not be shown again.</p>
+              <p className="font-semibold">Copy your API token now. It will not be shown again.</p>
               <p className="text-fg-secondary">Keep it somewhere safe, such as a password manager. Anyone who has it can download the data you were approved for.</p>
             </InlineAlert>
             <div className="space-y-2 rounded-lg border border-line-strong bg-surface p-5 sm:p-6">
-              <Label htmlFor="research-claim-token">Research token</Label>
+              <Label htmlFor="research-claim-token">API token</Label>
               <Textarea
                 id="research-claim-token"
                 readOnly
@@ -237,10 +237,11 @@ export default function ResearchClaim() {
             <p className="text-sm text-fg-muted">
               The token works repeatedly until it expires. Never put it in a URL. Programs can send it as <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>.
             </p>
-            <div className="border-t border-line pt-5">
-              <Button type="button" variant="outline" onClick={finish}>I have saved my token</Button>
+            <div className="space-y-2 border-t border-line pt-5">
+              <p className="text-sm text-fg-muted">Press Done once you have saved the token. It is cleared from this page.</p>
+              <Button type="button" variant="outline" onClick={finish}>Done</Button>
             </div>
-          </section>
+          </div>
         )}
 
         {phase === "done" && (

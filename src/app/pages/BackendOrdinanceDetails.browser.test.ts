@@ -397,6 +397,9 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
 
     for (const [index, number] of ["325", "345"].entries()) {
       const card = page.getByTestId("ordinance-summary-card").nth(index);
+      // Cards load their summary when they scroll into view (IntersectionObserver), so bring the card into view
+      // explicitly instead of relying on an earlier click happening to scroll the page.
+      await card.scrollIntoViewIfNeeded();
       await card.evaluate((element) => element.setAttribute("data-card-identity-check", "retained"));
       for (const action of ["View Details", "Edit", "Amend Ordinance", "Replace Ordinance", "Repeal Ordinance"]) {
         await card.getByRole("button", { name: action, exact: true }).waitFor();

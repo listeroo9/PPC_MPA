@@ -1,155 +1,98 @@
-import { Outlet, Link, useLocation } from "react-router";
-import {
-  LayoutDashboard,
-  Map,
-  Sprout,
-  BarChart3,
-  FileText,
-  ScrollText,
-  Waves,
-  LogIn,
-  LogOut,
-  User as UserIcon,
-  Database,
-  CheckCircle,
-  Eye,
-  AlertCircle,
-  Shield,
-  Users,
-  Settings,
-  Menu,
-  Info,
-  Inbox
-} from "lucide-react";
-import { Bell, KeyRound, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { Button } from "../components/ui/button";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { Bell, CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Waves } from "lucide-react";
+import { toast } from "sonner";
+
+import { InlineAlert } from "../components/ds/InlineAlert";
+import { PageContainer } from "../components/ds/PageContainer";
+import { PageHeader } from "../components/ds/PageHeader";
+import { RouteFallback } from "../components/ds/RouteFallback";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "../components/ui/sheet";
+import { Button } from "../components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "../components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
+import { useApprovals } from "../contexts/ApprovalContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useMpa } from "../contexts/MpaContext";
-import { useApprovals } from "../contexts/ApprovalContext";
-import { useOrdinances } from "../contexts/OrdinanceContext";
-import { useNavigate } from "react-router";
-import { useEffect, useState } from "react";
-import { formatArea } from "../lib/formatArea";
-import { currentMpaAreaHa } from "../lib/dashboardReportSelectors";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
-import { toast } from "sonner";
 import { useSystemSettings } from "../lib/systemSettings";
+import { visibleNavGroups, routeMeta, type ShellRole } from "./navigation";
+import { AccountMenu, initialsOf } from "./shell/AccountMenu";
+import { SidebarNav, type NavCounts } from "./shell/SidebarNav";
 
-const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mpa_sidebar_collapsed';
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "mpa_sidebar_collapsed";
+const DRAWER_MEDIA = "(max-width: 1023px)";
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 export function RootLayout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, isAuthenticated, logout } = useAuth();
   const systemSettings = useSystemSettings(true);
-  const {
-    allMpas,
-    unreadNotificationCount,
-    notificationError,
-    isLoadingMpas,
-    mpaError,
-    mpaCount,
-    refreshMpas,
-  } = useMpa();
+  const { unreadNotificationCount, notificationError, isLoadingMpas, mpaError, mpaCount, refreshMpas } = useMpa();
   const { pendingCount, listLoading: approvalLoading, listError: approvalError } = useApprovals();
-  const { ordinances, listError: ordinanceError } = useOrdinances();
-  const navigate = useNavigate();
+
+  const role: ShellRole | undefined = user?.role === "admin" || user?.role === "staff" ? user.role : undefined;
+  const groups = useMemo(() => visibleNavGroups(role), [role]);
+  const meta = routeMeta(location.pathname, role);
+  const systemName = systemSettings.systemInformation.name;
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true');
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
-  const [touchStartY, setTouchStartY] = useState<number | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readCollapsed);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const drawerNavigated = useRef(false);
+  const lastPath = useRef(location.pathname);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+
   const notificationCount = user ? unreadNotificationCount : 0;
-  const activeOrdinanceCount = ordinanceError
-    ? undefined
-    : ordinances.filter((ordinance) =>
-      ordinance.lifecycleStatus === "active"
-      && (ordinance.legalStatus === "active" || ordinance.legalStatus === "amended"),
-    ).length;
-  const activeMpas = allMpas.filter((mpa) => mpa.status === "active" && !mpa.archived && !mpa.archivedAt);
-  const knownActiveAreas = activeMpas
-    .map(currentMpaAreaHa)
-    .filter((area): area is number => area !== undefined);
-  const totalProtectedArea = knownActiveAreas.length
-    ? `${formatArea(knownActiveAreas.reduce((sum, area) => sum + area, 0))} ha`
-    : "Not available";
+  const counts: NavCounts = {
+    approvals: approvalError ? "!" : approvalLoading ? "…" : pendingCount,
+    notifications: notificationError ? "!" : notificationCount,
+  };
 
-  const navSections: { title: string; items: NavItem[] }[] = [
-    {
-      title: "Core",
-      items: [
-        { path: "/dashboard", label: user?.role === 'staff' ? "Staff Overview" : "Management Overview", icon: LayoutDashboard, roles: ['admin', 'staff'] },
-        { path: "/dashboard/notifications", label: "Notifications", icon: Bell, roles: ['admin', 'staff'], notificationBadge: true },
-      ],
-    },
-    {
-      title: "Field Staff",
-      items: [
-        { path: "/dashboard/field-incident-log", label: "Field Incident Log", icon: Shield, roles: ['staff'] },
-        { path: "/dashboard/field-incidents", label: "Field Incident Management", icon: AlertCircle, roles: ['admin', 'staff'] },
-          { path: "/dashboard/map", label: "View Map", icon: Map, roles: ['admin', 'staff'] },
-        { path: "/dashboard/ecosystem", label: "Ecosystem Inventory", icon: Sprout, roles: ['admin', 'staff'] },
-        { path: "/dashboard/effectiveness", label: "Management Effectiveness", icon: BarChart3, roles: ['admin', 'staff'] },
-      ],
-    },
-    {
-      title: "Resources",
-      items: [
-        { path: "/dashboard/admin-approvals", label: "Admin Approvals", icon: CheckCircle, roles: ['admin'], hasBadge: true },
-        { path: "/dashboard/reports", label: "Analytics & Reports", icon: FileText, roles: ['admin'] },
-        { path: "/dashboard/ordinances", label: "Ordinances", icon: ScrollText, roles: ['staff', 'admin'] },
-      ],
-    },
-    {
-      title: "Administration",
-      items: [
-        { path: "/dashboard/user-management", label: "User Management", icon: Users, roles: ['admin'] },
-        { path: "/dashboard/system-settings", label: "System Settings", icon: Settings, roles: ['admin'] },
-        { path: "/dashboard/audit-logs", label: "Audit Logs", icon: FileText, roles: ['admin'] },
-        { path: "/dashboard/research-data-requests", label: "Research Data Requests", icon: Inbox, roles: ['admin'] },
-        { path: "/dashboard/research-api-access", label: "Research API Access", icon: KeyRound, roles: ['admin'] },
-      ],
-    },
-  ];
+  /** Move keyboard/screen-reader focus to the page start (its <h1>, else <main>) and scroll the page to the top. */
+  const focusPageStart = useCallback(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    main.scrollTo({ top: 0 });
+    const heading = main.querySelector<HTMLElement>("h1");
+    if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+    (heading ?? main).focus({ preventScroll: true });
+  }, []);
 
-  const filteredNavSections = navSections
-    .map((section) => ({
-      ...section,
-      items: section.items.filter((item) => user && item.roles.includes(user.role)),
-    }))
-    .filter((section) => section.items.length > 0);
+  // Orientation on route change: document title, scroll to top, and focus the page start. Skipped while the
+  // researcher is typing in a field, and for drawer navigation (the drawer hands focus over once it has closed).
+  useEffect(() => {
+    document.title = `${meta.title} · ${systemName}`;
+  }, [meta.title, systemName]);
 
-  const approvalBadgeCount = approvalError ? "!" : approvalLoading ? "…" : pendingCount;
+  useEffect(() => {
+    if (lastPath.current === location.pathname) return;
+    lastPath.current = location.pathname;
+    setMobileMenuOpen(false);
+    if (drawerNavigated.current) return;
+    const active = document.activeElement;
+    const typing = active instanceof HTMLElement && mainRef.current?.contains(active) && active.matches("input, textarea, select, [contenteditable='true']");
+    if (!typing) focusPageStart();
+  }, [location.pathname, focusPageStart]);
 
   const toggleSidebar = () => {
     setSidebarCollapsed((collapsed) => {
       const next = !collapsed;
-      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
+      } catch {
+        /* storage unavailable: the choice just isn't remembered */
+      }
       return next;
     });
-  };
-
-  const isActive = (path: string) => {
-    if (path === "/dashboard") {
-      return location.pathname === "/dashboard";
-    }
-    return location.pathname === path || location.pathname.startsWith(path + "/");
   };
 
   const handleLogout = async () => {
@@ -158,411 +101,232 @@ export function RootLayout() {
     } catch {
       toast.error("You were signed out on this device, but the server could not confirm session revocation.");
     } finally {
-      navigate('/login', { replace: true });
+      navigate("/login", { replace: true });
     }
   };
 
-  const getInitials = (name: string) => {
-    return name
-      .split(' ')
-      .map(n => n[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
+  const onTouchStart = (event: TouchEvent) => {
+    const touch = event.touches[0];
+    touchStart.current = { x: touch.clientX, y: touch.clientY };
+  };
+  const onHeaderTouchEnd = (event: TouchEvent) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start || !window.matchMedia(DRAWER_MEDIA).matches) return;
+    const touch = event.changedTouches[0];
+    // Swipe right from the very left edge opens the drawer.
+    if (start.x < 30 && touch.clientX - start.x > 60 && Math.abs(touch.clientY - start.y) < 40) setMobileMenuOpen(true);
+  };
+  const onDrawerTouchEnd = (event: TouchEvent) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    // Swipe left inside the drawer closes it.
+    if (touch.clientX - start.x < -60 && Math.abs(touch.clientY - start.y) < 40) setMobileMenuOpen(false);
   };
 
-  type NavItem = {
-    path: string;
-    label: string;
-    icon: typeof LayoutDashboard;
-    roles: string[];
-    hasBadge?: boolean;
-    notificationBadge?: boolean;
-  };
-
-  // Reusable navigation menu component
-  const NavigationMenu = ({ onItemClick, collapsed = false }: { onItemClick?: () => void; collapsed?: boolean }) => (
-    <nav className="space-y-6">
-      {filteredNavSections.map((section) => (
-        <div key={section.title} className="space-y-2">
-          {!collapsed && <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-500">{section.title}</p>}
-          <div className="space-y-1">
-            {section.items.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(item.path);
-              const badgeCount = item.hasBadge
-                ? approvalBadgeCount
-                : item.notificationBadge
-                  ? notificationError ? "!" : notificationCount
-                : 0;
-              const navigationButton = (
-                <Button
-                    type="button"
-                    variant={active ? "default" : "ghost"}
-                    aria-label={item.label}
-                    title={collapsed ? undefined : item.label}
-                    className={`w-full min-w-0 ${collapsed ? 'justify-center px-2' : 'justify-start overflow-hidden'} relative ${
-                      active
-                        ? "bg-gradient-to-r from-blue-600 to-teal-600 text-white"
-                        : "text-gray-700 hover:bg-gray-100"
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 shrink-0 ${collapsed ? '' : 'mr-3'}`} />
-                    {!collapsed && <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>}
-                    {badgeCount !== 0 && (
-                      <Badge className={`${collapsed ? 'absolute -right-1 -top-1 h-4 min-w-4 px-1 text-[10px]' : 'ml-auto shrink-0'} bg-yellow-500 text-white`}>
-                        {badgeCount}
-                      </Badge>
-                    )}
-                </Button>
-              );
-              return (
-                <Link key={item.path} to={item.path} onClick={onItemClick}>
-                  {collapsed ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>{navigationButton}</TooltipTrigger>
-                      <TooltipContent side="right">{item.label}</TooltipContent>
-                    </Tooltip>
-                  ) : navigationButton}
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </nav>
-  );
+  const showCount = (value: number | string) => (typeof value === "number" && value > 99 ? "99+" : value);
 
   return (
-    <div className="mpa-shell flex h-screen min-h-0 flex-col overflow-hidden bg-gradient-to-br from-blue-50 via-teal-50 to-green-50">
-      {/* Header */}
-      <header className="shrink-0 bg-white border-b border-gray-200 shadow-sm z-50">
-        {/* Desktop Header */}
-        <div className="hidden lg:block px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="bg-gradient-to-br from-blue-600 to-teal-600 p-2 rounded-lg">
-                <Waves className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h1 className="max-w-[42vw] truncate text-xl font-bold text-gray-900" title={systemSettings.systemInformation.name}>
-                  {systemSettings.systemInformation.name}
-                </h1>
-                <p className="max-w-[42vw] truncate text-sm text-gray-600" title={systemSettings.systemInformation.organization}>
-                  {systemSettings.systemInformation.organization}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4">
-              {/* Login Button */}
-              {!isAuthenticated && (
-                <Button
-                  onClick={() => navigate('/login')}
-                  variant="outline"
-                  className="flex items-center gap-2"
-                >
-                  <LogIn className="w-4 h-4" />
-                  Sign In
-                </Button>
-              )}
-
-              {/* User Profile */}
-              {isAuthenticated && user && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button className="flex items-center gap-3 hover:bg-gray-50 rounded-lg p-2 transition-colors" aria-label={`Account: ${user.name}`}>
-                      <div className="text-right">
-                        <p className="text-sm font-medium text-gray-900">{user.name}</p>
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs text-gray-600">{user.role === "admin" ? "Admin" : "Staff"}</p>
-                          {notificationError ? (
-                            <Badge className="bg-red-500 text-white text-[10px] uppercase px-2 py-1" title={notificationError}>
-                              !
-                            </Badge>
-                          ) : notificationCount > 0 && (
-                            <Badge className="bg-green-500 text-white text-[10px] uppercase px-2 py-1">
-                              {notificationCount} new
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                      <Avatar className="w-10 h-10 border-2 border-gray-200">
-                        <AvatarImage src={user.avatar} alt={user.name} />
-                        <AvatarFallback className="bg-gradient-to-br from-blue-600 to-teal-600 text-white">
-                          {getInitials(user.name)}
-                        </AvatarFallback>
-                      </Avatar>
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
-                    <DropdownMenuLabel>My Account</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={() => navigate('/dashboard/profile')}>
-                      <UserIcon className="w-4 h-4 mr-2" />
-                      Profile
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={handleLogout} className="text-red-600">
-                      <LogOut className="w-4 h-4 mr-2" />
-                      Sign Out
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-
-              <span className="text-sm text-gray-600">Metrics use saved records</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile Header - Simplified */}
-        <div
-          className="lg:hidden px-4 py-3"
-          onTouchStart={(e) => {
-            const t = e.touches[0];
-            setTouchStartX(t.clientX);
-            setTouchStartY(t.clientY);
-          }}
-          onTouchMove={() => { /* intentionally empty to allow detection on end */ }}
-          onTouchEnd={(e) => {
-            if (touchStartX === null) return;
-            const t = e.changedTouches[0];
-            const dx = t.clientX - (touchStartX || 0);
-            const dy = Math.abs(t.clientY - (touchStartY || 0));
-            // if swipe right from very left edge, open menu
-            if ((touchStartX || 0) < 30 && dx > 60 && dy < 40) {
-              setMobileMenuOpen(true);
-            }
-            setTouchStartX(null);
-            setTouchStartY(null);
-          }}
+    <TooltipProvider delayDuration={200}>
+      <div className="mpa-shell flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] text-fg">
+        <a
+          href="#app-main"
+          onClick={(event) => { event.preventDefault(); focusPageStart(); }}
+          className="sr-only z-[60] rounded-md bg-overlay px-4 py-2 text-sm text-fg focus:not-sr-only focus:fixed focus:left-[max(1rem,var(--safe-left))] focus:top-[max(1rem,var(--safe-top))]"
         >
-          <div className="flex items-center justify-between">
-            {/* Left: Hamburger Menu */}
+          Skip to main content
+        </a>
+
+        <header
+          className="z-40 -ml-[var(--safe-left)] -mr-[var(--safe-right)] shrink-0 border-b border-line bg-surface pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]"
+          onTouchStart={onTouchStart}
+          onTouchEnd={onHeaderTouchEnd}
+        >
+          <div className="flex min-h-14 items-center gap-2 px-3 md:px-6 lg:px-8">
             <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
               <SheetTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-9 w-9"
-                  aria-label="Open navigation menu"
-                  data-testid="mobile-menu-trigger"
-                >
-                  <Menu className="h-5 w-5" />
+                <Button variant="ghost" size="icon" className="size-10 shrink-0 pointer-coarse:size-11 lg:hidden" aria-label="Open navigation menu" data-testid="mobile-menu-trigger">
+                  <Menu className="size-5" aria-hidden="true" />
                 </Button>
               </SheetTrigger>
               <SheetContent
                 side="left"
-                className="w-64 p-0"
-                onTouchStart={(e) => {
-                  const t = e.touches[0];
-                  setTouchStartX(t.clientX);
-                  setTouchStartY(t.clientY);
-                }}
-                onTouchEnd={(e) => {
-                  if (touchStartX === null) return;
-                  const t = e.changedTouches[0];
-                  const dx = t.clientX - (touchStartX || 0);
-                  const dy = Math.abs(t.clientY - (touchStartY || 0));
-                  // if swipe left inside sheet, close menu
-                  if (dx < -60 && dy < 40) {
-                    setMobileMenuOpen(false);
-                  }
-                  setTouchStartX(null);
-                  setTouchStartY(null);
+                className="w-[min(20rem,85vw)] max-w-none gap-0 border-line bg-surface p-0"
+                onTouchStart={onTouchStart}
+                onTouchEnd={onDrawerTouchEnd}
+                onCloseAutoFocus={(event) => {
+                  if (!drawerNavigated.current) return; // closed with Escape/overlay/swipe: Radix returns focus to the menu button
+                  event.preventDefault();
+                  drawerNavigated.current = false;
+                  focusPageStart();
                 }}
               >
-                <div className="flex flex-col h-screen max-h-screen">
-                  <SheetHeader className="p-4 border-b">
-                  <SheetTitle>Navigation</SheetTitle>
-                  <SheetDescription>Access system features and reports</SheetDescription>
-                </SheetHeader>
-
-                  {/* User Info in Mobile Menu */}
-                {isAuthenticated && user && (
-                  <div className="p-4 border-b bg-gradient-to-br from-blue-50 to-teal-50">
-                    <div className="flex items-center gap-3">
-                      <Avatar className="w-10 h-10 border-2 border-blue-200">
-                        <AvatarImage src={user.avatar} alt={user.name} />
-                        <AvatarFallback className="bg-gradient-to-br from-blue-600 to-teal-600 text-white">
-                          {getInitials(user.name)}
-                        </AvatarFallback>
+                <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+                <SheetDescription className="sr-only">Pages you can open with your role</SheetDescription>
+                <div className="flex h-full min-h-0 flex-col pb-[var(--safe-bottom)] pl-[var(--safe-left)] pt-[var(--safe-top)]">
+                  <div className="flex items-center gap-3 border-b border-line px-4 py-3 pr-14">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface-raised">
+                      <Waves className="size-5 text-link" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 leading-tight">
+                      <span className="line-clamp-2 break-words text-sm font-semibold text-fg" title={systemSettings.systemInformation.name}>{systemSettings.systemInformation.name}</span>
+                      <span className="block truncate text-xs text-fg-muted" title={systemSettings.systemInformation.organization}>{systemSettings.systemInformation.organization}</span>
+                    </span>
+                  </div>
+                  {isAuthenticated && user && (
+                    <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+                      <Avatar className="size-9 border border-line-strong">
+                        <AvatarImage src={user.avatar} alt="" />
+                        <AvatarFallback className="bg-surface-raised text-xs font-semibold text-fg">{initialsOf(user.name)}</AvatarFallback>
                       </Avatar>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-900 truncate">{user.name}</p>
-                        <p className="text-xs text-gray-600 capitalize">{user.role}</p>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-fg">{user.name}</p>
+                        <p className="text-xs text-fg-muted">{user.role === "admin" ? "Admin" : "Staff"}</p>
                       </div>
-                    </div>
-                  </div>
-                )}
-                  <div className="p-4 flex-1 overflow-y-auto" style={{ WebkitOverflowScrolling: 'touch' }}>
-                    <NavigationMenu onItemClick={() => setMobileMenuOpen(false)} />
-
-                    {/* Quick Stats in Mobile Menu */}
-                    <div className="mt-6 border-t border-gray-200 pt-4">
-                      <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
-                        Quick Stats
-                      </h3>
-                      <div className="space-y-3">
-                        <div>
-                          <p className="text-xs text-gray-600">Total MPAs</p>
-                          <p className="text-2xl font-bold text-blue-600">{allMpas.length}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs text-gray-600">Known Calculated Area</p>
-                          <p className="text-2xl font-bold text-teal-600">{totalProtectedArea}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs text-gray-600">Pending Approvals</p>
-                          <p className="text-2xl font-bold text-amber-600">{approvalBadgeCount}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs text-gray-600">Active Ordinances</p>
-                          <p className="text-2xl font-bold text-green-600">{activeOrdinanceCount ?? "Not available"}</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Sign Out (pinned footer) */}
-                  {isAuthenticated && (
-                    <div className="p-4 border-t">
-                      <Button
-                        onClick={() => {
-                          void handleLogout();
-                          setMobileMenuOpen(false);
-                        }}
-                        variant="outline"
-                        className="w-full gap-2 text-red-600 hover:bg-red-50"
-                        data-testid="mobile-signout-button"
-                      >
-                        <LogOut className="w-4 h-4" />
-                        Sign Out
-                      </Button>
                     </div>
                   )}
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+                    <SidebarNav
+                      groups={groups}
+                      role={role}
+                      pathname={location.pathname}
+                      counts={counts}
+                      touch
+                      onNavigate={() => { drawerNavigated.current = true; setMobileMenuOpen(false); }}
+                    />
+                  </div>
+                  <div className="space-y-3 border-t border-line p-4">
+                    <p className="text-xs text-fg-muted">Metrics use saved records.</p>
+                    {isAuthenticated && (
+                      <Button
+                        variant="outline"
+                        className="w-full gap-2 border-danger-line text-danger hover:bg-danger-bg hover:text-danger"
+                        data-testid="mobile-signout-button"
+                        onClick={() => { void handleLogout(); setMobileMenuOpen(false); }}
+                      >
+                        <LogOut aria-hidden="true" />
+                        Sign Out
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </SheetContent>
             </Sheet>
 
-            {/* Center: Logo + Short Title */}
-            <div className="flex items-center gap-2">
-              <div className="bg-gradient-to-br from-blue-600 to-teal-600 p-1.5 rounded-lg">
-                <Waves className="w-4 h-4 text-white" />
-              </div>
-              <h1 className="text-sm font-bold text-gray-900">PP MPA</h1>
+            {/* On desktop the page's own <h1> is the title, so the bar repeats it only below lg, where the sidebar is hidden. */}
+            <PageHeader title={meta.title} breadcrumbs={meta.breadcrumbs} as="p" titleClassName="lg:hidden" className="min-w-0 flex-1" />
+
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+              {role === "admin" && (approvalError || pendingCount > 0) && (
+                <Link
+                  to="/dashboard/admin-approvals"
+                  className="inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-md border border-warning-line bg-warning-bg px-2 text-sm font-medium text-warning transition-colors hover:brightness-110 pointer-coarse:min-h-11 xl:px-2.5"
+                >
+                  <CheckCircle className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="sr-only">Admin approvals: </span>
+                  {approvalError ? (
+                    <>
+                      <span aria-hidden="true">!</span>
+                      <span className="sr-only">error, could not load the pending count</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{showCount(pendingCount)}</span>
+                      <span className="hidden xl:inline">{" "}pending</span>
+                    </>
+                  )}
+                </Link>
+              )}
+
+              {isAuthenticated && user ? (
+                <>
+                  <Link
+                    to="/dashboard/notifications"
+                    className="relative inline-flex size-10 items-center justify-center rounded-md text-fg-secondary transition-colors hover:bg-hover hover:text-fg pointer-coarse:size-11"
+                    aria-label={notificationError ? "Notifications: could not load the unread count" : notificationCount > 0 ? `Notifications: ${notificationCount} unread` : "Notifications"}
+                    title={notificationError ?? undefined}
+                  >
+                    <Bell className="size-5" aria-hidden="true" />
+                    {(notificationError || notificationCount > 0) && (
+                      <Badge variant={notificationError ? "danger" : "info"} aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-5 min-w-5 px-1">
+                        {notificationError ? "!" : showCount(notificationCount)}
+                      </Badge>
+                    )}
+                  </Link>
+                  <AccountMenu user={user} onSignOut={handleLogout} />
+                </>
+              ) : (
+                <Button onClick={() => navigate("/login")} variant="outline" className="gap-2">
+                  <LogIn aria-hidden="true" />
+                  Sign In
+                </Button>
+              )}
             </div>
-
-            {/* Right: Profile Icon Only */}
-            {isAuthenticated && user ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button className="flex items-center gap-3 hover:bg-gray-50 rounded-lg p-2 transition-colors" aria-label={`Account: ${user.name}`}>
-                    <Avatar className="w-9 h-9 border-2 border-gray-200">
-                      <AvatarImage src={user.avatar} alt={user.name} />
-                      <AvatarFallback className="bg-gradient-to-br from-blue-600 to-teal-600 text-white text-xs">
-                        {getInitials(user.name)}
-                      </AvatarFallback>
-                    </Avatar>
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem onClick={() => navigate('/dashboard/profile')}>
-                    <UserIcon className="w-4 h-4 mr-2" />
-                    Profile
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleLogout} className="text-red-600">
-                    <LogOut className="w-4 h-4 mr-2" />
-                    Sign Out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : (
-              <Button
-                onClick={() => navigate('/login')}
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9"
-              >
-                <LogIn className="h-5 w-5" />
-              </Button>
-            )}
           </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Sidebar Navigation - Desktop Only */}
-        <aside className={`hidden lg:block h-full shrink-0 overflow-y-auto bg-white border-r border-gray-200 transition-[width] duration-200 ease-linear ${sidebarCollapsed ? 'w-16' : 'w-64'}`} style={{ WebkitOverflowScrolling: 'touch' }}>
-          <div className={`flex items-center border-b border-gray-100 p-3 ${sidebarCollapsed ? 'justify-center' : 'justify-between'}`}>
-            {!sidebarCollapsed && <div className="flex min-w-0 items-center gap-2"><Waves className="h-5 w-5 shrink-0 text-blue-600" /><span className="truncate text-sm font-semibold text-slate-800">{systemSettings.systemInformation.name}</span></div>}
-            <TooltipProvider delayDuration={200}>
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div
+            className={`hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 ease-linear motion-reduce:transition-none lg:flex ${sidebarCollapsed ? "w-16" : "w-[15.5rem]"}`}
+          >
+            <div className={`flex min-h-14 shrink-0 items-center border-b border-line px-3 py-2 ${sidebarCollapsed ? "justify-center" : "justify-between gap-2"}`}>
+              {!sidebarCollapsed && (
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface-raised">
+                    <Waves className="size-[18px] text-link" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 leading-tight">
+                    <span className="line-clamp-2 break-words text-sm font-semibold text-fg" title={systemSettings.systemInformation.name}>{systemSettings.systemInformation.name}</span>
+                    <span className="block truncate text-xs text-fg-muted" title={systemSettings.systemInformation.organization}>{systemSettings.systemInformation.organization}</span>
+                  </span>
+                </div>
+              )}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button type="button" variant="ghost" size="icon" onClick={toggleSidebar} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-                    {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+                  <Button type="button" variant="ghost" size="icon" onClick={toggleSidebar} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed}>
+                    {sidebarCollapsed ? <PanelLeftOpen className="size-4" aria-hidden="true" /> : <PanelLeftClose className="size-4" aria-hidden="true" />}
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="right">{sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</TooltipContent>
+                <TooltipContent side="right">{sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
               </Tooltip>
-            </TooltipProvider>
-          </div>
-          <div className={`p-3 ${sidebarCollapsed ? 'px-2' : 'p-4'}`}>
-            <NavigationMenu collapsed={sidebarCollapsed} />
+            </div>
+            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-4 ${sidebarCollapsed ? "px-2" : "px-3"}`}>
+              <SidebarNav groups={groups} role={role} pathname={location.pathname} counts={counts} collapsed={sidebarCollapsed} />
+            </div>
+            {!sidebarCollapsed && <p className="border-t border-line px-4 py-3 text-xs text-fg-muted">Metrics use saved records.</p>}
           </div>
 
-          {/* Quick Stats in Sidebar */}
-          {!sidebarCollapsed && (user?.role === 'admin' || user?.role === 'staff' ? (
-            <div className="p-4 mt-6 border-t border-gray-200">
-              <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
-                Quick Stats
-              </h3>
-              <div className="space-y-3">
-                <div>
-                  <p className="text-xs text-gray-600">Total MPAs</p>
-                  <p className="text-2xl font-bold text-blue-600">{allMpas.length}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-600">Known Calculated Area</p>
-                  <p className="text-2xl font-bold text-teal-600">{totalProtectedArea}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-600">Pending Approvals</p>
-                  <p className="text-2xl font-bold text-amber-600">{approvalBadgeCount}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-600">Active Ordinances</p>
-                  <p className="text-2xl font-bold text-green-600">{activeOrdinanceCount ?? "Not available"}</p>
-                </div>
-              </div>
-            </div>
-          ) : null)}
-        </aside>
-
-        {/* Main Content */}
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
-          {isLoadingMpas && (
-            <div className="mb-4 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" role="status" aria-live="polite">
-              Loading current MPA records from the management service…
-            </div>
-          )}
-          {mpaError && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
-              <span>MPA records could not be loaded: {mpaError}</span>
-              <Button size="sm" variant="outline" disabled={isLoadingMpas} onClick={() => void refreshMpas()}>
-                Retry
-              </Button>
-            </div>
-          )}
-          {!isLoadingMpas && !mpaError && mpaCount === 0 && (
-            <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700" role="status">
-              No MPAs are currently available from the management service.
-            </div>
-          )}
-          <Outlet />
-        </main>
+          <main id="app-main" ref={mainRef} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas focus:outline-none">
+            <PageContainer fullBleed={meta.fullBleed}>
+              {isLoadingMpas && (
+                <InlineAlert tone="info" role="status" className="mb-4">
+                  <p>Loading current MPA records from the management service…</p>
+                </InlineAlert>
+              )}
+              {mpaError && (
+                <InlineAlert tone="danger" role="alert" className="mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span>MPA records could not be loaded: {mpaError}</span>
+                    <Button size="sm" variant="outline" disabled={isLoadingMpas} onClick={() => void refreshMpas()}>
+                      Retry
+                    </Button>
+                  </div>
+                </InlineAlert>
+              )}
+              {!isLoadingMpas && !mpaError && mpaCount === 0 && (
+                <InlineAlert tone="info" role="status" className="mb-4">
+                  <p>No MPAs are currently available from the management service.</p>
+                </InlineAlert>
+              )}
+              <Suspense fallback={<RouteFallback />}>
+                <Outlet />
+              </Suspense>
+            </PageContainer>
+          </main>
+        </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 }

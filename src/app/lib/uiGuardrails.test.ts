@@ -29,8 +29,8 @@ const files = walk(join(SRC, "app"));
 const read = (path: string) => readFileSync(path, "utf8");
 const count = (pattern: RegExp, text: string) => (text.match(pattern) ?? []).length;
 
-/** Baselines measured at the end of UI-2. They must never increase. */
-const BASELINE = { paletteClasses: 2917, hexColours: 44, importantInGlobals: 244 };
+/** Baselines measured at the end of UI-3. They must never increase. */
+const BASELINE = { paletteClasses: 2831, hexColours: 44, importantInGlobals: 243 };
 
 test("hard-coded palette classes and hex colours in components never increase", () => {
   const totals = files.reduce((sum, file) => { const text = read(file); return { palette: sum.palette + count(PALETTE, text), hex: sum.hex + count(HEX, text) }; }, { palette: 0, hex: 0 });
@@ -53,21 +53,29 @@ const CLEAN_FILES = [
   "app/pages/ResearcherRequestAccess.tsx",
   "app/pages/ResearcherDataAccess.tsx",
   "app/pages/ResearchClaim.tsx",
+  // UI-3: the authenticated shell.
+  "app/layouts/RootLayout.tsx",
+  ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
 ].filter((rel) => count(PALETTE, read(join(SRC, rel))) === 0 && count(HEX, read(join(SRC, rel))) === 0);
 
 /** Migrated screens must be token-only OUTRIGHT (not just "currently clean"), so a regression cannot drop out of the list. */
-const MIGRATED = ["app/components/ResearcherPortalShell.tsx", "app/pages/ResearcherPortal.tsx", "app/pages/ResearcherRequestAccess.tsx", "app/pages/ResearcherDataAccess.tsx", "app/pages/ResearchClaim.tsx"];
+const MIGRATED = [
+  "app/components/ResearcherPortalShell.tsx", "app/pages/ResearcherPortal.tsx", "app/pages/ResearcherRequestAccess.tsx", "app/pages/ResearcherDataAccess.tsx", "app/pages/ResearchClaim.tsx",
+  "app/layouts/RootLayout.tsx", "app/layouts/navigation.ts",
+  ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
+];
 
-test("the Researcher Portal uses semantic tokens only (no palette classes, no raw hex)", () => {
+test("migrated screens (Researcher Portal, authenticated shell) use semantic tokens only: no palette classes, raw hex or gradients", () => {
   for (const rel of [...MIGRATED, ...readdirSync(join(SRC, "app", "components", "ds")).filter((name) => name.endsWith(".tsx")).map((name) => `app/components/ds/${name}`)]) {
     const text = read(join(SRC, rel));
     assert.equal(count(PALETTE, text), 0, `${rel} uses palette classes`);
     assert.equal(count(HEX, text), 0, `${rel} uses raw hex`);
+    assert.equal(/bg-gradient-|from-[a-z]+-\d|via-[a-z]+-\d|to-[a-z]+-\d/.test(text), false, `${rel} uses a gradient`);
   }
 });
 
 test("token-only files stay token-only (shared primitives, status badge)", () => {
-  assert.ok(CLEAN_FILES.length >= 43, `expected the shared primitives to be clean (found ${CLEAN_FILES.length})`);
+  assert.ok(CLEAN_FILES.length >= 48, `expected the shared primitives to be clean (found ${CLEAN_FILES.length})`);
   for (const rel of ["app/components/ds/StatusBadge.tsx", "app/components/ui/button.tsx", "app/components/ui/badge.tsx", "app/components/ui/card.tsx", "app/components/ui/input.tsx", "app/components/ui/alert.tsx", "app/components/ui/skeleton.tsx"]) {
     const text = read(join(SRC, rel));
     assert.equal(count(PALETTE, text), 0, `${rel} uses palette classes`);
