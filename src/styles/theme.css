@@ -1,60 +1,142 @@
+/* `dark:` utilities stay INERT on purpose (the app has a single dark theme driven by data-theme tokens); they are
+   reviewed per component in later UI phases. Do not point this at [data-theme=dark]: it would silently restyle shadcn parts. */
 @custom-variant dark (&:is(.dark *));
 
-:root {
-  --app-bg: #071521;
-  --surface-1: #0d2030;
-  --surface-2: #102a3c;
-  --surface-3: #163449;
+/*
+ * Design tokens (UI-1). Single source of truth for the DARK theme.
+ *
+ *  - `:root[data-theme="dark"]` is the authoritative theme selector (set on <html> in index.html). `:root` is listed too
+ *    so the app stays dark if the attribute is ever missing.
+ *  - A future Light theme only needs a `:root[data-theme="light"] { ... }` block that redefines the SAME names
+ *    (see the placeholder below); components never use hex values or palette classes for themed colour.
+ *  - Legacy names (--app-bg, --surface-1..3, --text-*, shadcn --background/--card/...) are kept as ALIASES of the
+ *    semantic tokens so the existing `.mpa-shell` compatibility overrides keep working unchanged.
+ *  - Contrast of every text/background pair is asserted by src/app/lib/designTokens.test.ts.
+ */
+:root,
+:root[data-theme="dark"] {
+  /* Surfaces */
+  --bg-canvas: #071521;
+  --bg-surface: #0d2030;
+  --bg-surface-raised: #12293b;
+  --bg-overlay: #163449;
+  --bg-hover-solid: #193b50;
+
+  /* Borders */
+  --border-subtle: rgba(151, 207, 218, 0.18);
+  --border-control: #587789; /* 3.5:1 on --bg-surface (WCAG 1.4.11) */
+
+  /* Text */
   --text-primary: #e8f1f4;
   --text-secondary: #b5c9d1;
   --text-muted: #8ea8b4;
-  --accent-hover: #55d4df;
-  --danger: #fca5a5;
-  --input-bg: #0d2030;
-  --input-border: rgba(151, 207, 218, 0.28);
+
+  /* Brand / interaction */
+  --brand: #39b8c8;
+  --brand-fg: #06151f;
+  --brand-text: #55d4df;
+  --hover-bg: rgba(151, 207, 218, 0.08);
+  --selected-bg: rgba(57, 184, 200, 0.14);
+  --focus-ring: #55d4df;
+
+  /* Status (text/icon colour + tinted background + border) */
+  --success: #6fd3a4;
+  --success-bg: rgba(111, 211, 164, 0.14);
+  --success-line: rgba(111, 211, 164, 0.38);
+  --warning: #e8b75f;
+  --warning-bg: rgba(232, 183, 95, 0.14);
+  --warning-line: rgba(232, 183, 95, 0.38);
+  --danger: #f59a94;
+  --danger-bg: rgba(245, 154, 148, 0.14);
+  --danger-line: rgba(245, 154, 148, 0.4);
+  --info: #7cc0ff;
+  --info-bg: rgba(124, 192, 255, 0.14);
+  --info-line: rgba(124, 192, 255, 0.38);
+  --danger-solid: #b83f3a;
+  --danger-solid-fg: #ffffff;
+  --disabled-fg: #6f8896;
+  --disabled-bg: #12293b;
+
+  /* Map overlays */
+  --map-panel-bg: rgba(13, 32, 48, 0.96);
+  --map-panel-border: var(--border-subtle);
+  --map-panel-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+
+  /* Charts: teal, amber, blue, violet, rose (no red/green pair) */
+  --chart-1: #39b8c8;
+  --chart-2: #e8b75f;
+  --chart-3: #7cc0ff;
+  --chart-4: #b79cf2;
+  --chart-5: #f08fb3;
+
+  /* Spacing (4px base), radius, elevation, type */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --radius: 0.5rem; /* panels 8px; controls use calc(var(--radius) - 2px) = 6px */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 8px 20px rgba(0, 0, 0, 0.3);
+  --shadow-3: 0 16px 40px rgba(0, 0, 0, 0.4);
+  --font-ui: 'Source Sans 3 Variable', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-size: 16px;
+  --font-weight-medium: 500;
+  --font-weight-normal: 400;
+
+  /* ---- Legacy aliases (existing names; do not add new uses) ---- */
+  --app-bg: var(--bg-canvas);
+  --surface-1: var(--bg-surface);
+  --surface-2: var(--bg-surface-raised);
+  --surface-3: var(--bg-overlay);
+  --accent-hover: var(--brand-text);
+  --input-bg: var(--bg-surface);
+  --input-border: var(--border-control);
   --scrollbar-track: #0b1d2b;
   --scrollbar-thumb: #456174;
   --scrollbar-thumb-hover: #5c7c91;
   --scrollbar-thumb-active: #7393a7;
-  --font-size: 16px;
-  --background: #071521;
-  --foreground: #e8f1f4;
-  --card: #102536;
-  --card-foreground: #e8f1f4;
-  --popover: #102536;
-  --popover-foreground: #e8f1f4;
-  --primary: #39b8c8;
-  --primary-foreground: #06151f;
-  --secondary: #163449;
+
+  /* shadcn/ui variables, mapped onto the semantic tokens */
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text-primary);
+  --popover: var(--bg-overlay);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-fg);
+  --secondary: var(--bg-overlay);
   --secondary-foreground: #d9edf0;
-  --muted: #122838;
-  --muted-foreground: #8ea8b4;
-  --accent: #193b50;
+  --muted: var(--bg-surface-raised);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--bg-hover-solid);
   --accent-foreground: #dff7f8;
-  --destructive: #e06b67;
+  --destructive: #e06b67; /* text/icon use; buttons use --danger-solid */
   --destructive-foreground: #ffffff;
-  --border: rgba(151, 207, 218, 0.18);
-  --input: rgba(151, 207, 218, 0.22);
-  --input-background: #0d2030;
+  --border: var(--border-subtle);
+  --input: var(--border-control);
+  --input-background: var(--bg-surface);
   --switch-background: #345264;
-  --font-weight-medium: 500;
-  --font-weight-normal: 400;
-  --ring: #55d4df;
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 0.625rem;
+  --ring: var(--focus-ring);
   --sidebar: #091b2a;
   --sidebar-foreground: #d9edf0;
-  --sidebar-primary: #39b8c8;
-  --sidebar-primary-foreground: #06151f;
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--brand-fg);
   --sidebar-accent: #123246;
-  --sidebar-accent-foreground: #e8f1f4;
+  --sidebar-accent-foreground: var(--text-primary);
   --sidebar-border: rgba(151, 207, 218, 0.14);
-  --sidebar-ring: #55d4df;
+  --sidebar-ring: var(--focus-ring);
 }
+
+/* Future Light theme: redefine the same token names here. Intentionally NOT implemented yet.
+:root[data-theme="light"] {
+  --bg-canvas: ...;
+}
+*/
 
 .light-app {
   --app-bg: #f4f7f9;
@@ -74,43 +156,6 @@
   --scrollbar-thumb: #8193a0;
   --scrollbar-thumb-hover: #667d8d;
   --scrollbar-thumb-active: #506878;
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.145 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
-  --border: oklch(0.269 0 0);
-  --input: oklch(0.269 0 0);
-  --ring: oklch(0.439 0 0);
-  --font-weight-medium: 500;
-  --font-weight-normal: 400;
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.269 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
 }
 
 html:has(.mpa-shell),
@@ -186,6 +231,43 @@ html:has(.mpa-shell) *::-webkit-scrollbar-thumb:active {
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Semantic design tokens as utilities (bg-surface, text-fg-muted, border-line-strong, ...) */
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-raised: var(--bg-surface-raised);
+  --color-overlay: var(--bg-overlay);
+  --color-hover-solid: var(--bg-hover-solid);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-control);
+  --color-fg: var(--text-primary);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-muted: var(--text-muted);
+  --color-brand: var(--brand);
+  --color-brand-fg: var(--brand-fg);
+  --color-link: var(--brand-text);
+  --color-hover: var(--hover-bg);
+  --color-selected: var(--selected-bg);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-success-line: var(--success-line);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-line: var(--warning-line);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-line: var(--danger-line);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-info-line: var(--info-line);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-fg: var(--danger-solid-fg);
+  --color-disabled: var(--disabled-fg);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  --shadow-raised: var(--shadow-1);
+  --shadow-popover: var(--shadow-2);
+  --shadow-modal: var(--shadow-3);
 }
 
 @layer base {
@@ -195,9 +277,9 @@ html:has(.mpa-shell) *::-webkit-scrollbar-thumb:active {
 
   body {
     @apply bg-background text-foreground;
-    background: #071521;
-    font-family: 'Avenir Next', 'Segoe UI', sans-serif;
-    letter-spacing: 0.01em;
+    background: var(--bg-canvas);
+    font-family: var(--font-ui);
+    letter-spacing: 0;
   }
 
   /**
@@ -254,5 +336,27 @@ html:has(.mpa-shell) *::-webkit-scrollbar-thumb:active {
   ::selection {
     background: rgba(57, 184, 200, 0.35);
     color: #ffffff;
+  }
+
+  /* Fallback keyboard focus indicator for elements that have no explicit focus styling (zero specificity, so any
+     component-level ring/outline utility still wins). */
+  :where(a, button, input, select, textarea, summary, [role='button'], [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Numbers in data tables align in columns. */
+  td, th {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Respect the user's motion preference everywhere (transitions, Tailwind animate-*, tw-animate-css, smooth scroll). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

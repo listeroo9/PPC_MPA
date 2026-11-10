@@ -1,0 +1,3 @@
+/* Self-hosted UI font (no third-party font requests). Source Sans 3 is a variable font (wght 200-900);
+   the browser only downloads the unicode-range subsets a page actually uses. */
+@import '@fontsource-variable/source-sans-3/wght.css';

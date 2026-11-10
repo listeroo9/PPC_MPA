@@ -1,0 +1,5 @@
+{
+  "/researchers": ["color-contrast"],
+  "/researchers/request": ["color-contrast"],
+  "/researchers/data": ["color-contrast"]
+}

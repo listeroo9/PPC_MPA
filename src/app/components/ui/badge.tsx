@@ -14,9 +14,16 @@ const badgeVariants = cva(
         secondary:
           "border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
         destructive:
-          "border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
+          "border-transparent bg-danger-solid text-danger-solid-fg [a&]:hover:bg-danger-solid/90 focus-visible:ring-danger/30",
         outline:
           "text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+        // Semantic status variants (text label always accompanies colour; see components/ds/StatusBadge).
+        neutral: "border-line-strong bg-transparent text-fg-secondary",
+        info: "border-info-line bg-info-bg text-info",
+        success: "border-success-line bg-success-bg text-success",
+        warning: "border-warning-line bg-warning-bg text-warning",
+        danger: "border-danger-line bg-danger-bg text-danger",
+        muted: "border-line bg-surface-raised text-fg-muted",
       },
     },
     defaultVariants: {
