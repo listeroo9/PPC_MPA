@@ -253,7 +253,7 @@ export default function AuditLogs() {
 
       {/* Detail view */}
       <Sheet open={!!selectedLog} onOpenChange={(open) => { if (!open) setSelectedLog(null); }}>
-        <SheetContent side="right" className="flex w-full flex-col gap-0 border-line bg-overlay p-0 sm:max-w-md md:max-w-lg">
+        <SheetContent side="right" className="flex w-full flex-col gap-0 border-line bg-overlay p-0 pr-[var(--safe-right)] sm:max-w-md md:max-w-lg">
           <SheetTitle className="sr-only">Event Details</SheetTitle>
           <SheetDescription className="sr-only">Details of the selected audit log entry</SheetDescription>
           {selectedLog && (

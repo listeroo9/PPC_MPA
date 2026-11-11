@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { LoadingState } from "../ds/LoadingState";
 
 import type { MPA } from "../../data/mockData";
 import { formatArea } from "../../lib/formatArea";
@@ -22,7 +23,9 @@ export function PublicMpaList({ mpas, selectedId, emptyMessage, loading = false,
   className?: string;
 }) {
   if (mpas.length === 0) {
-    return <p className={cn("px-4 py-4 text-sm text-fg-secondary", className)} role="status">{loading ? "Loading public MPAs…" : emptyMessage}</p>;
+    return loading
+      ? <LoadingState label="Loading public MPAs…" rows={3} className={cn("px-4 py-4", className)} />
+      : <p className={cn("px-4 py-4 text-sm text-fg-secondary", className)}>{emptyMessage}</p>;
   }
   return (
     <ul className={cn("divide-y divide-line", className)} aria-label="Marine protected areas">

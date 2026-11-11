@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LoadingState } from "../components/ds/LoadingState";
 import { Bell, CheckCircle2, CheckCheck, Clock, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { EmptyState } from '../components/ds/EmptyState';
@@ -335,7 +336,7 @@ export default function StaffNotifications() {
               </div>
             </InlineAlert>
           )}
-          {requestsLoading && <p className="mb-4 text-sm text-fg-secondary" role="status">Loading your backend requests…</p>}
+          {requestsLoading && <LoadingState label="Loading your backend requests…" className="mb-4" />}
           <Tabs defaultValue="pending">
             <TabsList className="mb-4">
               <TabsTrigger value="pending"><Clock aria-hidden="true" />Pending ({requestGroups.pending.length})</TabsTrigger>

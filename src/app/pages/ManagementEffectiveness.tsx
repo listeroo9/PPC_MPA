@@ -1,4 +1,6 @@
 import { PageHeader } from "../components/ds/PageHeader";
+import { InlineAlert } from "../components/ds/InlineAlert";
+import { Skeleton } from "../components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Eye, Plus } from "lucide-react";
@@ -57,6 +59,7 @@ export function ManagementEffectiveness() {
   const [meatCatalog, setMeatCatalog] = useState<MeatItemDefinition[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [meatFormOpen, setMeatFormOpen] = useState(false);
   const [meatEditing, setMeatEditing] = useState<MeatAssessment | null>(null);
   const [meatReadOnly, setMeatReadOnly] = useState(false);
@@ -184,7 +187,7 @@ export function ManagementEffectiveness() {
       setMeatViewTab("results");
       setMeatFormOpen(true);
     } catch (error) {
-      toast.error(`Unable to load the MEAT assessment: ${getApiErrorMessage(error)}`);
+      setActionError(`Unable to load the MEAT assessment: ${getApiErrorMessage(error)}`);
     }
   }, [meatCatalog]);
 
@@ -202,7 +205,7 @@ export function ManagementEffectiveness() {
         setMeatViewTab("results");
         setMeatFormOpen(true);
       }).catch((error: unknown) => {
-        toast.error(`Unable to load the MEAT assessment: ${getApiErrorMessage(error)}`);
+        setActionError(`Unable to load the MEAT assessment: ${getApiErrorMessage(error)}`);
       });
     }
     const nextParams = new URLSearchParams(searchParams);
@@ -216,15 +219,16 @@ export function ManagementEffectiveness() {
     try {
       await reviewMeatAssessment(assessment.id, meatCatalog);
       await refreshMeatAssessments();
+      setActionError(null);
       toast.success("MEAT assessment marked as Reviewed.");
     } catch (error) {
-      toast.error(`Unable to review the MEAT assessment: ${getApiErrorMessage(error)}`);
+      setActionError(`Unable to review the MEAT assessment: ${getApiErrorMessage(error)}`);
     }
   };
 
   const returnAssessment = async () => {
     if (!isAdmin || !meatReturningId || !meatReturnReason.trim()) {
-      toast.error("A return reason is required for the MEAT assessment.");
+      setActionError("A return reason is required for the MEAT assessment.");
       return;
     }
     try {
@@ -232,9 +236,10 @@ export function ManagementEffectiveness() {
       await refreshMeatAssessments();
       setMeatReturningId(null);
       setMeatReturnReason("");
+      setActionError(null);
       toast.success("MEAT assessment returned to Staff.");
     } catch (error) {
-      toast.error(`Unable to return the MEAT assessment: ${getApiErrorMessage(error)}`);
+      setActionError(`Unable to return the MEAT assessment: ${getApiErrorMessage(error)}`);
     }
   };
 
@@ -264,6 +269,7 @@ export function ManagementEffectiveness() {
       />
 
       {loadError && <p className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Backend MEAT data is unavailable: {loadError}</p>}
+      {actionError && !meatReturningId && <InlineAlert tone="danger" role="alert">{actionError}</InlineAlert>}
       {!loadError && !isLoading && activeMpas.length === 0 && <p className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning">No active backend MPA records are available for a new assessment.</p>}
 
       <Card>
@@ -279,6 +285,13 @@ export function ManagementEffectiveness() {
                   : `${assessmentCount} backend MEAT assessment(s).`}
           </CardDescription>
         </CardHeader>
+        {isLoading && (
+          <CardContent className="space-y-2" role="status" aria-label="Loading MEAT assessments">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </CardContent>
+        )}
         {!isLoading && !loadError && meatAssessments.length > 0 && (
           <CardContent>
             <div className="overflow-x-auto">
@@ -346,6 +359,7 @@ export function ManagementEffectiveness() {
                   rows={3}
                   className="mt-3"
                 />
+                {actionError && <InlineAlert tone="danger" role="alert" className="mt-3">{actionError}</InlineAlert>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => { void returnAssessment(); }}>Return Assessment</Button>
                   <Button size="sm" variant="outline" onClick={() => { setMeatReturningId(null); setMeatReturnReason(""); }}>Cancel</Button>
@@ -357,7 +371,7 @@ export function ManagementEffectiveness() {
       </Card>
 
       <Dialog open={meatFormOpen} onOpenChange={(open) => { if (!open) closeMeatForm(); }}>
-        <DialogContent size="lg" className="manual-mpa-modal manual-mpa-dark sm:h-[92vh] sm:!max-w-[1100px]">
+        <DialogContent size="lg" className="manual-mpa-modal manual-mpa-dark sm:h-[92dvh] sm:!max-w-[1100px]">
           {meatEditing && (meatEditing.status === "Submitted" || meatEditing.status === "Reviewed") ? (
             <>
               <DialogHeader className="text-left">

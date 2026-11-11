@@ -539,7 +539,7 @@ export default function ResearchDataRequests() {
                     onSubmit={(event) => { event.preventDefault(); void submitReject(); }}
                   >
                     <h3 className="text-sm font-semibold text-fg">Reject request</h3>
-                    <Field id="research-reject-reason" label="Reason *" hint="This note is internal and is not emailed. The researcher receives a generic notice.">
+                    <Field id="research-reject-reason" label="Reason" required hint="This note is internal and is not emailed. The researcher receives a generic notice.">
                       <Textarea id="research-reject-reason" maxLength={2000} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} aria-describedby="research-reject-reason-hint" />
                     </Field>
                     <div className="flex flex-wrap gap-2">

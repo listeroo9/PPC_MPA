@@ -1,9 +1,34 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 import { scanAccessibility } from "../test-utils/axe.ts";
 import { createServer } from "vite";
+
+/**
+ * Review screenshots only: wait until the visible Leaflet layer has finished (no zoom animation, every tile of the visible
+ * layer decoded and no tile still loading), the same readiness rule the public-map screenshot uses. If the imagery host
+ * cannot be reached the capture is still taken, and the result is reported so the artifact is not mistaken for a settled map.
+ */
+async function shoot(page: Page, name: string): Promise<void> {
+  const dir = process.env.UI5_SHOTS;
+  if (!dir) return;
+  let settled = true;
+  try {
+    await page.waitForFunction(() => {
+      const container = document.querySelector(".leaflet-container");
+      if (!container || container.querySelector(".leaflet-zoom-anim")) return false;
+      const layers = [...container.querySelectorAll<HTMLElement>(".leaflet-tile-pane .leaflet-layer")].filter((layer) => Number(getComputedStyle(layer).opacity) > 0.99);
+      if (layers.length === 0) return false;
+      const tiles = layers.flatMap((layer) => [...layer.querySelectorAll<HTMLImageElement>("img.leaflet-tile")]);
+      return tiles.length > 0 && tiles.every((tile) => tile.complete && tile.naturalWidth > 0 && !tile.classList.contains("leaflet-tile-loading")) && !container.querySelector(".leaflet-tile-loading");
+    }, undefined, { timeout: 30_000 });
+  } catch {
+    settled = false;
+  }
+  await page.screenshot({ path: `${dir}/${name}.png` });
+  console.log(`TILE-READINESS ${name}: ${settled ? "settled" : "NOT settled (imagery host unreachable or map has no tile layer)"}`);
+}
 
 test("UI-5 Map Editor workspace: responsive layout, empty state, and a failed Manual MPA save stays inline", { timeout: 180_000 }, async () => {
   const vite = await createServer({
@@ -217,7 +242,7 @@ test("UI-5 Map Editor workspace: responsive layout, empty state, and a failed Ma
     const frame = await page.locator(".spatial-workspace > div").nth(0).boundingBox().catch(() => null);
     assert.ok(frame === null || frame.height >= 420, "the workspace keeps a usable height");
     assert.deepEqual((await scanAccessibility(page, { include: '[aria-label="Map workspace"]' })).map((f) => f.id), [], "desktop workspace accessibility");
-    if (process.env.UI5_SHOTS) await page.screenshot({ path: `${process.env.UI5_SHOTS}/mocked-workspace-empty-1366.png` });
+    await shoot(page, "mocked-workspace-empty-1366");
 
     // ---- 1024: too narrow for a permanent side panel next to the shell, so the map gets the full width ----
     await page.setViewportSize({ width: 1024, height: 768 });
@@ -249,7 +274,7 @@ test("UI-5 Map Editor workspace: responsive layout, empty state, and a failed Ma
         const attribution = await page.locator(".leaflet-control-attribution").boundingBox();
         const peekNow = (await peek.boundingBox())!;
         assert.ok(attribution && attribution.y + attribution.height <= peekNow.y + 1, "attribution sits above the peek bar and is not covered");
-        if (process.env.UI5_SHOTS) await page.screenshot({ path: `${process.env.UI5_SHOTS}/mocked-workspace-empty-390.png` });
+        await shoot(page, "mocked-workspace-empty-390");
       }
     }
 
@@ -281,7 +306,7 @@ test("UI-5 Map Editor workspace: responsive layout, empty state, and a failed Ma
     assert.equal(await inline.getAttribute("role"), "alert");
     assert.equal(await page.evaluate(() => Boolean(document.activeElement?.contains(document.querySelector('[data-testid="mpa-submit-error"]')))), true, "focus moves to the error");
     assert.doesNotMatch(await inline.innerText(), /Traceback|\.py|Exception/, "no backend internals");
-    if (process.env.UI5_SHOTS) await page.screenshot({ path: `${process.env.UI5_SHOTS}/mocked-manual-mpa-api-error-1366.png` });
+    await shoot(page, "mocked-manual-mpa-api-error-1366");
     assert.deepEqual((await scanAccessibility(page, { include: '[data-testid="mpa-record-dialog"]' })).map((f) => f.id), [], "error state accessibility");
     // the entries are still protected: closing asks to discard (a failed save must not look like a saved one)
     await page.keyboard.press("Escape");

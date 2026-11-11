@@ -71,7 +71,7 @@ export function OrdinanceIconSelector({
     <Dialog open={open && !libraryOpen} onOpenChange={onOpenChange}>
       <DialogContent
         overlayClassName="!z-[2100] bg-surface"
-        className={`manual-mpa-modal ${darkTheme ? "manual-mpa-dark" : ""} !z-[2110] flex max-h-[78vh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0 text-fg shadow-2xl`}
+        className={`manual-mpa-modal ${darkTheme ? "manual-mpa-dark" : ""} !z-[2110] flex max-h-[78dvh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0 text-fg shadow-2xl`}
         onPointerDownOutside={(event) => {
           if (libraryOpen || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
         }}

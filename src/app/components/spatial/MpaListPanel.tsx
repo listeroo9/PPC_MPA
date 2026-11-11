@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { LoadingState } from "../ds/LoadingState";
 
 import type { MPA } from "../../data/mockData";
 import { formatArea } from "../../lib/formatArea";
@@ -26,11 +27,9 @@ export interface MpaListPanelProps {
  */
 export function MpaListPanel({ mpas, selectedId, loading = false, emptyMessage, onSelect, className }: MpaListPanelProps) {
   if (mpas.length === 0) {
-    return (
-      <p className={cn("px-4 py-3 text-sm text-fg-secondary", className)} role="status">
-        {loading ? "Loading MPA boundaries…" : emptyMessage}
-      </p>
-    );
+    return loading
+      ? <LoadingState label="Loading MPA boundaries…" rows={3} className={cn("px-4 py-3", className)} />
+      : <p className={cn("px-4 py-3 text-sm text-fg-secondary", className)}>{emptyMessage}</p>;
   }
   return (
     <ul className={cn("divide-y divide-line", className)} aria-label="Marine protected areas">

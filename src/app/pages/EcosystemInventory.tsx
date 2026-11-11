@@ -1,4 +1,5 @@
 import { PageHeader } from "../components/ds/PageHeader";
+import { Skeleton } from "../components/ui/skeleton";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { BarChart3, CircleAlert, Map, RefreshCw, Sprout, Trees, Waves, Leaf } from "lucide-react";
@@ -184,7 +185,7 @@ export function EcosystemInventory() {
       try {
         await refreshEcosystemRecords();
       } catch {
-        toast.error("The record was saved, but the latest ecosystem records could not be loaded.");
+        toast.warning("The record was saved, but the latest ecosystem records could not be loaded.");
       }
     } catch (cause) {
       setWriteError(getApiErrorMessage(cause));
@@ -202,7 +203,7 @@ export function EcosystemInventory() {
       try {
         await refreshEcosystemRecords();
       } catch {
-        toast.error("The change was saved, but the latest ecosystem records could not be loaded.");
+        toast.warning("The change was saved, but the latest ecosystem records could not be loaded.");
       }
     } catch (cause) {
       setWriteError(getApiErrorMessage(cause));
@@ -325,7 +326,7 @@ export function EcosystemInventory() {
           <CardHeader><CardTitle>Baseline area by ecosystem</CardTitle><CardDescription>Hectare totals only; dated monitoring values are not accumulated here.</CardDescription></CardHeader>
           <CardContent>
             {loading
-              ? <p className="py-8 text-center text-sm text-fg-muted" role="status">Loading ecosystem records…</p>
+              ? <div role="status" aria-label="Loading ecosystem records"><Skeleton className="h-[260px] w-full" /></div>
               : error
                 ? <p className="py-8 text-center text-sm text-danger" role="alert">Baseline totals are unavailable until ecosystem records can be loaded.</p>
                 : <ResponsiveContainer width="100%" height={260}><BarChart data={chartData} margin={{ left: 8, right: 12 }}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis /><Tooltip formatter={(value) => [`${formatArea(Number(value))} ha`, "Baseline area"]} /><Bar dataKey="area" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer>}
@@ -334,7 +335,7 @@ export function EcosystemInventory() {
         <Card>
           <CardHeader><CardTitle>Record history</CardTitle><CardDescription>Separate backend rows preserve baseline, monitoring, and legacy-unclassified records.</CardDescription></CardHeader>
           <CardContent className="space-y-3">
-            {loading && <p className="text-sm text-fg-muted" role="status">Loading ecosystem records…</p>}
+            {loading && <div className="space-y-3" role="status" aria-label="Loading ecosystem records"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div>}
             {!loading && filteredRecords.length === 0 && <p className="py-5 text-sm text-fg-muted">{error ? "Records are unavailable until the backend can be reached." : "No ecosystem records are available for this filter."}</p>}
             {filteredRecords.map((record) => (
               <div key={record.id} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-start sm:justify-between">
@@ -386,14 +387,14 @@ export function EcosystemInventory() {
           setWriteError(null);
         }
       }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editingRecord ? "Edit ecosystem record" : "Add ecosystem record"}</DialogTitle>
             <DialogDescription>Changes are saved to the backend ecosystem record collection. Area units are stored exactly as entered and are not converted.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="ecosystem-mpa">MPA</Label>
+              <Label htmlFor="ecosystem-mpa">MPA{!editingRecord && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
               {editingRecord
                 ? <Input id="ecosystem-mpa" value={editingRecord.mpaName} readOnly />
                 : <Select value={form.mpaId} onValueChange={(value) => setField("mpaId", value)}>
@@ -424,11 +425,11 @@ export function EcosystemInventory() {
               <Input id="ecosystem-area" type="number" min="0" step="0.0001" value={form.areaValue} onChange={(event) => setField("areaValue", event.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="ecosystem-area-unit">Area unit</Label>
-              <Input id="ecosystem-area-unit" maxLength={32} required value={form.areaUnit} onChange={(event) => setField("areaUnit", event.target.value)} />
+              <Label htmlFor="ecosystem-area-unit">Area unit<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
+              <Input id="ecosystem-area-unit" maxLength={32} required aria-required="true" value={form.areaUnit} onChange={(event) => setField("areaUnit", event.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="ecosystem-observation-date">Observation date{form.recordKind === "monitoring" ? " (required)" : " (optional)"}</Label>
+              <Label htmlFor="ecosystem-observation-date">Observation date{form.recordKind === "monitoring" ? " (required for monitoring records)" : " (optional)"}</Label>
               <Input id="ecosystem-observation-date" type="date" required={form.recordKind === "monitoring"} value={form.observationDate} onChange={(event) => setField("observationDate", event.target.value)} />
             </div>
             <div className="space-y-2">

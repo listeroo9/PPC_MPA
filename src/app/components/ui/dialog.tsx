@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRestoreFocusToOpener } from "./restoreFocus";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { XIcon } from "lucide-react";
 
@@ -76,7 +77,8 @@ type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, overlayClassName, onCloseButtonClick, closeButtonDisabled, size, ...props }, ref) => {
+>(({ className, children, overlayClassName, onCloseButtonClick, closeButtonDisabled, size, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  const restoreFocus = useRestoreFocusToOpener(onOpenAutoFocus, onCloseAutoFocus);
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay className={overlayClassName} />
@@ -90,6 +92,7 @@ const DialogContent = React.forwardRef<
           className,
         )}
         {...props}
+        {...restoreFocus}
       >
         {children}
         {onCloseButtonClick ? (

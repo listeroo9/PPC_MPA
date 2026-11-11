@@ -504,7 +504,7 @@ export default function UserManagement() {
               <p className="break-all text-xs text-fg-muted">ID: {selected.userId}</p>
             </div>
             <InlineAlert tone="info">
-              <p>Changing an email address clears its verification and active challenges. Role changes revoke sessions. Inactive and suspended accounts cannot sign in.</p>
+              <p>Changing an email address clears its verification and active challenges. Role changes revoke sessions. Inactive and suspended accounts cannot log in.</p>
             </InlineAlert>
             <Button
               type="button"
@@ -530,10 +530,10 @@ export default function UserManagement() {
         <DialogContent>
           <DialogHeader><DialogTitle>Create account</DialogTitle><DialogDescription>New accounts remain email-unverified until the owner completes verification.</DialogDescription></DialogHeader>
           <form onSubmit={saveNewUser} className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="new-display-name">Display name</Label><Input id="new-display-name" value={newUser.displayName} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} maxLength={200} required /></div>
-            <div className="space-y-2"><Label htmlFor="new-email">Email</Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
+            <div className="space-y-2"><Label htmlFor="new-display-name">Display name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="new-display-name" value={newUser.displayName} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} maxLength={200} required /></div>
+            <div className="space-y-2"><Label htmlFor="new-email">Email<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
-            <div className="space-y-2"><Label htmlFor="initial-password">Initial password</Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-fg-muted">At least 8 characters.</p></div>
+            <div className="space-y-2"><Label htmlFor="initial-password">Initial password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-fg-muted">At least 8 characters.</p></div>
             {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
           </form>
@@ -544,8 +544,8 @@ export default function UserManagement() {
         <DialogContent>
           <DialogHeader><DialogTitle>Edit account</DialogTitle><DialogDescription>Changing an email address requires the owner to verify the new address. Changes are checked by the backend.</DialogDescription></DialogHeader>
           {editUser && <form onSubmit={saveEdit} className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="edit-display-name">Display name</Label><Input id="edit-display-name" value={editForm.displayName} onChange={(event) => setEditForm({ ...editForm, displayName: event.target.value })} maxLength={200} required /></div>
-            <div className="space-y-2"><Label htmlFor="edit-email">Email</Label><Input id="edit-email" type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} maxLength={320} required /></div>
+            <div className="space-y-2"><Label htmlFor="edit-display-name">Display name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="edit-display-name" value={editForm.displayName} onChange={(event) => setEditForm({ ...editForm, displayName: event.target.value })} maxLength={200} required /></div>
+            <div className="space-y-2"><Label htmlFor="edit-email">Email<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="edit-email" type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={editForm.role} disabled={editUser.userId === currentUser?.id} onValueChange={(role) => setEditForm({ ...editForm, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Status</Label><Select value={editForm.status} disabled={editUser.userId === currentUser?.id} onValueChange={(status) => setEditForm({ ...editForm, status: status as AccountStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="suspended">Suspended</SelectItem></SelectContent></Select></div>
             {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
@@ -562,11 +562,11 @@ export default function UserManagement() {
               : `Set a temporary password for ${resetTarget?.displayName}. They must change it after logging in.`}
           </DialogDescription></DialogHeader>
           <form onSubmit={savePasswordReset} className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password</Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
-            <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password</Label><PasswordInput id="confirm-temporary-password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="confirm-temporary-password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
             {resetTarget?.role === "admin" && <>
-              <div className="space-y-2"><Label htmlFor="reset-current-admin-password">Current Admin password</Label><PasswordInput id="reset-current-admin-password" autoComplete="current-password" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetCurrentPassword} onChange={(event) => setResetCurrentPassword(event.target.value)} required /></div>
-              <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key</Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
+              <div className="space-y-2"><Label htmlFor="reset-current-admin-password">Current Admin password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="reset-current-admin-password" autoComplete="current-password" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetCurrentPassword} onChange={(event) => setResetCurrentPassword(event.target.value)} required /></div>
+              <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
             </>}
             {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
@@ -594,7 +594,7 @@ export default function UserManagement() {
           </DialogHeader>
           <form onSubmit={saveEmergencyRecovery} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="emergency-current-password">Current Admin password</Label>
+              <Label htmlFor="emergency-current-password">Current Admin password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <PasswordInput
                 id="emergency-current-password"
                 autoComplete="off"
@@ -605,7 +605,7 @@ export default function UserManagement() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="emergency-recovery-key">Emergency Recovery Key</Label>
+              <Label htmlFor="emergency-recovery-key">Emergency Recovery Key<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <PasswordInput
                 id="emergency-recovery-key"
                 autoComplete="off"
@@ -659,7 +659,7 @@ export default function UserManagement() {
                 <p>Status: {statusLabel(deleteTarget.status)}</p>
               </InlineAlert>
               <div className="space-y-2">
-                <Label htmlFor="delete-current-admin-password">Enter your current Admin password</Label>
+                <Label htmlFor="delete-current-admin-password">Enter your current Admin password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
                 <PasswordInput
                   id="delete-current-admin-password"
                   autoComplete="current-password"

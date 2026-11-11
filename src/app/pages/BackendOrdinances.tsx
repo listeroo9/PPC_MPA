@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LoadingState } from "../components/ds/LoadingState";
 import { Calendar, FileText, Pencil, RefreshCw, ScrollText, FilePlus2, Replace, Ban } from "lucide-react";
 import { useNavigate } from "react-router";
 import {
@@ -337,7 +338,6 @@ export function BackendOrdinances() {
     } catch (error) {
       const message = getApiErrorMessage(error);
       setEditorError(message);
-      toast.error(`Ordinance could not be saved: ${message}`);
     } finally {
       setEditorSaving(false);
     }
@@ -381,7 +381,7 @@ export function BackendOrdinances() {
       toast.success("Ordinance deleted and registry refreshed.");
     }).catch((error: unknown) => {
       window.requestAnimationFrame(() => ordinanceListHeadingRef.current?.focus());
-      toast.error(`Ordinance was deleted, but related data could not be refreshed: ${getApiErrorMessage(error)}`);
+      toast.warning(`Ordinance was deleted, but related data could not be refreshed: ${getApiErrorMessage(error)}`);
     });
   };
 
@@ -418,7 +418,7 @@ export function BackendOrdinances() {
       toast.success("Erroneous Ordinance record force-deleted and registry refreshed.");
     }).catch((error: unknown) => {
       window.requestAnimationFrame(() => ordinanceListHeadingRef.current?.focus());
-      toast.error(`The record was force-deleted, but related data could not be refreshed: ${getApiErrorMessage(error)}`);
+      toast.warning(`The record was force-deleted, but related data could not be refreshed: ${getApiErrorMessage(error)}`);
     });
   };
 
@@ -474,7 +474,12 @@ export function BackendOrdinances() {
       </FilterBar>
 
       {listError && (
-        <InlineAlert tone="danger" role="alert"><p>Ordinances could not be loaded: {listError}</p></InlineAlert>
+        <InlineAlert tone="danger" role="alert">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>Ordinances could not be loaded: {listError}</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => { void refreshOrdinances(filters); }}>Retry</Button>
+          </div>
+        </InlineAlert>
       )}
       {editorError && !editorOpen && (
         <InlineAlert tone="danger" role="alert"><p>Ordinance details could not be loaded: {editorError}</p></InlineAlert>
@@ -529,7 +534,7 @@ export function BackendOrdinances() {
       </div>
 
       {editorMode === "view" && editorLoading && (
-        <p className="text-sm text-fg-secondary" role="status">Loading Ordinance details…</p>
+        <LoadingState label="Loading Ordinance details…" rows={2} />
       )}
       {editorError && editorOpen && (
         <InlineAlert tone="danger" role="alert"><p>{editorError}</p></InlineAlert>

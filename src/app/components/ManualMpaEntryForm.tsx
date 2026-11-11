@@ -840,13 +840,13 @@ export function ManualMpaEntryForm({
     "aria-invalid": requiredError(id) ? true : undefined,
     "aria-describedby": requiredError(id) ? `${id}-error` : undefined,
   });
-  const fieldRow = (id: string, label: string, control: React.ReactNode, required = false, className = "", value?: React.ReactNode) => {
+  const fieldRow = (id: string, label: string, control: React.ReactNode, required: boolean | "none" = false, className = "", value?: React.ReactNode) => {
     const error = requiredError(id);
     return (
       <div className={`grid min-w-0 content-start gap-1.5 ${className}`}>
         {isViewMode
           ? <span className="text-sm font-medium text-fg-secondary">{label}</span>
-          : <Label htmlFor={id} className="text-sm font-medium text-fg">{label}{required ? <span aria-hidden="true" className="ml-0.5 text-danger">*</span> : <span className="ml-1 font-normal text-fg-muted">(optional)</span>}</Label>}
+          : <Label htmlFor={id} className="text-sm font-medium text-fg">{label}{required === "none" ? null : required ? <span aria-hidden="true" className="ml-0.5 text-danger">*</span> : <span className="ml-1 font-normal text-fg-muted">(optional)</span>}</Label>}
         {isViewMode ? readOnlyValue(value) : control}
         {error && <p id={`${id}-error`} className="text-sm text-danger">{error}</p>}
       </div>
@@ -869,7 +869,7 @@ export function ManualMpaEntryForm({
         data-testid="mpa-record-dialog"
         size="lg"
         overlayClassName="!z-[1990] bg-scrim"
-        className="manual-mpa-modal manual-mpa-dark !z-[2000] sm:h-[88vh] sm:w-[84vw] sm:!max-w-[1100px] sm:rounded-lg bg-surface text-fg"
+        className="manual-mpa-modal manual-mpa-dark !z-[2000] sm:h-[88dvh] sm:w-[84vw] sm:!max-w-[1100px] sm:rounded-lg bg-surface text-fg"
         onCloseButtonClick={requestMainModalClose}
         onPointerDownOutside={(event) => {
           event.preventDefault();
@@ -905,7 +905,7 @@ export function ManualMpaEntryForm({
         <section aria-labelledby="mpa-basic-information">
           <h3 id="mpa-basic-information" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>A. MPA BASIC INFORMATION</h3>
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-            {fieldRow("management-type", "MPA Classification", <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="locally-managed">Locally-managed MPA</SelectItem><SelectItem value="nipas-seascape">NIPAS Seascape</SelectItem></SelectContent></Select>, false, "", form.managementType === "nipas-seascape" ? "NIPAS Seascape" : "Locally-managed MPA")}
+            {fieldRow("management-type", "MPA Classification", <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="locally-managed">Locally-managed MPA</SelectItem><SelectItem value="nipas-seascape">NIPAS Seascape</SelectItem></SelectContent></Select>, "none", "", form.managementType === "nipas-seascape" ? "NIPAS Seascape" : "Locally-managed MPA")}
             {fieldRow("mpa-name", "MPA Name / Complete Name", <Input id="mpa-name" {...requiredProps("mpa-name")} required className={inputClass} value={form.name} onChange={(event) => updateForm("name", event.target.value)} />, true, "sm:col-span-2", form.name)}
             {fieldRow("short-name", "Short Name", <Input id="short-name" className={inputClass} value={form.shortName} onChange={(event) => updateForm("shortName", event.target.value)} />, false, "", form.shortName || "Not recorded")}
             {fieldRow("sitio", "Sitio", <Input id="sitio" className={inputClass} value={form.sitio} onChange={(event) => updateForm("sitio", event.target.value)} />, false, "", form.sitio || "Not recorded")}
@@ -921,7 +921,7 @@ export function ManualMpaEntryForm({
             {fieldRow("ordinance-number", "Ordinance Number", <Input id="ordinance-number" {...requiredProps("ordinance-number")} required={mode === "create"} className={inputClass} value={form.ordinanceNumber} onChange={(event) => updateForm("ordinanceNumber", event.target.value)} placeholder="Ordinance identifier" />, mode === "create", "", form.ordinanceNumber || "Not recorded")}
             {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" {...requiredProps("ordinance-title")} required={mode === "create"} className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, mode === "create", "", form.ordinanceTitle || "Not recorded")}
             {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" {...requiredProps("issuing-body")} required={mode === "create"} className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, mode === "create", "", form.issuingBody || "Not recorded")}
-            {fieldRow("legal-status", "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, false, "", form.legalStatus)}
+            {fieldRow("legal-status", "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, "none", "", form.legalStatus)}
             {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", form.adoptionDate || "Not recorded")}
             {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", form.approvalDate || "Not recorded")}
             {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Optional citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded")}

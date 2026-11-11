@@ -72,7 +72,7 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
       <DialogContent
         data-modal-nested-content="true"
         overlayClassName="!z-[2300] bg-surface"
-        className="manual-mpa-modal manual-mpa-dark !z-[2310] max-h-[84vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-sm border border-line-strong bg-surface text-fg shadow-2xl"
+        className="manual-mpa-modal manual-mpa-dark !z-[2310] max-h-[84dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-sm border border-line-strong bg-surface text-fg shadow-2xl"
       >
         <DialogHeader className="pr-8 text-left">
           <DialogTitle className="text-lg font-bold text-fg">{icon ? "Edit Icon" : "Add Icon"}</DialogTitle>
@@ -80,7 +80,7 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
         </DialogHeader>
         <div className="space-y-5 pt-1">
           <div className="space-y-2">
-            <Label className="text-sm font-semibold text-fg" aria-required="true">Icon Category *</Label>
+            <Label className="text-sm font-semibold text-fg" aria-required="true">Icon Category<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
             <Tabs value={category} onValueChange={(value) => setCategory(value as OrdinanceIconCategory)}>
               <TabsList aria-label="Icon Category" className="grid h-10 w-full grid-cols-2 gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0">
                 <TabsTrigger value="allowed" className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-fg-secondary hover:!bg-surface hover:!text-brand-fg data-[state=active]:bg-brand data-[state=active]:text-brand-fg data-[state=active]:hover:!bg-brand/90 data-[state=active]:hover:!text-brand-fg data-[state=active]:shadow-none">Allowed</TabsTrigger>
@@ -89,7 +89,7 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
             </Tabs>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ordinance-icon-name" className="text-sm font-semibold text-fg">Icon Name *</Label>
+            <Label htmlFor="ordinance-icon-name" className="text-sm font-semibold text-fg">Icon Name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
             <Input
               id="ordinance-icon-name"
               className="h-10 border-line-strong bg-surface text-fg placeholder:text-fg-muted focus-visible:border-info-line focus-visible:ring-2 focus-visible:ring-info-line"
@@ -100,7 +100,7 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ordinance-icon-file" className="text-sm font-semibold text-fg">Icon Image *</Label>
+            <Label htmlFor="ordinance-icon-file" className="text-sm font-semibold text-fg">Icon Image{!icon?.imageUrl && !icon?.imageBlob && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
             <Input
               id="ordinance-icon-file"
               type="file"
@@ -182,7 +182,7 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
         <DialogContent
           data-modal-nested-content="true"
           overlayClassName="!z-[2190] bg-surface"
-          className="manual-mpa-modal manual-mpa-dark !z-[2200] flex h-[82vh] w-[calc(100%-2rem)] max-w-5xl flex-col gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0 text-fg shadow-2xl"
+          className="manual-mpa-modal manual-mpa-dark !z-[2200] flex h-[82dvh] w-[calc(100%-2rem)] max-w-5xl flex-col gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0 text-fg shadow-2xl"
           onPointerDownOutside={(event) => {
             if (editorOpen || pendingDelete || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
           }}

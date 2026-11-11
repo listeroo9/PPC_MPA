@@ -12,6 +12,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../co
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
+import { InlineAlert } from "../components/ds/InlineAlert";
+import { Skeleton } from "../components/ui/skeleton";
 import { SimpleMapView } from "../components/SimpleMapView";
 
 type IncidentFormValues = {
@@ -141,6 +143,7 @@ export default function FieldIncidentLog() {
   const [saving, setSaving] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const isEditable = !incident || incident.reviewStatus === "draft" || incident.reviewStatus === "returned";
   const mpaName = useMemo(
@@ -183,13 +186,14 @@ export default function FieldIncidentLog() {
 
   const saveDraft = async (event?: FormEvent): Promise<FieldIncident | null> => {
     event?.preventDefault();
+    setFormError(null);
     if (user?.role !== "staff") {
-      toast.error("Only Staff can create incident reports.");
+      setFormError("Only Staff can create incident reports.");
       return null;
     }
     if (form.latitude.trim() !== "" && form.longitude.trim() === ""
       || form.latitude.trim() === "" && form.longitude.trim() !== "") {
-      toast.error("Enter both latitude and longitude, or leave both blank.");
+      setFormError("Enter both latitude and longitude, or leave both blank.");
       return null;
     }
     setSaving(true);
@@ -202,7 +206,7 @@ export default function FieldIncidentLog() {
       toast.success("Draft saved.");
       return saved;
     } catch (error) {
-      toast.error(getApiErrorMessage(error));
+      setFormError(getApiErrorMessage(error));
       return null;
     } finally {
       setSaving(false);
@@ -218,7 +222,7 @@ export default function FieldIncidentLog() {
       setIncident(submitted);
       toast.success("Incident report submitted for Admin review.");
     } catch (error) {
-      toast.error(getApiErrorMessage(error));
+      setFormError(getApiErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -228,7 +232,13 @@ export default function FieldIncidentLog() {
     return <Card><CardHeader><CardTitle>Staff access required</CardTitle></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
   }
 
-  if (loading) return <p className="p-6 text-sm text-fg-secondary" role="status">Loading incident report…</p>;
+  if (loading) return (
+    <div className="mx-auto max-w-5xl space-y-4" role="status" aria-label="Loading incident report">
+      <Skeleton className="h-10 w-72" />
+      <Skeleton className="h-64 w-full" />
+      <Skeleton className="h-48 w-full" />
+    </div>
+  );
   if (loadError) return <Card><CardHeader><CardTitle>Incident report unavailable</CardTitle><CardDescription>{loadError}</CardDescription></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
 
   return (
@@ -256,16 +266,16 @@ export default function FieldIncidentLog() {
           <CardHeader><CardTitle>Report details</CardTitle><CardDescription>Record known facts. Unknown information can remain blank in a draft.</CardDescription></CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="incident-mpa">Affected MPA</Label>
+              <Label htmlFor="incident-mpa">Affected MPA <span className="font-normal text-fg-muted">(required to submit)</span></Label>
               <select id="incident-mpa" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.mpaId} onChange={(event) => updateForm("mpaId", event.target.value)}>
                 <option value="">Not selected</option>
                 {activeMpas.map((mpa) => <option key={mpa.id} value={mpa.id}>{mpa.name}</option>)}
               </select>
               {mpaName && <p className="text-xs text-fg-muted">Associated MPA: {mpaName}</p>}
             </div>
-            <div className="space-y-2"><Label htmlFor="incident-type">Violation / incident type</Label><Input id="incident-type" value={form.violationType} disabled={!isEditable} maxLength={150} onChange={(event) => updateForm("violationType", event.target.value)} /></div>
+            <div className="space-y-2"><Label htmlFor="incident-type">Violation / incident type <span className="font-normal text-fg-muted">(required to submit)</span></Label><Input id="incident-type" value={form.violationType} disabled={!isEditable} maxLength={150} onChange={(event) => updateForm("violationType", event.target.value)} /></div>
             <div className="space-y-2">
-              <Label htmlFor="report-source">Report source</Label>
+              <Label htmlFor="report-source">Report source <span className="font-normal text-fg-muted">(required to submit)</span></Label>
               <select id="report-source" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.reportSource} onChange={(event) => updateForm("reportSource", event.target.value)}>
                 <option value="">Not selected</option>
                 {reportSources.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}
@@ -273,20 +283,20 @@ export default function FieldIncidentLog() {
             </div>
             <div className="space-y-2"><Label htmlFor="source-description">Source context (no personal identifiers)</Label><Input id="source-description" value={form.sourceDescription} disabled={!isEditable} onChange={(event) => updateForm("sourceDescription", event.target.value)} /></div>
             <div className="space-y-2">
-              <Label htmlFor="severity">Severity</Label>
+              <Label htmlFor="severity">Severity <span className="font-normal text-fg-muted">(required to submit)</span></Label>
               <select id="severity" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.severity} onChange={(event) => updateForm("severity", event.target.value)}>
                 <option value="">Not assessed</option>{severityValues.map((value) => <option key={value} value={value}>{value}</option>)}
               </select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="priority">Operational priority</Label>
+              <Label htmlFor="priority">Operational priority <span className="font-normal text-fg-muted">(required to submit)</span></Label>
               <select id="priority" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.priority} onChange={(event) => updateForm("priority", event.target.value)}>
                 <option value="">Not assessed</option>{priorityValues.map((value) => <option key={value} value={value}>{value}</option>)}
               </select>
             </div>
             <div className="space-y-2"><Label htmlFor="occurred-at">Occurred at (if known)</Label><Input id="occurred-at" type="datetime-local" value={form.occurredAt} disabled={!isEditable} onChange={(event) => updateForm("occurredAt", event.target.value)} /></div>
             <div className="space-y-2">
-              <Label htmlFor="location-certainty">Location certainty</Label>
+              <Label htmlFor="location-certainty">Location certainty <span className="font-normal text-fg-muted">(required to submit)</span></Label>
               <select id="location-certainty" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.locationCertainty} onChange={(event) => updateForm("locationCertainty", event.target.value as IncidentLocationCertainty)}>
                 <option value="exact">Exact</option><option value="approximate">Approximate</option><option value="unknown">Unknown</option>
               </select>
@@ -297,11 +307,11 @@ export default function FieldIncidentLog() {
         <Card>
           <CardHeader><CardTitle>Location</CardTitle><CardDescription>A human-readable location is valid without precise coordinates.</CardDescription></CardHeader>
           <CardContent className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="location-description">Location description</Label><Textarea id="location-description" value={form.locationDescription} disabled={!isEditable} onChange={(event) => updateForm("locationDescription", event.target.value)} placeholder="Area, landmark, or approximate location" /></div>
-            <div className="space-y-2"><Label htmlFor="raw-location">Witness/source wording</Label><Textarea id="raw-location" value={form.rawLocationText} disabled={!isEditable} onChange={(event) => updateForm("rawLocationText", event.target.value)} placeholder="Optional original location wording, without identifying witnesses" /></div>
+            <div className="space-y-2"><Label htmlFor="location-description">Location description <span className="font-normal text-fg-muted">(required when location certainty is approximate)</span></Label><Textarea id="location-description" value={form.locationDescription} disabled={!isEditable} onChange={(event) => updateForm("locationDescription", event.target.value)} placeholder="Area, landmark, or approximate location" /></div>
+            <div className="space-y-2"><Label htmlFor="raw-location">Witness/source wording <span className="font-normal text-fg-muted">(optional)</span></Label><Textarea id="raw-location" value={form.rawLocationText} disabled={!isEditable} onChange={(event) => updateForm("rawLocationText", event.target.value)} placeholder="Optional original location wording, without identifying witnesses" /></div>
             <div className="grid gap-3 md:grid-cols-2">
-              <div className="space-y-2"><Label htmlFor="latitude">Latitude</Label><Input id="latitude" type="number" step="any" value={form.latitude} disabled={!isEditable} onChange={(event) => updateForm("latitude", event.target.value)} /></div>
-              <div className="space-y-2"><Label htmlFor="longitude">Longitude</Label><Input id="longitude" type="number" step="any" value={form.longitude} disabled={!isEditable} onChange={(event) => updateForm("longitude", event.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="latitude">Latitude <span className="font-normal text-fg-muted">(required with longitude when location is exact)</span></Label><Input id="latitude" type="number" step="any" value={form.latitude} disabled={!isEditable} onChange={(event) => updateForm("latitude", event.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="longitude">Longitude <span className="font-normal text-fg-muted">(required with latitude when location is exact)</span></Label><Input id="longitude" type="number" step="any" value={form.longitude} disabled={!isEditable} onChange={(event) => updateForm("longitude", event.target.value)} /></div>
             </div>
             <Button type="button" variant="outline" disabled={!isEditable} onClick={() => setMapOpen((open) => !open)}><MapPin className="mr-2 h-4 w-4" />{mapOpen ? "Hide map picker" : "Choose point on map (optional)"}</Button>
             {mapOpen && <div className="h-[320px] overflow-hidden rounded-md border"><SimpleMapView mpas={activeMpas} onCoordinateClick={(latitude, longitude) => { updateForm("latitude", latitude.toFixed(7)); updateForm("longitude", longitude.toFixed(7)); }} hideLegend hideBaseMapControls /></div>}
@@ -312,7 +322,7 @@ export default function FieldIncidentLog() {
         <Card>
           <CardHeader><CardTitle>Narrative and response</CardTitle><CardDescription>Separate what happened from actions already taken.</CardDescription></CardHeader>
           <CardContent className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="narrative">Incident narrative</Label><Textarea id="narrative" value={form.incidentNarrative} disabled={!isEditable} onChange={(event) => updateForm("incidentNarrative", event.target.value)} rows={5} /></div>
+            <div className="space-y-2"><Label htmlFor="narrative">Incident narrative <span className="font-normal text-fg-muted">(required to submit)</span></Label><Textarea id="narrative" value={form.incidentNarrative} disabled={!isEditable} onChange={(event) => updateForm("incidentNarrative", event.target.value)} rows={5} /></div>
             <div className="space-y-2"><Label htmlFor="immediate-action">Immediate action already taken</Label><Textarea id="immediate-action" value={form.immediateAction} disabled={!isEditable} onChange={(event) => updateForm("immediateAction", event.target.value)} /></div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.immediateResponseRequired} disabled={!isEditable} onChange={(event) => updateForm("immediateResponseRequired", event.target.checked)} />Immediate response is required</label>
             <div className="space-y-2"><Label htmlFor="suspects">Suspects / involved parties (internal)</Label><Textarea id="suspects" value={form.suspects} disabled={!isEditable} onChange={(event) => updateForm("suspects", event.target.value)} /></div>
@@ -323,9 +333,10 @@ export default function FieldIncidentLog() {
 
         {incident?.analysis && <Card><CardHeader><CardTitle>Rule-based operational assessment</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>{incident.analysis.summary}</p><p><strong>Suggested severity:</strong> {incident.analysis.suggestedSeverity || "Not assessed"}</p><p><strong>Suggested priority:</strong> {incident.analysis.priorityLevel || "Not assessed"}</p><p><strong>Recommended action:</strong> {incident.analysis.recommendedAction}</p><p><strong>Risk factors:</strong> {incident.analysis.detectedRiskFactors?.join(", ") || "None detected"}</p></CardContent></Card>}
 
+        {formError && <InlineAlert tone="danger" role="alert">{formError}</InlineAlert>}
         <div className="flex flex-wrap justify-end gap-3">
           <Button type="button" variant="outline" onClick={() => navigate("/dashboard/field-incidents")}>Cancel</Button>
-          {isEditable && <Button type="submit" disabled={saving}><Save className="mr-2 h-4 w-4" />{saving ? "Saving…" : "Save draft"}</Button>}
+          {isEditable && <Button type="submit" loading={saving}><Save className="mr-2 h-4 w-4" />{saving ? "Saving…" : "Save draft"}</Button>}
           {isEditable && <Button type="button" disabled={saving} onClick={submitForReview}><Send className="mr-2 h-4 w-4" />{incident?.reviewStatus === "returned" ? "Resubmit for review" : "Submit for review"}</Button>}
         </div>
         {form.locationCertainty === "exact" && !(form.latitude && form.longitude) && (

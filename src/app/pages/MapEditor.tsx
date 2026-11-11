@@ -981,7 +981,7 @@ export function MapEditor() {
     if (refreshed) {
       toast.success(metadataTarget ? "MPA metadata updated." : "MPA record created.");
     } else {
-      toast.error("The MPA was saved, but the list could not be refreshed. Use Retry to reload the latest data.");
+      toast.warning("The MPA was saved, but the list could not be refreshed. Use Retry to reload the latest data.");
     }
   };
 
@@ -1099,7 +1099,6 @@ export function MapEditor() {
     })) {
       const message = "No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.";
       setManualMpaError(message);
-      toast.error(message);
       return;
     }
     try {
@@ -1126,7 +1125,7 @@ export function MapEditor() {
           setRecordModalOpen(true);
         } catch (error) {
           resetNewMpaForm();
-          toast.error(`MPA record saved, but its details could not be opened: ${getApiErrorMessage(error)}`);
+          toast.warning(`MPA record saved, but its details could not be opened: ${getApiErrorMessage(error)}`);
           return;
         }
         if (refreshedMpas && refreshedComponents) {
@@ -1137,7 +1136,7 @@ export function MapEditor() {
               : "MPA record saved. Entered boundaries remain Drafts; Admin may apply them directly, while Staff may submit them for approval."
             : "MPA record, Ordinance, legal dates, and spatial records saved.");
         } else {
-          toast.error("The Manual MPA entry was saved, but some map data could not be refreshed. Use Retry to reload the latest data.");
+          toast.warning("The Manual MPA entry was saved, but some map data could not be refreshed. Use Retry to reload the latest data.");
         }
         return;
       }
@@ -1177,7 +1176,6 @@ export function MapEditor() {
     } catch (error) {
       const message = `Unable to save the MPA record: ${getApiErrorMessage(error)}`;
       setManualMpaError(message);
-      toast.error(message);
     }
   };
 
@@ -1222,14 +1220,14 @@ export function MapEditor() {
       try {
         await getComponentDetail(saved.component_id);
       } catch (error) {
-        toast.error(`Component saved, but its detail could not be refreshed: ${getApiErrorMessage(error)}`);
+        toast.warning(`Component saved, but its detail could not be refreshed: ${getApiErrorMessage(error)}`);
         return;
       }
     }
     if (refreshed) {
       toast.success(componentDialogTarget ? "Component metadata updated." : "Spatial component created.");
     } else {
-      toast.error("Component saved, but the component list could not be refreshed. Retry the component read.");
+      toast.warning("Component saved, but the component list could not be refreshed. Retry the component read.");
     }
   };
 
@@ -1288,7 +1286,7 @@ export function MapEditor() {
     try {
       await getBoundaryHistory(boundaryDraftComponent.id);
     } catch (error) {
-      toast.error(`Draft saved, but boundary history could not be refreshed: ${getApiErrorMessage(error)}`);
+      toast.warning(`Draft saved, but boundary history could not be refreshed: ${getApiErrorMessage(error)}`);
     }
     return mapped;
   };
@@ -1305,7 +1303,7 @@ export function MapEditor() {
         refreshBoundary(boundaryDraftComponent.id),
       ]);
     } catch (error) {
-      toast.error(`Request submitted, but spatial data could not be refreshed: ${getApiErrorMessage(error)}`);
+      toast.warning(`Request submitted, but spatial data could not be refreshed: ${getApiErrorMessage(error)}`);
     }
     setBoundaryDraftVersion(null);
     toast.success("Boundary revision submitted for approval.");
@@ -1342,7 +1340,7 @@ export function MapEditor() {
     const refreshResults = await Promise.allSettled(refreshTasks);
     if (refreshResults.some((result) => result.status === "rejected")
       || (refreshResults[1].status === "fulfilled" && refreshResults[1].value === false)) {
-      toast.error("Boundary was applied, but spatial or MPA record details could not be fully refreshed. Retry the affected read.");
+      toast.warning("Boundary was applied, but spatial or MPA record details could not be fully refreshed. Retry the affected read.");
     } else {
       toast.success("Boundary applied as Current / Verified.");
     }
@@ -1385,7 +1383,6 @@ export function MapEditor() {
     } catch (error) {
       const message = getApiErrorMessage(error);
       setManualMpaError(message);
-      toast.error(message);
     }
   };
 
@@ -1419,7 +1416,6 @@ export function MapEditor() {
     } catch (error) {
       const message = `Unable to submit boundary for approval: ${getApiErrorMessage(error)}`;
       setManualMpaError(message);
-      toast.error(message);
     }
   };
 

@@ -29,8 +29,8 @@ const files = walk(join(SRC, "app"));
 const read = (path: string) => readFileSync(path, "utf8");
 const count = (pattern: RegExp, text: string) => (text.match(pattern) ?? []).length;
 
-/** Baselines measured at the end of UI-6 (!important lowered 243 -> 234 in UI-4B, then -> 157 in UI-6 when the legacy public/login/landing rules were removed). They must never increase. */
-const BASELINE = { paletteClasses: 281, hexColours: 25, importantInGlobals: 157 };
+/** Baselines measured at the end of UI-6 (!important lowered 243 -> 234 in UI-4B, then -> 157 in UI-6 when the legacy public/login/landing rules were removed, -> 132 in UI-7 when 25 declarations with no remaining selector users were deleted). They must never increase. */
+const BASELINE = { paletteClasses: 281, hexColours: 25, importantInGlobals: 132 };
 
 test("hard-coded palette classes and hex colours in components never increase", () => {
   const totals = files.reduce((sum, file) => { const text = read(file); return { palette: sum.palette + count(PALETTE, text), hex: sum.hex + count(HEX, text) }; }, { palette: 0, hex: 0 });

@@ -112,7 +112,7 @@ export function MpaBoundaryRevisionDialog({
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onCancel(); }}>
-      <DialogContent className="max-h-[90vh] w-[96vw] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] w-[96vw] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Revise Boundary — {component.name || "Spatial component"}</DialogTitle>
           <DialogDescription>
@@ -124,7 +124,7 @@ export function MpaBoundaryRevisionDialog({
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label htmlFor="revision-ordinance">Supporting ordinance *</Label>
+                <Label htmlFor="revision-ordinance">Supporting ordinance<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
                 <Select value={sourceOrdinanceId} onValueChange={setSourceOrdinanceId}>
                   <SelectTrigger id="revision-ordinance"><SelectValue placeholder="Select ordinance" /></SelectTrigger>
                   <SelectContent>
@@ -138,7 +138,7 @@ export function MpaBoundaryRevisionDialog({
                 {ordinances.length === 0 && <p className="text-xs text-warning">No registered ordinance is linked to this MPA. Add or associate the legal instrument before revising the boundary.</p>}
               </div>
               <div className="space-y-1">
-                <Label htmlFor="revision-effective-date">Effective date *</Label>
+                <Label htmlFor="revision-effective-date">Effective date<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
                 <Input id="revision-effective-date" type="date" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} />
               </div>
             </div>

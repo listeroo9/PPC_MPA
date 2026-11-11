@@ -79,7 +79,7 @@ export function PublicHeader({ systemName, current, onAbout, trailing, signedIn 
       </div>
 
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <SheetContent side="right" className="w-[min(20rem,100%)] gap-0 border-line bg-surface p-0 pb-[var(--safe-bottom)] pt-[var(--safe-top)]">
+        <SheetContent side="right" className="w-[min(20rem,100%)] gap-0 border-line bg-surface p-0 pb-[var(--safe-bottom)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
           <SheetHeader className="border-b border-line pr-14 text-left">
             <SheetTitle>Menu</SheetTitle>
             <SheetDescription className="sr-only">Public navigation links.</SheetDescription>

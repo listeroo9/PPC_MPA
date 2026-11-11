@@ -152,7 +152,6 @@ export default function FieldIncidentManagement() {
     } catch (error) {
       const message = getApiErrorMessage(error);
       setActionError(message);
-      toast.error(message);
     } finally {
       setWorking(false);
     }
@@ -162,7 +161,6 @@ export default function FieldIncidentManagement() {
     if (!selected || !feedback.trim()) {
       const message = "Provide feedback before returning the report.";
       setActionError(message);
-      toast.error(message);
       return;
     }
     setWorking(true);
@@ -174,7 +172,6 @@ export default function FieldIncidentManagement() {
     } catch (error) {
       const message = getApiErrorMessage(error);
       setActionError(message);
-      toast.error(message);
     } finally {
       setWorking(false);
     }
@@ -190,7 +187,6 @@ export default function FieldIncidentManagement() {
     } catch (error) {
       const message = getApiErrorMessage(error);
       setActionError(message);
-      toast.error(message);
     } finally {
       setWorking(false);
     }
@@ -248,7 +244,14 @@ export default function FieldIncidentManagement() {
           <h2 id="incident-reports-heading" className="text-base font-semibold text-fg">Incident reports</h2>
           <p className="text-sm text-fg-muted">{isAdmin ? "All reports and operational incidents." : "Your reports and approved operational incidents."}</p>
         </div>
-        {error && <InlineAlert tone="danger" role="alert"><p>Unable to load incidents: {error}</p></InlineAlert>}
+        {error && (
+          <InlineAlert tone="danger" role="alert">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p>Unable to load incidents: {error}</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => void reload()} disabled={loading}>Retry</Button>
+            </div>
+          </InlineAlert>
+        )}
         <DataTable label="Incident reports (scrollable)" tableLabel="Incident reports">
           <THead>
             <tr>

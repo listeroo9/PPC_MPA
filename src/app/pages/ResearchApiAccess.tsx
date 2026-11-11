@@ -462,16 +462,16 @@ export default function ResearchApiAccess() {
             <DialogBody className="space-y-6">
               <FormSection id="rc-client" title="Client" as="h3">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field id="research-client-name" label="Client name *">
+                  <Field id="research-client-name" label="Client name" required>
                     <Input id="research-client-name" maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
                   </Field>
-                  <Field id="research-client-organization" label="Organization *">
+                  <Field id="research-client-organization" label="Organization" required>
                     <Input id="research-client-organization" maxLength={255} value={form.organization} onChange={(event) => setForm({ ...form, organization: event.target.value })} />
                   </Field>
-                  <Field id="research-client-email" label="Contact email *" className="sm:col-span-2">
+                  <Field id="research-client-email" label="Contact email" required className="sm:col-span-2">
                     <Input id="research-client-email" type="email" maxLength={320} value={form.contactEmail} onChange={(event) => setForm({ ...form, contactEmail: event.target.value })} />
                   </Field>
-                  <Field id="research-client-purpose" label="Purpose *" className="sm:col-span-2">
+                  <Field id="research-client-purpose" label="Purpose" required className="sm:col-span-2">
                     <Textarea id="research-client-purpose" maxLength={4000} value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} />
                   </Field>
                 </div>
@@ -480,7 +480,7 @@ export default function ResearchApiAccess() {
               <FormSection id="rc-access" title="Access" as="h3">
                 <div className="space-y-4">
                   <fieldset className="space-y-2">
-                    <legend className="mb-1 text-sm font-medium text-fg">Scopes * (read-only)</legend>
+                    <legend className="mb-1 text-sm font-medium text-fg">Scopes<span aria-hidden="true" className="ml-0.5 text-danger">*</span> (read-only)</legend>
                     {RESEARCH_SCOPES.map((scope) => (
                       <label key={scope} className="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 text-sm transition-colors hover:bg-hover has-[:checked]:border-brand has-[:checked]:bg-selected">
                         <input
@@ -635,7 +635,7 @@ export default function ResearchApiAccess() {
               Revoking this credential immediately blocks future Research API requests. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <Field id="research-revoke-reason" label="Reason *" error={revokeError}>
+          <Field id="research-revoke-reason" label="Reason" required error={revokeError}>
             <Textarea
               id="research-revoke-reason"
               maxLength={1000}

@@ -190,7 +190,6 @@ export function Login() {
       const message = getLoginErrorMessage(loginError, stage, "credentials");
       setInvalidField(null);
       setError(message);
-      toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -229,7 +228,6 @@ export function Login() {
       setInvalidField(null);
       setError(message);
       if (verifyError instanceof ApiError && verifyError.status === 401) setOtp("");
-      toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -279,7 +277,6 @@ export function Login() {
       const message = getLoginErrorMessage(resendError, stage, "resend");
       setInvalidField(null);
       setError(message);
-      toast.error(message);
     } finally {
       setIsSubmitting(false);
       setIsResending(false);
@@ -454,7 +451,7 @@ export function Login() {
 
       {/* Terms and Conditions Dialog */}
       <Dialog open={showTerms} onOpenChange={setShowTerms}>
-        <DialogContent className="max-w-3xl max-h-[80vh]">
+        <DialogContent className="max-w-3xl max-h-[80dvh]">
           <DialogHeader>
             <DialogTitle className="text-xl">
               Terms and Conditions
@@ -464,7 +461,7 @@ export function Login() {
               {` ${settings.systemInformation.name}.`}
             </DialogDescription>
           </DialogHeader>
-          <ScrollArea className="h-[60vh] pr-4">
+          <ScrollArea className="h-[60dvh] pr-4">
             <div className="space-y-4 text-sm text-fg-secondary">
               <section>
                 <h3 className="mb-2 text-base font-semibold text-fg">
@@ -498,7 +495,7 @@ export function Login() {
 
       {/* Privacy Policy Dialog */}
       <Dialog open={showPrivacy} onOpenChange={setShowPrivacy}>
-        <DialogContent className="max-w-3xl max-h-[80vh]">
+        <DialogContent className="max-w-3xl max-h-[80dvh]">
           <DialogHeader>
             <DialogTitle className="text-xl">
               Privacy Policy
@@ -507,7 +504,7 @@ export function Login() {
               How we collect, use, and protect your information.
             </DialogDescription>
           </DialogHeader>
-          <ScrollArea className="h-[60vh] pr-4">
+          <ScrollArea className="h-[60dvh] pr-4">
             <div className="space-y-4 text-sm text-fg-secondary">
               <section>
                 <h3 className="mb-2 text-base font-semibold text-fg">1. Introduction</h3>

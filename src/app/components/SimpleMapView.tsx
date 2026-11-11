@@ -27,7 +27,7 @@ import {
   getMpaComponentPolygonStyle,
   type MpaComponentRole,
 } from "../lib/mpaClassificationStyle.ts";
-import { toast } from "sonner";
+import { InlineAlert } from "./ds/InlineAlert";
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -196,12 +196,15 @@ function SimpleMapViewComponent({
   };
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   const [incidentSummaries, setIncidentSummaries] = useState<Array<{ mpaId: string; activeCount: number }>>([]);
+  const [overlayErrors, setOverlayErrors] = useState<{ incidents?: string; meat?: string }>({});
 
   useEffect(() => {
     if (!showIncidentOverlay) {
       setIncidentSummaries([]);
+      setOverlayErrors((current) => ({ ...current, incidents: undefined }));
       return;
     }
+    setOverlayErrors((current) => ({ ...current, incidents: undefined }));
     const controller = new AbortController();
     let active = true;
     listPublicIncidentSummaries(controller.signal)
@@ -210,7 +213,7 @@ function SimpleMapViewComponent({
       })
       .catch((error: unknown) => {
         if (active && !controller.signal.aborted) {
-          toast.error(`Unable to load public incident summaries: ${error instanceof Error ? error.message : "Unknown error"}`);
+          setOverlayErrors((current) => ({ ...current, incidents: `Incident summaries unavailable: ${error instanceof Error ? error.message : "Unknown error"}` }));
         }
       });
     return () => {
@@ -222,8 +225,10 @@ function SimpleMapViewComponent({
   useEffect(() => {
     if (!showEffectivenessOverlay) {
       setMeatAssessments([]);
+      setOverlayErrors((current) => ({ ...current, meat: undefined }));
       return;
     }
+    setOverlayErrors((current) => ({ ...current, meat: undefined }));
     const controller = new AbortController();
     let active = true;
     listPublicLatestMeatAssessments(controller.signal)
@@ -232,7 +237,7 @@ function SimpleMapViewComponent({
       })
       .catch((error: unknown) => {
         if (active && !controller.signal.aborted) {
-          toast.error(`Unable to load public MEAT results: ${error instanceof Error ? error.message : "Unknown error"}`);
+          setOverlayErrors((current) => ({ ...current, meat: `Management effectiveness results unavailable: ${error instanceof Error ? error.message : "Unknown error"}` }));
         }
       });
     return () => {
@@ -679,6 +684,12 @@ function SimpleMapViewComponent({
   return (
     <div className="absolute inset-0">
       <div ref={mapContainerRef} className="h-full w-full" />
+      {(overlayErrors.incidents || overlayErrors.meat) && (
+        <div className="absolute left-3 top-3 z-[1000] max-w-[min(24rem,calc(100%-6rem))] space-y-2">
+          {overlayErrors.incidents && <InlineAlert tone="warning" role="alert" className="bg-surface px-3 py-2">{overlayErrors.incidents}. The overlay is hidden until it can be loaded; toggle it again to retry.</InlineAlert>}
+          {overlayErrors.meat && <InlineAlert tone="warning" role="alert" className="bg-surface px-3 py-2">{overlayErrors.meat}. The overlay is hidden until it can be loaded; toggle it again to retry.</InlineAlert>}
+        </div>
+      )}
       {interactive && <NorthArrow className={`absolute ${compassClassName ?? "z-[1000] right-3 top-14 pointer-coarse:top-16"}`} />}
       {!hideBaseMapControls && interactive && <BasemapToggle value={baseMap} onChange={changeBaseMap} className="absolute right-3 top-3 z-[1000]" />}
       {!hideLegend && interactive && <MapLegend showRecorded={false} showClassification className="absolute bottom-3 left-3 z-[1000]" />}

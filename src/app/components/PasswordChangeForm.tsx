@@ -66,7 +66,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
       <CardContent>
         <form className="space-y-4" onSubmit={submit}>
           <div className="space-y-2">
-            <Label htmlFor="current-password">Current password</Label>
+            <Label htmlFor="current-password">Current password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
             <PasswordInput
               id="current-password"
               autoComplete="current-password"
@@ -79,7 +79,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="new-password">New password</Label>
+            <Label htmlFor="new-password">New password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
             <PasswordInput
               id="new-password"
               autoComplete="new-password"
@@ -93,7 +93,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="confirm-new-password">Confirm new password</Label>
+            <Label htmlFor="confirm-new-password">Confirm new password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
             <PasswordInput
               id="confirm-new-password"
               autoComplete="new-password"

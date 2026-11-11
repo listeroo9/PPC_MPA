@@ -14,7 +14,7 @@ export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightCl
   /** Accessible name of the <table> itself, when screens need it to differ from the region's. */
   tableLabel?: string;
   stickyHeader?: boolean;
-  /** e.g. `max-h-[70vh]` so a long table scrolls inside itself and the sticky header has something to stick to. */
+  /** e.g. `max-h-[70dvh]` so a long table scrolls inside itself and the sticky header has something to stick to. */
   maxHeightClass?: string;
   className?: string;
   children: ReactNode;
@@ -25,7 +25,7 @@ export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightCl
       aria-label={label}
       tabIndex={0}
       data-sticky-header={stickyHeader || undefined}
-      className={cn("relative overflow-auto rounded-lg border border-line bg-surface", stickyHeader && (maxHeightClass ?? "max-h-[70vh]"), className)}
+      className={cn("relative overflow-auto rounded-lg border border-line bg-surface", stickyHeader && (maxHeightClass ?? "max-h-[70dvh]"), className)}
     >
       <table aria-label={tableLabel} className="w-full min-w-max border-collapse text-sm">{children}</table>
     </div>

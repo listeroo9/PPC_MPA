@@ -17,7 +17,7 @@ export function ProtectedRoute({
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center" role="status" aria-live="polite">
+      <div className="flex min-h-dvh items-center justify-center" role="status" aria-live="polite">
         Checking your session…
       </div>
     );

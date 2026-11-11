@@ -130,10 +130,6 @@ button, a, input, textarea, select {
 	color: var(--text-primary) !important;
 }
 
-.mpa-shell main .kpi-light-card-label:not(.map-light-surface):not(.map-light-surface *) {
-	color: #111827 !important;
-}
-
 .mpa-shell main :is(.text-slate-700, .text-slate-600, .text-slate-500, .text-gray-700, .text-gray-600, .text-gray-500):not(.map-light-surface):not(.map-light-surface *) {
 	color: var(--text-secondary) !important;
 }
@@ -206,22 +202,6 @@ button, a, input, textarea, select {
 	background: var(--surface-1) !important;
 	color: var(--text-primary) !important;
 	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26);
-}
-
-.map-ui-toolbar [data-slot='card'] {
-	border-color: var(--border) !important;
-	background: var(--surface-1) !important;
-	color: var(--text-primary) !important;
-}
-
-.map-ui-toolbar input {
-	border-color: var(--input-border) !important;
-	background: var(--input-bg) !important;
-	color: var(--text-primary) !important;
-}
-
-.map-ui-toolbar input::placeholder {
-	color: var(--text-muted) !important;
 }
 
 .map-ui-control:hover:not(:disabled),
@@ -500,55 +480,44 @@ html:has(.manual-mpa-dark) .manual-mpa-select-content [data-slot='select-item'][
 	color: var(--text-muted) !important;
 }
 
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='all'][data-highlighted],
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='all'][data-state='checked'] {
-	background: #d1dbe0 !important;
-	color: #14232d !important;
-}
-
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='allowed'][data-highlighted],
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='allowed'][data-state='checked'] {
-	background: #075985 !important;
-	color: #fff !important;
-}
-
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='prohibited'][data-highlighted],
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='prohibited'][data-state='checked'] {
-	background: #9f2d38 !important;
-	color: #fff !important;
-}
-
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='all'][data-highlighted] *,
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='all'][data-state='checked'] * {
-	color: #14232d !important;
-}
-
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='allowed'][data-highlighted] *,
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='allowed'][data-state='checked'] *,
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='prohibited'][data-highlighted] *,
-html:has(.manual-mpa-dark) .manual-icon-library-filter-content [data-filter-option='prohibited'][data-state='checked'] * {
-	color: #fff !important;
-}
-
 .manual-icon-library-filter-content {
 	z-index: 2220 !important;
 }
 
-.manual-mpa-dark .manual-icon-library-filter-trigger[data-filter-value='all'] {
-	border-color: #879aa4 !important;
-	background: #d1dbe0 !important;
-	color: #14232d !important;
-}
-
-.manual-mpa-dark .manual-icon-library-filter-trigger[data-filter-value='allowed'] {
-	border-color: #0369a1 !important;
-	background: #075985 !important;
-	color: #fff !important;
-}
-
-.manual-mpa-dark .manual-icon-library-filter-trigger[data-filter-value='prohibited'] {
-	border-color: #9f2d38 !important;
-	background: #9f2d38 !important;
-	color: #fff !important;
-}
 /* Landing page title */
+
+/*
+ * Sonner anchors its close button on the toast's top-left corner (translate -35%), so it floats half outside the toast and
+ * against the viewport edge. Keep it inside the toast, vertically centred on the trailing side, with room reserved for it.
+ * Sonner also reads light-theme colour variables the app does not define, so colours come from tokens.
+ */
+.toaster [data-sonner-toast][data-styled="true"] {
+	padding-right: 3rem;
+}
+
+.toaster [data-sonner-toast] [data-close-button] {
+	top: 50%;
+	right: 0.5rem;
+	left: auto;
+	width: 1.75rem;
+	height: 1.75rem;
+	transform: translateY(-50%);
+	border-color: var(--border-control);
+	background: var(--bg-surface-raised);
+	color: var(--text-primary);
+}
+
+.toaster [data-sonner-toast] [data-close-button]:hover {
+	background: var(--bg-hover-solid);
+}
+
+@media (pointer: coarse) {
+	.toaster [data-sonner-toast] [data-close-button] {
+		width: 2.5rem;
+		height: 2.5rem;
+	}
+
+	.toaster [data-sonner-toast][data-styled="true"] {
+		padding-right: 3.75rem;
+	}
+}

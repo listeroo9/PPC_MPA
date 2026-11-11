@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LoadingState } from "../components/ds/LoadingState";
 import { Link } from "react-router";
 import { LocateFixed, Pencil, Search, X, Activity, ShieldAlert } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -198,7 +199,7 @@ export function AuthenticatedMap() {
           <Button type="button" variant="ghost" size="icon" onClick={dismissSelectedMpa} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
         </div>
       </div>
-      {detailLoading ? <p className="p-4 text-sm text-fg-secondary" role="status" aria-live="polite">Loading current MPA details…</p> : (
+      {detailLoading ? <LoadingState label="Loading current MPA details…" rows={2} className="p-4" /> : (
         <>
           <div className="space-y-3 p-4">
             <PublicMpaDetails mpa={selectedMpa} resolution={EMPTY_LEGAL_RESOLUTION} showEcosystem={settings.publicMap.showEcosystemLayer} showOrdinance={false} showEffectivenessSummary={false} ordinances={[]} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} authenticatedDetails />

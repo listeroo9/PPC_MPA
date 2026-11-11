@@ -106,7 +106,7 @@ export function Profile() {
           <CardContent>
             <form className="space-y-4" onSubmit={saveProfile}>
               <div className="space-y-2">
-                <Label htmlFor="profile-display-name">Display name</Label>
+                <Label htmlFor="profile-display-name">Display name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
                 <Input
                   id="profile-display-name"
                   value={displayName}

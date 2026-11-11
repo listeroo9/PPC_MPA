@@ -98,6 +98,7 @@ function MeatItemCard({
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-3">
           <span id={`${item.id}-points-label`} className="text-sm font-semibold text-fg">Actual points</span>
+          {!readOnly && <span className="text-xs text-fg-muted">Required to submit</span>}
           {readOnly ? (
             <span className="text-sm font-medium text-fg">{answerText}</span>
           ) : (

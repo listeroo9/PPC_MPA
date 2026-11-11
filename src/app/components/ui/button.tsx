@@ -66,7 +66,7 @@ const Button = React.forwardRef<
       aria-busy={loading || undefined}
       {...props}
     >
-      {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
+      {loading && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
       {children}
     </button>
   );

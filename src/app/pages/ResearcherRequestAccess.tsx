@@ -105,14 +105,16 @@ export default function ResearcherRequestAccess() {
     <ResearcherPortalShell title="Request access" lead="Tell us about your research and choose the datasets you need. An administrator reviews every request.">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-14">
         <form onSubmit={(event) => void submit(event)} className="max-w-2xl space-y-10" noValidate>
+          <p className="text-sm text-fg-muted"><span aria-hidden="true" className="text-danger">*</span> Required</p>
           <FormSection id="rr-about" title="About you">
             <div className="space-y-5">
-              <Field id="rr-name" label="Name">
-                <Input id="rr-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={150} autoComplete="name" aria-invalid={required && !name.trim() ? true : undefined} />
+              <Field id="rr-name" label="Name" required>
+                <Input id="rr-name" aria-required="true" value={name} onChange={(event) => setName(event.target.value)} maxLength={150} autoComplete="name" aria-invalid={required && !name.trim() ? true : undefined} />
               </Field>
-              <Field id="rr-email" label="Email" hint={EMAIL_HELPER_TEXT} error={emailMessage}>
+              <Field id="rr-email" label="Email" required hint={EMAIL_HELPER_TEXT} error={emailMessage}>
                 <Input
                   id="rr-email"
+                  aria-required="true"
                   type="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
@@ -129,9 +131,10 @@ export default function ResearcherRequestAccess() {
           </FormSection>
 
           <FormSection id="rr-research" title="Your research">
-            <Field id="rr-purpose" label="Research purpose" hint="A few sentences on what you are studying and how you will use the data.">
+            <Field id="rr-purpose" label="Research purpose" required hint="A few sentences on what you are studying and how you will use the data.">
               <Textarea
                 id="rr-purpose"
+                aria-required="true"
                 value={purpose}
                 onChange={(event) => setPurpose(event.target.value)}
                 rows={5}
@@ -148,7 +151,7 @@ export default function ResearcherRequestAccess() {
             aria-describedby={datasetMessage ? "rr-datasets-error" : "rr-datasets-hint"}
             className="min-w-0 space-y-3 focus:outline-none"
           >
-            <legend className="mb-1 text-lg font-semibold text-fg">Data you need</legend>
+            <legend className="mb-1 text-lg font-semibold text-fg">Data you need<span aria-hidden="true" className="ml-0.5 text-danger">*</span></legend>
             <p id="rr-datasets-hint" className="text-sm text-fg-secondary">Choose one or more. Each dataset is approved separately.</p>
             <div className="space-y-2">
               {RESEARCH_DATASET_LIST.map((dataset) => (

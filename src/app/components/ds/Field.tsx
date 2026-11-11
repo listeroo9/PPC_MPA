@@ -19,17 +19,23 @@ export interface FieldProps {
   error?: string | null;
   /** Shows "(optional)" next to the label. */
   optional?: boolean;
+  /** Always required: a decorative `*` (hidden from screen readers; put `aria-required` on the control itself). */
+  required?: boolean;
+  /** Conditionally required: plain text such as "Required to submit" or "Required when location is exact". Never a `*`. */
+  requiredNote?: string;
   className?: string;
   children: ReactNode;
 }
 
 /** Label + control + helper + error with the ARIA wiring done once. */
-export function Field({ id, label, hint, error, optional, className, children }: FieldProps) {
+export function Field({ id, label, hint, error, optional, required, requiredNote, className, children }: FieldProps) {
   return (
     <div className={cn("space-y-1.5", className)}>
       <Label htmlFor={id} className="leading-snug">
         {label}
+        {required && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}
         {optional && <span className="ml-1 font-normal text-fg-muted">(optional)</span>}
+        {requiredNote && !required && <span className="ml-1 font-normal text-fg-muted">({requiredNote})</span>}
       </Label>
       {children}
       {hint && <p id={`${id}-hint`} className="text-sm text-fg-muted">{hint}</p>}

@@ -620,7 +620,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 1);
     assert.equal(await page.getByText("Edit Shape", { exact: true }).count(), 0);
     const editButtonBounds = await page.getByRole("button", { name: "Edit", exact: true }).boundingBox();
-    const closeButtonBounds = await page.getByRole("button", { name: "Close" }).boundingBox();
+    const closeButtonBounds = await page.getByRole("button", { name: "Close", exact: true }).boundingBox();
     assert.ok(editButtonBounds && closeButtonBounds);
     assert.ok(closeButtonBounds.x - (editButtonBounds.x + editButtonBounds.width) >= 24, "Edit and Close should have a visible gap");
 
@@ -656,7 +656,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.equal(mpaPatchPayloads.at(-1)?.barangay, "Honda Bay, Barangay 1");
     await page.getByText("Honda Bay, Barangay 1", { exact: true }).waitFor();
 
-    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     await page.getByRole("heading", { name: "All MPAs (2)" }).waitFor();
 
     await page.getByRole("button", { name: "Open MPA record" }).click();
@@ -706,7 +706,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.getByText("Anchoring is prohibited.", { exact: true }).waitFor();
     assert.equal(await recordDialog.count(), 1);
     assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), true);
-    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     await recordDialog.waitFor({ state: "detached" });
     assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), false);
     await page.getByRole("heading", { name: "All MPAs (2)" }).waitFor();
@@ -743,7 +743,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
         await page.evaluate(() => Number(document.documentElement.dataset.mpaRecordDialogMounts)),
         index + 1,
       );
-      await page.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("button", { name: "Close", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
     }
 
@@ -812,7 +812,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
       return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('[data-slot="dialog-close"]') === close ? "close is topmost" : "covered";
     });
     assert.equal(topElement, "close is topmost");
-    await page.getByTestId("mpa-record-dialog").getByRole("button", { name: "Close" }).first().click();
+    await page.getByTestId("mpa-record-dialog").getByRole("button", { name: "Close", exact: true }).first().click();
     await page.getByTestId("mpa-record-dialog").waitFor({ state: "detached" });
     assert.equal(await page.getByRole("dialog").count(), 0, "no modal is left behind");
     await page.getByRole("button", { name: /Test Marine Sanctuary/ }).first().waitFor();

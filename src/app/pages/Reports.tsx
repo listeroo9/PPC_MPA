@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { Skeleton } from "../components/ui/skeleton";
 import { Link } from "react-router";
 import { BarChart3, Download, FileText, MapPin, Printer, ShieldAlert, Sprout, Waves } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
@@ -110,7 +111,7 @@ function backendLegalRecordStatus(
 }
 
 function Metric({ label, value, detail, icon: Icon, tone }: { label: string; value: string | number; detail: string; icon: typeof Waves; tone: string }) {
-  return <Card className="border-line"><CardContent className="flex items-start justify-between p-4"><div><p className="text-xs font-medium uppercase tracking-wide text-fg-muted">{label}</p><p className="mt-2 text-3xl font-semibold text-fg">{value}</p><p className="mt-1 text-xs text-fg-muted">{detail}</p></div><div className={`rounded-md p-2 ${tone}`}><Icon className="h-5 w-5" /></div></CardContent></Card>;
+  return <Card className="border-line"><CardContent className="flex items-start justify-between p-4"><div><p className="text-xs font-medium uppercase tracking-wide text-fg-muted">{label}</p>{value === "Loading" ? <Skeleton className="mt-2 h-9 w-20" role="status" aria-label="Loading" /> : <p className="mt-2 text-3xl font-semibold text-fg">{value}</p>}<p className="mt-1 text-xs text-fg-muted">{detail}</p></div><div className={`rounded-md p-2 ${tone}`}><Icon className="h-5 w-5" /></div></CardContent></Card>;
 }
 
 export function Reports() {
@@ -128,6 +129,7 @@ export function Reports() {
   const [mpaId, setMpaId] = useState("all");
   const [year, setYear] = useState("all");
   const [generated, setGenerated] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -241,32 +243,33 @@ export function Reports() {
   }));
   const requireLegalData = () => {
     if (ordinanceReadLoading) {
-      toast.error("Wait for backend ordinance data to finish loading before generating this report.");
+      setReportError("Wait for backend ordinance data to finish loading before generating this report.");
       return false;
     }
     if (ordinanceReadErrors.length > 0) {
-      toast.error("Backend ordinance data is unavailable for one or more MPAs in scope.");
+      setReportError("Backend ordinance data is unavailable for one or more MPAs in scope.");
       return false;
     }
     return true;
   };
   const requireEcosystemData = () => {
     if (ecosystemLoading) {
-      toast.error("Wait for backend ecosystem records to finish loading before generating this report.");
+      setReportError("Wait for backend ecosystem records to finish loading before generating this report.");
       return false;
     }
     if (ecosystemError) {
-      toast.error("Backend ecosystem records are unavailable.");
+      setReportError("Backend ecosystem records are unavailable.");
       return false;
     }
     return true;
   };
   const requireEffectivenessReport = () => {
     if (reportType !== "effectiveness") return true;
-    toast.error("The legacy periodic effectiveness report has no backend equivalent. Use the MEAT assessment workspace.");
+    setReportError("The legacy periodic effectiveness report has no backend equivalent. Use the MEAT assessment workspace.");
     return false;
   };
   const generate = () => {
+    setReportError(null);
     if (!requireEffectivenessReport()) return;
     if (["management", "ordinance", "comprehensive"].includes(reportType) && !requireLegalData()) return;
     if (["ecosystem", "comprehensive"].includes(reportType) && !requireEcosystemData()) return;
@@ -289,7 +292,8 @@ export function Reports() {
     toast.success("CSV export created from current filters.");
   };
   const downloadPdf = () => {
-    if (!generated) { toast.error("Generate a report before downloading the PDF."); return; }
+    setReportError(null);
+    if (!generated) { setReportError("Generate a report before downloading the PDF."); return; }
     if (!requireEffectivenessReport()) return;
     if (["management", "ordinance", "comprehensive"].includes(reportType) && !requireLegalData()) return;
     if (["ecosystem", "comprehensive"].includes(reportType) && !requireEcosystemData()) return;
@@ -352,11 +356,12 @@ export function Reports() {
       const filename = `PPC_MPA_${safeFilename(title)}_${safeFilename(year === "all" ? new Date().getFullYear().toString() : year)}.pdf`;
       doc.save(filename);
       toast.success("PDF report generated successfully.");
-    } catch (error) { console.error("Unable to generate PDF report", error); toast.error("Unable to generate the PDF report."); }
+    } catch (error) { console.error("Unable to generate PDF report", error); setReportError("Unable to generate the PDF report."); }
   };
 
   return <div className="space-y-6 print:bg-surface">
     <header className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-6 shadow-sm md:flex-row md:items-start md:justify-between print:border-0 print:p-0 print:shadow-none"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-link">Admin workspace</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-fg">Analytics &amp; Reports</h1><p className="mt-2 max-w-2xl text-sm text-fg-secondary">Explore accumulated MPA management data and generate structured, traceable reports.</p></div><div className="flex flex-wrap gap-2 print:hidden"><Button variant="outline" onClick={exportCurrent}><Download className="mr-2 h-4 w-4" />Export CSV</Button><Button variant="outline" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button><Button variant="outline" onClick={downloadPdf} disabled={!generated}><Download className="mr-2 h-4 w-4" />Download PDF</Button></div></header>
+    {reportError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger print:hidden" role="alert">{reportError}</div>}
     {incidentError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Backend incident report data unavailable: {incidentError}</div>}
     {reportType === "effectiveness" && <div className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning" role="status">The prototype periodic effectiveness report is unavailable. Use the backend MEAT assessment workspace for supported assessments.</div>}
     {ordinanceReadLoading && <div className="rounded-md border border-info-line bg-info-bg p-3 text-sm text-info" role="status">Loading backend ordinance associations and legal resolutions for MPAs in scope…</div>}

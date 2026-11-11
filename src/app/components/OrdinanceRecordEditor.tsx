@@ -253,11 +253,11 @@ function RuleList({
                   && <p className="text-sm text-warning">{ruleScopeDisplayLabel(row, mpa)}. This historical reference is retained; choose an active component to change its scope.</p>}
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor={`${uid}-${row.id}-name`} className="text-fg-secondary">{primaryLabel}</Label>
+                <Label htmlFor={`${uid}-${row.id}-name`} className="text-fg-secondary">{primaryLabel}{allowStructureChanges && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
                 <Input id={`${uid}-${row.id}-name`} className="h-10 pointer-coarse:h-11" value={row.name} onChange={(event) => update(index, { name: event.target.value })} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor={`${uid}-${row.id}-description`} className="text-fg-secondary">{group === "permittedActivities" ? "Description / condition (optional)" : group === "penalties" ? "Penalty description" : "Description (optional)"}</Label>
+                <Label htmlFor={`${uid}-${row.id}-description`} className="text-fg-secondary">{group === "permittedActivities" ? "Description / condition" : group === "penalties" ? "Penalty description" : "Description"}{allowStructureChanges && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
                 <Textarea id={`${uid}-${row.id}-description`} className="min-h-20" rows={3} value={row.description} onChange={(event) => update(index, { description: event.target.value })} />
               </div>
               {group === "penalties" && (
@@ -267,7 +267,7 @@ function RuleList({
                     <Input id={`${uid}-${row.id}-amount`} className="h-10 pointer-coarse:h-11" type="number" min="0" step="0.01" value={row.amount ?? ""} onChange={(event) => update(index, { amount: event.target.value === "" ? undefined : Number(event.target.value) })} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor={`${uid}-${row.id}-currency`} className="text-fg-secondary">Currency code (optional)</Label>
+                    <Label htmlFor={`${uid}-${row.id}-currency`} className="text-fg-secondary">Currency code <span className="font-normal text-fg-muted">(optional; needs an amount)</span></Label>
                     <Input id={`${uid}-${row.id}-currency`} className="h-10 pointer-coarse:h-11" maxLength={3} value={row.penaltyCurrency || ""} onChange={(event) => update(index, { penaltyCurrency: event.target.value.toUpperCase() })} />
                   </div>
                 </>
@@ -810,7 +810,7 @@ export function OrdinanceRecordEditor({
           data-testid="ordinance-view-details"
           size="lg"
           overlayClassName="bg-scrim"
-          className="manual-mpa-modal manual-mpa-dark !z-[2000] sm:h-[88vh] sm:w-[84vw] sm:!max-w-[1100px] sm:rounded-lg bg-surface"
+          className="manual-mpa-modal manual-mpa-dark !z-[2000] sm:h-[88dvh] sm:w-[84vw] sm:!max-w-[1100px] sm:rounded-lg bg-surface"
           onPointerDownOutside={handlePointerDownOutside}
           onEscapeKeyDown={handleDialogEscape}
         >

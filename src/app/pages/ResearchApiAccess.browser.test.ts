@@ -177,10 +177,10 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     await createDialog.getByText(/Available: verified ecosystem records only/).waitFor();
 
     // Create: valid with scope selection
-    await createDialog.getByLabel("Client name *").fill("PSU Marine Biology Research Team");
-    await createDialog.getByLabel("Organization *").fill("Palawan State University");
-    await createDialog.getByLabel("Contact email *").fill("marinebio@example.invalid");
-    await createDialog.getByLabel("Purpose *").fill("Reef monitoring comparison");
+    await createDialog.getByLabel("Client name").fill("PSU Marine Biology Research Team");
+    await createDialog.getByLabel("Organization").fill("Palawan State University");
+    await createDialog.getByLabel("Contact email").fill("marinebio@example.invalid");
+    await createDialog.getByLabel("Purpose").fill("Reef monitoring comparison");
     await createDialog.getByRole("checkbox", { name: "MPA records" }).check();
     await createDialog.getByRole("checkbox", { name: "Spatial boundaries" }).check();
     await createDialog.getByRole("checkbox", { name: "Ordinances" }).check();
@@ -229,7 +229,7 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     await revokeDialog.getByRole("button", { name: "Revoke credential" }).click();
     await revokeDialog.getByText("A revocation reason is required.").waitFor();
     assert.equal(adminCalls.some((call) => call.path.endsWith("/revoke/")), false);
-    await revokeDialog.getByLabel("Reason *").fill("Live verification complete");
+    await revokeDialog.getByLabel("Reason").fill("Live verification complete");
     await revokeDialog.getByRole("button", { name: "Revoke credential" }).click();
     await revokeDialog.waitFor({ state: "detached" });
     await page.locator('[data-research-client="rotated1"] [data-research-status]').getByText("Revoked").waitFor();

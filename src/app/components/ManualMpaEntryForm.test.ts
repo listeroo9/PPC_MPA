@@ -98,7 +98,7 @@ test("manual MPA section D is MPA-wide and keeps ecosystem coverage summary", ()
 });
 
 test("manual MPA entry keeps the dark scrollable shell and fixed action area", () => {
-  assert.match(formSource, /manual-mpa-modal manual-mpa-dark[^"]*h-\[88vh\]/);
+  assert.match(formSource, /manual-mpa-modal manual-mpa-dark[^"]*h-\[88d?vh\]/);
   assert.match(formSource, /<DialogContent[\s\S]*?size="lg"/);
   assert.match(formSource, /<DialogHeader[^>]*>/);
   assert.match(formSource, /<DialogBody className="space-y-8/);

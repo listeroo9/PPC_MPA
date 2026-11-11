@@ -124,3 +124,17 @@ test("global accessibility foundations are present: focus fallback, reduced moti
   assert.match(THEME, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/);
   assert.match(THEME, /td,\s*th\s*\{\s*font-variant-numeric:\s*tabular-nums/);
 });
+
+test("UI-7: placeholders, disabled controls and the disabled-label token stay readable", () => {
+  // Placeholder text uses --muted-foreground (= --text-muted) on the input fill and on raised surfaces.
+  for (const surface of ["--bg-surface", "--bg-surface-raised", "--bg-overlay"]) atLeast(contrast("--muted-foreground", [surface]), 4.5, `placeholder on ${surface}`);
+  // Disabled buttons use --text-muted on --bg-surface-raised (opacity 100%), so they read as inactive without being illegible.
+  atLeast(contrast("--text-muted", ["--bg-surface-raised"]), 4.5, "disabled button label");
+  // --disabled-fg is only used for deliberately unavailable labels; WCAG exempts it but it must stay perceivable (3:1) and distinct from muted.
+  for (const surface of ["--bg-surface", "--bg-surface-raised"]) atLeast(contrast("--disabled-fg", [surface]), 3, `disabled label on ${surface}`);
+  assert.notEqual(resolve("--disabled-fg"), resolve("--text-muted"), "disabled labels are visibly dimmer than muted text");
+  // Links, selected rows, alerts (status text on its tint over surface and overlay) are covered above; the focus ring on tinted rows:
+  atLeast(contrast("--focus-ring", ["--bg-surface", "--selected-bg"]), 3, "focus ring on a selected row");
+  atLeast(contrast("--focus-ring", ["--bg-surface", "--hover-bg"]), 3, "focus ring on a hovered row");
+  atLeast(contrast("--brand-text", ["--bg-surface", "--selected-bg"]), 4.5, "link text on a selected row");
+});

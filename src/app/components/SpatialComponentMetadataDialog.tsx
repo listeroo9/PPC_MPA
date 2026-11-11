@@ -178,7 +178,7 @@ export function SpatialComponentMetadataDialog({
     <Dialog open={open} onOpenChange={(nextOpen) => {
       if (!saving) onOpenChange(nextOpen);
     }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{component ? "Edit component metadata" : "Add spatial component"}</DialogTitle>
           <DialogDescription>
@@ -188,7 +188,7 @@ export function SpatialComponentMetadataDialog({
         <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="component-name">Component name *</Label>
+              <Label htmlFor="component-name">Component name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <Input
                 id="component-name"
                 required
@@ -199,7 +199,7 @@ export function SpatialComponentMetadataDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="component-type">Component type *</Label>
+              <Label htmlFor="component-type">Component type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <select
                 id="component-type"
                 required
@@ -215,7 +215,7 @@ export function SpatialComponentMetadataDialog({
               </select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="component-order">Display order *</Label>
+              <Label htmlFor="component-order">Display order<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <Input
                 id="component-order"
                 type="number"

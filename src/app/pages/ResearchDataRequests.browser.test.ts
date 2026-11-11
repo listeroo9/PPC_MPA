@@ -174,7 +174,7 @@ test("Admin reviews research data requests: list, filters, deep link, approve, r
     await dialog.getByRole("button", { name: "Reject request" }).click();
     await dialog.getByText("A rejection reason is required.").waitFor();
     assert.equal(calls.some((call) => call.path.endsWith("/reject/")), false);
-    await dialog.getByLabel("Reason *").fill("Not a research use");
+    await dialog.getByLabel("Reason").fill("Not a research use");
     await dialog.getByRole("button", { name: "Reject request" }).click();
     await dialog.getByText("Rejected. The researcher was sent a generic notice.").waitFor();
     assert.deepEqual(calls.find((call) => call.path.endsWith("/reject/"))?.body, { admin_note: "Not a research use" });

@@ -102,7 +102,7 @@ export function MpaMetadataDialog({
     <Dialog open={open} onOpenChange={(nextOpen) => {
       if (!saving) onOpenChange(nextOpen);
     }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{existingMpa ? "Edit MPA metadata" : "Create MPA record"}</DialogTitle>
           <DialogDescription>
@@ -112,7 +112,7 @@ export function MpaMetadataDialog({
         <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="mpa-metadata-name">MPA name *</Label>
+              <Label htmlFor="mpa-metadata-name">MPA name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <Input
                 id="mpa-metadata-name"
                 required
@@ -123,7 +123,7 @@ export function MpaMetadataDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="mpa-metadata-type">Whole-MPA classification *</Label>
+              <Label htmlFor="mpa-metadata-type">Whole-MPA classification<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <select
                 id="mpa-metadata-type"
                 required

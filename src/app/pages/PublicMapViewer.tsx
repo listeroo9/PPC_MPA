@@ -271,6 +271,7 @@ export function PublicMpaDetails({
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   const [incidentSummary, setIncidentSummary] = useState<PublicIncidentSummary | null>(null);
   const [incidentSummaryError, setIncidentSummaryError] = useState<string | null>(null);
+  const [meatError, setMeatError] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -280,7 +281,7 @@ export function PublicMpaDetails({
       })
       .catch((error: unknown) => {
         if (active && !controller.signal.aborted) {
-          toast.error(`Unable to load public MEAT results: ${error instanceof Error ? error.message : 'Unknown error'}`);
+          setMeatError(error instanceof Error ? error.message : 'Unknown error');
         }
       });
     return () => {
@@ -566,7 +567,7 @@ export function PublicMpaDetails({
             </AccordionContent>
           </AccordionItem>
         )}
-        {showEffectivenessSummary && <AccordionItem value="effectiveness" className="border-line-strong"><AccordionTrigger className="text-fg hover:text-fg hover:no-underline">Management Effectiveness</AccordionTrigger><AccordionContent><PublicMeatEffectivenessSummary effectiveness={publicEffectiveness} /></AccordionContent></AccordionItem>}
+        {showEffectivenessSummary && <AccordionItem value="effectiveness" className="border-line-strong"><AccordionTrigger className="text-fg hover:text-fg hover:no-underline">Management Effectiveness</AccordionTrigger><AccordionContent>{meatError && <p className="mb-2 text-sm text-danger" role="alert">Management effectiveness results unavailable: {meatError}</p>}<PublicMeatEffectivenessSummary effectiveness={publicEffectiveness} /></AccordionContent></AccordionItem>}
       </Accordion>
     </div>
   );
@@ -831,7 +832,7 @@ export default function PublicMapViewer() {
       </main>
 
       <Sheet open={contactOpen} onOpenChange={setContactOpen}>
-        <SheetContent side="right" className="w-full gap-0 border-line bg-surface p-0 pb-[var(--safe-bottom)] sm:max-w-md">
+        <SheetContent side="right" className="w-full gap-0 border-line bg-surface p-0 pb-[var(--safe-bottom)] pr-[var(--safe-right)] sm:max-w-md">
           <SheetHeader className="border-b border-line text-left">
             <SheetTitle>Reporting Info</SheetTitle>
             <SheetDescription>Contact the responsible office directly to report an incident.</SheetDescription>

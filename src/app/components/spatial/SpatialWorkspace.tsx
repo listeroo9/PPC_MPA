@@ -141,7 +141,7 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
       </div>
 
       <Sheet open={detailOpen && hasDetail} onOpenChange={setDetailOpen}>
-        <SheetContent side="bottom" className="max-h-[85dvh] gap-0 overflow-hidden rounded-t-xl border-line bg-surface p-0 pb-[var(--safe-bottom)] xl:hidden">
+        <SheetContent side="bottom" className="max-h-[85dvh] gap-0 overflow-hidden rounded-t-xl border-line bg-surface p-0 pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] xl:hidden">
           <SheetHeader className="border-b border-line px-4 pr-14 text-left">
             <SheetTitle>{detailTitle ?? "Selection"}</SheetTitle>
             <SheetDescription className="sr-only">Selected MPA details, spatial components and boundary history.</SheetDescription>

@@ -144,7 +144,7 @@ export function OrdinanceDeleteConfirmation({
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
         data-testid="ordinance-delete-confirmation"
-        className="manual-mpa-modal manual-mpa-dark grid-cols-[minmax(0,1fr)] w-[min(90vw,40rem)] min-w-0 max-h-[85vh] overflow-x-hidden overflow-y-auto rounded-sm border border-line-strong bg-surface text-fg shadow-2xl"
+        className="manual-mpa-modal manual-mpa-dark grid-cols-[minmax(0,1fr)] w-[min(90vw,40rem)] min-w-0 max-h-[85dvh] overflow-x-hidden overflow-y-auto rounded-sm border border-line-strong bg-surface text-fg shadow-2xl"
       >
         <Button
           type="button"
@@ -360,7 +360,7 @@ export function OrdinanceForceDeleteConfirmation({
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
         data-testid="ordinance-force-delete-confirmation"
-        className="manual-mpa-modal manual-mpa-dark grid-cols-[minmax(0,1fr)] w-[min(90vw,40rem)] min-w-0 max-h-[85vh] overflow-x-hidden overflow-y-auto rounded-sm border border-line-strong bg-surface text-fg shadow-2xl"
+        className="manual-mpa-modal manual-mpa-dark grid-cols-[minmax(0,1fr)] w-[min(90vw,40rem)] min-w-0 max-h-[85dvh] overflow-x-hidden overflow-y-auto rounded-sm border border-line-strong bg-surface text-fg shadow-2xl"
       >
         <Button
           type="button"

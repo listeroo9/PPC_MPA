@@ -61,7 +61,7 @@ export function BackendOrdinanceMetadataDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{ordinance ? "Edit ordinance metadata" : "Create ordinance"}</DialogTitle>
           <DialogDescription>
