@@ -1,8 +1,13 @@
+import { CornerDownRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "./ui/button";
+import { InlineAlert } from "./ds/InlineAlert";
+import { StatusBadge } from "./ds/StatusBadge";
+import { cn } from "./ui/utils";
 import { useSpatial } from "../contexts/SpatialContext";
 import type { MPA, MpaSpatialComponent } from "../data/mockData";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
+import { parentApplyBlockedReason } from "../lib/parentApplyDependency";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
 
 interface BackendSpatialDetailsProps {
@@ -11,6 +16,7 @@ interface BackendSpatialDetailsProps {
   onComponentSelect?: (componentId: string) => void;
   onEditDraft?: (boundaryVersionId: string) => void;
   showAdminMapBoundaryStatus?: boolean;
+  className?: string;
 }
 
 function verificationLabel(status: string | null | undefined): string {
@@ -23,12 +29,29 @@ function sourceCheckLabel(sourceChecked: boolean | null | undefined): string {
   return "Source check unknown";
 }
 
+/** Boundary lifecycle and verification are two different things, so they are shown as two separately labelled badges. */
+function LifecycleAndVerification({ lifecycle, verification }: { lifecycle: string; verification?: string | null }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="sr-only">Lifecycle:</span>
+      <StatusBadge status={lifecycle} label={boundaryStatusLabel(lifecycle)} />
+      {verification !== undefined && (
+        <>
+          <span className="sr-only">Verification:</span>
+          <StatusBadge status={verification || "unreviewed"} label={verificationLabel(verification)} hideIcon />
+        </>
+      )}
+    </span>
+  );
+}
+
 export function BackendSpatialDetails({
   mpa,
   selectedComponentId,
   onComponentSelect,
   onEditDraft,
   showAdminMapBoundaryStatus = false,
+  className,
 }: BackendSpatialDetailsProps) {
   const {
     componentsByMpaId,
@@ -91,65 +114,80 @@ export function BackendSpatialDetails({
     const nextAncestors = new Set(ancestors).add(component.id);
     const boundary = currentBoundaries[component.id];
     const adminMapBoundary = adminDisplayBoundaries[component.id];
+    const children = childrenByParent.get(component.id) ?? [];
+    const selected = selectedComponentId === component.id;
+    const noCurrent = !boundaryLoading[component.id] && !boundaryErrors[component.id] && component.status === "active" && !boundary;
+    // Parent-first: a child's boundary can only become Current once its parent has a Current boundary.
+    const parentBlocked = noCurrent && component.parentComponentId
+      ? parentApplyBlockedReason({
+        parentComponentId: component.parentComponentId,
+        parent: components.find((item) => item.id === component.parentComponentId),
+        parentCurrentBoundary: currentBoundaries[component.parentComponentId],
+        parentBoundaryError: boundaryErrors[component.parentComponentId],
+      })
+      : undefined;
     return (
-      <li key={component.id} className="space-y-1">
-        <div className="flex items-start gap-2" style={{ paddingLeft: `${depth * 12}px` }}>
-          {onComponentSelect ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={selectedComponentId === component.id ? "secondary" : "ghost"}
-              className="h-auto min-h-8 flex-1 justify-start whitespace-normal px-2 py-1 text-left"
-              onClick={() => onComponentSelect(component.id)}
-            >
-              <span>
-                <span className="block font-medium">{component.name || "Unnamed component"}</span>
-                <span className="block text-xs text-slate-500">
-                  {component.componentType ? spatialComponentTypeLabel(component.componentType) : "Type not specified"} · {component.status || "Lifecycle unknown"}
+      <li key={component.id} className="space-y-1.5" data-component-depth={depth}>
+        <div className={cn("flex items-start gap-1.5", depth > 0 && "ml-3 border-l border-line pl-3")}>
+          {depth > 0 && <CornerDownRight className="mt-2.5 size-3.5 shrink-0 text-fg-muted" aria-hidden="true" />}
+          <div className="min-w-0 flex-1 space-y-1.5">
+            {onComponentSelect ? (
+              <button
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onComponentSelect(component.id)}
+                className={cn(
+                  "flex w-full min-w-0 flex-col items-start gap-1 rounded-md border px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11",
+                  selected ? "border-brand bg-selected" : "border-transparent hover:bg-hover",
+                )}
+              >
+                <span className="flex w-full min-w-0 items-start justify-between gap-2">
+                  <span className="min-w-0 break-words text-sm font-medium text-fg">{component.name || "Unnamed component"}</span>
+                  {component.status && <StatusBadge status={component.status} />}
                 </span>
-              </span>
-            </Button>
-          ) : (
-            <span className="py-1 text-sm font-medium">{component.name || "Unnamed component"}</span>
-          )}
-        </div>
-        {component.parentComponentId && !componentIds.has(component.parentComponentId) && (
-          <p className="pl-2 text-xs text-amber-800" role="status">
-            Parent reference is unresolved: {component.parentComponentId}
-          </p>
-        )}
-        {boundaryLoading[component.id] && <p className="pl-2 text-xs text-slate-500" role="status">Loading current boundary…</p>}
-        {!boundaryLoading[component.id] && boundaryErrors[component.id] && (
-          <p className="pl-2 text-xs text-red-700" role="alert">Current boundary unavailable: {boundaryErrors[component.id]}</p>
-        )}
-        {!boundaryLoading[component.id] && !boundaryErrors[component.id] && component.status === "active" && !boundary && (
-          <p className="pl-2 text-xs text-slate-600">No current boundary available</p>
-        )}
-        {boundary && (
-        <div className="pl-2 text-xs text-slate-600">
-          <p>
-            Current · {verificationLabel(boundary.verificationStatus)}
-            {boundary.declaredAreaHa !== undefined ? ` · Declared area ${boundary.declaredAreaHa} ha` : ""}
-          </p>
-          {boundary.sourceOrdinance && (
-            <p>Source ordinance: {boundary.sourceOrdinance.number} — {boundary.sourceOrdinance.title}</p>
-          )}
-        </div>
-        )}
-        {showAdminMapBoundaryStatus && adminMapBoundary && adminMapBoundary.status !== "current" && (
-          <div className="pl-2 text-xs text-amber-900">
-            <p>Boundary shown on Admin map: {boundaryStatusLabel(adminMapBoundary.status)} (not current)</p>
-            {adminMapBoundary.calculatedAreaHa !== undefined && (
-              <p>Calculated Recorded Boundary Area: {adminMapBoundary.calculatedAreaHa} ha</p>
+                <span className="text-xs text-fg-secondary">
+                  {component.componentType ? spatialComponentTypeLabel(component.componentType) : "Type not specified"}
+                  {depth === 0 && children.length > 0 ? ` · ${children.length} child component${children.length === 1 ? "" : "s"}` : ""}
+                </span>
+              </button>
+            ) : (
+              <p className="py-1 text-sm font-medium text-fg">{component.name || "Unnamed component"}</p>
             )}
+            <div className="space-y-1 pl-2.5 text-xs text-fg-secondary">
+              {component.parentComponentId && !componentIds.has(component.parentComponentId) && (
+                <p className="text-warning" role="status">Parent reference is unresolved: {component.parentComponentId}</p>
+              )}
+              {boundaryLoading[component.id] && <p role="status">Loading current boundary…</p>}
+              {!boundaryLoading[component.id] && boundaryErrors[component.id] && (
+                <p className="text-danger" role="alert">Current boundary unavailable: {boundaryErrors[component.id]}</p>
+              )}
+              {noCurrent && <p>No current boundary available</p>}
+              {parentBlocked && <p className="text-warning" role="note">Parent-first: {parentBlocked}</p>}
+              {noCurrent && children.length > 0 && (
+                <p className="text-warning" role="note">Child boundaries can only be applied after this parent has a Current boundary.</p>
+              )}
+              {boundary && (
+                <>
+                  <LifecycleAndVerification lifecycle="current" verification={boundary.verificationStatus} />
+                  {boundary.declaredAreaHa !== undefined && <p>Declared legal area: {boundary.declaredAreaHa} ha</p>}
+                  {boundary.sourceOrdinance && <p>Source ordinance: {boundary.sourceOrdinance.number} — {boundary.sourceOrdinance.title}</p>}
+                </>
+              )}
+              {showAdminMapBoundaryStatus && adminMapBoundary && adminMapBoundary.status !== "current" && (
+                <div className="space-y-1 rounded-md border border-line bg-surface-raised p-2">
+                  <p>Shown on the Admin map: <StatusBadge status={adminMapBoundary.status} label={boundaryStatusLabel(adminMapBoundary.status)} /> (not current)</p>
+                  {adminMapBoundary.calculatedAreaHa !== undefined && <p>Calculated GIS area (recorded boundary): {adminMapBoundary.calculatedAreaHa} ha</p>}
+                </div>
+              )}
+            </div>
+            {!cycle && children.length > 0 && (
+              <ul className="space-y-1.5" aria-label={`Child components of ${component.name || "component"}`}>
+                {children.map((child) => renderComponent(child, depth + 1, nextAncestors))}
+              </ul>
+            )}
+            {cycle && <p className="text-xs text-warning">Component hierarchy contains a cycle.</p>}
           </div>
-        )}
-        {!cycle && (childrenByParent.get(component.id) ?? []).length > 0 && (
-          <ul className="space-y-1">{(childrenByParent.get(component.id) ?? []).map((child) =>
-            renderComponent(child, depth + 1, nextAncestors),
-          )}</ul>
-        )}
-        {cycle && <p className="pl-2 text-xs text-amber-800">Component hierarchy contains a cycle.</p>}
+        </div>
       </li>
     );
   };
@@ -179,39 +217,39 @@ export function BackendSpatialDetails({
   };
 
   return (
-    <section className="space-y-3 rounded-md border border-slate-200 p-3" aria-label="Backend spatial data">
+    <section className={cn("space-y-4 p-4", className)} aria-label="Backend spatial data">
       <div>
-        <h3 className="text-sm font-semibold">Spatial Components &amp; Boundary History</h3>
-        <p className="text-xs text-slate-500">Review each component, its recorded boundary versions, and the current authoritative boundary.</p>
+        <h3 className="text-sm font-semibold text-fg">Spatial components &amp; boundary history</h3>
+        <p className="mt-1 text-xs text-fg-secondary">Components are shown parent-first. Select one to review its boundary versions.</p>
       </div>
-      {componentLoading[mpa.id] && <p className="text-sm text-slate-500" role="status">Loading backend components…</p>}
+      {componentLoading[mpa.id] && <p className="text-sm text-fg-secondary" role="status">Loading backend components…</p>}
       {!componentLoading[mpa.id] && componentErrors[mpa.id] && (
-        <p className="text-sm text-red-700" role="alert">Components unavailable: {componentErrors[mpa.id]}</p>
+        <InlineAlert tone="danger" role="alert">Components unavailable: {componentErrors[mpa.id]}</InlineAlert>
       )}
       {!componentLoading[mpa.id] && !componentErrors[mpa.id] && components.length === 0 && (
-        <p className="text-sm text-slate-600">No spatial components returned by the backend.</p>
+        <p className="text-sm text-fg-secondary">No spatial components returned by the backend.</p>
       )}
       {components.length > 0 && (
-        <ul className="space-y-1">
+        <ul className="space-y-2" aria-label="Spatial components">
           {components.filter((component) => !component.parentComponentId).map((component) =>
             renderComponent(component, 0, new Set()),
           )}
           {components.filter((component) => !visitedComponentIds.has(component.id),
           ).map((component) => (
-            <li key={`orphan-${component.id}`} className="rounded border border-amber-200 p-2">
-              <p className="text-xs font-semibold text-amber-900">Orphaned or cyclic component</p>
-              {renderComponent(component, 0, new Set())}
+            <li key={`orphan-${component.id}`} className="rounded-md border border-warning-line bg-warning-bg p-2">
+              <p className="text-xs font-semibold text-warning">Orphaned or cyclic component</p>
+              <ul>{renderComponent(component, 0, new Set())}</ul>
             </li>
           ))}
         </ul>
       )}
       {selectedComponentId && (
-        <div className="space-y-2 border-t border-slate-200 pt-3">
-          <h4 className="text-sm font-semibold">Selected component</h4>
-          {detailLoading[selectedComponentId] && <p className="text-xs text-slate-500" role="status">Loading component details…</p>}
-          {detailErrors[selectedComponentId] && <p className="text-xs text-red-700" role="alert">Component details unavailable: {detailErrors[selectedComponentId]}</p>}
+        <div className="space-y-3 border-t border-line pt-4">
+          <h4 className="text-sm font-semibold text-fg">Selected component</h4>
+          {detailLoading[selectedComponentId] && <p className="text-xs text-fg-secondary" role="status">Loading component details…</p>}
+          {detailErrors[selectedComponentId] && <InlineAlert tone="danger" role="alert">Component details unavailable: {detailErrors[selectedComponentId]}</InlineAlert>}
           {componentDetails[selectedComponentId] && (
-            <div className="text-xs text-slate-600">
+            <div className="space-y-0.5 text-xs text-fg-secondary">
               {componentDetails[selectedComponentId].zone_name && <p>Zone: {componentDetails[selectedComponentId].zone_name}</p>}
               {componentDetails[selectedComponentId].site_name && <p>Site: {componentDetails[selectedComponentId].site_name}</p>}
               {componentDetails[selectedComponentId].boundary_description && <p>{componentDetails[selectedComponentId].boundary_description}</p>}
@@ -232,25 +270,27 @@ export function BackendSpatialDetails({
               )}
             </div>
           )}
-          {boundaryLoading[selectedComponentId] && <p className="text-xs text-slate-500">Loading current boundary…</p>}
+          {boundaryLoading[selectedComponentId] && <p className="text-xs text-fg-secondary" role="status">Loading current boundary…</p>}
           {!selectedComponent && !componentLoading[mpa.id] && (
-            <p className="text-xs text-amber-800" role="status">Selected component is not present in the loaded component list.</p>
+            <p className="text-xs text-warning" role="status">Selected component is not present in the loaded component list.</p>
           )}
           {!boundaryLoading[selectedComponentId] && !boundaryErrors[selectedComponentId] && !selectedCurrentBoundary && selectedComponent?.status === "retired" && (
-            <p className="text-xs text-slate-600">Current-boundary lookup is not requested for retired components.</p>
+            <p className="text-xs text-fg-secondary">Current-boundary lookup is not requested for retired components.</p>
           )}
           {!boundaryLoading[selectedComponentId] && !boundaryErrors[selectedComponentId] && !selectedCurrentBoundary && selectedComponent?.status === "active" && (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-fg-secondary">
               {selectedHistory?.some((version) => version.status === "draft")
                 ? "No current authoritative boundary yet. A recorded draft is listed below."
                 : "No current authoritative boundary available."}
             </p>
           )}
           {selectedCurrentBoundary && (
-            <div className="text-xs text-slate-600">
-              <p>Current Authoritative Boundary {selectedCurrentBoundary.id} · {boundaryStatusLabel("current")} · Verification: {verificationLabel(selectedCurrentBoundary.verificationStatus)}</p>
+            <div className="space-y-1 rounded-md border border-line bg-surface-raised p-3 text-xs text-fg-secondary">
+              <p className="font-medium text-fg">Current authoritative boundary <span className="font-mono text-fg-muted">{selectedCurrentBoundary.id}</span></p>
+              <LifecycleAndVerification lifecycle="current" verification={selectedCurrentBoundary.verificationStatus} />
               {selectedCurrentBoundary.effectiveDate && <p>Effective: {selectedCurrentBoundary.effectiveDate}</p>}
               <p>{sourceCheckLabel(selectedCurrentBoundary.sourceChecked)}</p>
+              {selectedCurrentBoundary.declaredAreaHa !== undefined && <p>Declared legal area: {selectedCurrentBoundary.declaredAreaHa} ha</p>}
               {selectedCurrentBoundary.sourceOrdinance && (
                 <p>Source ordinance: {selectedCurrentBoundary.sourceOrdinance.number} — {selectedCurrentBoundary.sourceOrdinance.title}</p>
               )}
@@ -259,80 +299,91 @@ export function BackendSpatialDetails({
               )}
             </div>
           )}
-          {historyLoading[selectedComponentId] && <p className="text-xs text-slate-500" role="status">Loading boundary history…</p>}
-          {historyErrors[selectedComponentId] && <p className="text-xs text-red-700" role="alert">Boundary history unavailable: {historyErrors[selectedComponentId]}</p>}
-          {!historyLoading[selectedComponentId] && !historyErrors[selectedComponentId] && selectedHistory?.length === 0 && (
-            <p className="text-xs text-slate-600">No boundary-version history available.</p>
-          )}
-          {selectedHistory && selectedHistory.length > 0 && (
-            <ol className="space-y-2">
-              {selectedHistory.map((version) => (
-                <li key={version.boundary_version_id} className="rounded bg-slate-50 p-2 text-xs">
-                  <p className="font-medium">
-                    {boundaryStatusLabel(version.status)} · Verification: {verificationLabel(version.verification_status)}
-                  </p>
-                  {version.effective_date && <p>Effective: {version.effective_date}</p>}
-                  {version.declared_area_ha !== null && <p>Declared area: {version.declared_area_ha} ha</p>}
-                  <p>{sourceCheckLabel(version.source_checked)}</p>
-                  {version.source_ordinance && (
-                    <p>Source ordinance: {version.source_ordinance.ordinance_number} — {version.source_ordinance.title}</p>
-                  )}
-                  {version.reviewer_name && <p>Reviewed by {version.reviewer_name}{version.reviewed_at ? ` · ${version.reviewed_at}` : ""}</p>}
-                  {version.verification_note && <p>Review note: {version.verification_note}</p>}
-                  <p>Created: {version.created_at} · Updated: {version.updated_at}</p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="link"
-                    className="h-auto px-0 py-1"
-                    aria-pressed={selectedVersionId === version.boundary_version_id}
-                    onClick={() => void showBoundaryVersion(version.boundary_version_id)}
-                  >
-                    View version details
-                  </Button>
-                  {version.status === "draft" && onEditDraft && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="link"
-                      className="ml-3 h-auto px-0 py-1"
-                      onClick={() => onEditDraft(version.boundary_version_id)}
+          <div className="space-y-2">
+            <h5 className="text-xs font-semibold uppercase tracking-wide text-fg-secondary">Boundary versions</h5>
+            {historyLoading[selectedComponentId] && <p className="text-xs text-fg-secondary" role="status">Loading boundary history…</p>}
+            {historyErrors[selectedComponentId] && <InlineAlert tone="danger" role="alert">Boundary history unavailable: {historyErrors[selectedComponentId]}</InlineAlert>}
+            {!historyLoading[selectedComponentId] && !historyErrors[selectedComponentId] && selectedHistory?.length === 0 && (
+              <p className="text-xs text-fg-secondary">No boundary-version history available.</p>
+            )}
+            {selectedHistory && selectedHistory.length > 0 && (
+              <ol className="space-y-2">
+                {selectedHistory.map((version) => {
+                  const secondary = version.status === "historical";
+                  return (
+                    <li
+                      key={version.boundary_version_id}
+                      data-version-status={version.status}
+                      className={cn("space-y-1.5 rounded-md border p-2.5 text-xs", secondary ? "border-line text-fg-muted" : "border-line-strong bg-surface-raised text-fg-secondary")}
                     >
-                      Submit Boundary for Approval
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
-          {selectedVersionId && (
-            <div className="rounded border border-slate-200 p-2 text-xs" aria-live="polite">
-              {versionLoading && <p role="status">Loading selected boundary version…</p>}
-              {selectedVersionError && <p className="text-red-700" role="alert">{selectedVersionError}</p>}
-              {selectedVersion && (
-                <>
-                  <p className="font-semibold">Boundary version {selectedVersion.id} · {selectedVersion.status}</p>
-                  <p>Geometry: {selectedVersion.geometry.polygons.length ? `MultiPolygon with ${selectedVersion.geometry.polygons.length} polygon(s)` : "No geometry recorded"}</p>
-                  <p>Verification: {verificationLabel(selectedVersion.verificationStatus)}</p>
-                  {selectedVersion.effectiveDate && <p>Effective: {selectedVersion.effectiveDate}</p>}
-                  {selectedVersion.declaredAreaHa !== undefined && <p>Declared area: {selectedVersion.declaredAreaHa} ha</p>}
-                  <p>{sourceCheckLabel(selectedVersion.sourceChecked)}</p>
-                  {selectedVersion.sourceOrdinance && (
-                    <p>Source ordinance: {selectedVersion.sourceOrdinance.number} — {selectedVersion.sourceOrdinance.title}</p>
-                  )}
-                  {selectedVersion.verificationReviewedByName && (
-                    <p>
-                      Reviewed by {selectedVersion.verificationReviewedByName}
-                      {selectedVersion.verificationReviewedAt ? ` · ${selectedVersion.verificationReviewedAt}` : ""}
-                    </p>
-                  )}
-                  {selectedVersion.verificationNote && <p>Review note: {selectedVersion.verificationNote}</p>}
-                  {selectedVersion.createdAt && <p>Created: {selectedVersion.createdAt}</p>}
-                  {selectedVersion.updatedAt && <p>Updated: {selectedVersion.updatedAt}</p>}
-                </>
-              )}
-            </div>
-          )}
+                      <LifecycleAndVerification lifecycle={version.status} verification={version.verification_status} />
+                      {version.status === "current" && <p className="font-medium text-fg">This is the current boundary.</p>}
+                      {version.effective_date && <p>Effective: {version.effective_date}</p>}
+                      {version.declared_area_ha !== null && <p>Declared legal area: {version.declared_area_ha} ha</p>}
+                      <p>{sourceCheckLabel(version.source_checked)}</p>
+                      {version.source_ordinance && (
+                        <p>Source ordinance: {version.source_ordinance.ordinance_number} — {version.source_ordinance.title}</p>
+                      )}
+                      {version.reviewer_name && <p>Reviewed by {version.reviewer_name}{version.reviewed_at ? ` · ${version.reviewed_at}` : ""}</p>}
+                      {version.verification_note && <p>Review note: {version.verification_note}</p>}
+                      <p>Created: {version.created_at} · Updated: {version.updated_at}</p>
+                      <div className="flex flex-wrap items-center gap-x-4">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="link"
+                          className="h-auto px-0 py-1 pointer-coarse:min-h-11"
+                          aria-pressed={selectedVersionId === version.boundary_version_id}
+                          onClick={() => void showBoundaryVersion(version.boundary_version_id)}
+                        >
+                          View version details
+                        </Button>
+                        {version.status === "draft" && onEditDraft && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="link"
+                            className="h-auto px-0 py-1 pointer-coarse:min-h-11"
+                            onClick={() => onEditDraft(version.boundary_version_id)}
+                          >
+                            Submit Boundary for Approval
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {selectedVersionId && (
+              <div className="space-y-0.5 rounded-md border border-line p-3 text-xs text-fg-secondary" aria-live="polite">
+                {versionLoading && <p role="status">Loading selected boundary version…</p>}
+                {selectedVersionError && <p className="text-danger" role="alert">{selectedVersionError}</p>}
+                {selectedVersion && (
+                  <>
+                    <p className="font-semibold text-fg">Boundary version {selectedVersion.id} · {boundaryStatusLabel(selectedVersion.status)}</p>
+                    <p>Geometry: {selectedVersion.geometry.polygons.length ? `MultiPolygon with ${selectedVersion.geometry.polygons.length} polygon(s)` : "No geometry recorded"}</p>
+                    <p>Verification: {verificationLabel(selectedVersion.verificationStatus)}</p>
+                    {selectedVersion.effectiveDate && <p>Effective: {selectedVersion.effectiveDate}</p>}
+                    {selectedVersion.declaredAreaHa !== undefined && <p>Declared legal area: {selectedVersion.declaredAreaHa} ha</p>}
+                    <p>{sourceCheckLabel(selectedVersion.sourceChecked)}</p>
+                    {selectedVersion.sourceOrdinance && (
+                      <p>Source ordinance: {selectedVersion.sourceOrdinance.number} — {selectedVersion.sourceOrdinance.title}</p>
+                    )}
+                    {selectedVersion.verificationReviewedByName && (
+                      <p>
+                        Reviewed by {selectedVersion.verificationReviewedByName}
+                        {selectedVersion.verificationReviewedAt ? ` · ${selectedVersion.verificationReviewedAt}` : ""}
+                      </p>
+                    )}
+                    {selectedVersion.verificationNote && <p>Review note: {selectedVersion.verificationNote}</p>}
+                    {selectedVersion.createdAt && <p>Created: {selectedVersion.createdAt}</p>}
+                    {selectedVersion.updatedAt && <p>Updated: {selectedVersion.updatedAt}</p>}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>

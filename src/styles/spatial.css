@@ -1,0 +1,81 @@
+/*
+ * UI-5 spatial workspace chrome. Token-only: the basemap tiles and the polygon colours are untouched; only the controls
+ * around the map (zoom, attribution) are themed. Scoped to .spatial-workspace so the public map keeps its own styles.
+ */
+.spatial-workspace .leaflet-container {
+  background: var(--bg-canvas);
+  font-family: inherit;
+}
+
+.spatial-workspace .leaflet-control-zoom {
+  margin: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+  box-shadow: var(--shadow-2);
+}
+
+.spatial-workspace .leaflet-control-zoom a {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 1.125rem;
+  line-height: 2.25rem;
+}
+
+.spatial-workspace .leaflet-control-zoom a:last-child {
+  border-bottom: 0;
+}
+
+.spatial-workspace .leaflet-control-zoom a:hover {
+  background: var(--bg-hover-solid);
+  color: var(--text-primary);
+}
+
+.spatial-workspace .leaflet-control-zoom a:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.spatial-workspace .leaflet-control-zoom a.leaflet-disabled {
+  background: var(--bg-surface-raised);
+  color: var(--text-muted);
+}
+
+@media (pointer: coarse) {
+  .spatial-workspace .leaflet-control-zoom a {
+    width: 2.75rem;
+    height: 2.75rem;
+    line-height: 2.75rem;
+  }
+}
+
+/* Attribution stays visible and legible (OpenStreetMap / Esri terms). It is lifted above the mobile peek bar by the workspace. */
+.spatial-workspace .leaflet-control-attribution {
+  border-radius: 0.375rem 0 0 0;
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+}
+
+.spatial-workspace .leaflet-control-attribution a {
+  color: var(--brand-text);
+}
+
+@media (max-width: 1279.98px) {
+  .spatial-workspace .leaflet-bottom {
+    bottom: var(--spatial-attribution-offset, 3.5rem);
+  }
+}
+
+.spatial-workspace .leaflet-left {
+  left: var(--safe-left);
+}
+
+.spatial-workspace .leaflet-right {
+  right: var(--safe-right);
+}

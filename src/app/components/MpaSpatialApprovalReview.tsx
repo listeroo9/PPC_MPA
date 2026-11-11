@@ -55,10 +55,10 @@ function CoordinatePreview({
 
   return (
     <div className="min-w-0">
-      <p className="mb-2 text-sm font-semibold text-slate-800">{label}</p>
+      <p className="mb-2 text-sm font-semibold text-fg">{label}</p>
       {supported
-        ? <div ref={containerRef} className="h-52 w-full overflow-hidden rounded-md border border-slate-200 bg-slate-100" aria-label={`${label} preview`} />
-        : <div role="status" className="flex h-52 items-center justify-center rounded-md border border-amber-300 bg-amber-50 p-4 text-center text-sm text-amber-900">This boundary topology or coordinate data cannot be safely previewed.</div>}
+        ? <div ref={containerRef} className="h-52 w-full overflow-hidden rounded-md border border-line bg-surface-raised" aria-label={`${label} preview`} />
+        : <div role="status" className="flex h-52 items-center justify-center rounded-md border border-warning-line bg-warning-bg p-4 text-center text-sm text-warning">This boundary topology or coordinate data cannot be safely previewed.</div>}
     </div>
   );
 }
@@ -72,13 +72,13 @@ function BoundaryMetadata({
   counts?: MpaSpatialChangeReview["currentCounts"];
   ordinances: Ordinance[];
 }) {
-  if (!boundary) return <p className="text-sm text-slate-500">No boundary version available.</p>;
+  if (!boundary) return <p className="text-sm text-fg-muted">No boundary version available.</p>;
   const source = boundary.coordinateSource;
   const verificationStatus = boundary.verificationStatus === null
     ? "Verification unknown"
     : boundary.verificationStatus || (boundary.id ? "unreviewed" : "unavailable for legacy geometry");
   return (
-    <div className="mt-3 space-y-2 text-xs text-slate-600">
+    <div className="mt-3 space-y-2 text-xs text-fg-secondary">
       <p>Polygon parts: {counts?.polygonParts ?? 0} · Exterior vertices: {counts?.exteriorVertices ?? 0} · Holes: {counts?.holes ?? 0}</p>
       <p>Coordinate source: {source?.coordinateSourceType || "Not recorded"}{source?.epsgCode ? ` · EPSG:${source.epsgCode}` : ""}{source?.datum ? ` · ${source.datum}` : ""}{source?.gridZone ? ` · Zone ${source.gridZone}` : ""}</p>
       <p>CRS verification: {source?.crsVerification || "Not recorded"} · Source verification: {source?.verification || boundary.verificationStatus || "Not recorded"}</p>
@@ -102,7 +102,7 @@ function BoundaryMetadata({
 function AreaComparison({ change }: { change: MpaSpatialChangeReview }) {
   if (change.kind === "component-retirement" || change.kind === "component-reactivation") {
     return (
-      <div className="grid gap-3 rounded-md border border-slate-200 bg-white p-3 text-sm sm:grid-cols-2">
+      <div className="grid gap-3 rounded-md border border-line bg-surface p-3 text-sm sm:grid-cols-2">
         <p>Current component area: <b>{change.currentAreaHa === undefined ? "Not available" : `${formatArea(change.currentAreaHa)} ha`}</b></p>
         <p>Component versions retained: <b>{change.versionCount}</b></p>
         <p className="sm:col-span-2">{change.isTopLevel
@@ -112,7 +112,7 @@ function AreaComparison({ change }: { change: MpaSpatialChangeReview }) {
     );
   }
   return (
-    <div className="grid gap-3 rounded-md border border-slate-200 bg-white p-3 text-sm sm:grid-cols-2">
+    <div className="grid gap-3 rounded-md border border-line bg-surface p-3 text-sm sm:grid-cols-2">
       <p>Current calculated area: <b>{change.currentAreaHa === undefined ? "Not available" : `${formatArea(change.currentAreaHa)} ha`}</b></p>
       <p>Proposed calculated area: <b>{change.proposedAreaHa === undefined ? "Not available" : `${formatArea(change.proposedAreaHa)} ha`}</b></p>
       <p>Component area change: <b>{change.areaDifferenceHa === undefined ? "Not available" : `${change.areaDifferenceHa > 0 ? "+" : ""}${formatArea(change.areaDifferenceHa)} ha`}</b></p>
@@ -151,22 +151,22 @@ function ChangeDetail({
   const blockingReason = change.blockingReason;
 
   return (
-    <section className="space-y-3 rounded-lg border border-slate-200 p-3 sm:p-4">
+    <section className="space-y-3 rounded-lg border border-line p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-semibold text-slate-950">{title}: {change.componentName}</p>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="font-semibold text-fg">{title}: {change.componentName}</p>
+          <p className="mt-1 text-xs text-fg-secondary">
             {mpaName}
             {change.parentComponentName ? ` → ${change.parentComponentName}` : ""}
             {" → "}{change.componentName}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Component ID: {change.componentId}</p>
+          <p className="mt-1 text-xs text-fg-muted">Component ID: {change.componentId}</p>
         </div>
-        {change.stale && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-900">Stale baseline</span>}
+        {change.stale && <span className="rounded bg-warning-bg px-2 py-1 text-xs font-medium text-warning">Stale baseline</span>}
       </div>
 
       {blockingReason && (
-        <div role="alert" className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        <div role="alert" className="flex gap-2 rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>{blockingReason}</p>
         </div>
@@ -176,26 +176,26 @@ function ChangeDetail({
         <>
           <div className="grid gap-4 md:grid-cols-2">
             {change.currentBoundary && <CoordinatePreview geometry={change.currentBoundary.geometry} label="Current Approved Boundary" color="#0f766e" />}
-            <div className="flex min-h-52 items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-sm text-slate-600">
+            <div className="flex min-h-52 items-center justify-center rounded-md border border-dashed border-line bg-surface-raised p-4 text-center text-sm text-fg-secondary">
               This request retires the component; no proposed polygon is created.
             </div>
           </div>
           <AreaComparison change={change} />
           <p className="text-sm">Established by: {ordinanceLabel(change.establishingOrdinanceId, ordinances)}</p>
           <BoundaryMetadata boundary={change.currentBoundary} counts={change.currentCounts} ordinances={ordinances} />
-          <p className="text-xs text-slate-500">Boundary versions retained: {change.versionCount}</p>
+          <p className="text-xs text-fg-muted">Boundary versions retained: {change.versionCount}</p>
         </>
       ) : change.kind === "component-removed" ? (
-        <p className="text-sm text-slate-700">This proposal has no matching component in its submitted spatial data. Approval is blocked until component deletion review is available.</p>
+        <p className="text-sm text-fg-secondary">This proposal has no matching component in its submitted spatial data. Approval is blocked until component deletion review is available.</p>
       ) : (
         <>
           <div className="grid min-w-0 gap-4 md:grid-cols-2">
             {change.currentBoundary
               ? <CoordinatePreview geometry={change.currentBoundary.geometry} label="Current Approved Boundary" color="#0f766e" />
-              : <div className="flex min-h-52 items-center justify-center rounded-md border border-dashed p-4 text-sm text-slate-500">No previous component boundary.</div>}
+              : <div className="flex min-h-52 items-center justify-center rounded-md border border-dashed p-4 text-sm text-fg-muted">No previous component boundary.</div>}
             {change.proposedBoundary
               ? <CoordinatePreview geometry={change.proposedBoundary.geometry} label={proposedBoundaryLabel} color="#ea580c" />
-              : <div className="flex min-h-52 items-center justify-center rounded-md border border-dashed p-4 text-sm text-amber-900">The proposed component geometry is unavailable.</div>}
+              : <div className="flex min-h-52 items-center justify-center rounded-md border border-dashed p-4 text-sm text-warning">The proposed component geometry is unavailable.</div>}
           </div>
           <AreaComparison change={change} />
           <div className="grid gap-4 md:grid-cols-2">
@@ -212,7 +212,7 @@ function ChangeDetail({
           </div>
         </>
       )}
-      {isReactivation && <p className="text-sm text-teal-800">This reactivates the existing component; its ID and boundary history are retained.</p>}
+      {isReactivation && <p className="text-sm text-link">This reactivates the existing component; its ID and boundary history are retained.</p>}
     </section>
   );
 }
@@ -238,7 +238,7 @@ export function MpaSpatialApprovalReview({
   return (
     <div className="space-y-4">
       {review.blockingReasons.length > 0 && (
-        <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-950">
+        <div role="alert" className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger">
           <p className="font-semibold">Approval is blocked by spatial validation:</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {review.blockingReasons.map((reason) => <li key={reason}>{reason}</li>)}
@@ -246,7 +246,7 @@ export function MpaSpatialApprovalReview({
         </div>
       )}
       {review.warnings.length > 0 && (
-        <div role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        <div role="status" className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning">
           <p className="font-semibold">Spatial geometry notes:</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {review.warnings.map((warning) => <li key={warning}>{warning}</li>)}
@@ -254,8 +254,8 @@ export function MpaSpatialApprovalReview({
         </div>
       )}
       {verificationReadiness && (
-        <section className="space-y-2 rounded-md border border-slate-200 bg-white p-3 text-sm">
-          <p className="font-semibold text-slate-950">Boundary verification readiness</p>
+        <section className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm">
+          <p className="font-semibold text-fg">Boundary verification readiness</p>
           <p>
             Geometry: <b>{verificationReadiness.geometryStatus === "valid" ? "Valid" : verificationReadiness.geometryStatus === "invalid" ? "Invalid" : "Unavailable"}</b>
             {" · "}Containment: <b>{verificationReadiness.containmentStatus === "valid" ? "Valid" : verificationReadiness.containmentStatus === "invalid" ? "Invalid" : "Unavailable"}</b>
@@ -275,21 +275,21 @@ export function MpaSpatialApprovalReview({
             </p>
           )}
           {verificationReadiness.blockingReasons.length > 0 && (
-            <ul className="list-disc space-y-1 pl-5 text-red-800">
+            <ul className="list-disc space-y-1 pl-5 text-danger">
               {verificationReadiness.blockingReasons.map((reason) => <li key={reason}>{reason}</li>)}
             </ul>
           )}
           {verificationReadiness.warnings.length > 0 && (
-            <ul className="list-disc space-y-1 pl-5 text-amber-900">
+            <ul className="list-disc space-y-1 pl-5 text-warning">
               {verificationReadiness.warnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
           )}
           {verificationReadiness.eligible
-            ? <p className="text-teal-800">Eligible for Admin verification. Warnings are advisory and do not block verification.</p>
-            : <p className="text-red-800">Verification is blocked until the required geometry and source context are resolved.</p>}
+            ? <p className="text-link">Eligible for Admin verification. Warnings are advisory and do not block verification.</p>
+            : <p className="text-danger">Verification is blocked until the required geometry and source context are resolved.</p>}
         </section>
       )}
-      {!review.changes.length && <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-600">No spatial component changes are included in this MPA request.</p>}
+      {!review.changes.length && <p className="rounded-md bg-surface-raised p-3 text-sm text-fg-secondary">No spatial component changes are included in this MPA request.</p>}
       {review.changes.map((change) => (
         <ChangeDetail key={`${change.kind}-${change.componentId}`} change={change} mpaName={request.mpa.name} ordinances={ordinanceState.ordinances} />
       ))}

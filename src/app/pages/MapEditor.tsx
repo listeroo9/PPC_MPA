@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { area } from "@turf/turf";
 import { MapView } from "../components/MapView";
 import { SimpleMapView } from "../components/SimpleMapView";
@@ -48,8 +48,14 @@ import {
   Send,
   Trash2,
   Plus,
+  LocateFixed,
 } from "lucide-react";
 import { toast } from "sonner";
+import { SpatialWorkspace, SPATIAL_COMPASS_CLASS } from "../components/spatial/SpatialWorkspace";
+import { MpaListPanel } from "../components/spatial/MpaListPanel";
+import { MapLegend } from "../components/spatial/MapLegend";
+import { SpatialSelectionPanel } from "../components/spatial/SpatialSelectionPanel";
+import { InlineAlert } from "../components/ds/InlineAlert";
 import type { CoordinateSystem } from "../components/MapView";
 import { decimalToDdm, decimalToDms, formatDdm, formatDms, type CoordinateDisplayFormat } from "../lib/manualCoordinates";
 import { ManualMpaEntryForm } from "../components/ManualMpaEntryForm";
@@ -426,15 +432,13 @@ export function MapEditor() {
   const [selectedMpa, setSelectedMpa] = useState<string | null>(
     null,
   );
-  useEffect(() => {
-    if (!mpaWritesEnabled && !selectedMpa && spatialMpas.length > 0) {
-      const firstMpa = spatialMpas.find((mpa) => mpa.status === "active") ?? spatialMpas[0];
-      setSelectedMpa(firstMpa.id);
-    }
-  }, [mpaWritesEnabled, selectedMpa, spatialMpas]);
+  // UI-5: nothing is selected until the person chooses an MPA (map or list). The overview stays free of component letters.
   const [geometryEditMode, setGeometryEditMode] =
     useState(false);
   const [recordModalOpen, setRecordModalOpen] = useState(false);
+  /** Persistent failure shown inside the Manual MPA dialog (server/API save failures and blocked requests). */
+  const [manualMpaError, setManualMpaError] = useState<string | null>(null);
+  const [fitAllNonce, setFitAllNonce] = useState(0);
   const [recordMpaBeingEdited, setRecordMpaBeingEdited] = useState<MPA | null>(null);
   const [recordFormMode, setRecordFormMode] = useState<"create" | "view" | "edit">("create");
   const recordLoadSequence = useRef(0);
@@ -466,7 +470,7 @@ export function MapEditor() {
   const readOnlyMpa = mapSpatialMpas.find((mpa) => mpa.id === selectedMpa)
     ?? mapSpatialMpas.find((mpa) => mpa.status === "active")
     ?? mapSpatialMpas[0];
-  const mapSelectedMpa = mapSpatialMpas.find((mpa) => mpa.id === selectedMpa) ?? readOnlyMpa;
+  const mapSelectedMpa = mapSpatialMpas.find((mpa) => mpa.id === selectedMpa);
   const mapBoundaryDisplayErrors = readOnlyMpa
     ? (componentsByMpaId[readOnlyMpa.id] ?? [])
       .map((component) => adminDisplayBoundaryErrors[component.id])
@@ -714,6 +718,7 @@ export function MapEditor() {
 
   const resetNewMpaForm = () => {
     recordLoadSequence.current += 1;
+    setManualMpaError(null);
     setRecordModalOpen(false);
     setRecordMpaBeingEdited(null);
     setRecordFormMode("create");
@@ -758,6 +763,7 @@ export function MapEditor() {
     _previousMpa?: MPA,
     _boundaryRevision?: MpaBoundaryRequest["boundaryRevision"],
   ) => {
+    setManualMpaError("This request cannot be submitted yet. The backend approval workflow does not support local MPA drafts or locally created boundary versions. No request was created.");
     toast.error("This request cannot be submitted yet.", {
       description: "The backend approval workflow does not support local MPA drafts or locally created boundary versions. No request was created.",
     });
@@ -1087,10 +1093,13 @@ export function MapEditor() {
     mpa: MPA,
     applyImmediatelyComponentIds: string[] = [],
   ) => {
+    setManualMpaError(null);
     if (recordMpaBeingEdited && hasUnsupportedManualEditChanges(recordMpaBeingEdited, mpa, {
       allowSpatialEdits: true,
     })) {
-      toast.error("No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.");
+      const message = "No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.";
+      setManualMpaError(message);
+      toast.error(message);
       return;
     }
     try {
@@ -1166,7 +1175,9 @@ export function MapEditor() {
       setRecordFormMode("view");
       toast.success("MPA record and spatial components saved.");
     } catch (error) {
-      toast.error(`Unable to save the MPA record: ${getApiErrorMessage(error)}`);
+      const message = `Unable to save the MPA record: ${getApiErrorMessage(error)}`;
+      setManualMpaError(message);
+      toast.error(message);
     }
   };
 
@@ -1349,6 +1360,7 @@ export function MapEditor() {
   };
 
   const applyRecordBoundaryDraft = async (componentId: string, versionId: string) => {
+    setManualMpaError(null);
     const component = readOnlyMpa
       ? componentsByMpaId[readOnlyMpa.id]?.find((item) => item.id === componentId)
       : undefined;
@@ -1371,7 +1383,9 @@ export function MapEditor() {
         coordinateSource: version.coordinateSource ?? null,
       }, versionId);
     } catch (error) {
-      toast.error(getApiErrorMessage(error));
+      const message = getApiErrorMessage(error);
+      setManualMpaError(message);
+      toast.error(message);
     }
   };
 
@@ -1387,6 +1401,7 @@ export function MapEditor() {
   };
 
   const submitRecordBoundaryDraft = async (componentId: string, versionId: string) => {
+    setManualMpaError(null);
     if (!readOnlyMpa || !recordMpaBeingEdited || recordMpaBeingEdited.id !== readOnlyMpa.id) {
       toast.error("Select the MPA record that owns this boundary before submitting.");
       return;
@@ -1402,7 +1417,9 @@ export function MapEditor() {
       setRecordMpaBeingEdited(refreshedRecord);
       toast.success("Boundary submitted for approval.");
     } catch (error) {
-      toast.error(`Unable to submit boundary for approval: ${getApiErrorMessage(error)}`);
+      const message = `Unable to submit boundary for approval: ${getApiErrorMessage(error)}`;
+      setManualMpaError(message);
+      toast.error(message);
     }
   };
 
@@ -1415,91 +1432,111 @@ export function MapEditor() {
   };
 
   if (!mpaWritesEnabled && !showAdvancedSpatialManagement) {
+    const selectedForPanel = mapSelectedMpa;
+    const selectMpaFromMap = (mpa: MPA, componentId: string | null = null) => {
+      setSelectedMpa(mpa.id);
+      setReadOnlyComponentId(componentId);
+    };
+    const anyComponentLoading = mapSpatialMpas.some((mpa) => componentLoading[mpa.id]);
+    const selectedComponentError = selectedForPanel ? componentErrors[selectedForPanel.id] : undefined;
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold text-slate-950">Map Editor</h1>
-            <p className="mt-1 text-sm text-slate-600">Explore marine protected areas and their current spatial information.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {isAdmin && (
-              <Button onClick={handleStartNewMpa}>
-                <Plus className="mr-2 size-4" />
-                Add MPA Record
+      <>
+        <SpatialWorkspace
+          title="Map Editor"
+          description="Explore marine protected areas and their current spatial information."
+          pageActions={(
+            <>
+              <Button asChild variant="outline">
+                <Link to="/dashboard/map">
+                  <MapPin aria-hidden="true" />
+                  View Map
+                </Link>
               </Button>
-            )}
-          </div>
-        </div>
-        {isAdmin && mapBoundaryDisplayErrors.length > 0 && (
-          <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
-            Recorded boundary display unavailable: {mapBoundaryDisplayErrors.join("; ")}
-          </div>
-        )}
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-          <Card className="h-[calc(100vh-12rem)] min-h-[420px]">
-            <CardContent className="map-light-surface relative h-full p-0">
-              <SimpleMapView
-                mpas={mapSpatialMpas}
-                selectedMpaId={mapSelectedMpa?.id}
-                focusMpaId={mapSelectedMpa?.id}
-                onMpaSelect={(mpa) => void handleOpenMpaRecord(mpa)}
-                hideLegend
-                usePublicGeometryEligibility={false}
-                allowRecordedBoundaries={isAdmin}
+              {isAdmin && (
+                <Button type="button" onClick={handleStartNewMpa}>
+                  <Plus aria-hidden="true" />
+                  Add MPA Record
+                </Button>
+              )}
+            </>
+          )}
+          mapAction={(
+            <Button type="button" variant="outline" aria-label="Fit all MPAs" disabled={mapSpatialMpas.length === 0} className="shadow-[var(--shadow-2)]" onClick={() => setFitAllNonce((value) => value + 1)}>
+              <LocateFixed aria-hidden="true" />
+              Fit all
+            </Button>
+          )}
+          alerts={(
+            <>
+              {isAdmin && mapBoundaryDisplayErrors.length > 0 && (
+                <InlineAlert tone="danger" role="alert">
+                  Recorded boundary display unavailable: {mapBoundaryDisplayErrors.join("; ")}
+                </InlineAlert>
+              )}
+              {selectedComponentError && selectedForPanel && (
+                <InlineAlert tone="danger" role="alert">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span>Spatial components for {selectedForPanel.name} could not be loaded: {selectedComponentError}</span>
+                    <Button type="button" size="sm" variant="outline" onClick={() => void refreshComponents(selectedForPanel.id)}>Retry</Button>
+                  </div>
+                </InlineAlert>
+              )}
+            </>
+          )}
+          map={(
+            <SimpleMapView
+              mpas={mapSpatialMpas}
+              selectedMpaId={mapSelectedMpa?.id}
+              selectedComponentId={readOnlyComponentId}
+              focusMpaId={mapSelectedMpa?.id}
+              fitAllRequest={fitAllNonce || undefined}
+              onMpaSelect={(mpa) => selectMpaFromMap(mpa)}
+              onComponentSelect={(mpa, componentId) => selectMpaFromMap(mpa, componentId)}
+              hideLegend
+              hideBaseMapControls
+              componentLabelMode="selected-multi"
+              compassClassName={SPATIAL_COMPASS_CLASS}
+              baseMapStyle={baseMapStyle}
+              onBaseMapStyleChange={setBaseMapStyle}
+              usePublicGeometryEligibility={false}
+              allowRecordedBoundaries={isAdmin}
+            />
+          )}
+          basemap={baseMapStyle}
+          onBasemapChange={setBaseMapStyle}
+          legend={<MapLegend showRecorded={isAdmin} showClassification />}
+          mapStatus={mapSpatialMpas.length === 0 && (anyComponentLoading || allMpas.length > 0) ? (
+            <p className="rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg shadow-[var(--shadow-2)]" role="status">Loading MPA boundaries…</p>
+          ) : undefined}
+          listTitle="All MPAs"
+          listCount={mapSpatialMpas.length}
+          list={(
+            <MpaListPanel
+              mpas={mapSpatialMpas}
+              selectedId={mapSelectedMpa?.id ?? null}
+              loading={allMpas.length > 0}
+              emptyMessage="No MPA records are currently available."
+              onSelect={(mpa) => selectMpaFromMap(mpa)}
+            />
+          )}
+          selectedLabel={selectedForPanel?.name}
+          detailTitle="Selected MPA"
+          detail={selectedForPanel ? ({ closeSheet }) => (
+            <SpatialSelectionPanel
+              mpa={selectedForPanel}
+              isAdmin={isAdmin}
+              // Close the phone details sheet first: two stacked modals would leave the record dialog's close controls inert.
+              onOpenRecord={() => { closeSheet(); void handleOpenMpaRecord(selectedForPanel); }}
+            >
+              <BackendSpatialDetails
+                mpa={selectedForPanel}
+                selectedComponentId={readOnlyComponentId}
+                onComponentSelect={setReadOnlyComponentId}
+                showAdminMapBoundaryStatus={isAdmin}
               />
-            </CardContent>
-          </Card>
-          <div className="space-y-4">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-lg">All MPAs ({mapSpatialMpas.length})</CardTitle>
-                <CardDescription>Select an MPA to open its record and map details</CardDescription>
-              </CardHeader>
-              <CardContent className="max-h-64 space-y-1 overflow-y-auto pt-0">
-                {mapSpatialMpas.length === 0 ? (
-                  <p className="py-2 text-sm text-slate-600">
-                    {allMpas.length === 0 ? "No MPA records are currently available." : "Loading MPA boundaries…"}
-                  </p>
-                ) : mapSpatialMpas.map((mpa) => {
-                  const components = getMpaSpatialComponents(mpa);
-                  const extent = analyzeMpaSpatialExtent(components);
-                  const hasRecordedBoundary = components.some((component) =>
-                    component.boundaryVersions?.some((version) => version.status === "draft" || version.status === "pending"),
-                  );
-                  const hasCurrentBoundary = components.some((component) =>
-                    component.boundaryVersions?.some((version) => version.status === "current"),
-                  );
-                  const areaLabel = hasRecordedBoundary
-                    ? hasCurrentBoundary ? "Calculated Displayed Boundary Area" : "Calculated Recorded Boundary Area"
-                    : "Calculated Current GIS Area";
-                  return (
-                    <button
-                      type="button"
-                      key={mpa.id}
-                      aria-pressed={mapSelectedMpa?.id === mpa.id}
-                      onClick={() => void handleOpenMpaRecord(mpa)}
-                      className={`w-full rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
-                        mapSelectedMpa?.id === mpa.id
-                          ? "border-blue-300 bg-blue-700 text-white hover:bg-blue-700"
-                          : "border-slate-700 bg-slate-900 text-white hover:border-slate-500 hover:bg-slate-800"
-                      }`}
-                    >
-                      <span className="block font-medium">{mpa.name}</span>
-                      <span className={`mt-1 block text-xs ${mapSelectedMpa?.id === mpa.id ? "text-blue-100" : "text-slate-300"}`}>
-                        {extent.areaHa === undefined
-                          ? "Area unavailable"
-                          : `${areaLabel} · ${formatArea(extent.areaHa)} ha`}
-                        {" · "}
-                        {mpa.barangay || mpa.locationDescription || "Location / Area Covered not recorded"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+            </SpatialSelectionPanel>
+          ) : undefined}
+        />
         {recordModalOpen && (
           <ManualMpaEntryForm
             mode={recordFormMode}
@@ -1518,6 +1555,7 @@ export function MapEditor() {
             onEditBoundaryDraft={openRecordBoundaryDraft}
             onSubmitBoundaryDraft={submitRecordBoundaryDraft}
             onApplyBoundaryDraft={applyRecordBoundaryDraft}
+            submitError={manualMpaError}
             onCancel={resetNewMpaForm}
           />
         )}
@@ -1541,7 +1579,7 @@ export function MapEditor() {
             onDraftSaved={setBoundaryDraftVersion}
           />
         )}
-      </div>
+      </>
     );
   }
 

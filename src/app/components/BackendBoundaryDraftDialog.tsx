@@ -8,7 +8,9 @@ import {
 import type { MPA, MpaBoundaryVersion, MpaSpatialComponent } from "../data/mockData";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { InlineAlert } from "./ds/InlineAlert";
+import { StatusBadge } from "./ds/StatusBadge";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
@@ -168,10 +170,11 @@ export function BackendBoundaryDraftDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        overlayClassName="!z-[2100] bg-surface"
-        className="!z-[2110] max-h-[90vh] max-w-3xl overflow-y-auto"
+        size="md"
+        overlayClassName="!z-[2100] bg-scrim"
+        className="!z-[2110] sm:max-w-3xl"
       >
-        <DialogHeader>
+        <DialogHeader className="text-left">
           <DialogTitle>
             {draft
               ? canApply ? "Edit boundary" : "Edit boundary draft"
@@ -181,8 +184,12 @@ export function BackendBoundaryDraftDialog({
             {mpa.name} · {component.name || "Unnamed component"}. Geometry is stored as GeoJSON in longitude, latitude order; polygon parts and holes are preserved.
             {canApply && " Apply Boundary makes this geometry Current / Verified immediately without creating an approval request."}
           </DialogDescription>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status="draft" label={draft ? "Editing a saved draft" : "New draft, not saved yet"} />
+            <span className="text-xs text-fg-secondary">{canApply ? "Admin: Save Draft, or Apply Boundary." : "Staff: Save Draft, then Submit for Approval."}</span>
+          </div>
         </DialogHeader>
-        <div className="space-y-4">
+        <DialogBody className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="boundary-draft-geometry">GeoJSON Polygon or MultiPolygon</Label>
             <Textarea
@@ -247,9 +254,9 @@ export function BackendBoundaryDraftDialog({
               {applyBlockedReason} You can still Save Draft.
             </p>
           )}
-          {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-        </div>
-        <DialogFooter className="gap-2 sm:gap-0">
+          {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
+        </DialogBody>
+        <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving || submitting || applying}>
             Close
           </Button>

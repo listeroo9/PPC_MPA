@@ -90,3 +90,9 @@
   color: #475569 !important;
   opacity: 1 !important;
 }
+
+/* The icon-library dialog sits at z-index 2200; its filter listbox must render above that dialog (and its overlay) but stay
+   below the nested icon-manager dialog (2300), so it never appears over unrelated dialogs. */
+.manual-mpa-select-content.manual-icon-library-filter-content {
+  z-index: 2250 !important;
+}

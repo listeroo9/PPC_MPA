@@ -63,6 +63,14 @@ interface SimpleMapViewProps {
   darkControls?: boolean;
   interactive?: boolean;
   hideZoomControl?: boolean;
+  /**
+   * `all` (default, public map): every component letter is drawn. `selected-multi` (authenticated maps): letters are only
+   * drawn for the SELECTED MPA and only when it has two or more component boundaries, because a single boundary has
+   * nothing to disambiguate and unselected MPAs would just add noise.
+   */
+  componentLabelMode?: "all" | "selected-multi";
+  /** Overrides the compass position (the default keeps the public map's placement). */
+  compassClassName?: string;
 }
 
 interface ComponentLayerOptions extends L.PolylineOptions {
@@ -150,6 +158,8 @@ function SimpleMapViewComponent({
   darkControls = false,
   interactive = true,
   hideZoomControl = false,
+  componentLabelMode = "all",
+  compassClassName,
 }: SimpleMapViewProps = {}) {
   const { activeMpas, publicMpas } = useMpa();
   const mapMpas = mpas ?? publicMpas;
@@ -165,6 +175,7 @@ function SimpleMapViewComponent({
   const mapRef = useRef<L.Map | null>(null);
   const polygonLayerRef = useRef<L.LayerGroup | null>(null);
   const componentLabelLayerRef = useRef<L.LayerGroup | null>(null);
+  const labelMarkersByMpaRef = useRef<Map<string, L.Marker[]>>(new Map());
   const componentLayersRef = useRef<Map<string, ComponentLayerRecord>>(new Map());
   const effectivenessLayerRef = useRef<L.LayerGroup | null>(null);
   const incidentLayerRef = useRef<L.LayerGroup | null>(null);
@@ -322,6 +333,7 @@ function SimpleMapViewComponent({
 
     layerGroup.clearLayers();
     componentLabelLayerRef.current?.clearLayers();
+    labelMarkersByMpaRef.current.clear();
     componentLayersRef.current.clear();
     effectivenessLayerRef.current?.clearLayers();
     incidentLayerRef.current?.clearLayers();
@@ -434,7 +446,7 @@ function SimpleMapViewComponent({
           const label = componentLabelFromDisplayOrder(feature.displayOrder);
           const anchor = label ? componentLabelAnchor(feature.component) : undefined;
           if (label && anchor) {
-            L.marker(anchor, {
+            const marker = L.marker(anchor, {
               interactive: false,
               keyboard: false,
               icon: L.divIcon({
@@ -443,7 +455,9 @@ function SimpleMapViewComponent({
                 iconSize: boundaryStatus === "pending" || boundaryStatus === "draft" ? [180, 28] : [28, 24],
                 iconAnchor: boundaryStatus === "pending" || boundaryStatus === "draft" ? [90, 14] : [14, 12],
               }),
-            }).addTo(componentLabelLayerRef.current!);
+            });
+            if (componentLabelMode === "all") marker.addTo(componentLabelLayerRef.current!);
+            else labelMarkersByMpaRef.current.set(mpa.id, [...(labelMarkersByMpaRef.current.get(mpa.id) ?? []), marker]);
           }
         }
       });
@@ -458,6 +472,7 @@ function SimpleMapViewComponent({
         });
       }
     });
+    applyLabelSelection();
     updateComponentLabelVisibility();
     applyComponentStyles();
   }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, showEffectivenessOverlay, meatAssessments, showIncidentOverlay, incidentSummaries, usePublicGeometryEligibility, allowRecordedBoundaries]);
@@ -499,6 +514,16 @@ function SimpleMapViewComponent({
       }));
   };
 
+  /** `selected-multi`: draw letters for the selected MPA only, and only when it has two or more labelled components. */
+  const applyLabelSelection = () => {
+    if (componentLabelMode !== "selected-multi") return;
+    const group = componentLabelLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    const markers = selectedMpaIdRef.current ? labelMarkersByMpaRef.current.get(selectedMpaIdRef.current) ?? [] : [];
+    if (markers.length >= 2) markers.forEach((marker) => marker.addTo(group));
+  };
+
   const updateComponentLabelVisibility = () => {
     const map = mapRef.current;
     const labels = componentLabelLayerRef.current;
@@ -527,6 +552,7 @@ function SimpleMapViewComponent({
   useEffect(() => {
     selectedMpaIdRef.current = selectedMpaId;
     selectedComponentIdRef.current = selectedComponentId;
+    applyLabelSelection();
     applyComponentStyles();
     if (previousPulseTokenRef.current !== selectionPulseToken && selectedMpaId) {
       previousPulseTokenRef.current = selectionPulseToken;
@@ -661,7 +687,7 @@ function SimpleMapViewComponent({
   return (
     <div className={`absolute inset-0 ${responsivePublicControls ? "public-map-responsive-shell" : ""}`}>
       <div ref={mapContainerRef} className={`h-full w-full ${responsivePublicControls ? "public-map-responsive" : ""}`} />
-      {interactive && <NorthArrow className={`absolute ${responsivePublicControls ? "z-10 public-map-compass" : "z-[1000] right-3 top-16 md:right-4 md:top-20"}`} />}
+      {interactive && <NorthArrow className={`absolute ${responsivePublicControls ? "z-10 public-map-compass" : compassClassName ?? "z-[1000] right-3 top-16 md:right-4 md:top-20"}`} />}
 
       {!hideBaseMapControls && interactive && <div className={`guest-map-basemap-controls absolute top-32 right-3 z-[1000] flex gap-2 md:top-4 md:right-4 ${responsivePublicControls ? "public-map-basemap-controls public-map-basemap-controls-desktop hidden lg:flex" : ""}`}>
         <Button

@@ -90,6 +90,8 @@ interface ManualMpaEntryFormProps {
   onEditBoundaryDraft?: (componentId: string, versionId: string) => void;
   onSubmitBoundaryDraft?: (componentId: string, versionId: string) => void;
   onApplyBoundaryDraft?: (componentId: string, versionId: string) => void;
+  /** Persistent failure from the page (server/API save failure or a blocked request). Cleared by the page on the next attempt or on close. */
+  submitError?: string | null;
   onCancel: () => void;
 }
 
@@ -237,6 +239,7 @@ export function ManualMpaEntryForm({
   onEditBoundaryDraft,
   onSubmitBoundaryDraft,
   onApplyBoundaryDraft,
+  submitError = null,
   onCancel,
 }: ManualMpaEntryFormProps) {
   const isViewMode = mode === "view";
@@ -298,6 +301,8 @@ export function ManualMpaEntryForm({
 
   const [baselineSnapshot, setBaselineSnapshot] = useState(meaningfulSnapshot);
   const isDirty = meaningfulSnapshot !== baselineSnapshot;
+  const submitErrorRef = useRef<HTMLDivElement>(null);
+  const previousBaselineRef = useRef<string | null>(null);
   const previousMode = useRef(mode);
   const previousExistingMpa = useRef(existingMpa);
 
@@ -335,6 +340,7 @@ export function ManualMpaEntryForm({
     setDiscardDialogOpen(false);
     setValidationMessage("");
     setTouched({});
+    previousBaselineRef.current = null;
   }, [existingMpa, mode]);
 
   const evaluationCache = useRef(new Map<string, { draft: ManualBoundaryComponentDraft; evaluation: ReturnType<typeof evaluateManualBoundaryComponent> }>());
@@ -567,7 +573,7 @@ export function ManualMpaEntryForm({
   );
 
   const requestMainModalClose = () => {
-    const nestedDialogsOpen = document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length > 1;
+    const nestedDialogsOpen = document.querySelectorAll('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"])').length > 1;
     if (nestedDialogsOpen) return;
     if (isDirty) {
       setDiscardDialogOpen(true);
@@ -599,7 +605,7 @@ export function ManualMpaEntryForm({
         deferParentDismissForEvent();
         return;
       }
-      const dialogs = document.querySelectorAll('[role="dialog"]');
+      const dialogs = document.querySelectorAll('[role="dialog"]:not([data-state="closed"])');
       if (dialogs.length > 1 || iconSelectorTarget) return;
       event.preventDefault();
       event.stopPropagation();
@@ -614,7 +620,7 @@ export function ManualMpaEntryForm({
       }
       const target = event.target;
       if (!(target instanceof HTMLElement) || !target.matches('[data-slot="dialog-overlay"]')) return;
-      const dialogs = document.querySelectorAll('[role="dialog"]');
+      const dialogs = document.querySelectorAll('[role="dialog"]:not([data-state="closed"])');
       if (dialogs.length > 1) return;
       event.preventDefault();
       event.stopPropagation();
@@ -676,9 +682,9 @@ export function ManualMpaEntryForm({
               <Input aria-label={`${prefix} ${index + 1} name`} placeholder={prefix} className={inputClass} value={row.name} onChange={(event) => updateActivityRow(setter, row.id, "name", event.target.value)} />
               <Input aria-label={`${prefix} ${index + 1} description`} placeholder="Description / condition" className={inputClass} value={row.description} onChange={(event) => updateActivityRow(setter, row.id, "description", event.target.value)} />
             </div>
-            <Button type="button" variant="outline" aria-label={`${prefix} ${index + 1} icon: ${row.iconName || "Select icon"}`} className="h-auto min-h-12 w-full justify-start rounded-md px-3 py-2 text-left" onClick={() => setIconSelectorTarget({ rowId: row.id, category, kind })}>
+            <Button type="button" variant="outline" className="h-auto min-h-12 w-full justify-start rounded-md px-3 py-2 text-left" onClick={() => setIconSelectorTarget({ rowId: row.id, category, kind })}>
               {row.iconUrl ? <img src={row.iconUrl} alt="" className="size-9 shrink-0 rounded-sm bg-surface object-contain p-0.5" /> : <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface text-xs text-fg-secondary">Icon</span>}
-              <span className="min-w-0"><span className="block text-xs text-fg-secondary">Icon</span><span className="block truncate text-sm font-semibold">{row.iconName || "Select icon"}</span></span>
+              <span className="min-w-0"><span className="block text-xs text-fg-secondary">Icon</span><span className="block truncate text-sm font-semibold">{row.iconName || "Select icon"}</span><span className="sr-only"> for {prefix} {index + 1}</span></span>
             </Button>
           </>}
         </div>
@@ -792,8 +798,20 @@ export function ManualMpaEntryForm({
           .map((component) => component.id)
         : [],
     );
+    previousBaselineRef.current = baselineSnapshot;
     setBaselineSnapshot(meaningfulSnapshot);
   };
+
+  // A failed save must not look like a saved one: restore the dirty baseline so the discard guard keeps protecting the entries,
+  // and move focus to the persistent error so it is announced and visible.
+  useEffect(() => {
+    if (!submitError) return;
+    if (previousBaselineRef.current !== null) {
+      setBaselineSnapshot(previousBaselineRef.current);
+      previousBaselineRef.current = null;
+    }
+    submitErrorRef.current?.focus();
+  }, [submitError]);
 
   const setEcosystemProtected = (name: string, checked: boolean) => {
     updateForm("ecosystemsProtected", checked
@@ -879,6 +897,11 @@ export function ManualMpaEntryForm({
           </div>
         </DialogHeader>
         <DialogBody className="space-y-8 px-4 sm:px-7">
+        {isViewMode && submitError && (
+          <div ref={submitErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-info-line">
+            <InlineAlert tone="danger" role="alert" data-testid="mpa-submit-error">{submitError}</InlineAlert>
+          </div>
+        )}
         <section aria-labelledby="mpa-basic-information">
           <h3 id="mpa-basic-information" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>A. MPA BASIC INFORMATION</h3>
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
@@ -1153,6 +1176,11 @@ export function ManualMpaEntryForm({
         ))}
         </DialogBody>
         {!isViewMode && <DialogFooter className="flex-col !items-stretch gap-2 sm:flex-col sm:gap-3">
+          {!isViewMode && submitError && (
+            <div ref={submitErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-info-line">
+              <InlineAlert tone="danger" role="alert" data-testid="mpa-submit-error" className="py-2">{submitError}</InlineAlert>
+            </div>
+          )}
           {currentValidationMessage && <InlineAlert tone="warning" role="status" data-testid="mpa-validation-message" className="py-2">{currentValidationMessage}</InlineAlert>}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <span className="text-sm text-fg-secondary">* Required fields. A submitted polygon requires at least three valid points.</span>

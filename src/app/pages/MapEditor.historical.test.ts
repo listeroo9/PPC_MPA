@@ -537,10 +537,12 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.goto(`http://127.0.0.1:${address.port}/dashboard/map/edit`);
     await page.getByRole("heading", { name: "All MPAs (2)" }).waitFor();
     await page.locator(".leaflet-container").waitFor({ state: "visible" });
-    const mpaListItem = page.getByRole("button", { name: /Test Marine Sanctuary/ });
-    const unselectedMpaListItem = page.getByRole("button", { name: /Second Coastal Sanctuary/ });
+    // UI-5: the list SELECTS an MPA (side panel); "Open MPA record" opens the record modal.
+    const mpaList = page.getByRole("list", { name: "Marine protected areas" });
+    const mpaListItem = mpaList.getByRole("button", { name: /Test Marine Sanctuary/ });
+    const unselectedMpaListItem = mpaList.getByRole("button", { name: /Second Coastal Sanctuary/ });
     await unselectedMpaListItem.waitFor();
-    assert.match(await unselectedMpaListItem.getAttribute("class") || "", /bg-slate-900/);
+    assert.equal(await unselectedMpaListItem.getAttribute("aria-pressed"), "false");
     await page.evaluate(() => {
       document.documentElement.dataset.mpaRecordDialogMounts = "0";
       const dialogSelector = '[data-testid="mpa-record-dialog"]';
@@ -557,7 +559,11 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
       });
       observer.observe(document.body, { childList: true, subtree: true });
     });
+    await unselectedMpaListItem.click();
+    assert.equal(await unselectedMpaListItem.getAttribute("aria-pressed"), "true", "selecting does not open the record");
+    assert.equal(await page.getByTestId("mpa-record-dialog").count(), 0);
     await mpaListItem.click();
+    await page.getByRole("button", { name: "Open MPA record" }).click();
 
     const recordDialog = page.getByTestId("mpa-record-dialog");
     await recordDialog.waitFor();
@@ -609,7 +615,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.getByRole("option", { name: "DD", exact: true }).click();
     await page.getByText(/1\. 9\.700000, 118\.700000/).waitFor();
     assert.equal(await page.getByRole("textbox").count(), 0);
-    assert.match(await page.locator("button[aria-pressed='true']").filter({ hasText: "Test Marine Sanctuary" }).getAttribute("class") || "", /bg-blue-700/);
+    assert.equal(await page.locator("[aria-label='Marine protected areas'] button[aria-pressed='true']").filter({ hasText: "Test Marine Sanctuary" }).getAttribute("data-selected"), "true");
     assert.equal(await page.getByRole("button", { name: "Edit Shape" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 1);
     assert.equal(await page.getByText("Edit Shape", { exact: true }).count(), 0);
@@ -653,7 +659,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.getByRole("button", { name: "Close" }).click();
     await page.getByRole("heading", { name: "All MPAs (2)" }).waitFor();
 
-    await page.getByRole("button", { name: /Test Marine Sanctuary/ }).click();
+    await page.getByRole("button", { name: "Open MPA record" }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record" }).waitFor();
     const secondRecordDialogHandle = await recordDialog.elementHandle();
     assert.ok(secondRecordDialogHandle);
@@ -689,7 +695,10 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.getByRole("textbox", { name: "Penalty 1 offense" }).fill("Rule violation");
     await page.getByRole("textbox", { name: "Prohibited activity 1 description" }).fill("Changed only in the unsupported editor.");
     await page.getByRole("button", { name: "Save Changes" }).click();
-    await page.getByText("No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.", { exact: true }).waitFor();
+    // UI-5: the failure is persistent inline in the dialog footer (the toast remains as secondary feedback).
+    const unsupportedEditError = page.getByTestId("mpa-submit-error");
+    await unsupportedEditError.waitFor();
+    assert.equal(await unsupportedEditError.innerText(), "No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.");
 
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
@@ -719,7 +728,8 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
       "Second Coastal Sanctuary",
     ];
     for (const [index, name] of selections.entries()) {
-      await page.getByRole("button", { name: new RegExp(name) }).click();
+      await page.getByRole("list", { name: "Marine protected areas" }).getByRole("button", { name: new RegExp(name) }).click();
+      await page.getByRole("button", { name: "Open MPA record" }).click();
       const dialog = page.getByTestId("mpa-record-dialog");
       await dialog.waitFor();
       assert.equal(await dialog.count(), 1);
@@ -741,7 +751,8 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.reload();
     await page.getByRole("heading", { name: "All MPAs (2)" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Add MPA Record" }).count(), 0);
-    await page.getByRole("button", { name: /Second Coastal Sanctuary/ }).click();
+    await page.getByRole("list", { name: "Marine protected areas" }).getByRole("button", { name: /Second Coastal Sanctuary/ }).click();
+    await page.getByRole("button", { name: "Open MPA record" }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record" }).waitFor();
     await page.getByText("Draft / Verification status not recorded", { exact: false }).waitFor();
     await page.getByText("5 recorded boundary points", { exact: true }).waitFor();
@@ -778,6 +789,40 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.getByText("1. 9° 59.15' N, 118° 59.22' E", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Boundary Management", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Add MPA Record" }).count(), 0);
+
+    // UI-5 correction: from the phone Details sheet, "Open MPA record" must CLOSE the sheet first so only one modal is active and
+    // the record dialog's close controls work. Root cause was a second role="dialog" (the sheet) left open behind it: the record
+    // form treats any extra dialog as a nested one and ignored its own close.
+    userRole = "Admin";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    assert.equal(await page.getByRole("link", { name: "View Map", exact: true }).getAttribute("href"), "/dashboard/map", "Map Editor offers an explicit way back to View Map");
+    await page.getByRole("button", { name: /All MPAs \(2\)/ }).click();
+    await page.getByRole("list", { name: "Marine protected areas" }).getByRole("button", { name: /Test Marine Sanctuary/ }).click();
+    await page.getByRole("button", { name: "Details" }).click();
+    assert.equal(await page.getByRole("dialog").count(), 1, "the Details sheet is the only modal");
+    await page.getByRole("button", { name: "Open MPA record" }).click();
+    await page.getByTestId("mpa-record-dialog").waitFor();
+    await page.waitForTimeout(400);
+    assert.equal(await page.getByRole("dialog").count(), 1, "only the record dialog remains: the Details sheet was dismissed first");
+    const topElement = await page.evaluate(() => {
+      const close = document.querySelector('[data-testid="mpa-record-dialog"] [data-slot="dialog-close"]') as HTMLElement | null;
+      if (!close) return "no close button";
+      const box = close.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('[data-slot="dialog-close"]') === close ? "close is topmost" : "covered";
+    });
+    assert.equal(topElement, "close is topmost");
+    await page.getByTestId("mpa-record-dialog").getByRole("button", { name: "Close" }).first().click();
+    await page.getByTestId("mpa-record-dialog").waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("dialog").count(), 0, "no modal is left behind");
+    await page.getByRole("button", { name: /Test Marine Sanctuary/ }).first().waitFor();
+    assert.equal(await page.getByRole("button", { name: "Details" }).isVisible(), true, "the MPA is still selected after closing the record");
+    // the same X path through Escape (no unsaved changes, so it closes)
+    await page.getByRole("button", { name: "Details" }).click();
+    await page.getByRole("button", { name: "Open MPA record" }).click();
+    await page.getByTestId("mpa-record-dialog").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("mpa-record-dialog").waitFor({ state: "detached" });
   } finally {
     await browser?.close();
     await vite.close();

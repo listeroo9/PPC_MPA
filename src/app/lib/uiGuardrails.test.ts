@@ -55,6 +55,16 @@ const UI4_FILES = [
   "components/OrdinanceIconSelector", "components/OrdinanceIconLibraryManager", "components/ListPagination", "components/PasswordInput",
 ].map((name) => `app/${name}.tsx`);
 
+/**
+ * UI-5: the authenticated spatial workspace. MapEditor.tsx itself is not listed yet: it still contains two unreachable legacy
+ * branches (mpaWritesEnabled is false) with palette classes; they are removed in a separate, approved cleanup.
+ */
+const UI5_FILES = [
+  "components/spatial/BasemapToggle", "components/spatial/MapLegend", "components/spatial/MpaListPanel",
+  "components/spatial/SpatialSelectionPanel", "components/spatial/SpatialWorkspace",
+  "components/BackendSpatialDetails", "components/SpatialComponentMetadataDialog", "pages/AuthenticatedMap",
+].map((name) => `app/${name}.tsx`);
+
 /** Files that are already token-only. They must stay free of palette classes and raw hex values. */
 const CLEAN_FILES = [
   ...readdirSync(join(SRC, "app", "components", "ui")).filter((name) => name.endsWith(".tsx")).map((name) => `app/components/ui/${name}`),
@@ -67,14 +77,14 @@ const CLEAN_FILES = [
   "app/pages/ResearchClaim.tsx",
   // UI-3: the authenticated shell.
   "app/layouts/RootLayout.tsx",
-  ...UI4_FILES,
+  ...UI4_FILES, ...UI5_FILES,
   ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
 ].filter((rel) => count(PALETTE, read(join(SRC, rel))) === 0 && count(HEX, read(join(SRC, rel))) === 0);
 
 /** Migrated screens must be token-only OUTRIGHT (not just "currently clean"), so a regression cannot drop out of the list. */
 const MIGRATED = [
   "app/components/ResearcherPortalShell.tsx", "app/pages/ResearcherPortal.tsx", "app/pages/ResearcherRequestAccess.tsx", "app/pages/ResearcherDataAccess.tsx", "app/pages/ResearchClaim.tsx",
-  "app/layouts/RootLayout.tsx", "app/layouts/navigation.ts", ...UI4_FILES,
+  "app/layouts/RootLayout.tsx", "app/layouts/navigation.ts", ...UI4_FILES, ...UI5_FILES,
   ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
 ];
 
@@ -112,4 +122,12 @@ test("no source file imports a removed package", () => {
   const banned = /from\s+["'](?:@mui\/|@emotion\/|motion(?:\/|["'])|canvas-confetti|react-slick|react-responsive-masonry|react-dnd|react-popper|@popperjs\/)/;
   const offenders = [...files, ...walk(join(SRC, "app"))].filter((file) => banned.test(read(file))).map((file) => relative(ROOT, file));
   assert.deepEqual(offenders, []);
+});
+
+test("UI-5 spatial chrome stylesheet uses semantic tokens only (the basemap and polygon colours are untouched)", () => {
+  const css = read(join(SRC, "styles", "spatial.css"));
+  assert.equal(count(HEX, css), 0, "spatial.css uses raw hex");
+  assert.equal(/rgba?\(|!important/.test(css), false, "spatial.css uses raw colours or !important");
+  assert.match(css, /\.spatial-workspace \.leaflet-control-attribution/, "attribution stays styled, never hidden");
+  assert.doesNotMatch(css, /leaflet-control-attribution[^}]*display:\s*none/);
 });

@@ -263,8 +263,8 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
           <p className="text-xs text-fg-secondary">Its geometry and source details are saved independently.</p>
         </div>
         {!revisionOnly && <div className="flex items-center gap-1">
-          <Button type="button" variant="outline" size="sm" disabled={!canMoveUp} aria-label={`Move component ${index + 1} up`} onClick={() => onMove(component.id, "up")}>Move up</Button>
-          <Button type="button" variant="outline" size="sm" disabled={!canMoveDown} aria-label={`Move component ${index + 1} down`} onClick={() => onMove(component.id, "down")}>Move down</Button>
+          <Button type="button" variant="outline" size="sm" disabled={!canMoveUp} aria-label={`Move up component ${index + 1}`} onClick={() => onMove(component.id, "up")}>Move up</Button>
+          <Button type="button" variant="outline" size="sm" disabled={!canMoveDown} aria-label={`Move down component ${index + 1}`} onClick={() => onMove(component.id, "down")}>Move down</Button>
           <Button type="button" variant="ghost" size="icon" disabled={(!isPersistedComponent && componentCount <= 1) || hasChildren} aria-label={`${isPersistedComponent ? "Retire" : "Remove"} component ${index + 1}`} onClick={() => onRequestRemove(component.id)}><X className="size-4" /></Button>
         </div>}
       </header>

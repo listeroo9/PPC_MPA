@@ -11,9 +11,14 @@ const writeDisabledBranch = source.slice(
 );
 
 test("MPA cards open the record modal and spatial editing stays within that workflow", () => {
-  assert.match(writeDisabledBranch, /All MPAs \(\{mapSpatialMpas\.length\}\)/);
-  assert.match(writeDisabledBranch, /onMpaSelect=\{\(mpa\) => void handleOpenMpaRecord\(mpa\)\}/);
-  assert.match(writeDisabledBranch, /onClick=\{\(\) => void handleOpenMpaRecord\(mpa\)\}/);
+  // UI-5: the list and the map now SELECT an MPA (shown in the side panel); "Open MPA record" opens the record modal.
+  assert.match(writeDisabledBranch, /listTitle="All MPAs"/);
+  assert.match(writeDisabledBranch, /listCount=\{mapSpatialMpas\.length\}/);
+  assert.match(writeDisabledBranch, /onMpaSelect=\{\(mpa\) => selectMpaFromMap\(mpa\)\}/);
+  assert.match(writeDisabledBranch, /onSelect=\{\(mpa\) => selectMpaFromMap\(mpa\)\}/);
+  assert.match(writeDisabledBranch, /onOpenRecord=\{\(\) => \{ closeSheet\(\); void handleOpenMpaRecord\(selectedForPanel\); \}\}/);
+  assert.match(writeDisabledBranch, /<Link to="\/dashboard\/map">[\s\S]*?View Map/, "explicit way back to View Map");
+  assert.match(writeDisabledBranch, /componentLabelMode="selected-multi"/);
   assert.doesNotMatch(writeDisabledBranch, /map-editor-coordinates|mapSelectedMpa && \(\s*<Card>/);
   assert.doesNotMatch(writeDisabledBranch, /Edit Shape/);
   assert.match(writeDisabledBranch, /mode=\{recordFormMode\}/);
@@ -22,8 +27,8 @@ test("MPA cards open the record modal and spatial editing stays within that work
   assert.match(source, /loadManualMpaRecord\(mpa\)\.then\(\(record\) => \{[\s\S]*?setRecordModalOpen\(true\)/);
   assert.match(writeDisabledBranch, /onCancelEdit=\{returnToMpaRecordView\}/);
   assert.match(writeDisabledBranch, /onRequestEdit=/);
-  assert.match(writeDisabledBranch, /bg-blue-700/);
-  assert.match(writeDisabledBranch, /bg-slate-900/);
+  assert.match(writeDisabledBranch, /<MpaListPanel/);
+  assert.doesNotMatch(writeDisabledBranch, /bg-blue-700|bg-slate-900|map-light-surface/);
   assert.doesNotMatch(writeDisabledBranch, /View Details|Edit Record|Boundary Management/);
   assert.match(writeDisabledBranch, /onRequestEdit=\{isAdmin && recordMpaBeingEdited \? \(\) => setRecordFormMode\("edit"\)/);
   assert.match(writeDisabledBranch, /onEditBoundaryDraft=\{openRecordBoundaryDraft\}/);

@@ -204,7 +204,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     await page.getByRole("heading", { name: "Marine Protected Area Record" }).waitFor();
     await page.getByText("Manual encoded entry", { exact: true }).waitFor();
     assert.ok(await page.getByText(
-      "The MPA record will be saved immediately. Any boundary coordinates entered here will be stored as a draft and will not become the current authoritative boundary until approved.",
+      "The MPA record will be saved immediately. For each boundary, choose whether to save it as a Draft or apply it directly as Current / Verified.",
       { exact: true },
     ).isVisible());
     for (const heading of [
@@ -450,11 +450,12 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
     await page.getByRole("heading", { name: "C. SPATIAL COMPONENTS / BOUNDARIES", exact: true }).waitFor();
     await page.getByText(/Current Authoritative Boundary:\s*Not yet established/).waitFor();
-    await page.getByRole("button", { name: "Submit Boundary for Approval", exact: true }).waitFor();
+    // Admin authority: Apply Boundary (Current + Verified) is offered; there is no self-approval via "Submit for Approval"
+    // (the Staff submit flow is covered by MapEditor.historical).
+    await page.getByRole("button", { name: "Apply Boundary", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Submit Boundary for Approval", exact: true }).count(), 0);
     assert.equal(await page.getByRole("heading", { name: "Boundary Management", exact: true }).count(), 0);
-    await page.getByRole("button", { name: "Submit Boundary for Approval", exact: true }).click();
-    await page.getByText("Boundary submitted for approval.", { exact: true }).waitFor();
-    assert.equal(boundarySubmissionRequest, true);
+    assert.equal(boundarySubmissionRequest, false);
     assert.equal(await page.getByRole("button", { name: "Add MPA Record" }).count(), 0);
   } finally {
     await browser?.close();

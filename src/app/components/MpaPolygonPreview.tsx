@@ -63,7 +63,7 @@ export function MpaPolygonPreview({
   return (
     <div
       ref={containerRef}
-      className={`rounded-lg border border-gray-200 overflow-hidden bg-gray-100 ${className}`}
+      className={`rounded-lg border border-line overflow-hidden bg-surface-raised ${className}`}
       style={{ height }}
       aria-label={`Map preview of ${mpa.name}`}
     />
