@@ -29,8 +29,8 @@ const files = walk(join(SRC, "app"));
 const read = (path: string) => readFileSync(path, "utf8");
 const count = (pattern: RegExp, text: string) => (text.match(pattern) ?? []).length;
 
-/** Baselines measured at the end of UI-4. They must never increase. */
-const BASELINE = { paletteClasses: 833, hexColours: 26, importantInGlobals: 243 };
+/** Baselines measured at the end of UI-4B (!important lowered 243 -> 234 when the unused Manual MPA button/alert rules were removed). They must never increase. */
+const BASELINE = { paletteClasses: 833, hexColours: 26, importantInGlobals: 234 };
 
 test("hard-coded palette classes and hex colours in components never increase", () => {
   const totals = files.reduce((sum, file) => { const text = read(file); return { palette: sum.palette + count(PALETTE, text), hex: sum.hex + count(HEX, text) }; }, { palette: 0, hex: 0 });

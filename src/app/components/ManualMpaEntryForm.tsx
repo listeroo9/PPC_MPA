@@ -6,8 +6,9 @@ import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-import { AlertCircle, Plus, Save, Send, X } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Plus, Save, Send, X } from "lucide-react";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { InlineAlert } from "./ds/InlineAlert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
 import { OrdinanceIconSelector } from "./OrdinanceIconSelector";
 import { getBundledOrdinanceIcons, type OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
@@ -255,6 +256,7 @@ export function ManualMpaEntryForm({
   const nestedPortalDismissRef = useRef(false);
   useEffect(() => () => iconPreviewUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
   const [validationMessage, setValidationMessage] = useState("");
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [ordinanceCandidates, setOrdinanceCandidates] = useState<OrdinanceSummary[]>([]);
   const [ordinanceLookupError, setOrdinanceLookupError] = useState("");
 
@@ -332,6 +334,7 @@ export function ManualMpaEntryForm({
     setIconSelectorTarget(null);
     setDiscardDialogOpen(false);
     setValidationMessage("");
+    setTouched({});
   }, [existingMpa, mode]);
 
   const evaluationCache = useRef(new Map<string, { draft: ManualBoundaryComponentDraft; evaluation: ReturnType<typeof evaluateManualBoundaryComponent> }>());
@@ -574,7 +577,7 @@ export function ManualMpaEntryForm({
   };
 
   const readOnlyValue = (value: React.ReactNode) => (
-    <div className="min-h-9 rounded-sm border border-line bg-surface-raised px-3 py-2 text-sm text-fg">
+    <div className="min-h-9 select-text break-words rounded-md border border-line bg-surface-raised px-3 py-2 text-sm text-fg">
       {value ?? "Not recorded"}
     </div>
   );
@@ -646,14 +649,21 @@ export function ManualMpaEntryForm({
     setPenalties((rows) => rows.map((row) => row.id === rowId ? { ...row, [field]: value } : row));
   };
 
+  /** After a row is removed the removed button is gone; hand focus to the section's Add button so keyboard users keep their place. */
+  const focusAfterRemove = (addButtonId: string) => {
+    window.requestAnimationFrame(() => document.getElementById(addButtonId)?.focus());
+  };
+
+  const removeButtonClass = "text-danger hover:bg-danger-bg hover:text-danger";
+
   const renderActivityRows = (rows: ActivityRow[], setter: React.Dispatch<React.SetStateAction<ActivityRow[]>>, prefix: string, category: OrdinanceIconCategory, kind: "permitted" | "prohibited") => {
     if (rows.length === 0) return isViewMode ? <p className="text-sm text-fg-secondary">No activities recorded.</p> : null;
     return <div className="space-y-3">
       {rows.map((row, index) => (
-        <div key={row.id} className="space-y-2 border-b border-line pb-3">
+        <div key={row.id} role="group" aria-label={`${prefix} ${index + 1}`} className="space-y-3 rounded-lg border border-line bg-surface-raised/40 p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-semibold text-fg">{prefix} {index + 1}</p>
-            {!isViewMode && <Button type="button" variant="ghost" size="sm" className="manual-mpa-remove-button" onClick={() => setter((current) => current.filter((item) => item.id !== row.id))}><X className="mr-1 size-4" />Remove</Button>}
+            {!isViewMode && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove ${prefix.toLowerCase()} ${index + 1}`} onClick={() => { setter((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove(`add-${kind}-activity`); }}><X className="mr-1 size-4" />Remove</Button>}
           </div>
           {isViewMode ? (
             <div className="grid gap-2 sm:grid-cols-2 text-sm text-fg">
@@ -662,11 +672,11 @@ export function ManualMpaEntryForm({
               {row.iconName && <p className="text-xs text-fg-secondary">Icon: {row.iconName}</p>}
             </div>
           ) : <>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Input aria-label={`${prefix} ${index + 1} name`} placeholder={prefix} className={inputClass} value={row.name} onChange={(event) => updateActivityRow(setter, row.id, "name", event.target.value)} />
               <Input aria-label={`${prefix} ${index + 1} description`} placeholder="Description / condition" className={inputClass} value={row.description} onChange={(event) => updateActivityRow(setter, row.id, "description", event.target.value)} />
             </div>
-            <Button type="button" variant="outline" className="manual-mpa-icon-button h-auto min-h-12 w-full justify-start rounded-sm px-3 py-2 text-left" onClick={() => setIconSelectorTarget({ rowId: row.id, category, kind })}>
+            <Button type="button" variant="outline" aria-label={`${prefix} ${index + 1} icon: ${row.iconName || "Select icon"}`} className="h-auto min-h-12 w-full justify-start rounded-md px-3 py-2 text-left" onClick={() => setIconSelectorTarget({ rowId: row.id, category, kind })}>
               {row.iconUrl ? <img src={row.iconUrl} alt="" className="size-9 shrink-0 rounded-sm bg-surface object-contain p-0.5" /> : <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface text-xs text-fg-secondary">Icon</span>}
               <span className="min-w-0"><span className="block text-xs text-fg-secondary">Icon</span><span className="block truncate text-sm font-semibold">{row.iconName || "Select icon"}</span></span>
             </Button>
@@ -791,16 +801,43 @@ export function ManualMpaEntryForm({
       : form.ecosystemsProtected.filter((item) => item !== name));
   };
 
-  const fieldRow = (id: string, label: string, control: React.ReactNode, required = false, className = "", value?: React.ReactNode) => (
-    <div className={`grid min-w-0 gap-1.5 border-b border-line py-2 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-center sm:gap-3 ${className}`}>
-      {isViewMode
-        ? <span className="text-xs font-semibold text-fg">{label}</span>
-        : <Label htmlFor={id} className="text-xs font-semibold text-fg">{label}{required ? " *" : ""}</Label>}
-      {isViewMode ? readOnlyValue(value) : control}
-    </div>
-  );
+  const requiredLabels: Record<string, string> = {
+    "mpa-name": "MPA Name / Complete Name",
+    "ordinance-number": "Ordinance Number",
+    "ordinance-title": "Ordinance Title",
+    "issuing-body": "Issuing Body",
+  };
+  const requiredValues: Record<string, string> = {
+    "mpa-name": form.name,
+    "ordinance-number": form.ordinanceNumber,
+    "ordinance-title": form.ordinanceTitle,
+    "issuing-body": form.issuingBody,
+  };
+  /** Shown only after the person has left the field, so an untouched form is not a wall of errors. */
+  const requiredError = (id: string) => !isViewMode && touched[id] && id in requiredLabels && !requiredValues[id].trim()
+    ? `${requiredLabels[id]} is required.`
+    : "";
+  const requiredProps = (id: string) => ({
+    onBlur: () => setTouched((current) => current[id] ? current : { ...current, [id]: true }),
+    "aria-invalid": requiredError(id) ? true : undefined,
+    "aria-describedby": requiredError(id) ? `${id}-error` : undefined,
+  });
+  const fieldRow = (id: string, label: string, control: React.ReactNode, required = false, className = "", value?: React.ReactNode) => {
+    const error = requiredError(id);
+    return (
+      <div className={`grid min-w-0 content-start gap-1.5 ${className}`}>
+        {isViewMode
+          ? <span className="text-sm font-medium text-fg-secondary">{label}</span>
+          : <Label htmlFor={id} className="text-sm font-medium text-fg">{label}{required ? <span aria-hidden="true" className="ml-0.5 text-danger">*</span> : <span className="ml-1 font-normal text-fg-muted">(optional)</span>}</Label>}
+        {isViewMode ? readOnlyValue(value) : control}
+        {error && <p id={`${id}-error`} className="text-sm text-danger">{error}</p>}
+      </div>
+    );
+  };
 
-  const inputClass = "h-9 rounded-none border-line-strong bg-surface text-sm text-fg shadow-none placeholder:text-fg-muted focus-visible:border-info-line focus-visible:ring-2 focus-visible:ring-info-line";
+  const inputClass = "h-9 pointer-coarse:h-11 rounded-md border-line-strong bg-surface text-sm text-fg shadow-none placeholder:text-fg-muted focus-visible:border-info-line focus-visible:ring-2 focus-visible:ring-info-line";
+  const sectionHeadingClass = "text-base font-semibold text-fg";
+  const sectionHeaderClass = "mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2";
   const currentValidationMessage = isViewMode
     ? ""
     : saveBlockReason || validationMessage;
@@ -812,8 +849,9 @@ export function ManualMpaEntryForm({
     <Dialog open modal onOpenChange={(open) => { if (!open) requestMainModalClose(); }}>
       <DialogContent
         data-testid="mpa-record-dialog"
-        overlayClassName="!z-[1990] bg-surface"
-        className="manual-mpa-modal manual-mpa-dark !z-[2000] flex h-[88vh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0 text-fg shadow-2xl sm:w-[84vw] sm:!max-w-[1100px] [&>button:last-child]:text-fg-secondary [&>button:last-child]:opacity-100 [&>button:last-child]:hover:bg-surface-raised [&>button:last-child]:focus-visible:ring-2 [&>button:last-child]:focus-visible:ring-info-line"
+        size="lg"
+        overlayClassName="!z-[1990] bg-scrim"
+        className="manual-mpa-modal manual-mpa-dark !z-[2000] sm:h-[88vh] sm:w-[84vw] sm:!max-w-[1100px] sm:rounded-lg bg-surface text-fg"
         onCloseButtonClick={requestMainModalClose}
         onPointerDownOutside={(event) => {
           event.preventDefault();
@@ -829,23 +867,23 @@ export function ManualMpaEntryForm({
           if (!discardDialogOpen && !iconSelectorTarget) requestMainModalClose();
         }}
       >
-        <DialogHeader className="shrink-0 border-b border-line bg-surface-raised px-5 py-4 pr-20 text-left sm:px-7 sm:pr-20">
-          <div className="flex items-start justify-between gap-8">
-            <div>
-              <DialogTitle className="text-lg font-bold text-fg">Marine Protected Area Record{mode === "edit" ? " — Edit" : ""}</DialogTitle>
+        <DialogHeader className="text-left">
+          <div className={`flex items-start justify-between gap-4 ${isViewMode ? "pr-8" : ""}`}>
+            <div className="min-w-0">
+              <DialogTitle className="text-lg font-semibold leading-snug text-fg">Marine Protected Area Record{mode === "edit" ? " — Edit" : ""}</DialogTitle>
               <DialogDescription className="mt-1 text-sm text-fg-secondary">{mode === "edit" ? "Edit the complete MPA record and its spatial components." : mode === "view" ? "Manual encoded entry · Read-only" : "Manual encoded entry"}</DialogDescription>
             </div>
             {isViewMode && onRequestEdit && (
-              <Button type="button" disabled={editDisabled} className="shrink-0 rounded-sm bg-info-bg text-fg hover:bg-info-bg" onClick={onRequestEdit}>Edit</Button>
+              <Button type="button" disabled={editDisabled} className="shrink-0" onClick={onRequestEdit}>Edit</Button>
             )}
           </div>
         </DialogHeader>
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto bg-surface px-5 py-5 sm:px-7">
+        <DialogBody className="space-y-8 px-4 sm:px-7">
         <section aria-labelledby="mpa-basic-information">
-          <h3 id="mpa-basic-information" className="mb-2 border-b-2 border-line-strong pb-2 text-sm font-bold text-fg">A. MPA BASIC INFORMATION</h3>
-          <div className="grid gap-x-6 sm:grid-cols-2">
+          <h3 id="mpa-basic-information" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>A. MPA BASIC INFORMATION</h3>
+          <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             {fieldRow("management-type", "MPA Classification", <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="locally-managed">Locally-managed MPA</SelectItem><SelectItem value="nipas-seascape">NIPAS Seascape</SelectItem></SelectContent></Select>, false, "", form.managementType === "nipas-seascape" ? "NIPAS Seascape" : "Locally-managed MPA")}
-            {fieldRow("mpa-name", "MPA Name / Complete Name", <Input id="mpa-name" required className={inputClass} value={form.name} onChange={(event) => updateForm("name", event.target.value)} />, true, "sm:col-span-2", form.name)}
+            {fieldRow("mpa-name", "MPA Name / Complete Name", <Input id="mpa-name" {...requiredProps("mpa-name")} required className={inputClass} value={form.name} onChange={(event) => updateForm("name", event.target.value)} />, true, "sm:col-span-2", form.name)}
             {fieldRow("short-name", "Short Name", <Input id="short-name" className={inputClass} value={form.shortName} onChange={(event) => updateForm("shortName", event.target.value)} />, false, "", form.shortName || "Not recorded")}
             {fieldRow("sitio", "Sitio", <Input id="sitio" className={inputClass} value={form.sitio} onChange={(event) => updateForm("sitio", event.target.value)} />, false, "", form.sitio || "Not recorded")}
             {fieldRow("barangay", "Location / Area Covered", <Input id="barangay" className={inputClass} value={form.barangay} onChange={(event) => updateForm("barangay", event.target.value)} />, false, "", form.barangay || "Not recorded")}
@@ -855,18 +893,18 @@ export function ManualMpaEntryForm({
         </section>
 
         <section aria-labelledby="legal-basis">
-          <h3 id="legal-basis" className="mb-2 border-b-2 border-line-strong pb-2 text-sm font-bold text-fg">B. LEGAL BASIS</h3>
-          <div className="grid gap-x-6 sm:grid-cols-2">
-            {fieldRow("ordinance-number", "Ordinance Number", <Input id="ordinance-number" required={mode === "create"} className={inputClass} value={form.ordinanceNumber} onChange={(event) => updateForm("ordinanceNumber", event.target.value)} placeholder="Ordinance identifier" />, mode === "create", "", form.ordinanceNumber || "Not recorded")}
-            {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" required={mode === "create"} className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, mode === "create", "", form.ordinanceTitle || "Not recorded")}
-            {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" required={mode === "create"} className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, mode === "create", "", form.issuingBody || "Not recorded")}
+          <h3 id="legal-basis" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>B. LEGAL BASIS</h3>
+          <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+            {fieldRow("ordinance-number", "Ordinance Number", <Input id="ordinance-number" {...requiredProps("ordinance-number")} required={mode === "create"} className={inputClass} value={form.ordinanceNumber} onChange={(event) => updateForm("ordinanceNumber", event.target.value)} placeholder="Ordinance identifier" />, mode === "create", "", form.ordinanceNumber || "Not recorded")}
+            {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" {...requiredProps("ordinance-title")} required={mode === "create"} className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, mode === "create", "", form.ordinanceTitle || "Not recorded")}
+            {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" {...requiredProps("issuing-body")} required={mode === "create"} className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, mode === "create", "", form.issuingBody || "Not recorded")}
             {fieldRow("legal-status", "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, false, "", form.legalStatus)}
             {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", form.adoptionDate || "Not recorded")}
             {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", form.approvalDate || "Not recorded")}
             {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Optional citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded")}
           </div>
           {mode === "create" && ordinanceLookupError && (
-            <p role="alert" className="mt-3 rounded-sm border border-warning-line bg-warning-bg px-3 py-2 text-sm text-warning">{ordinanceLookupError}</p>
+            <InlineAlert tone="warning" role="alert" className="mt-3 py-2">{ordinanceLookupError}</InlineAlert>
           )}
           {mode === "create" && sameNumberOrdinances.length > 0 && (
             <div className="mt-3 rounded-sm border border-info-line bg-info-bg p-3 text-sm text-info">
@@ -907,20 +945,20 @@ export function ManualMpaEntryForm({
         </section>
 
         <section aria-labelledby="spatial-components">
-          <div className="mb-3 flex items-end justify-between gap-2 border-b-2 border-line-strong pb-2">
+          <div className={sectionHeaderClass}>
             <div>
-              <h3 id="spatial-components" className="text-sm font-bold text-fg">C. SPATIAL COMPONENTS / BOUNDARIES</h3>
-              <p className="mt-1 text-xs text-fg-secondary">{isViewMode ? "Recorded boundaries are shown separately from current authoritative geometry. Draft boundaries remain unverified until the established review workflow." : "Add one or more distinct boundary components. Each component keeps its own coordinates and source details."}</p>
+              <h3 id="spatial-components" className={sectionHeadingClass}>C. SPATIAL COMPONENTS / BOUNDARIES</h3>
+              <p className="mt-1 text-sm text-fg-secondary">{isViewMode ? "Recorded boundaries are shown separately from current authoritative geometry. Draft boundaries remain unverified until the established review workflow." : "Add one or more distinct boundary components. Each component keeps its own coordinates and source details."}</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={addBoundaryComponent}><Plus className="mr-1 size-3" />Add component</Button>}
+            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" onClick={addBoundaryComponent}><Plus className="mr-2 size-4" />Add component</Button>}
           </div>
-          {!isViewMode && <p className="manual-mpa-info-alert mt-3 px-3 py-2 text-xs">
+          {!isViewMode && <InlineAlert tone="info" className="mb-3 py-2">
             When entering boundary coordinates, provide at least three valid points.
-          </p>}
+          </InlineAlert>}
           {!isViewMode && mode === "create" && !isStaff && (
-            <p className="mt-2 rounded-sm border border-info-line bg-info-bg px-3 py-2 text-xs text-info">
+            <InlineAlert tone="info" className="mb-3 py-2">
               The MPA record will be saved immediately. For each boundary, choose whether to save it as a Draft or apply it directly as Current / Verified.
-            </p>
+            </InlineAlert>
           )}
           <div className="space-y-3">
             {activeBoundaryComponents.map((component, index) => {
@@ -973,7 +1011,7 @@ export function ManualMpaEntryForm({
                 return <div key={component.id} className="flex flex-wrap items-start justify-between gap-3 rounded-sm border border-warning-line bg-warning-bg p-3 text-sm text-fg">
                   <div>
                     <p className="font-semibold">{component.name || component.componentType || "Unnamed boundary area"} <span className="text-xs font-normal text-warning">Retired</span></p>
-                    <p className="mt-1 text-xs text-fg-secondary">Last recorded boundary: {component.originalComponent?.boundaryVersions?.find((version) => version.status === "current")?.effectiveDate || "date not recorded"} · {component.originalComponent?.boundaryVersions?.filter((version) => version.status === "historical").length || 0} historical version(s)</p>
+                    <p className="mt-1 text-sm text-fg-secondary">Last recorded boundary: {component.originalComponent?.boundaryVersions?.find((version) => version.status === "current")?.effectiveDate || "date not recorded"} · {component.originalComponent?.boundaryVersions?.filter((version) => version.status === "historical").length || 0} historical version(s)</p>
                     {!canReactivate && <p className="text-xs text-warning">Reactivate the parent component first.</p>}
                   </div>
                   <Button type="button" variant="outline" size="sm" disabled={!canReactivate} onClick={() => setBoundaryComponents((components) => reactivateManualBoundaryComponent(components, component.id))}>Reactivate</Button>
@@ -984,8 +1022,8 @@ export function ManualMpaEntryForm({
         </section>
 
         <section aria-labelledby="area-ecosystems">
-          <h3 id="area-ecosystems" className="mb-2 border-b-2 border-line-strong pb-2 text-sm font-bold text-fg">D. MPA AREA AND ECOSYSTEM SUMMARY</h3>
-          <div className="grid gap-x-6 sm:grid-cols-2">
+          <h3 id="area-ecosystems" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>D. MPA AREA AND ECOSYSTEM SUMMARY</h3>
+          <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
             {isViewMode ? <>
               {fieldRow("calculated-area", "Calculated current GIS area", null, false, "", currentAreaHa === undefined
                 ? "Not available — no current authoritative boundary"
@@ -1033,42 +1071,42 @@ export function ManualMpaEntryForm({
         </section>
 
         <section aria-labelledby="permitted-activities">
-          <div className="mb-3 flex items-end justify-between gap-3 border-b-2 border-line-strong pb-2">
+          <div className={sectionHeaderClass}>
             <div>
-              <h3 id="permitted-activities" className="text-sm font-bold text-fg">E. PERMITTED / ALLOWED ACTIVITIES</h3>
-              <p className="mt-1 text-xs text-fg-secondary">Record summarized activities and conditions with a short ordinance reference.</p>
+              <h3 id="permitted-activities" className={sectionHeadingClass}>E. PERMITTED / ALLOWED ACTIVITIES</h3>
+              <p className="mt-1 text-sm text-fg-secondary">Record summarized activities and conditions with a short ordinance reference.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0 rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => setPermittedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Activity</Button>}
+            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-permitted-activity" onClick={() => setPermittedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Activity</Button>}
           </div>
           {renderActivityRows(permittedActivities, setPermittedActivities, "Permitted activity", "allowed", "permitted")}
         </section>
 
         <section aria-labelledby="prohibited-activities">
-          <div className="mb-3 flex items-end justify-between gap-3 border-b-2 border-line-strong pb-2">
+          <div className={sectionHeaderClass}>
             <div>
-              <h3 id="prohibited-activities" className="text-sm font-bold text-fg">F. PROHIBITED ACTIVITIES</h3>
-              <p className="mt-1 text-xs text-fg-secondary">Summarize prohibited activities; the source ordinance remains authoritative.</p>
+              <h3 id="prohibited-activities" className={sectionHeadingClass}>F. PROHIBITED ACTIVITIES</h3>
+              <p className="mt-1 text-sm text-fg-secondary">Summarize prohibited activities; the source ordinance remains authoritative.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0 rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => setProhibitedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Prohibited Activity</Button>}
+            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-prohibited-activity" onClick={() => setProhibitedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Prohibited Activity</Button>}
           </div>
           {renderActivityRows(prohibitedActivities, setProhibitedActivities, "Prohibited activity", "prohibited", "prohibited")}
         </section>
 
         <section aria-labelledby="restrictions-conditions">
-          <div className="mb-3 flex items-end justify-between gap-3 border-b-2 border-line-strong pb-2">
+          <div className={sectionHeaderClass}>
             <div>
-              <h3 id="restrictions-conditions" className="text-sm font-bold text-fg">G. RESTRICTIONS / CONDITIONS</h3>
-              <p className="mt-1 text-xs text-fg-secondary">Use for ordinance rules that are neither a simple permission nor prohibition.</p>
+              <h3 id="restrictions-conditions" className={sectionHeadingClass}>G. RESTRICTIONS / CONDITIONS</h3>
+              <p className="mt-1 text-sm text-fg-secondary">Use for ordinance rules that are neither a simple permission nor prohibition.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0 rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => setRestrictions((rows) => [...rows, createRestrictionRow()])}><Plus className="mr-2 size-4" />Add Restriction</Button>}
+            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-restriction" onClick={() => setRestrictions((rows) => [...rows, createRestrictionRow()])}><Plus className="mr-2 size-4" />Add Restriction</Button>}
           </div>
           <div className="space-y-3">
             {restrictions.length === 0 && isViewMode && <p className="text-sm text-fg-secondary">No restrictions recorded.</p>}
             {restrictions.map((row, index) => (
-              <div key={row.id} className="space-y-2 border-b border-line pb-3">
+              <div key={row.id} role="group" aria-label={`Restriction ${index + 1}`} className="space-y-3 rounded-lg border border-line bg-surface-raised/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-fg">Restriction {index + 1}</p>
-                  {!isViewMode && <Button type="button" variant="ghost" size="sm" className="manual-mpa-remove-button" onClick={() => setRestrictions((current) => current.filter((item) => item.id !== row.id))}><X className="mr-1 size-4" />Remove</Button>}
+                  {!isViewMode && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove restriction ${index + 1}`} onClick={() => { setRestrictions((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove("add-restriction"); }}><X className="mr-1 size-4" />Remove</Button>}
                 </div>
                 {isViewMode ? <div className="grid gap-2 sm:grid-cols-2 text-sm text-fg">{row.restriction && <p>{row.restriction}</p>}{row.description && <p>{row.description}</p>}</div> : <>
                   <Input aria-label={`Restriction ${index + 1}`} placeholder="Restriction / condition" className={inputClass} value={row.restriction} onChange={(event) => updateRestrictionRow(row.id, "restriction", event.target.value)} />
@@ -1080,26 +1118,26 @@ export function ManualMpaEntryForm({
         </section>
 
         <section aria-labelledby="penalties-fines">
-          <div className="mb-3 flex items-end justify-between gap-3 border-b-2 border-line-strong pb-2">
+          <div className={sectionHeaderClass}>
             <div>
-              <h3 id="penalties-fines" className="text-sm font-bold text-fg">H. PENALTIES / FINES</h3>
-              <p className="mt-1 text-xs text-fg-secondary">Amount is optional; use the description for imprisonment or other consequences.</p>
+              <h3 id="penalties-fines" className={sectionHeadingClass}>H. PENALTIES / FINES</h3>
+              <p className="mt-1 text-sm text-fg-secondary">Amount is optional; use the description for imprisonment or other consequences.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0 rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => setPenalties((rows) => [...rows, createPenaltyRow()])}><Plus className="mr-2 size-4" />Add Penalty</Button>}
+            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-penalty" onClick={() => setPenalties((rows) => [...rows, createPenaltyRow()])}><Plus className="mr-2 size-4" />Add Penalty</Button>}
           </div>
           <div className="space-y-3">
             {penalties.length === 0 && isViewMode && <p className="text-sm text-fg-secondary">No penalties recorded.</p>}
             {penalties.map((row, index) => (
-              <div key={row.id} className="space-y-2 border-b border-line pb-3">
+              <div key={row.id} role="group" aria-label={`Penalty ${index + 1}`} className="space-y-3 rounded-lg border border-line bg-surface-raised/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-fg">Penalty {index + 1}</p>
-                  {!isViewMode && <Button type="button" variant="ghost" size="sm" className="manual-mpa-remove-button" onClick={() => setPenalties((current) => current.filter((item) => item.id !== row.id))}><X className="mr-1 size-4" />Remove</Button>}
+                  {!isViewMode && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove penalty ${index + 1}`} onClick={() => { setPenalties((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove("add-penalty"); }}><X className="mr-1 size-4" />Remove</Button>}
                 </div>
                 {isViewMode ? <div className="space-y-1 text-sm text-fg">
                     {(row.offense || row.amount) && <p>{row.offense}{row.offense && row.amount ? " · " : ""}{row.amount ? `Amount: ${row.amount}` : ""}</p>}
                     {row.description && <p>{row.description}</p>}
                 </div> : <>
-                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
                     <Input aria-label={`Penalty ${index + 1} offense`} placeholder="Offense / violation" className={inputClass} value={row.offense} onChange={(event) => updatePenaltyRow(row.id, "offense", event.target.value)} />
                     <Input aria-label={`Penalty ${index + 1} amount`} type="number" min="0" step="any" placeholder="Amount (optional)" className={inputClass} value={row.amount} onChange={(event) => updatePenaltyRow(row.id, "amount", event.target.value)} />
                   </div>
@@ -1110,45 +1148,47 @@ export function ManualMpaEntryForm({
           </div>
         </section>
 
-        {currentValidationMessage && <p role="status" className="manual-mpa-alert flex items-start gap-2 p-3 text-sm"><AlertCircle className="mt-0.5 size-4 shrink-0" />{currentValidationMessage}</p>}
         {!isViewMode && spatialWarnings.map((warning) => (
-          <p key={warning} role="status" className="rounded border border-warning-line bg-warning-bg p-3 text-sm text-warning">{warning}</p>
+          <InlineAlert key={warning} tone="warning" role="status" className="py-2">{warning}</InlineAlert>
         ))}
-        </div>
-        {!isViewMode && <div className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-raised px-5 py-3 sm:px-7">
-          <span className="text-xs text-fg-secondary">* Required fields. A submitted polygon requires at least three valid points.</span>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" className="min-w-24 rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={mode === "edit" && onCancelEdit ? onCancelEdit : requestMainModalClose}>Cancel</Button>
-            {isStaff ? <>
-              <Button type="button" variant="outline" className="rounded-sm border-info-line bg-surface text-info hover:!bg-info-bg hover:!text-info disabled:bg-surface-raised disabled:text-fg-muted disabled:hover:!bg-surface-raised disabled:hover:!text-fg-muted" disabled={!canSave} onClick={() => handleSubmit("draft")}><Save className="mr-2 size-4" />Save Draft</Button>
-              <Button type="button" className="rounded-sm bg-info-bg text-fg hover:!bg-info-bg hover:!text-fg disabled:bg-info-bg disabled:text-info disabled:hover:!bg-info-bg disabled:hover:!text-info" disabled={!canSave} onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
-            </> : <Button type="button" className="min-w-32 rounded-sm bg-info-bg text-fg hover:!bg-info-bg hover:!text-fg disabled:bg-info-bg disabled:text-info disabled:hover:!bg-info-bg disabled:hover:!text-info" disabled={!canSave} onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
+        </DialogBody>
+        {!isViewMode && <DialogFooter className="flex-col !items-stretch gap-2 sm:flex-col sm:gap-3">
+          {currentValidationMessage && <InlineAlert tone="warning" role="status" data-testid="mpa-validation-message" className="py-2">{currentValidationMessage}</InlineAlert>}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <span className="text-sm text-fg-secondary">* Required fields. A submitted polygon requires at least three valid points.</span>
+            <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">
+              <Button type="button" variant="outline" className="sm:min-w-24" onClick={mode === "edit" && onCancelEdit ? onCancelEdit : requestMainModalClose}>Cancel</Button>
+              {isStaff ? <>
+                <Button type="button" variant="outline" disabled={!canSave} onClick={() => handleSubmit("draft")}><Save className="mr-2 size-4" />Save Draft</Button>
+                <Button type="button" disabled={!canSave} onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
+              </> : <Button type="button" className="sm:min-w-32" disabled={!canSave} onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
+            </div>
           </div>
-        </div>}
+        </DialogFooter>}
       </DialogContent>
     </Dialog>
     <AlertDialog open={componentToRemove !== null} onOpenChange={(open) => { if (!open) setComponentToRemove(null); }}>
-      <AlertDialogContent overlayClassName="!z-[2400] bg-surface" className="manual-mpa-dark !z-[2410] border-line-strong bg-surface text-fg">
+      <AlertDialogContent overlayClassName="!z-[2400] bg-scrim" className="manual-mpa-dark !z-[2410]">
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-fg">{isPersistedComponentToRemove ? "Retire this boundary component?" : "Remove this unpersisted component?"}</AlertDialogTitle>
-          <AlertDialogDescription className="text-fg-secondary">{isPersistedComponentToRemove
+          <AlertDialogTitle>{isPersistedComponentToRemove ? "Retire this boundary component?" : "Remove this unpersisted component?"}</AlertDialogTitle>
+          <AlertDialogDescription>{isPersistedComponentToRemove
             ? "Its historical boundary versions and legal and coordinate provenance will be preserved, but it will no longer be part of the current MPA boundary."
             : "Its coordinate values, declared area, and source details will be removed from this unsaved entry."}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg">Keep component</AlertDialogCancel>
+          <AlertDialogCancel>Keep component</AlertDialogCancel>
           <AlertDialogAction className="bg-danger-solid text-danger-solid-fg hover:!bg-danger-solid/90 hover:!text-danger-solid-fg" onClick={(event) => { event.preventDefault(); confirmRemoveBoundaryComponent(); }}>{isPersistedComponentToRemove ? "Retire component" : "Remove component"}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
     <AlertDialog open={discardDialogOpen} onOpenChange={setDiscardDialogOpen}>
-      <AlertDialogContent overlayClassName="!z-[2400] bg-surface" className="manual-mpa-dark !z-[2410] border-line-strong bg-surface text-fg">
+      <AlertDialogContent overlayClassName="!z-[2400] bg-scrim" className="manual-mpa-dark !z-[2410]">
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-fg">Discard unsaved changes?</AlertDialogTitle>
-          <AlertDialogDescription className="text-fg-secondary">You have unsaved changes in this MPA record. If you leave now, your current entries will be lost.</AlertDialogDescription>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>You have unsaved changes in this MPA record. If you leave now, your current entries will be lost.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg">Keep Editing</AlertDialogCancel>
+          <AlertDialogCancel>Keep Editing</AlertDialogCancel>
           <AlertDialogAction className="bg-danger-solid text-danger-solid-fg hover:!bg-danger-solid/90 hover:!text-danger-solid-fg" onClick={(event) => { event.preventDefault(); discardAndExit(); }}>Discard and Exit</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

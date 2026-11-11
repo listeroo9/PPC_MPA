@@ -10,9 +10,9 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        default: "bg-primary text-primary-foreground enabled:hover:bg-primary/90 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-fg-muted disabled:opacity-100",
         destructive:
-          "bg-danger-solid text-danger-solid-fg hover:bg-danger-solid/90 focus-visible:ring-danger/30",
+          "bg-danger-solid text-danger-solid-fg enabled:hover:bg-danger-solid/90 focus-visible:ring-danger/30 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-fg-muted disabled:opacity-100",
         outline:
           "border border-line-strong bg-background text-foreground hover:bg-accent hover:text-accent-foreground",
         secondary:

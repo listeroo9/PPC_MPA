@@ -29,7 +29,7 @@ export function Field({ id, label, hint, error, optional, className, children }:
     <div className={cn("space-y-1.5", className)}>
       <Label htmlFor={id} className="leading-snug">
         {label}
-        {optional && <span className="font-normal text-fg-muted">(optional)</span>}
+        {optional && <span className="ml-1 font-normal text-fg-muted">(optional)</span>}
       </Label>
       {children}
       {hint && <p id={`${id}-hint`} className="text-sm text-fg-muted">{hint}</p>}

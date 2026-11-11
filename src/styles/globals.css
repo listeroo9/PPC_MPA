@@ -454,41 +454,6 @@ button, a, input, textarea, select {
 	color: var(--text-primary) !important;
 }
 
-.manual-mpa-icon-button {
-	border: 1px solid var(--input-border) !important;
-	background: var(--input-bg) !important;
-	color: var(--text-primary) !important;
-}
-
-.manual-mpa-icon-button:hover:not(:disabled) {
-	background: var(--surface-3) !important;
-	color: var(--text-primary) !important;
-}
-
-.manual-mpa-remove-button {
-	color: #fca5a5 !important;
-}
-
-.manual-mpa-remove-button:hover:not(:disabled) {
-	background: #4a2027 !important;
-	color: #fecaca !important;
-}
-
-.manual-mpa-alert {
-	border: 1px solid #8b6632;
-	border-left: 3px solid #d6a64e;
-	border-radius: 0.25rem;
-	background: linear-gradient(110deg, #332a1d, #192a34);
-	color: #f4d99b !important;
-}
-
-.manual-mpa-info-alert {
-	border: 1px solid var(--border);
-	border-radius: 0.25rem;
-	background: var(--surface-2);
-	color: var(--text-secondary);
-}
-
 .manual-mpa-dark :is(button, input, textarea, [role='combobox']):disabled {
 	color: var(--text-muted) !important;
 	opacity: 1;

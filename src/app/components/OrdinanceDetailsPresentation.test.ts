@@ -38,7 +38,7 @@ test("the historical Ordinance record adapter preserves structured backend rule 
 
 test("the unified structured modal keeps the historical shell and dark theme", () => {
   assert.match(historicalSource, /manual-mpa-modal manual-mpa-dark !z-\[2000\]/);
-  assert.match(historicalSource, /w-\[96vw\] max-w-6xl/);
+  assert.match(historicalSource, /<DialogContent[\s\S]*?size="lg"/);
   assert.match(historicalSource, /sm:w-\[84vw\] sm:!max-w-\[1100px\]/);
   assert.match(pageSource, /mode=\{editorMode\}/);
   assert.match(pageSource, /setEditorMode\("correct"\)/);

@@ -549,6 +549,7 @@ export function BackendOrdinances() {
         role={user?.role ?? "staff"}
         actorId={user?.id}
         saving={editorSaving}
+        apiError={editorError}
         focusDeleteButton={focusDeleteButton}
         linkedMpa={editorDetail
           ? availableMpas.find((mpa) => mpa.id === editorDetail.linkedMpas.find((link) => link.isPrimary)?.mpa.id)

@@ -392,6 +392,13 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
     await registrationArea.getByText("1.2 ha", { exact: true }).waitFor();
     await relatedMpa.click();
     await page.getByRole("option", { name: "None", exact: true }).click();
+    // UI-4B: invalid registration is blocked in place with a persistent footer alert (no request is made).
+    await registerDialog.getByRole("button", { name: "Register Ordinance", exact: true }).click();
+    const saveError = registerDialog.getByTestId("ordinance-save-error");
+    await saveError.waitFor();
+    assert.equal(await saveError.innerText(), "Ordinance number and title are required.");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-slot="dialog-footer"]') !== null || document.activeElement?.contains(document.querySelector('[data-testid="ordinance-save-error"]')) === true), true, "focus moves to the error so it is announced and visible");
+    if (process.env.UI4B_SHOTS) await page.screenshot({ path: `${process.env.UI4B_SHOTS}/ordinance-editor-register-footer-error.png` });
     await registerDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await registerDialog.waitFor({ state: "detached" });
 
@@ -455,7 +462,7 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       assert.doesNotMatch(text, /backend-authoritative|Admin ordinance commands|Manage legal data|Section 5|Section 6|Section 7|Section 8/);
       assert.doesNotMatch(text, /Legal Relationship|Ordinance History|Applies to:/);
       assert.match(await dialog.getAttribute("class") || "", /manual-mpa-modal manual-mpa-dark/);
-      assert.match(await dialog.getAttribute("class") || "", /max-w-6xl/);
+      assert.match(await dialog.getAttribute("class") || "", /sm:!max-w-\[1100px\]/);
       const shellStyle = await dialog.evaluate((element) => ({
         backgroundColor: getComputedStyle(element).backgroundColor,
         width: element.getBoundingClientRect().width,
@@ -560,6 +567,32 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
         const actionVerb = title.startsWith("Amend") ? "Amending" : title.startsWith("Replace") ? "Replacing" : "Repealing";
         await operationDialog.getByText(`${actionVerb} Ordinance: ${number} — Ordinance ${number} Title. The legal target is locked.`, { exact: true }).waitFor();
         await operationDialog.getByText("The prior Ordinance’s primary MPA association is inherited and locked for this legal-layer operation.", { exact: true }).waitFor();
+        if (title === "Amend Ordinance") {
+          // UI-4B: repeated rows have unique names, the scope listbox opens above the dialog, Escape closes only the listbox,
+          // Tab reaches the sticky footer, and removing a row hands focus back to a stable control.
+          if (process.env.UI4B_SHOTS) await page.screenshot({ path: `${process.env.UI4B_SHOTS}/ordinance-editor-amend-locked-target.png` });
+          await operationDialog.getByRole("button", { name: "Add restriction", exact: true }).click();
+          await operationDialog.getByRole("group", { name: "Restriction 1", exact: true }).waitFor();
+          const scope = operationDialog.getByRole("combobox", { name: "Restriction 1 scope", exact: true });
+          await scope.click();
+          const option = page.getByRole("option", { name: "Entire MPA", exact: true });
+          await option.waitFor();
+          const onTop = await option.evaluate((element) => { const box = element.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('[role="option"]') === element; });
+          assert.equal(onTop, true, "the scope listbox is above the dialog and clickable");
+          await page.keyboard.press("Escape");
+          await option.waitFor({ state: "detached" });
+          assert.equal(await operationDialog.isVisible(), true, "Escape closed only the listbox, not the dialog");
+          await scope.focus();
+          let reachedFooter = false;
+          for (let step = 0; step < 60 && !reachedFooter; step += 1) {
+            await page.keyboard.press("Tab");
+            reachedFooter = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-slot="dialog-footer"]')));
+          }
+          assert.equal(reachedFooter, true, "Tab reaches the sticky footer actions (nothing traps or hides them)");
+          await operationDialog.getByRole("button", { name: "Remove restriction 1", exact: true }).click();
+          await operationDialog.getByRole("group", { name: "Restriction 1", exact: true }).waitFor({ state: "detached" });
+          assert.equal(await page.evaluate(() => document.activeElement?.tagName === "BUTTON"), true, "focus lands on the Add button after the last row is removed");
+        }
         await operationDialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await operationDialog.waitFor({ state: "detached" });
       }

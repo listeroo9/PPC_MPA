@@ -7,6 +7,7 @@ import { calculateMpaSpatialComponentAreaHa } from "../lib/mpaSpatialComponents"
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { spatialComponentTypeLabel, SUPPORTED_SPATIAL_COMPONENT_TYPES } from "../lib/spatialComponentTypes.ts";
 import { getParentApplyDependency, type ParentBoundaryOption } from "../lib/parentApplyDependency.ts";
+import { InlineAlert } from "./ds/InlineAlert";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
@@ -419,8 +420,8 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         </div>
       )}
 
-      {evaluation.error && <p role="alert" className="manual-mpa-alert p-2 text-sm">{evaluation.error}</p>}
-      {parsed.error && hasBoundaryInput && !evaluation.error && !sourceOnly && <p role="alert" className="manual-mpa-alert p-2 text-sm">{parsed.error}</p>}
+      {evaluation.error && <InlineAlert tone="warning" role="alert" className="py-2">{evaluation.error}</InlineAlert>}
+      {parsed.error && hasBoundaryInput && !evaluation.error && !sourceOnly && <InlineAlert tone="warning" role="alert" className="py-2">{parsed.error}</InlineAlert>}
       {(parsed.status === "valid" || sourceOnly) && (
         <div className="grid gap-2 rounded-sm border border-line bg-surface p-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
           <div className="space-y-1"><Label htmlFor={`${component.id}-display-format`}>Display as</Label><Select value={displayAs} onValueChange={(value) => onChange(component.id, { displayAs: value as CoordinateDisplayFormat })}><SelectTrigger id={`${component.id}-display-format`} className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content">{Object.entries(displayLabels).filter(([value]) => value !== "projected" || coordinateFormat === "projected-xy").map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
@@ -445,7 +446,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
           </div>
         </div>
       )}
-      <p className="manual-mpa-info-alert px-3 py-2 text-sm">
+      <p className="rounded-md border border-line bg-surface-raised px-3 py-2 text-sm text-fg-secondary">
         Calculated boundary area: {evaluation.calculatedAreaHa === undefined ? "Not available until three valid points are entered" : `${formatArea(evaluation.calculatedAreaHa)} ha`}
       </p>
     </article>

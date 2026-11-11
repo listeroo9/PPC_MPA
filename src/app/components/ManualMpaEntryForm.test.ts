@@ -99,8 +99,10 @@ test("manual MPA section D is MPA-wide and keeps ecosystem coverage summary", ()
 
 test("manual MPA entry keeps the dark scrollable shell and fixed action area", () => {
   assert.match(formSource, /manual-mpa-modal manual-mpa-dark[^"]*h-\[88vh\]/);
-  assert.match(formSource, /shrink-0 border-b[^"]*bg-surface-raised/);
-  assert.match(formSource, /min-h-0 flex-1 space-y-6 overflow-y-auto/);
+  assert.match(formSource, /<DialogContent[\s\S]*?size="lg"/);
+  assert.match(formSource, /<DialogHeader[^>]*>/);
+  assert.match(formSource, /<DialogBody className="space-y-8/);
+  assert.match(formSource, /<DialogFooter/);
   assert.match(formSource, /\* Required fields\. A submitted polygon requires at least three valid points\./);
   assert.match(formSource, />Cancel</);
   assert.match(formSource, /Save MPA Record/);
@@ -188,7 +190,7 @@ test("save eligibility reports required fields and permits blank optional form s
   assert.match(formSource, /const canSave = !saveBlockReason/);
   assert.match(formSource, /hasManualBoundaryInput\(evaluation\.draft\)/);
   assert.match(formSource, /\$\{componentLabel\} requires at least 3 valid boundary points\./);
-  assert.match(formSource, /role="status" className="manual-mpa-alert/);
+  assert.match(formSource, /role="status" data-testid="mpa-validation-message"/);
   assert.match(formSource, /incompleteRule[\s\S]*?Each entered ordinance rule needs both a label and a description/);
   assert.match(formSource, /hasValue: Boolean\(row\.amount\.trim\(\)\)/);
   assert.match(boundarySource, /parsed\.error && hasBoundaryInput/);

@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { StatusBadge } from "../components/ds/StatusBadge";
 import { Textarea } from "../components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { useAuth } from "../contexts/AuthContext";
@@ -356,29 +357,33 @@ export function ManagementEffectiveness() {
       </Card>
 
       <Dialog open={meatFormOpen} onOpenChange={(open) => { if (!open) closeMeatForm(); }}>
-        <DialogContent className="manual-mpa-modal manual-mpa-dark flex h-[96vh] max-h-[96vh] w-[calc(100%-1rem)] !max-w-[96vw] flex-col gap-0 overflow-hidden p-0 sm:w-[96vw]">
+        <DialogContent size="lg" className="manual-mpa-modal manual-mpa-dark sm:h-[92vh] sm:!max-w-[1100px]">
           {meatEditing && (meatEditing.status === "Submitted" || meatEditing.status === "Reviewed") ? (
             <>
-              <DialogHeader className="shrink-0 border-b border-line-strong bg-surface px-5 py-4 pr-14 text-left sm:px-7">
+              <DialogHeader className="text-left">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <DialogTitle className="text-xl font-semibold text-fg">MPA MEAT Assessment</DialogTitle>
+                  <div className="min-w-0">
+                    <DialogTitle className="text-lg font-semibold leading-snug text-fg">MPA MEAT Assessment</DialogTitle>
                     <DialogDescription className="mt-1 text-sm text-fg-secondary">Calculated result summary and read-only assessment details.</DialogDescription>
                   </div>
-                  {isAdmin && meatEditing.status === "Submitted" && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { void reviewAssessment(meatEditing); closeMeatForm(); }}>Review</Button>
-                      <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(meatEditing.id); setMeatReturnReason(""); closeMeatForm(); }}>Return</Button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={meatEditing.status} />
+                    <span className="text-sm text-fg-secondary">Read-only</span>
+                  </div>
                 </div>
+                {isAdmin && meatEditing.status === "Submitted" && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => { void reviewAssessment(meatEditing); closeMeatForm(); }}>Review</Button>
+                    <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(meatEditing.id); setMeatReturnReason(""); closeMeatForm(); }}>Return</Button>
+                  </div>
+                )}
               </DialogHeader>
-              <Tabs value={meatViewTab} onValueChange={(value) => setMeatViewTab(value as "results" | "details")} className="flex min-h-0 flex-1 flex-col space-y-3">
-                <TabsList className="mx-4 mt-3 grid w-[calc(100%-2rem)] grid-cols-2 border border-line-strong bg-surface text-fg-secondary sm:mx-6 sm:w-[calc(100%-3rem)]">
-                  <TabsTrigger value="results">Results Summary</TabsTrigger>
-                  <TabsTrigger value="details">Assessment Details</TabsTrigger>
+              <Tabs value={meatViewTab} onValueChange={(value) => setMeatViewTab(value as "results" | "details")} className="flex min-h-0 flex-1 flex-col gap-0">
+                <TabsList className="mx-4 mt-3 grid w-[calc(100%-2rem)] shrink-0 grid-cols-2 border border-line bg-surface-raised text-fg-secondary sm:mx-6 sm:w-[calc(100%-3rem)]">
+                  <TabsTrigger value="results" className="min-h-9 pointer-coarse:min-h-11">Results Summary</TabsTrigger>
+                  <TabsTrigger value="details" className="min-h-9 pointer-coarse:min-h-11">Assessment Details</TabsTrigger>
                 </TabsList>
-                <TabsContent value="results" className="min-h-0 flex-1 overflow-hidden">
+                <TabsContent value="results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   <MeatAssessmentResults
                     assessment={meatEditing}
                     reviewerName={reviewerName}
@@ -387,12 +392,13 @@ export function ManagementEffectiveness() {
                     catalog={meatCatalog}
                   />
                 </TabsContent>
-                <TabsContent value="details" className="min-h-0 flex-1 overflow-hidden">
+                <TabsContent value="details" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   <MeatAssessmentForm
                     initial={meatEditing}
                     mpas={activeMpas}
                     catalog={meatCatalog}
                     readOnly
+                    embedded
                     userId={user?.id || ""}
                     userName={user?.name || ""}
                     onSave={saveMeatAssessment}
@@ -400,6 +406,9 @@ export function ManagementEffectiveness() {
                   />
                 </TabsContent>
               </Tabs>
+              <DialogFooter>
+                <Button variant="outline" onClick={closeMeatForm}>Close</Button>
+              </DialogFooter>
             </>
           ) : (
             <MeatAssessmentForm
