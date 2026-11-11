@@ -24,7 +24,7 @@ export function initialsOf(name: string): string {
 
 const roleLabel = (role: string) => (role === "admin" ? "Admin" : "Staff");
 
-/** Avatar + name/role trigger; the menu offers Profile and (visually separated) Sign out. Nothing else exists today. */
+/** Avatar + name/role trigger; the menu offers Profile and (visually separated) Log out. Nothing else exists today. */
 export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => void | Promise<void> }) {
   const navigate = useNavigate();
   return (
@@ -59,7 +59,7 @@ export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => 
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => void onSignOut()} className="min-h-9 pointer-coarse:min-h-11">
           <LogOut aria-hidden="true" />
-          Sign Out
+          Log out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

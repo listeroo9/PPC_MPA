@@ -6,10 +6,13 @@ interface PublicMpaState {
   mpas: MPA[];
   loading: boolean;
   error: string | null;
+  /** Reloads the public list (used by the inline Retry after a failure). */
+  retry: () => void;
 }
 
 export function usePublicMpas(): PublicMpaState {
-  const [state, setState] = useState<PublicMpaState>({
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<Omit<PublicMpaState, "retry">>({
     mpas: [],
     loading: true,
     error: null,
@@ -29,7 +32,7 @@ export function usePublicMpas(): PublicMpaState {
         });
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
-  return state;
+  return { ...state, retry: () => setAttempt((value) => value + 1) };
 }

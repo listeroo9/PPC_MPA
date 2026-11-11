@@ -174,14 +174,15 @@ test("count badges: approvals (admin only) and unread notifications appear in th
   });
 });
 
-test("account menu offers Profile and a separated Sign Out", { timeout: 120_000 }, async () => {
+test("account menu offers Profile and a separated Log out", { timeout: 120_000 }, async () => {
   await withShell(async ({ browser, base }) => {
     const { page, context } = await openShell(browser, base, "/dashboard", { role: "Admin" });
     await page.getByRole("button", { name: "Account: Test Admin" }).click();
     const menu = page.getByRole("menu");
     await menu.waitFor();
-    assert.deepEqual((await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()), ["Profile", "Sign Out"]);
-    assert.equal(await menu.getByRole("separator").count() >= 2, true, "Sign Out sits below a separator");
+    assert.deepEqual((await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.trim()), ["Profile", "Log out"]);
+    assert.equal(await menu.getByRole("separator").count() >= 2, true, "Log out sits below a separator");
+    if (process.env.UI6_SHOTS) await page.screenshot({ path: `${process.env.UI6_SHOTS}/account-menu-log-out.png` });
     await menu.getByRole("menuitem", { name: "Profile" }).click();
     await page.waitForURL("**/dashboard/profile");
     await page.waitForFunction(() => document.title.startsWith("Profile · "));
@@ -234,7 +235,7 @@ test("mobile drawer: opens, groups like the desktop, has 44px targets, closes af
     const heights = await drawer.locator('nav a').evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
     assert.ok(heights.every((height) => height >= 44), `drawer links are at least 44px tall (min ${Math.min(...heights)})`);
     assert.equal(await drawer.locator('a[aria-current="page"]').count(), 1, "the current route is marked");
-    assert.equal(await drawer.getByTestId("mobile-signout-button").count(), 1, "Sign Out is pinned in the drawer");
+    assert.equal(await drawer.getByTestId("mobile-signout-button").count(), 1, "Log out is pinned in the drawer");
 
     // Focus stays inside the open drawer.
     for (let i = 0; i < 25; i += 1) await page.keyboard.press("Tab");

@@ -126,7 +126,7 @@ export async function loginWithPassword(
   if (isEmailVerificationChallengeResponse(response)) {
     return mapEmailVerificationChallenge(response);
   }
-  throw new ApiError("The server returned an invalid sign-in challenge.", {
+  throw new ApiError("The server returned an invalid login challenge.", {
     code: "INVALID_MFA_CHALLENGE_RESPONSE",
   });
 }
@@ -138,7 +138,7 @@ export async function resendLoginMfa(challengeId: string): Promise<LoginMfaChall
     { authenticated: false, retryAfterRefresh: false },
   );
   if (!isMfaChallengeResponse(response) || response.challenge_id !== challengeId) {
-    throw new ApiError("The server returned an invalid sign-in challenge.", {
+    throw new ApiError("The server returned an invalid login challenge.", {
       code: "INVALID_MFA_CHALLENGE_RESPONSE",
     });
   }
@@ -220,7 +220,7 @@ export async function logoutFromServer(): Promise<void> {
   await api.refreshTokens();
   const refresh = authTokenStore.getRefreshToken();
   if (!refresh) {
-    throw new ApiError("The session could not be revoked. Please sign in again.", {
+    throw new ApiError("The session could not be revoked. Please log in again.", {
       code: "REFRESH_TOKEN_MISSING",
     });
   }

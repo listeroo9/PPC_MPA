@@ -42,7 +42,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
         confirmNewPassword,
       });
       clearLocalSession();
-      toast.success("Password changed. Sign in again with your new password.");
+      toast.success("Password changed. Log in again with your new password.");
       navigate("/login", { replace: true });
     } catch (requestError) {
       const message = getApiErrorMessage(requestError);
@@ -111,7 +111,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
             {isSaving ? "Saving..." : "Change password"}
           </Button>
           <p className="text-xs text-slate-500">
-            Changing your password signs out all active sessions. Sign in again when complete.
+            Changing your password logs out all active sessions. Log in again when complete.
           </p>
         </form>
       </CardContent>

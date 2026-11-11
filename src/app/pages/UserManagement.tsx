@@ -314,7 +314,7 @@ export default function UserManagement() {
       closePasswordReset();
       setSelected(updated);
       await reloadUsers();
-      toast.success("Temporary password assigned. The account holder must change it after signing in.");
+      toast.success("Temporary password assigned. The account holder must change it after logging in.");
     } catch (resetError) {
       const message = getApiErrorMessage(resetError);
       setFormError(message);
@@ -559,7 +559,7 @@ export default function UserManagement() {
           <DialogHeader><DialogTitle>Reset account password</DialogTitle><DialogDescription>
             {resetTarget?.role === "admin"
               ? "Resetting another Administrator requires your current password and the Admin Recovery Key."
-              : `Set a temporary password for ${resetTarget?.displayName}. They must change it after signing in.`}
+              : `Set a temporary password for ${resetTarget?.displayName}. They must change it after logging in.`}
           </DialogDescription></DialogHeader>
           <form onSubmit={savePasswordReset} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password</Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>

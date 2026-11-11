@@ -223,9 +223,10 @@ test("navigation and request form: public, only implemented datasets, safe error
     const mock = newMock();
     const { page } = await openPortal(browser, mock);
     await page.goto(`${base}/`);
-    await page.getByRole("button", { name: "Researcher Portal" }).first().waitFor();
-    assert.ok(await page.getByRole("button", { name: "Login" }).count() >= 1, "Admin/Staff login card is unchanged");
-    await page.getByRole("button", { name: "Researcher Portal" }).last().click();
+    // UI-6: the landing page offers real links (header, hero and footer) to the Researcher Portal
+    await page.getByRole("link", { name: "Researcher Portal" }).first().waitFor();
+    assert.ok(await page.getByRole("button", { name: "Log in", exact: true }).count() >= 1, "Admin/Staff login card is unchanged");
+    await page.getByRole("main").getByRole("link", { name: "Researcher Portal" }).click();
     await page.waitForURL("**/researchers");
     await page.getByText("Downloading data does not use up your token.").waitFor();
     assert.equal(await page.getByRole("link", { name: /login|admin|dashboard/i }).count(), 0);

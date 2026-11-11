@@ -99,7 +99,7 @@ export function RootLayout() {
     try {
       await logout();
     } catch {
-      toast.error("You were signed out on this device, but the server could not confirm session revocation.");
+      toast.error("You were logged out on this device, but the server could not confirm session revocation.");
     } finally {
       navigate("/login", { replace: true });
     }
@@ -207,7 +207,7 @@ export function RootLayout() {
                         onClick={() => { void handleLogout(); setMobileMenuOpen(false); }}
                       >
                         <LogOut aria-hidden="true" />
-                        Sign Out
+                        Log out
                       </Button>
                     )}
                   </div>
@@ -260,7 +260,7 @@ export function RootLayout() {
               ) : (
                 <Button onClick={() => navigate("/login")} variant="outline" className="gap-2">
                   <LogIn aria-hidden="true" />
-                  Sign In
+                  Log in
                 </Button>
               )}
             </div>

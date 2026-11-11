@@ -254,7 +254,6 @@ export function AuthenticatedMap() {
           showEffectivenessOverlay={showEffectiveness}
           showIncidentOverlay={showIncidents}
           usePublicGeometryEligibility={false}
-          darkControls
         />
       )}
       basemap={baseMap}

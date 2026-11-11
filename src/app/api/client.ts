@@ -98,7 +98,7 @@ export class ApiClient {
   async refreshTokens(): Promise<TokenPairResponse> {
     const refresh = this.tokens.getRefreshToken();
     if (!refresh) {
-      throw new ApiError("Your session has expired. Please sign in again.", {
+      throw new ApiError("Your session has expired. Please log in again.", {
         status: 401,
         code: "REFRESH_TOKEN_MISSING",
       });
@@ -140,7 +140,7 @@ export class ApiClient {
       } catch (error) {
         if (!isDefinitiveRefreshFailure(error)) throw error;
         this.expireSession();
-        throw new ApiError("Your session has expired. Please sign in again.", {
+        throw new ApiError("Your session has expired. Please log in again.", {
           status: 401,
           code: "SESSION_EXPIRED",
         });

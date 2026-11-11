@@ -68,7 +68,7 @@ export function apiErrorFromResponse(
     }
   }
   const message = status === 401
-    ? "Your session is no longer valid. Please sign in again."
+    ? "Your session is no longer valid. Please log in again."
     : status === 403
       ? "You do not have permission to perform this action."
       : status >= 500

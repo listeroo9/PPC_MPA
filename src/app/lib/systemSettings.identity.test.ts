@@ -29,8 +29,9 @@ test("authenticated shell uses the configured system name and organization", () 
 });
 
 test("public map uses configured identity with a constrained compact title", () => {
-  assert.match(publicMapSource, /\{settings\.systemInformation\.name\}/);
-  assert.match(publicMapSource, /max-w-\[52vw\] truncate[^>]*title=\{settings\.systemInformation\.name\}/);
+  assert.match(publicMapSource, /systemName=\{settings\.systemInformation\.name\}/);
+  // the shared public header truncates the configured name so a long title never widens the page
+  assert.match(readFileSync(new URL("../components/public/PublicHeader.tsx", import.meta.url), "utf8"), /min-w-0 truncate[^>]*>\{systemName\}/);
   assert.match(publicMapSource, /const \{ organization, contactEmail, contactPhone \} = settings\.systemInformation/);
   assert.match(publicMapSource, /getPublicContactLinks\(phone, email\)/);
   assert.doesNotMatch(publicMapSource, /Puerto Princesa MPA<\/h1>/);

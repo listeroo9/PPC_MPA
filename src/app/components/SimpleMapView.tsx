@@ -13,7 +13,8 @@ import { listPublicIncidentSummaries } from "../api/incidents";
 import { componentLabelFromDisplayOrder } from "../lib/mpaSpatialComponents";
 import { componentFocusPositions, getExplicitMpaSpatialComponent, getMpaComponentMapFeatures } from "../lib/mpaComponentMap";
 import { boundaryStatusLabel } from "../lib/boundaryStatusLabels";
-import { Button } from "./ui/button";
+import { BasemapToggle } from "./spatial/BasemapToggle";
+import { MapLegend } from "./spatial/MapLegend";
 import { useMpa } from "../contexts/MpaContext";
 import { useSystemSettings } from "../lib/systemSettings";
 import { NorthArrow } from "./NorthArrow";
@@ -57,10 +58,8 @@ interface SimpleMapViewProps {
   usePublicGeometryEligibility?: boolean;
   allowRecordedBoundaries?: boolean;
   publicSettings?: boolean;
-  responsivePublicControls?: boolean;
   baseMapStyle?: "street" | "satellite";
   onBaseMapStyleChange?: (style: "street" | "satellite") => void;
-  darkControls?: boolean;
   interactive?: boolean;
   hideZoomControl?: boolean;
   /**
@@ -124,7 +123,7 @@ export function PublicMpaTypeLegend({ className = "" }: { className?: string }) 
         <div key={label} className="flex items-center gap-2">
           <span
             aria-hidden="true"
-            className="h-4 w-4 shrink-0 rounded border border-black/20"
+            className="h-4 w-4 shrink-0 rounded border border-line-strong"
             style={{ backgroundColor: color }}
           />
           <span className="text-sm">{label}</span>
@@ -152,10 +151,8 @@ function SimpleMapViewComponent({
   usePublicGeometryEligibility = true,
   allowRecordedBoundaries = false,
   publicSettings = false,
-  responsivePublicControls = false,
   baseMapStyle,
   onBaseMapStyleChange,
-  darkControls = false,
   interactive = true,
   hideZoomControl = false,
   componentLabelMode = "all",
@@ -197,7 +194,6 @@ function SimpleMapViewComponent({
     setInternalBaseMap(style);
     onBaseMapStyleChange?.(style);
   };
-  const [legendOpen, setLegendOpen] = useState(false);
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   const [incidentSummaries, setIncidentSummaries] = useState<Array<{ mpaId: string; activeCount: number }>>([]);
 
@@ -315,13 +311,9 @@ function SimpleMapViewComponent({
     const observer = new ResizeObserver(() => {
       map.invalidateSize({ animate: false });
     });
-    if (responsivePublicControls) {
-      map.zoomControl?.setPosition("bottomright");
-      map.attributionControl.setPosition("bottomleft");
-    }
     observer.observe(container);
     return () => observer.disconnect();
-  }, [responsivePublicControls]);
+  }, []);
 
   useEffect(() => {
     onCoordinateClickRef.current = onCoordinateClick;
@@ -685,41 +677,11 @@ function SimpleMapViewComponent({
   }, [onCoordinateClick]);
 
   return (
-    <div className={`absolute inset-0 ${responsivePublicControls ? "public-map-responsive-shell" : ""}`}>
-      <div ref={mapContainerRef} className={`h-full w-full ${responsivePublicControls ? "public-map-responsive" : ""}`} />
-      {interactive && <NorthArrow className={`absolute ${responsivePublicControls ? "z-10 public-map-compass" : compassClassName ?? "z-[1000] right-3 top-16 md:right-4 md:top-20"}`} />}
-
-      {!hideBaseMapControls && interactive && <div className={`guest-map-basemap-controls absolute top-32 right-3 z-[1000] flex gap-2 md:top-4 md:right-4 ${responsivePublicControls ? "public-map-basemap-controls public-map-basemap-controls-desktop hidden lg:flex" : ""}`}>
-        <Button
-          type="button"
-          size="sm"
-          variant={baseMap === "street" ? "default" : "outline"}
-          aria-pressed={baseMap === "street"}
-          className={darkControls ? `map-ui-control shadow-md ${baseMap === "street" ? "bg-blue-700 text-white hover:bg-blue-800" : ""}` : baseMap === "street" ? "bg-blue-600 hover:bg-blue-700 shadow-md" : "bg-white/95 shadow-md"}
-          onClick={() => changeBaseMap("street")}
-        >
-          Street
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={baseMap === "satellite" ? "default" : "outline"}
-          aria-pressed={baseMap === "satellite"}
-          className={darkControls ? `map-ui-control shadow-md ${baseMap === "satellite" ? "bg-blue-700 text-white hover:bg-blue-800" : ""}` : baseMap === "satellite" ? "bg-blue-600 hover:bg-blue-700 shadow-md" : "bg-white/95 shadow-md"}
-          onClick={() => changeBaseMap("satellite")}
-        >
-          Satellite
-        </Button>
-      </div>}
-
-      {!hideLegend && interactive && <div className={`guest-map-legend absolute bottom-4 left-3 z-[1000] max-w-[220px] rounded-lg p-3 shadow-lg md:bottom-6 md:left-6 md:p-4 ${darkControls ? "map-ui-panel" : "bg-white text-black"} ${responsivePublicControls ? "public-map-desktop-legend public-map-desktop-legend-control hidden lg:block" : ""}`}>
-        <button type="button" className="flex w-full items-center justify-between gap-6 text-left text-sm font-semibold" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
-          MPA Types
-          <span className="text-xs text-slate-500">{legendOpen ? "Hide" : "Show"}</span>
-        </button>
-        {legendOpen && <PublicMpaTypeLegend className="mt-3" />}
-        {legendOpen && <p className="mt-3 text-[10px] leading-snug text-gray-500">Tap an MPA area for public information.</p>}
-      </div>}
+    <div className="absolute inset-0">
+      <div ref={mapContainerRef} className="h-full w-full" />
+      {interactive && <NorthArrow className={`absolute ${compassClassName ?? "z-[1000] right-3 top-14 pointer-coarse:top-16"}`} />}
+      {!hideBaseMapControls && interactive && <BasemapToggle value={baseMap} onChange={changeBaseMap} className="absolute right-3 top-3 z-[1000]" />}
+      {!hideLegend && interactive && <MapLegend showRecorded={false} showClassification className="absolute bottom-3 left-3 z-[1000]" />}
     </div>
   );
 }

@@ -1,55 +1,41 @@
+import { ArrowLeft, LogIn, ShieldAlert } from 'lucide-react';
 import { useNavigate } from 'react-router';
+
+import { AuthShell } from '../components/public/AuthShell';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { usePublicSystemSettings } from '../lib/systemSettings';
 
 export function AccessDenied() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { isAuthenticated } = useAuth();
+  const { settings } = usePublicSystemSettings();
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-red-50 via-orange-50 to-yellow-50 flex items-center justify-center p-4">
-      <Card className="max-w-lg w-full shadow-xl border-0">
-        <CardHeader className="text-center">
-          <div className="flex justify-center mb-4">
-            <div className="bg-red-100 p-4 rounded-full">
-              <ShieldAlert className="w-16 h-16 text-red-600" />
-            </div>
-          </div>
-          <CardTitle className="text-3xl">Access Denied</CardTitle>
-          <CardDescription className="text-base mt-2">
-            You don't have permission to access this page
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
-            <p className="text-sm text-amber-900">
-              <strong>Current Role:</strong> {user?.role === 'admin' ? 'Administrator' : 'User'}
-            </p>
-            <p className="text-sm text-amber-800 mt-2">
-              This page requires administrator privileges. Please contact the administrator if you believe you should have access.
-            </p>
-          </div>
-
-          <div className="flex gap-3">
-            <Button
-              onClick={() => navigate(-1)}
-              variant="outline"
-              className="flex-1"
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Go Back
-            </Button>
-            <Button
-              onClick={() => navigate('/')}
-              className="flex-1 bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700"
-            >
-              Go to Dashboard
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+    <AuthShell systemName={settings.systemInformation.name} showHome={false}>
+      <div className="flex size-12 items-center justify-center rounded-full border border-warning-line bg-warning-bg text-warning">
+        <ShieldAlert className="size-6" aria-hidden="true" />
+      </div>
+      <h1 className="mt-5 text-2xl font-semibold text-fg">Access denied</h1>
+      <p className="mt-2 text-sm leading-6 text-fg-secondary">
+        {isAuthenticated
+          ? 'Your account does not have permission to open this page.'
+          : 'You need to log in to open this page.'}
+      </p>
+      <p className="mt-3 text-sm leading-6 text-fg-secondary">
+        {isAuthenticated
+          ? 'If you believe you should have access, contact the system administrator.'
+          : 'Log in with your management account, or go back to continue browsing.'}
+      </p>
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+        <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => navigate(-1)}>
+          <ArrowLeft aria-hidden="true" />
+          Go back
+        </Button>
+        <Button type="button" className="h-11 flex-1" onClick={() => navigate(isAuthenticated ? '/dashboard' : '/login')}>
+          {isAuthenticated ? 'Go to Dashboard' : (<><LogIn aria-hidden="true" />Log in</>)}
+        </Button>
+      </div>
+    </AuthShell>
   );
 }

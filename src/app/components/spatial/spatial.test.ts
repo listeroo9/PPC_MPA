@@ -65,10 +65,10 @@ test("Manual MPA save failures are persistent inline errors owned by the Map Edi
   assert.match(form, /previousBaselineRef/);
 });
 
-test("component letters are public-map safe: default draws all, authenticated maps use selected-multi", () => {
+test("component letters: the shared default draws all; the authenticated and public maps use selected-multi", () => {
   const map = read("../SimpleMapView.tsx");
   assert.match(map, /componentLabelMode = "all"/);
   assert.match(map, /markers\.length >= 2/);
   assert.match(read("../../pages/AuthenticatedMap.tsx"), /componentLabelMode="selected-multi"/);
-  assert.doesNotMatch(read("../../pages/PublicMapViewer.tsx"), /selected-multi/);
+  assert.match(read("../../pages/PublicMapViewer.tsx"), /componentLabelMode="selected-multi"/, "the public map follows the same clarity rule");
 });

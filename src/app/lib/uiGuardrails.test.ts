@@ -29,8 +29,8 @@ const files = walk(join(SRC, "app"));
 const read = (path: string) => readFileSync(path, "utf8");
 const count = (pattern: RegExp, text: string) => (text.match(pattern) ?? []).length;
 
-/** Baselines measured at the end of UI-4B (!important lowered 243 -> 234 when the unused Manual MPA button/alert rules were removed). They must never increase. */
-const BASELINE = { paletteClasses: 833, hexColours: 26, importantInGlobals: 234 };
+/** Baselines measured at the end of UI-6 (!important lowered 243 -> 234 in UI-4B, then -> 157 in UI-6 when the legacy public/login/landing rules were removed). They must never increase. */
+const BASELINE = { paletteClasses: 281, hexColours: 25, importantInGlobals: 157 };
 
 test("hard-coded palette classes and hex colours in components never increase", () => {
   const totals = files.reduce((sum, file) => { const text = read(file); return { palette: sum.palette + count(PALETTE, text), hex: sum.hex + count(HEX, text) }; }, { palette: 0, hex: 0 });
@@ -59,6 +59,13 @@ const UI4_FILES = [
  * UI-5: the authenticated spatial workspace. MapEditor.tsx itself is not listed yet: it still contains two unreachable legacy
  * branches (mpaWritesEnabled is false) with palette classes; they are removed in a separate, approved cleanup.
  */
+/** UI-6: public landing, public map and the login family. Token-only (no palette classes, hex or gradients). */
+const UI6_FILES = [
+  "pages/Landing", "pages/Login", "pages/AccessDenied", "pages/NotFound", "pages/RequiredPasswordChange", "pages/PublicMapViewer",
+  "components/public/AuthShell", "components/public/HeroMedia", "components/public/PublicHeader", "components/public/PublicMpaList",
+  "components/SimpleMapView", "components/MpaBoundaryComponentsSection",
+].map((name) => `app/${name}.tsx`);
+
 const UI5_FILES = [
   "components/spatial/BasemapToggle", "components/spatial/MapLegend", "components/spatial/MpaListPanel",
   "components/spatial/SpatialSelectionPanel", "components/spatial/SpatialWorkspace",
@@ -77,14 +84,14 @@ const CLEAN_FILES = [
   "app/pages/ResearchClaim.tsx",
   // UI-3: the authenticated shell.
   "app/layouts/RootLayout.tsx",
-  ...UI4_FILES, ...UI5_FILES,
+  ...UI4_FILES, ...UI5_FILES, ...UI6_FILES,
   ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
 ].filter((rel) => count(PALETTE, read(join(SRC, rel))) === 0 && count(HEX, read(join(SRC, rel))) === 0);
 
 /** Migrated screens must be token-only OUTRIGHT (not just "currently clean"), so a regression cannot drop out of the list. */
 const MIGRATED = [
   "app/components/ResearcherPortalShell.tsx", "app/pages/ResearcherPortal.tsx", "app/pages/ResearcherRequestAccess.tsx", "app/pages/ResearcherDataAccess.tsx", "app/pages/ResearchClaim.tsx",
-  "app/layouts/RootLayout.tsx", "app/layouts/navigation.ts", ...UI4_FILES, ...UI5_FILES,
+  "app/layouts/RootLayout.tsx", "app/layouts/navigation.ts", ...UI4_FILES, ...UI5_FILES, ...UI6_FILES,
   ...readdirSync(join(SRC, "app", "layouts", "shell")).filter((name) => name.endsWith(".tsx")).map((name) => `app/layouts/shell/${name}`),
 ];
 

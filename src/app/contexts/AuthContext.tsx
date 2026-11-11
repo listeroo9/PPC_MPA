@@ -126,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSessionExpired(false);
       return challenge;
     } catch (error) {
-      throw error instanceof ApiError ? error : new ApiError("Unable to sign in.", { code: "LOGIN_FAILED" });
+      throw error instanceof ApiError ? error : new ApiError("Unable to log in.", { code: "LOGIN_FAILED" });
     }
   };
 
@@ -139,7 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error) {
       throw error instanceof ApiError
         ? error
-        : new ApiError("Unable to verify the sign-in code.", { code: "MFA_VERIFY_FAILED" });
+        : new ApiError("Unable to verify the login code.", { code: "MFA_VERIFY_FAILED" });
     }
   };
 

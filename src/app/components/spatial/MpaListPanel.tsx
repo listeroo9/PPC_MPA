@@ -51,7 +51,7 @@ export function MpaListPanel({ mpas, selectedId, loading = false, emptyMessage, 
             >
               <span className="flex items-start justify-between gap-2">
                 <span className="min-w-0 break-words text-sm font-semibold text-fg">{mpa.name}</span>
-                {selected && <Check className="mt-0.5 size-4 shrink-0 text-brand-text" aria-label="Selected" />}
+                {selected && <Check className="mt-0.5 size-4 shrink-0 text-link" aria-label="Selected" />}
               </span>
               <span className="flex flex-wrap items-center gap-1.5">
                 {summary.hasCurrent ? <StatusBadge status="current" label="Current boundary" /> : summary.state === "none" ? <StatusBadge status="draft" label="No boundary" /> : null}
