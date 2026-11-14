@@ -1,0 +1,48 @@
+/*
+ * Scrollbars: one central, token-driven treatment for every scroll region (page, dialogs, sheets, policy text, MEAT, sidebar, tables).
+ * Colours and size come from the semantic tokens in theme.css (--scrollbar-size, --scrollbar-track, --scrollbar-thumb[-hover|-active]); a future
+ * Light theme redefines those tokens and nothing here changes. Components never style scrollbars themselves (checked by lib/scrollbarTheme.test.ts).
+ *
+ *  - Chromium and WebKit: ::-webkit-scrollbar. (Chromium ignores these rules once `scrollbar-color`/`scrollbar-width` are set on the same element,
+ *    so the standard properties are NOT set here for them.)
+ *  - Firefox: the standard `scrollbar-color` and `scrollbar-width`, scoped with @supports (-moz-appearance).
+ *  - Touch / coarse pointers keep the platform's own (overlay) scrollbars, and forced-colours modes keep the system's: nothing below applies there.
+ *  - Layout is untouched: no `overflow`, `scrollbar-gutter` or width on the scroller itself, only the scrollbar's own appearance.
+ */
+@media (hover: hover) and (pointer: fine) and (not (forced-colors: active)) {
+  *::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* a transparent border (clipped out of the paint) gives the thumb room to breathe: an 8px thumb in a 12px bar */
+  *::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-color: var(--scrollbar-thumb);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-thumb-active);
+  }
+
+  @supports (-moz-appearance: none) {
+    * {
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      scrollbar-width: auto;
+    }
+  }
+}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { Copy, KeyRound, Plus, RefreshCcw, ScrollText, Ban } from "lucide-react";
 import {
   RESEARCH_SCOPES,
@@ -15,6 +16,8 @@ import {
 } from "../api/researchClients";
 import { getApiErrorMessage } from "../api/errors";
 import { ListPagination } from "../components/ListPagination";
+import { PagedRegion } from "../components/ds/PagedRegion";
+import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
 import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
 import { EmptyState } from "../components/ds/EmptyState";
 import { Field } from "../components/ds/Field";
@@ -122,14 +125,21 @@ interface RevealState {
 }
 
 export default function ResearchApiAccess() {
-  const [clients, setClients] = useState<ResearchApiClient[]>([]);
-  const [count, setCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const [hasNext, setHasNext] = useState(false);
-  const [hasPrevious, setHasPrevious] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  // Server pagination stays. Credential status (active / revoked / rotated) changes, so both lists here are CONSERVATIVE: no cache reuse
+  // (`ttlMs: 0`), no prefetch; they keep the rows on screen while the next page loads, join identical in-flight requests and let the latest
+  // request win. Create / revoke / rotate call `list.reload()`.
+  const list = usePagedList<ResearchApiClient>({
+    pageSize: PAGE_SIZE,
+    ttlMs: 0,
+    fetchPage: ({ page, pageSize, signal }) => listResearchApiClients({ page, pageSize, signal }),
+  });
+  const clients = useMemo(() => list.data?.results ?? [], [list.data]);
+  const count = list.count;
+  // placeholders only until the FIRST rows arrive; paging keeps the rows on screen
+  const loading = list.data === null && list.error === null;
+  const loadReveal = useLoadReveal(loading);
+  const loadError = list.error ? getApiErrorMessage(list.error) : null;
+  const view = usePagedView(list);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<CreateFormState>(EMPTY_FORM);
@@ -148,62 +158,22 @@ export default function ResearchApiAccess() {
   const [actionBusy, setActionBusy] = useState(false);
 
   const [logsClient, setLogsClient] = useState<ResearchApiClient | null>(null);
-  const [logs, setLogs] = useState<ResearchAccessLogEntry[]>([]);
-  const [logsCount, setLogsCount] = useState(0);
-  const [logsPage, setLogsPage] = useState(1);
-  const [logsHasNext, setLogsHasNext] = useState(false);
-  const [logsHasPrevious, setLogsHasPrevious] = useState(false);
-  const [logsLoading, setLogsLoading] = useState(false);
-  const [logsError, setLogsError] = useState<string | null>(null);
+  // The access-log list of the open client: a different client is a different query (page 1, cache dropped). Same conservative policy.
+  const logsList = usePagedList<ResearchAccessLogEntry>({
+    queryKey: logsClient?.id ?? "",
+    pageSize: PAGE_SIZE,
+    ttlMs: 0,
+    fetchPage: ({ page, pageSize, signal }) => logsClient
+      ? listResearchApiAccessLogs(logsClient.id, { page, pageSize, signal })
+      : Promise.resolve({ count: 0, next: null, previous: null, results: [] }),
+  });
+  const logs = useMemo(() => (logsClient ? logsList.data?.results ?? [] : []), [logsClient, logsList.data]);
+  const logsCount = logsClient ? logsList.count : 0;
+  const logsLoading = logsClient !== null && logsList.data === null && logsList.error === null;
+  const logsError = logsList.error ? getApiErrorMessage(logsList.error) : null;
+  const logsView = usePagedView(logsList);
 
-  const reload = useCallback(() => setReloadToken((value) => value + 1), []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError(null);
-    listResearchApiClients({ page, pageSize: PAGE_SIZE, signal: controller.signal })
-      .then((result) => {
-        setClients(result.results);
-        setCount(result.count);
-        setHasNext(result.next !== null);
-        setHasPrevious(result.previous !== null);
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setClients([]);
-        setCount(0);
-        setLoadError(getApiErrorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [page, reloadToken]);
-
-  useEffect(() => {
-    if (!logsClient) return;
-    const controller = new AbortController();
-    setLogsLoading(true);
-    setLogsError(null);
-    listResearchApiAccessLogs(logsClient.id, { page: logsPage, pageSize: PAGE_SIZE, signal: controller.signal })
-      .then((result) => {
-        setLogs(result.results);
-        setLogsCount(result.count);
-        setLogsHasNext(result.next !== null);
-        setLogsHasPrevious(result.previous !== null);
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setLogs([]);
-        setLogsCount(0);
-        setLogsError(getApiErrorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLogsLoading(false);
-      });
-    return () => controller.abort();
-  }, [logsClient, logsPage]);
+  const reload = list.reload;
 
   const openCreate = () => {
     setForm(EMPTY_FORM);
@@ -272,7 +242,6 @@ export default function ResearchApiAccess() {
     setRevokeError(null);
     try {
       const updated = await revokeResearchApiClient(revokeTarget.id, revokeReason.trim());
-      setClients((current) => current.map((client) => (client.id === updated.id ? updated : client)));
       setDetailClient((current) => (current?.id === updated.id ? updated : current));
       setRevokeTarget(null);
       setRevokeReason("");
@@ -303,9 +272,6 @@ export default function ResearchApiAccess() {
   };
 
   const openLogs = (client: ResearchApiClient) => {
-    setLogs([]);
-    setLogsCount(0);
-    setLogsPage(1);
     setLogsClient(client);
   };
 
@@ -353,11 +319,11 @@ export default function ResearchApiAccess() {
         </div>
 
         {loadError && (
-          <InlineAlert tone="danger" role="alert"><p>Unable to load research clients: {loadError}</p></InlineAlert>
+          <InlineAlert tone="danger" role="alert" motion="enter"><p>Unable to load research clients: {loadError}</p></InlineAlert>
         )}
 
         <div className="hidden md:block">
-          <DataTable label="Research API clients (scrollable)" tableLabel="Research API clients">
+          <DataTable label="Research API clients (scrollable)" tableLabel="Research API clients" paged={view}>
             <THead>
               <tr>
                 <Th>Client</Th>
@@ -370,7 +336,7 @@ export default function ResearchApiAccess() {
                 <Th className="text-right">Actions</Th>
               </tr>
             </THead>
-            <TBody>
+            <TBody className={loadReveal}>
               {loading ? (
                 <TableSkeletonRows columns={8} rows={4} />
               ) : clients.length === 0 && !loadError ? (
@@ -402,7 +368,7 @@ export default function ResearchApiAccess() {
           </DataTable>
         </div>
 
-        <div className="md:hidden">
+        <div className={`md:hidden ${loadReveal}`}>
           {loading ? (
             <div role="status" aria-label="Loading research clients" className="space-y-3">
               {[0, 1, 2].map((item) => <Skeleton key={item} className="h-28 w-full" />)}
@@ -410,6 +376,7 @@ export default function ResearchApiAccess() {
           ) : clients.length === 0 && !loadError ? (
             emptyClients
           ) : (
+            <PagedRegion pageKey={view.pageKey} direction={view.direction}>
             <ul className="space-y-3">
               {clients.map((client) => (
                 <li key={client.id} data-research-card={client.id} className="space-y-2 rounded-lg border border-line bg-surface p-4">
@@ -430,19 +397,11 @@ export default function ResearchApiAccess() {
                 </li>
               ))}
             </ul>
+            </PagedRegion>
           )}
         </div>
 
-        {count > PAGE_SIZE && (
-          <ListPagination
-            count={count}
-            page={page}
-            pageSize={PAGE_SIZE}
-            hasPrevious={hasPrevious}
-            hasNext={hasNext}
-            onPageChange={setPage}
-          />
-        )}
+        {count > PAGE_SIZE && <ListPagination {...pagerProps(list)} />}
       </section>
 
       {/* Create */}
@@ -506,7 +465,7 @@ export default function ResearchApiAccess() {
               </FormSection>
 
               {formErrors.length > 0 && (
-                <InlineAlert tone="danger" role="alert">
+                <InlineAlert tone="danger" role="alert" motion="enter">
                   <ul className="list-disc space-y-0.5 pl-4">
                     {formErrors.map((error) => <li key={error}>{error}</li>)}
                   </ul>
@@ -666,7 +625,7 @@ export default function ResearchApiAccess() {
               The existing credential will stop working immediately. A new credential will be generated and shown once.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {rotateError && <InlineAlert tone="danger" role="alert"><p>{rotateError}</p></InlineAlert>}
+          {rotateError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{rotateError}</p></InlineAlert>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={actionBusy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
@@ -687,7 +646,7 @@ export default function ResearchApiAccess() {
             <DialogDescription>Newest first. Credentials and query strings are never recorded.</DialogDescription>
           </DialogHeader>
           <DialogBody>
-            {logsError && <InlineAlert tone="danger" role="alert"><p>Unable to load access logs: {logsError}</p></InlineAlert>}
+            {logsError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Unable to load access logs: {logsError}</p></InlineAlert>}
             {logsLoading ? (
               <div role="status" aria-label="Loading access logs" className="space-y-2">
                 {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-5 w-full" />)}
@@ -695,7 +654,7 @@ export default function ResearchApiAccess() {
             ) : logs.length === 0 && !logsError ? (
               <EmptyState title="No Research API requests have been recorded for this credential." />
             ) : (
-              <DataTable label="Research API access logs (scrollable)" tableLabel="Research API access logs">
+              <DataTable label="Research API access logs (scrollable)" tableLabel="Research API access logs" paged={logsView}>
                 <THead>
                   <tr>
                     <Th>Time</Th>
@@ -722,16 +681,7 @@ export default function ResearchApiAccess() {
                 </TBody>
               </DataTable>
             )}
-            {logsCount > PAGE_SIZE && (
-              <ListPagination
-                count={logsCount}
-                page={logsPage}
-                pageSize={PAGE_SIZE}
-                hasPrevious={logsHasPrevious}
-                hasNext={logsHasNext}
-                onPageChange={setLogsPage}
-              />
-            )}
+            {logsCount > PAGE_SIZE && <ListPagination {...pagerProps(logsList)} />}
           </DialogBody>
         </DialogContent>
       </Dialog>

@@ -1,7 +1,7 @@
 export function NorthArrow({ className = "" }: { className?: string }) {
   return (
     <div
-      className={`map-ui-panel pointer-events-none flex h-12 w-12 select-none items-center justify-center rounded-full shadow-md backdrop-blur-sm ${className}`}
+      className={`map-ui-panel glass-soft pointer-events-none flex h-12 w-12 select-none items-center justify-center rounded-full shadow-md ${className}`}
       role="img"
       aria-label="Compass rose, north is up"
     >

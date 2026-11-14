@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+const read = (url: URL) => readFileSync(url, "utf8").replace(/\r\n/g, "\n");
+const GLASS = read(new URL("../../styles/glass.css", import.meta.url));
+const css = GLASS.replace(/\/\*[\s\S]*?\*\//g, "");
+const THEME = read(new URL("../../styles/theme.css", import.meta.url));
+
+const hex = (name: string) => {
+  const value = new RegExp(String.raw`--${name}:\s*(#[0-9a-fA-F]{6})`).exec(THEME)![1];
+  return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+};
+const channel = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+const luminance = ([r, g, b]: number[]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+const contrast = (a: number[], b: number[]) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const token = (name: string) => /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(new RegExp(String.raw`--${name}:\s*(rgba\([^)]*\))`).exec(css)![1])!;
+
+test("exactly three variants, each with a blur token in range and an opaque fallback token", () => {
+  const variants = [...css.matchAll(/^\s*\.(glass-[a-z]+) \{/gm)].map((m) => m[1]);
+  assert.deepEqual(variants, ["glass-soft", "glass-strong", "glass-overlay"]);
+  const blur = (name: string) => Number(new RegExp(String.raw`--glass-${name}-blur:\s*(\d+)px`).exec(css)![1]);
+  assert.ok(blur("soft") >= 4 && blur("soft") <= 6, `soft ${blur("soft")}px`);
+  assert.ok(blur("strong") >= 6 && blur("strong") <= 8, `strong ${blur("strong")}px`);
+  assert.ok(blur("overlay") <= 6, `overlay ${blur("overlay")}px`);
+  for (const name of ["soft", "strong", "overlay"]) {
+    assert.ok(blur(name) <= 10, "hard upper limit is 10px");
+    assert.match(css, new RegExp(String.raw`--glass-${name}-solid:\s*#[0-9a-fA-F]{6}`), `${name} has an opaque fallback colour`);
+    assert.match(css, new RegExp(String.raw`--glass-${name}-fill:\s*rgba\(`));
+  }
+  assert.equal(/blur\(\s*(1[1-9]|[2-9]\d)px/.test(css), false, "no literal blur over 10px");
+  assert.equal(/glow|neon|gradient|drop-shadow/.test(css), false, "no glow, neon or gradient");
+});
+
+test("the base declaration is the solid surface; translucency and blur exist only inside @supports (backdrop-filter)", () => {
+  const supportsAt = css.indexOf("@supports");
+  assert.ok(supportsAt > 0);
+  const beforeSupports = css.slice(css.indexOf("@layer components"), supportsAt);
+  assert.match(beforeSupports, /background-color:\s*var\(--glass-solid\)/, "without backdrop-filter the surface is the opaque colour");
+  assert.equal(/backdrop-filter|var\(--glass-fill\)/.test(beforeSupports.replace(/--glass-fill:\s*var\(--glass-[a-z]+-fill\);/g, "")), false, "no blur or translucent fill outside @supports");
+  const supportsBlock = css.slice(supportsAt, css.indexOf("/* 3."));
+  assert.match(supportsBlock, /backdrop-filter:\s*blur\(var\(--glass-blur\)\)/);
+  assert.match(supportsBlock, /background-color:\s*var\(--glass-fill\)/);
+});
+
+test("reduced transparency, forced colours, coarse pointers and maps inside the surface all fall back to opaque or near-opaque without blur", () => {
+  assert.match(css, /@media \(prefers-reduced-transparency: reduce\), \(forced-colors: active\)\s*\{[^@]*background-color:\s*var\(--glass-solid\);[^@]*backdrop-filter:\s*none/);
+  assert.match(css, /@media \(pointer: coarse\), \(max-width: 639px\)\s*\{[^@]*background-color:\s*var\(--glass-lite\);[^@]*backdrop-filter:\s*none/);
+  assert.match(css, /:has\(\.leaflet-container\)\s*\{[^}]*background-color:\s*var\(--glass-solid\);[^}]*backdrop-filter:\s*none/);
+  for (const name of ["soft", "strong", "overlay"]) {
+    const alpha = Number(/rgba\(\d+, \d+, \d+, ([\d.]+)\)/.exec(new RegExp(String.raw`--glass-${name}-lite:\s*(rgba\([^)]*\))`).exec(css)![1])![1]);
+    assert.ok(alpha >= 0.94, `${name}: the phone/touch fill is ${alpha} (>= 94% opaque)`);
+  }
+  assert.ok(Number(token("glass-overlay-fill")[4]) >= 0.94, "the dialog surface is at least 94% opaque everywhere");
+});
+
+test("text stays readable on every variant even over a white backdrop (the worst case), and on the opaque fallback", () => {
+  for (const name of ["soft", "strong", "overlay"]) {
+    const [, r, g, b, a] = token(`glass-${name}-fill`).map(Number);
+    const overWhite = [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)));
+    for (const text of ["text-primary", "text-secondary"]) assert.ok(contrast(hex(text), overWhite) >= 4.5, `${text} on ${name} over white: ${contrast(hex(text), overWhite).toFixed(2)}`);
+    const solid = /--glass-[a-z]+-solid:\s*(#[0-9a-fA-F]{6})/.exec(css.slice(css.indexOf(`--glass-${name}-solid`)))![1];
+    const solidRgb = [1, 3, 5].map((i) => parseInt(solid.slice(i, i + 2), 16));
+    for (const text of ["text-primary", "text-secondary", "text-muted"]) assert.ok(contrast(hex(text), solidRgb) >= 4.5, `${text} on the ${name} fallback: ${contrast(hex(text), solidRgb).toFixed(2)}`);
+  }
+});
+
+test("guardrails: blur lives only in glass.css, and glass is never put on dense data, form or navigation components", () => {
+  const files: Array<[string, string]> = [];
+  const walk = (dir: URL) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const child = new URL(entry.name + (entry.isDirectory() ? "/" : ""), dir);
+      if (entry.isDirectory()) { if (entry.name !== "node_modules") walk(child); }
+      else if (/\.(tsx|css)$/.test(entry.name) && !/\.test\./.test(entry.name)) files.push([child.pathname, read(child)]);
+    }
+  };
+  walk(new URL("../../", import.meta.url));
+  for (const [path, text] of files) {
+    if (path.endsWith("/styles/glass.css")) continue;
+    const stripped = text.replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.equal(/backdrop-blur|backdrop-filter|backdrop-saturate/.test(stripped), false, `${path}: blur belongs in glass.css (use glass-soft/strong/overlay)`);
+  }
+  const used = files.filter(([path, text]) => /\bglass-(soft|strong|overlay)\b/.test(text) && !path.endsWith(".css")).map(([path]) => path.split("/src/app/")[1] ?? path).sort();
+  assert.deepEqual(used, ["components/MapView.tsx", "components/NorthArrow.tsx", "components/landing/ProgramSections.tsx", "components/ui/dialog.tsx", "pages/Landing.tsx", "pages/ResearcherPortal.tsx"], "the migrated surfaces are an explicit short list");
+  for (const dense of ["components/ds/DataTable.tsx", "components/ui/input.tsx", "components/ui/select.tsx", "components/ui/textarea.tsx", "layouts/shell/SidebarNav.tsx"]) {
+    assert.equal(/glass-/.test(read(new URL(`../${dense}`, import.meta.url))), false, `${dense} stays solid`);
+  }
+});

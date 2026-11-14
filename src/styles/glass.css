@@ -1,0 +1,78 @@
+/*
+ * Glass (G): the ONLY place blur, translucency and backdrop-filter are defined. Glass is an accent for a surface that overlays imagery
+ * or the map; the app stays a calm, solid instrument panel. Three variants, no more:
+ *
+ *   glass-soft     contextual surface over the map (compass, legend)         fill 80%  blur 5px
+ *   glass-strong   a card that overlays hero imagery (restricted access)     fill 88%  blur 8px
+ *   glass-overlay  dialogs on desktop, over the dimmed page                  fill 94%  blur 4px
+ *
+ * Contract (checked by lib/glass.test.ts):
+ *  - every variant has an OPAQUE fallback colour that is the base declaration; the translucent fill and the blur only exist inside
+ *    @supports (backdrop-filter), so without blur the surface is the solid one and text never depends on blur to be readable;
+ *  - blur never exceeds 10px (the largest token is 8px); no glow, no gradient, no heavy shadow: border + the existing shadow only;
+ *  - prefers-reduced-transparency, forced colours: the opaque surface, no blur;
+ *  - coarse pointers and narrow viewports (phones): no backdrop blur (it is expensive over maps and large sheets), the fill is raised to 94-97%;
+ *  - a surface that contains a Leaflet map is opaque with no blur (no backdrop-filter ancestor of a map).
+ * Components use the class; they never write backdrop-blur-* or backdrop-filter themselves.
+ */
+:root,
+:root[data-theme="dark"] {
+  --glass-soft-fill: rgba(13, 32, 48, 0.8);
+  --glass-soft-blur: 5px;
+  --glass-soft-solid: #0d2030; /* = --bg-surface */
+  --glass-soft-lite: rgba(13, 32, 48, 0.94);
+  --glass-strong-fill: rgba(13, 32, 48, 0.88);
+  --glass-strong-blur: 8px;
+  --glass-strong-solid: #0d2030;
+  --glass-strong-lite: rgba(13, 32, 48, 0.94);
+  --glass-overlay-fill: rgba(22, 52, 73, 0.94);
+  --glass-overlay-blur: 4px;
+  --glass-overlay-solid: #163449; /* = --bg-overlay */
+  --glass-overlay-lite: rgba(22, 52, 73, 0.97);
+  --glass-border: var(--border-subtle);
+}
+
+@layer components {
+  .glass-soft { --glass-fill: var(--glass-soft-fill); --glass-blur: var(--glass-soft-blur); --glass-solid: var(--glass-soft-solid); --glass-lite: var(--glass-soft-lite); }
+  .glass-strong { --glass-fill: var(--glass-strong-fill); --glass-blur: var(--glass-strong-blur); --glass-solid: var(--glass-strong-solid); --glass-lite: var(--glass-strong-lite); }
+  .glass-overlay { --glass-fill: var(--glass-overlay-fill); --glass-blur: var(--glass-overlay-blur); --glass-solid: var(--glass-overlay-solid); --glass-lite: var(--glass-overlay-lite); }
+
+  /* 1. the fallback: a solid surface with a hairline border */
+  :is(.glass-soft, .glass-strong, .glass-overlay) {
+    background-color: var(--glass-solid);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--glass-border);
+  }
+
+  /* 2. translucency and blur only where the browser can blur */
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :is(.glass-soft, .glass-strong, .glass-overlay) {
+      background-color: var(--glass-fill);
+      -webkit-backdrop-filter: blur(var(--glass-blur));
+      backdrop-filter: blur(var(--glass-blur));
+    }
+    /* phones and touch: no blur, a nearly opaque fill */
+    @media (pointer: coarse), (max-width: 639px) {
+      :is(.glass-soft, .glass-strong, .glass-overlay) {
+        background-color: var(--glass-lite);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
+  }
+
+  /* 3. opt-outs that always win: reduced transparency, forced colours, a map inside the surface */
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    :is(.glass-soft, .glass-strong, .glass-overlay) {
+      background-color: var(--glass-solid);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+  :is(.glass-soft, .glass-strong, .glass-overlay):has(.leaflet-container) {
+    background-color: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 test("mounted Ordinance page wires historical view and legal actions for 325 and 345", { timeout: 90_000 }, async () => {
   const vite = await createServer({
@@ -18,8 +19,8 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
     assert.ok(address && typeof address !== "string", "Vite did not expose a TCP address");
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
+    await seedAuthenticatedSession(context, "ordinance-details-browser-test");
     await context.addInitScript(() => {
-      sessionStorage.setItem("mpa_auth_refresh", "ordinance-details-browser-test");
       Object.defineProperty(globalThis.crypto, "randomUUID", {
         configurable: true,
         value: undefined,
@@ -477,8 +478,14 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       assert.equal(sectionStyle.textTransform, "uppercase");
       assert.notEqual(sectionStyle.backgroundColor, "rgb(255, 255, 255)");
       await dialog.locator(".leaflet-container").waitFor();
+      // View -> Correct is a hand-off: the details dialog finishes its exit, then the correction dialog opens (never two active dialogs)
+      const viewDialogHandle = await dialog.elementHandle();
+      await page.evaluate(() => { const w = window as unknown as { __maxDialogs: number; __watch: boolean }; w.__maxDialogs = 0; w.__watch = true; const tick = () => { w.__maxDialogs = Math.max(w.__maxDialogs, document.querySelectorAll('[role="dialog"]:not([data-state="closed"])').length); if (w.__watch) requestAnimationFrame(tick); }; tick(); });
       await dialog.getByRole("button", { name: "Edit / Correct", exact: true }).click();
       await dialog.getByRole("heading", { name: "Correct Ordinance record", exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => { (window as unknown as { __watch: boolean }).__watch = false; return (window as unknown as { __maxDialogs: number }).__maxDialogs; }), 1, "never two active dialogs during View -> Correct");
+      assert.equal(await viewDialogHandle!.evaluate((element) => element.isConnected), false, "the details dialog fully closed before the correction dialog opened");
+      assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest("[role=dialog]"))), true, "focus is inside the correction dialog");
       for (const heading of [
         "A. Ordinance Information",
         "B. Subject / Area Covered",
@@ -497,8 +504,10 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       assert.equal(await page.getByRole("dialog").count(), 1);
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       await dialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 1);
       await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
       await dialog.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "View Details", undefined, { timeout: 5_000 });
 
       const listReadsBeforeEdit = ordinanceListReads;
       delayOrdinanceDetails = true;
@@ -591,7 +600,10 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
           assert.equal(reachedFooter, true, "Tab reaches the sticky footer actions (nothing traps or hides them)");
           await operationDialog.getByRole("button", { name: "Remove restriction 1", exact: true }).click();
           await operationDialog.getByRole("group", { name: "Restriction 1", exact: true }).waitFor({ state: "detached" });
-          assert.equal(await page.evaluate(() => document.activeElement?.tagName === "BUTTON"), true, "focus lands on the Add button after the last row is removed");
+          // The editor hands focus over in the animation frame after the row is removed (the removed row held the focused button, so for that one frame focus is on
+          // <body>): the correct "ready" event is that handoff, never the row's detachment. Measured: BODY immediately after the detach, the Add button 0-1 frames later.
+          await page.waitForFunction(() => document.activeElement?.tagName === "BUTTON" && document.activeElement.getAttribute("aria-label") === "Add restriction", undefined, { timeout: 5000 });
+          assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Add restriction", "focus lands on the Add button after the last row is removed");
         }
         await operationDialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await operationDialog.waitFor({ state: "detached" });

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type Page, type Request } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 const ADMIN_BASE = "/api/v1/admin/research-access-requests/";
 const REDEEM_PATH = "/api/v1/public/research-access/claims/redeem/";
@@ -54,7 +55,7 @@ interface AdminMock {
 
 async function openAdminPage(browser: Browser, options: AdminMock) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await context.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "research-requests-test-refresh"));
+  await seedAuthenticatedSession(context, "research-requests-test-refresh");
   const page = await context.newPage();
   const calls: Array<{ method: string; path: string; query: string; body: Dto | undefined }> = [];
   const records: Dto[] = [

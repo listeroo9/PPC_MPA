@@ -15,9 +15,10 @@ test("Admin Ordinance record requests deletion without owning confirmation state
   assert.doesNotMatch(editorSource, /deleteConfirmOpen|deletePassword|deleteReason|mergeTargetId/);
   assert.match(editorSource, /data-testid="ordinance-view-details"/);
   assert.match(registrySource, /const \[activeModal, setActiveModal\] = useState<ActiveOrdinanceModal>\(null\)/);
-  assert.match(registrySource, /setActiveModal\("delete-confirm"\)/);
-  assert.match(registrySource, /\{activeModal === "delete-confirm" && editorRecord && isAdmin && \(\s*<OrdinanceDeleteConfirmation/);
-  assert.match(registrySource, /\{editorOpen && <OrdinanceRecordEditor/);
+  // the editor, its confirmations and View <-> Correct are hand-offs: the current dialog finishes its exit, then the next one opens
+  assert.match(registrySource, /handoff\.goTo\("delete-confirm"\)/);
+  assert.match(registrySource, /<DialogPresence show=\{activeModal === "delete-confirm" && Boolean\(editorRecord\) && isAdmin\}[^>]*>\s*<OrdinanceDeleteConfirmation/);
+  assert.match(registrySource, /<DialogPresence show=\{editorOpen\}[^>]*><OrdinanceRecordEditor/);
   assert.match(registrySource, /<OrdinanceRecordEditor\s+open\s/);
 });
 
@@ -44,16 +45,16 @@ test("page-owned deletion confirmation preserves controlled-delete safeguards", 
 
 test("confirmation close clears transient state and page restores the selected Ordinance view", () => {
   assert.match(deleteConfirmationSource, /const closeConfirmation = \(\) => \{[\s\S]*?setDeletePassword\(""\);[\s\S]*?setMergeTargetId\("none"\);[\s\S]*?onOpenChange\(false\)/);
-  assert.match(registrySource, /setDeleteReason\(""\);\s*setActiveModal\("editor"\);/);
-  assert.match(registrySource, /if \(!open\) \{\s*setFocusDeleteButton\(true\);\s*setDeleteReason\(""\);\s*setActiveModal\("editor"\);/);
+  assert.match(registrySource, /setDeleteReason\(""\);\s*handoff\.goTo\("editor"\);/);
+  assert.match(registrySource, /if \(!open\) \{\s*setFocusDeleteButton\(true\);\s*setDeleteReason\(""\);\s*handoff\.goTo\("editor"\);/);
   assert.match(editorSource, /focusDeleteButton[\s\S]*?deleteButtonRef\.current\?\.focus\(\)/);
 });
 
 test("dependency conflict uses one compact page-owned blocked step before Force Delete", () => {
   assert.match(registrySource, /"editor" \| "delete-confirm" \| "delete-blocked" \| "force-delete-confirm" \| null/);
-  assert.match(registrySource, /activeModal === "delete-blocked" && editorRecord && isAdmin/);
-  assert.match(registrySource, /onBack=\{\(\) => setActiveModal\("delete-confirm"\)\}/);
-  assert.match(registrySource, /setForceDeleteReason\(deleteReason\);\s*setActiveModal\("force-delete-confirm"\)/);
+  assert.match(registrySource, /activeModal === "delete-blocked" && Boolean\(editorRecord\) && isAdmin/);
+  assert.match(registrySource, /onBack=\{\(\) => handoff\.goTo\("delete-confirm"\)\}/);
+  assert.match(registrySource, /setForceDeleteReason\(deleteReason\);\s*handoff\.goTo\("force-delete-confirm"\)/);
   assert.match(deleteConfirmationSource, /data-testid="ordinance-delete-blocked-confirmation"/);
   assert.match(deleteConfirmationSource, /<AlertDialogTitle[^>]*>Deletion blocked<\/AlertDialogTitle>/);
   assert.match(deleteConfirmationSource, /This Ordinance still has protected dependencies and cannot be deleted normally/);

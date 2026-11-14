@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { useNavigate, useSearchParams } from "react-router";
 import { CheckCircle2, Plus, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
 import { approveFieldIncident, changeFieldIncidentStatus, getFieldIncident, listFieldIncidents, returnFieldIncident, type FieldIncident, type IncidentReviewStatus, type IncidentStatus } from "../api/incidents";
 import { getApiErrorMessage } from "../api/errors.ts";
+import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
 import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
 import { EmptyState } from "../components/ds/EmptyState";
 import { Field } from "../components/ds/Field";
@@ -54,60 +56,40 @@ export default function FieldIncidentManagement() {
   const { allMpas } = useMpa();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [incidents, setIncidents] = useState<FieldIncident[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | IncidentStatus>("all");
   const [reviewStatusFilter, setReviewStatusFilter] = useState<"all" | IncidentReviewStatus>("all");
   const [mpaFilter, setMpaFilter] = useState("all");
-  const [page, setPage] = useState(1);
-  const [count, setCount] = useState(0);
-  const [hasPrevious, setHasPrevious] = useState(false);
-  const [hasNext, setHasNext] = useState(false);
   const pageSize = 25;
   const [selected, setSelected] = useState<FieldIncident | null>(null);
   const [feedback, setFeedback] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
-
-  const reload = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const results = await listFieldIncidents({
-        page,
-        pageSize,
-        search,
-        status: statusFilter === "all" ? undefined : statusFilter,
-        reviewStatus: reviewStatusFilter === "all" ? undefined : reviewStatusFilter,
-        mpaId: mpaFilter === "all" ? undefined : mpaFilter,
-        signal,
-      });
-      if (!signal?.aborted) {
-        setIncidents(results.results);
-        setCount(results.count);
-        setHasPrevious(results.previous !== null);
-        setHasNext(results.next !== null);
-      }
-    } catch (loadError) {
-      if (!signal?.aborted) {
-        setIncidents([]);
-        setCount(0);
-        setHasPrevious(false);
-        setHasNext(false);
-        setError(getApiErrorMessage(loadError));
-      }
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [mpaFilter, page, pageSize, reviewStatusFilter, search, statusFilter]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void reload(controller.signal);
-    return () => controller.abort();
-  }, [reload]);
+  // Server pagination stays. The incident list is read-mostly, so pages are cached briefly and the neighbours prefetched. Approve / return /
+  // status changes call `list.reload()` (drops the cache); a filter change is a different query (cache dropped, back to page 1).
+  const list = usePagedList<FieldIncident>({
+    queryKey: JSON.stringify([search, statusFilter, reviewStatusFilter, mpaFilter]),
+    pageSize,
+    ttlMs: 45_000,
+    prefetch: { next: true, previous: true },
+    fetchPage: ({ page, pageSize: size, signal }) => listFieldIncidents({
+      page,
+      pageSize: size,
+      search,
+      status: statusFilter === "all" ? undefined : statusFilter,
+      reviewStatus: reviewStatusFilter === "all" ? undefined : reviewStatusFilter,
+      mpaId: mpaFilter === "all" ? undefined : mpaFilter,
+      signal,
+    }),
+  });
+  const incidents = useMemo(() => list.data?.results ?? [], [list.data]);
+  const count = list.count;
+  // placeholders only until the FIRST rows arrive (or after a filter change); paging keeps the rows on screen
+  const loading = list.data === null && list.error === null;
+  const reveal = useLoadReveal(loading);
+  const error = list.error ? getApiErrorMessage(list.error) : null;
+  const view = usePagedView(list);
+  const reload = () => { list.reload(); };
 
   useEffect(() => {
     const incidentId = searchParams.get("incidentId");
@@ -138,8 +120,8 @@ export default function FieldIncidentManagement() {
   };
 
   const updateSelected = (updated: FieldIncident) => {
-    setIncidents((current) => current.map((item) => item.id === updated.id ? updated : item));
     setSelected(updated);
+    list.reload();
   };
 
   const handleApprove = async () => {
@@ -193,7 +175,7 @@ export default function FieldIncidentManagement() {
   };
 
   const filtersActive = search !== "" || statusFilter !== "all" || reviewStatusFilter !== "all" || mpaFilter !== "all";
-  const resetFilters = () => { setSearch(""); setStatusFilter("all"); setReviewStatusFilter("all"); setMpaFilter("all"); setPage(1); };
+  const resetFilters = () => { setSearch(""); setStatusFilter("all"); setReviewStatusFilter("all"); setMpaFilter("all") };
   const isAdmin = user?.role === "admin";
 
   return (
@@ -204,8 +186,8 @@ export default function FieldIncidentManagement() {
         description="Review incident reports and track approved operational incidents."
         actions={(
           <>
-            <Button type="button" variant="outline" onClick={() => void reload()} disabled={loading}>
-              <RefreshCw className={loading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />Refresh
+            <Button type="button" variant="outline" onClick={() => void reload()} disabled={list.loading}>
+              <RefreshCw className={list.loading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />Refresh
             </Button>
             {user?.role === "staff" && <Button type="button" onClick={() => navigate("/dashboard/field-incident-log")}><Plus aria-hidden="true" />New report</Button>}
           </>
@@ -220,20 +202,20 @@ export default function FieldIncidentManagement() {
       </StatStrip>
 
       <FilterBar
-        search={{ label: "Search incidents", placeholder: "Search reports", value: search, onChange: (value) => { setSearch(value); setPage(1); } }}
+        search={{ label: "Search incidents", placeholder: "Search reports", value: search, onChange: (value) => { setSearch(value) } }}
         resetVisible={filtersActive}
         onReset={resetFilters}
         resultCount={loading ? undefined : `${count} report${count === 1 ? "" : "s"}`}
       >
-        <select aria-label="Filter incident status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as "all" | IncidentStatus); setPage(1); }} className={SELECT_CLASS}>
+        <select aria-label="Filter incident status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as "all" | IncidentStatus) }} className={SELECT_CLASS}>
           <option value="all">All operational statuses</option>
           {(["Open", "Investigating", "Resolved", "Archived"] as const).map((status) => <option key={status} value={status}>{status}</option>)}
         </select>
-        <select aria-label="Filter review status" value={reviewStatusFilter} onChange={(event) => { setReviewStatusFilter(event.target.value as "all" | IncidentReviewStatus); setPage(1); }} className={SELECT_CLASS}>
+        <select aria-label="Filter review status" value={reviewStatusFilter} onChange={(event) => { setReviewStatusFilter(event.target.value as "all" | IncidentReviewStatus) }} className={SELECT_CLASS}>
           <option value="all">All review statuses</option>
           {(["draft", "pending_review", "approved", "returned"] as const).map((status) => <option key={status} value={status}>{status.replace("_", " ")}</option>)}
         </select>
-        <select aria-label="Filter MPA" value={mpaFilter} onChange={(event) => { setMpaFilter(event.target.value); setPage(1); }} className={`${SELECT_CLASS} max-w-56`}>
+        <select aria-label="Filter MPA" value={mpaFilter} onChange={(event) => { setMpaFilter(event.target.value) }} className={`${SELECT_CLASS} max-w-56`}>
           <option value="all">All MPAs</option>
           {allMpas.map((mpa) => <option key={mpa.id} value={mpa.id}>{mpa.name}</option>)}
         </select>
@@ -245,14 +227,14 @@ export default function FieldIncidentManagement() {
           <p className="text-sm text-fg-muted">{isAdmin ? "All reports and operational incidents." : "Your reports and approved operational incidents."}</p>
         </div>
         {error && (
-          <InlineAlert tone="danger" role="alert">
+          <InlineAlert tone="danger" role="alert" motion="enter">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p>Unable to load incidents: {error}</p>
-              <Button type="button" size="sm" variant="outline" onClick={() => void reload()} disabled={loading}>Retry</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void reload()} disabled={list.loading}>Retry</Button>
             </div>
           </InlineAlert>
         )}
-        <DataTable label="Incident reports (scrollable)" tableLabel="Incident reports">
+        <DataTable label="Incident reports (scrollable)" tableLabel="Incident reports" paged={view}>
           <THead>
             <tr>
               <Th>Violation</Th>
@@ -265,7 +247,7 @@ export default function FieldIncidentManagement() {
               <Th className="text-right">Details</Th>
             </tr>
           </THead>
-          <TBody>
+          <TBody className={reveal}>
             {loading ? (
               <TableSkeletonRows columns={8} rows={5} />
             ) : !error && incidents.length === 0 ? (
@@ -295,7 +277,7 @@ export default function FieldIncidentManagement() {
             ))}
           </TBody>
         </DataTable>
-        {!loading && !error && <ListPagination count={count} page={page} pageSize={pageSize} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />}
+        <ListPagination {...pagerProps(list)} />
       </section>
 
       <Dialog open={selected !== null} onOpenChange={(open) => { if (!open) setSelected(null); }}>
@@ -348,7 +330,7 @@ export default function FieldIncidentManagement() {
                 </section>
               )}
 
-              {actionError && <InlineAlert tone="danger" role="alert"><p>{actionError}</p></InlineAlert>}
+              {actionError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{actionError}</p></InlineAlert>}
 
               {user?.role === "admin" && selected.reviewStatus === "pending_review" && (
                 <section className="space-y-3 rounded-lg border border-warning-line bg-warning-bg p-4">

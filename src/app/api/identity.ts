@@ -103,6 +103,8 @@ export interface UserListOptions extends PaginationOptions {
   search?: string;
   role?: AccountRole;
   status?: AccountStatus;
+  /** Cancels the request (a superseded page or filter). */
+  signal?: AbortSignal;
 }
 
 function parseManagedUser(value: unknown): ManagedUser {
@@ -149,7 +151,7 @@ export async function listUsers(
     role: options.role,
     status: options.status,
   });
-  const response = await api.get<unknown>(`/auth/users/${query}`);
+  const response = await api.get<unknown>(`/auth/users/${query}`, { signal: options.signal });
   return parsePaginatedResult(
     response,
     parseManagedUser,

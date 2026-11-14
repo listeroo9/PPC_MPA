@@ -187,7 +187,7 @@ export default function ResearchClaim() {
                 Press the button to claim your access. Your Research token will be shown once, on this page only, and cannot be shown again.
               </p>
             </div>
-            {error && <InlineAlert tone="danger" role="alert"><p>{error}</p></InlineAlert>}
+            {error && <InlineAlert tone="danger" role="alert" motion="enter"><p>{error}</p></InlineAlert>}
             <Button type="button" size="lg" loading={phase === "redeeming"} onClick={() => void redeem()}>
               {phase === "redeeming" ? "Claiming…" : "Claim my access"}
             </Button>
@@ -195,7 +195,7 @@ export default function ResearchClaim() {
         )}
 
         {phase === "invalid" && (
-          <InlineAlert tone="danger" role="alert">
+          <InlineAlert tone="danger" role="alert" motion="enter">
             <p>Invalid or expired claim. Contact the program office if you need a new link.</p>
           </InlineAlert>
         )}
@@ -245,7 +245,7 @@ export default function ResearchClaim() {
         )}
 
         {phase === "done" && (
-          <section aria-labelledby="claim-done" className="space-y-4 rounded-lg border border-line bg-surface p-5 sm:p-6">
+          <section aria-labelledby="claim-done" className="space-y-4 rounded-lg border border-line bg-surface p-5 motion-fade-in sm:p-6">
             <h2 id="claim-done" className="text-lg font-semibold text-fg">Access claimed</h2>
             <p role="status" className="text-[0.9375rem] leading-relaxed text-fg-secondary">
               Your access has been claimed. The token can no longer be shown here. You can close this page.

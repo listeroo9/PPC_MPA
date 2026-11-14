@@ -17,11 +17,17 @@ export interface AxeFinding {
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 export async function scanAccessibility(page: Page, options: { include?: string; exclude?: string[]; disableRules?: string[] } = {}): Promise<AxeFinding[]> {
+  // A page that is still opening (or an alert that is still entering) is partly transparent and axe would measure that blend, not the
+  // final colours. Wait for the observable state (every running animation has finished), never for an arbitrary time.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+  // A below-the-fold section that has not been scrolled to yet is still pending (transparent): show every revealable section so axe checks the real colours.
+  await page.evaluate(() => document.documentElement.setAttribute("data-reveal-all", ""));
   let builder = new AxeBuilder({ page }).withTags(TAGS);
   if (options.include) builder = builder.include(options.include);
   for (const selector of options.exclude ?? []) builder = builder.exclude(selector);
   if (options.disableRules?.length) builder = builder.disableRules(options.disableRules);
   const { violations } = await builder.analyze();
+  await page.evaluate(() => document.documentElement.removeAttribute("data-reveal-all"));
   return violations
     .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
     .map((violation) => ({ id: violation.id, impact: violation.impact as AxeFinding["impact"], help: violation.help, nodes: violation.nodes.length }))

@@ -154,4 +154,23 @@ export function routeMeta(pathname: string, role: ShellRole | undefined): RouteM
   return { title: item ? navLabel(item, role) : "Dashboard", breadcrumbs: [], fullBleed: MAP_ROUTES.test(pathname) };
 }
 
+/**
+ * Position of a page in the sidebar, as one flat index over the FULL group order. The order is shared by both roles (the staff list is a
+ * subsequence of the admin list, plus the staff-only Field Incident Log), so the relative order is the same for everyone and no role is
+ * needed. Nested routes resolve to their parent item (`/dashboard/map/edit` is "View Map"). Pages with no sidebar item return `null`.
+ */
+export function navIndex(pathname: string): number | null {
+  const index = NAV_GROUPS.flatMap((group) => group.items).findIndex((item) => isNavActive(pathname, item.path));
+  return index === -1 ? null : index;
+}
+
+/**
+ * Genuine parent -> child relationships between pages (used for horizontal forward/back motion). Research list/detail is intentionally NOT
+ * here: both render one page (the detail is a dialog) and never transition.
+ */
+export const HIERARCHY: ReadonlyArray<{ parent: string; child: string }> = [
+  { parent: "/dashboard/map", child: "/dashboard/map/edit" },
+  { parent: "/dashboard/field-incidents", child: "/dashboard/field-incident-log" },
+];
+
 export const ACCOUNT_ICON = UserIcon;

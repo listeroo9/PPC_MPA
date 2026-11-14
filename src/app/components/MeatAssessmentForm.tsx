@@ -11,7 +11,8 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+import { SegmentedTabs, type SegmentedTabItem } from './ds/SegmentedTabs';
+import { PagedRegion } from './ds/PagedRegion';
 import { Textarea } from './ui/textarea';
 import type { MPA } from '../data/mockData';
 import { formatArea } from '../lib/formatArea';
@@ -28,6 +29,29 @@ import {
 } from '../lib/meatAssessment';
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** The stages in order: moving to a higher one slides the content in from the right, to a lower one from the left. */
+const STAGE_ORDER = ['info', 'level-1', 'level-2', 'level-3', 'level-4'];
+
+/** The next stage mounts only after the previous one has finished leaving: wait for the control instead of assuming it already exists. */
+function focusWhenMounted(find: () => HTMLElement | null, centre: boolean) {
+  let frames = 0;
+  const tick = () => {
+    const target = find();
+    if (target && !target.closest('[inert]')) {
+      if (centre) target.scrollIntoView({ block: 'center' });
+      target.focus();
+    } else if (frames++ < 90) window.requestAnimationFrame(tick);
+  };
+  window.requestAnimationFrame(tick);
+}
+
+/** Back to the top of the scrolling region that holds the stage (the assessment content only; never the page behind the dialog). */
+function resetScroll(element: HTMLElement | null) {
+  for (let node = element?.parentElement ?? null; node; node = node.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) { node.scrollTo({ top: 0 }); return; }
+  }
+}
 
 const mpaTypeLabel = (type: MPA['type']) => type.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 
@@ -172,6 +196,14 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
   const [submissionIssues, setSubmissionIssues] = useState<SubmissionIssues | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('info');
+  // Stage order is the slide direction: a higher stage slides in from the right (the current one leaves left), a lower one from the left.
+  const previousTab = useRef(activeTab);
+  const slide: 'next' | 'previous' | 'none' = (() => {
+    const from = STAGE_ORDER.indexOf(previousTab.current);
+    const to = STAGE_ORDER.indexOf(activeTab);
+    return from === to || from < 0 || to < 0 ? 'none' : to > from ? 'next' : 'previous';
+  })();
+  useEffect(() => { previousTab.current = activeTab; });
   const reviewRef = useRef<HTMLDivElement>(null);
   const formErrorRef = useRef<HTMLDivElement>(null);
 
@@ -208,16 +240,12 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
   useEffect(() => { if (reviewResult) reviewRef.current?.focus(); }, [reviewResult]);
   useEffect(() => { if (formError) setFormError(null); }, [mpaId, assessmentDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Open the level that holds `itemId` and put focus on its first answer control (the tab content mounts after the switch). */
+  /** Open the level that holds `itemId` and put focus on its first answer control (the stage mounts after the previous one has left). */
   const goToItem = (itemId: string) => {
     const level = catalog.find((item) => item.id === itemId)?.level;
     if (!level) return;
     setActiveTab(`level-${level}`);
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-      const target = document.getElementById(`${itemId}-0`) ?? document.getElementById(`meat-item-${itemId}`);
-      target?.scrollIntoView({ block: 'center' });
-      target?.focus();
-    }));
+    focusWhenMounted(() => document.getElementById(`${itemId}-0`) ?? document.getElementById(`meat-item-${itemId}`), true);
   };
 
   const save = async (submit: boolean, confirmed = false) => {
@@ -225,7 +253,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
       const message = 'Select an MPA and evaluation date before saving.';
       setFormError(message);
       setActiveTab('info');
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => document.getElementById(!mpaId ? 'meat-mpa' : 'meat-date')?.focus()));
+      focusWhenMounted(() => document.getElementById(!mpaId ? 'meat-mpa' : 'meat-date'), false);
       return;
     }
     setFormError(null);
@@ -285,83 +313,78 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
     }
   };
 
-  const tabTriggerClass = 'min-h-10 flex-1 basis-[6rem] whitespace-normal rounded-md px-3 py-1.5 text-fg-secondary hover:bg-hover hover:text-fg data-[state=active]:bg-selected data-[state=active]:text-fg pointer-coarse:min-h-12';
+  const stageItems: SegmentedTabItem[] = [
+    { value: 'info', label: 'Assessment Information' },
+    ...MEAT_LEVELS.map((level) => {
+      const progressForLevel = levelProgress.find((entry) => entry.level === level.level);
+      return { value: `level-${level.level}`, label: `Level ${level.level}`, count: `${progressForLevel?.answered}/${progressForLevel?.total}` };
+    }),
+  ];
   const statusLabel = initial ? undefined : 'New';
   /** Read-only is not disabled: normal contrast and selectable text on the raised surface, no editing affordance. */
   const roClass = 'border-line bg-surface-raised text-fg';
 
-  const body = (
-    <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-      <TabsList aria-label="MEAT assessment sections" className="h-auto w-full flex-wrap justify-start gap-1 rounded-lg border border-line bg-surface-raised p-1 text-fg-secondary">
-        <TabsTrigger value="info" className={`${tabTriggerClass} basis-[9rem]`}>Assessment Information</TabsTrigger>
-        {MEAT_LEVELS.map((level) => {
-          const progressForLevel = levelProgress.find((entry) => entry.level === level.level);
-          return (
-            <TabsTrigger key={level.level} value={`level-${level.level}`} className={tabTriggerClass}>
-              Level {level.level}
-              <span className="ml-1 text-sm text-fg-secondary">{progressForLevel?.answered}/{progressForLevel?.total}</span>
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
+  /** The content of ONE stage. It renders inside the paged region, so the stage that is leaving is a frozen copy; the answers live in THIS component, not in the stage. */
+  const renderStage = (tab: string) => {
+    const level = MEAT_LEVELS.find((entry) => `level-${entry.level}` === tab);
+    const levelItems = level ? catalog.filter((item) => item.level === level.level) : [];
+    const sections = Array.from(new Map(levelItems.map((item) => [item.section, item.sectionTitle])).entries());
+    return (
+      <div role="tabpanel" id="meat-stage-panel" aria-labelledby={`meat-tab-${tab}`} className="space-y-6">
+        {!level ? (
+          <>
+              <section aria-labelledby="meat-info-heading" className="space-y-4">
+                <div className="border-b border-line pb-2">
+                  <h3 id="meat-info-heading" className="text-base font-semibold text-fg">MPA / Assessment Information</h3>
+                  <p className="mt-1 text-sm text-fg-secondary">Existing MPA record data is reused automatically. Confirm the evaluation context before answering the MEAT items.</p>
+                </div>
 
-      <TabsContent value="info" className="space-y-6">
-        <section aria-labelledby="meat-info-heading" className="space-y-4">
-          <div className="border-b border-line pb-2">
-            <h3 id="meat-info-heading" className="text-base font-semibold text-fg">MPA / Assessment Information</h3>
-            <p className="mt-1 text-sm text-fg-secondary">Existing MPA record data is reused automatically. Confirm the evaluation context before answering the MEAT items.</p>
-          </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="meat-mpa" className="leading-snug">MPA{!readOnly && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
+                    {readOnly
+                      ? <p id="meat-mpa" className="min-h-10 select-text rounded-md border border-line bg-surface-raised px-3 py-2 text-sm text-fg">{selectedMpa?.name || 'Not selected'}</p>
+                      : (
+                        <Select value={mpaId} onValueChange={setMpaId}>
+                          <SelectTrigger id="meat-mpa" aria-label="MPA" aria-invalid={formError && !mpaId ? true : undefined} className="h-10 w-full pointer-coarse:h-11"><SelectValue placeholder="Select MPA" /></SelectTrigger>
+                          <SelectContent className="manual-mpa-select-content">{mpas.map((mpa) => <SelectItem key={mpa.id} value={mpa.id}>{mpa.name}</SelectItem>)}</SelectContent>
+                        </Select>
+                      )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="meat-date" className="leading-snug">Evaluation Date{!readOnly && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
+                    <Input id="meat-date" type="date" value={assessmentDate} onChange={(event) => setAssessmentDate(event.target.value)} readOnly={readOnly} aria-invalid={formError && !assessmentDate ? true : undefined} className={`h-10 [color-scheme:dark] pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
+                  </div>
+                </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="meat-mpa" className="leading-snug">MPA{!readOnly && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-              {readOnly
-                ? <p id="meat-mpa" className="min-h-10 select-text rounded-md border border-line bg-surface-raised px-3 py-2 text-sm text-fg">{selectedMpa?.name || 'Not selected'}</p>
-                : (
-                  <Select value={mpaId} onValueChange={setMpaId}>
-                    <SelectTrigger id="meat-mpa" aria-label="MPA" aria-invalid={formError && !mpaId ? true : undefined} className="h-10 w-full pointer-coarse:h-11"><SelectValue placeholder="Select MPA" /></SelectTrigger>
-                    <SelectContent className="manual-mpa-select-content">{mpas.map((mpa) => <SelectItem key={mpa.id} value={mpa.id}>{mpa.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="meat-date" className="leading-snug">Evaluation Date{!readOnly && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-              <Input id="meat-date" type="date" value={assessmentDate} onChange={(event) => setAssessmentDate(event.target.value)} readOnly={readOnly} aria-invalid={formError && !assessmentDate ? true : undefined} className={`h-10 [color-scheme:dark] pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
-            </div>
-          </div>
+                <dl className="grid gap-x-6 gap-y-3 border-y border-line py-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div><dt className="text-sm text-fg-secondary">MPA Name</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.name || 'Not selected'}</dd></div>
+                  <div><dt className="text-sm text-fg-secondary">Location</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.barangay ? `${selectedMpa.barangay}, Puerto Princesa City` : 'Not available'}</dd></div>
+                  <div><dt className="text-sm text-fg-secondary">MPA Type</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa ? mpaTypeLabel(selectedMpa.type) : 'Not available'}</dd></div>
+                  <div><dt className="text-sm text-fg-secondary">Size</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa && Number.isFinite(selectedMpa.area) ? `${formatArea(selectedMpa.area)} hectares` : 'Not available'}</dd></div>
+                  <div><dt className="text-sm text-fg-secondary">Year Established</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.dateEstablished ? selectedMpa.dateEstablished.slice(0, 4) : 'Not available'}</dd></div>
+                  <div><dt className="text-sm text-fg-secondary">Legislation / Ordinance</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.ordinanceNumber || 'Not linked'}</dd></div>
+                </dl>
 
-          <dl className="grid gap-x-6 gap-y-3 border-y border-line py-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div><dt className="text-sm text-fg-secondary">MPA Name</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.name || 'Not selected'}</dd></div>
-            <div><dt className="text-sm text-fg-secondary">Location</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.barangay ? `${selectedMpa.barangay}, Puerto Princesa City` : 'Not available'}</dd></div>
-            <div><dt className="text-sm text-fg-secondary">MPA Type</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa ? mpaTypeLabel(selectedMpa.type) : 'Not available'}</dd></div>
-            <div><dt className="text-sm text-fg-secondary">Size</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa && Number.isFinite(selectedMpa.area) ? `${formatArea(selectedMpa.area)} hectares` : 'Not available'}</dd></div>
-            <div><dt className="text-sm text-fg-secondary">Year Established</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.dateEstablished ? selectedMpa.dateEstablished.slice(0, 4) : 'Not available'}</dd></div>
-            <div><dt className="text-sm text-fg-secondary">Legislation / Ordinance</dt><dd className="mt-0.5 text-sm font-medium text-fg">{selectedMpa?.ordinanceNumber || 'Not linked'}</dd></div>
-          </dl>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <Field id="meat-evaluator" label="Evaluator Name" optional={!readOnly}>
+                    <Input id="meat-evaluator" value={evaluatorName} onChange={(event) => setEvaluatorName(event.target.value)} readOnly={readOnly} placeholder="Name of evaluator" className={`h-10 pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
+                  </Field>
+                  <Field id="meat-organization" label="Organization" optional={!readOnly}>
+                    <Input id="meat-organization" value={evaluatorOrganization} onChange={(event) => setEvaluatorOrganization(event.target.value)} readOnly={readOnly} placeholder="e.g., City Agriculture Office" className={`h-10 pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
+                  </Field>
+                  <Field id="meat-role" label="Role" optional={!readOnly}>
+                    <Input id="meat-role" value={evaluatorRole} onChange={(event) => setEvaluatorRole(event.target.value)} readOnly={readOnly} placeholder="e.g., Field Staff" className={`h-10 pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
+                  </Field>
+                </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
-            <Field id="meat-evaluator" label="Evaluator Name" optional={!readOnly}>
-              <Input id="meat-evaluator" value={evaluatorName} onChange={(event) => setEvaluatorName(event.target.value)} readOnly={readOnly} placeholder="Name of evaluator" className={`h-10 pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
-            </Field>
-            <Field id="meat-organization" label="Organization" optional={!readOnly}>
-              <Input id="meat-organization" value={evaluatorOrganization} onChange={(event) => setEvaluatorOrganization(event.target.value)} readOnly={readOnly} placeholder="e.g., City Agriculture Office" className={`h-10 pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
-            </Field>
-            <Field id="meat-role" label="Role" optional={!readOnly}>
-              <Input id="meat-role" value={evaluatorRole} onChange={(event) => setEvaluatorRole(event.target.value)} readOnly={readOnly} placeholder="e.g., Field Staff" className={`h-10 pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
-            </Field>
-          </div>
-
-          <Field id="meat-remarks" label="Assessment Remarks" optional={!readOnly}>
-            <Textarea id="meat-remarks" value={remarks} onChange={(event) => setRemarks(event.target.value)} readOnly={readOnly} rows={3} placeholder="Overall context, scope of the evaluation, participants, and general remarks..." className={`min-h-24 ${readOnly ? roClass : ""}`} />
-          </Field>
-        </section>
-      </TabsContent>
-
-      {MEAT_LEVELS.map((level) => {
-        const levelItems = catalog.filter((item) => item.level === level.level);
-        const sections = Array.from(new Map(levelItems.map((item) => [item.section, item.sectionTitle])).entries());
-        return (
-          <TabsContent key={level.level} value={`level-${level.level}`} className="space-y-6">
+                <Field id="meat-remarks" label="Assessment Remarks" optional={!readOnly}>
+                  <Textarea id="meat-remarks" value={remarks} onChange={(event) => setRemarks(event.target.value)} readOnly={readOnly} rows={3} placeholder="Overall context, scope of the evaluation, participants, and general remarks..." className={`min-h-24 ${readOnly ? roClass : ""}`} />
+                </Field>
+              </section>
+          </>
+        ) : (
+          <>
             <div className="border-b border-line pb-3">
               <h3 className="text-base font-semibold text-fg">{level.name}</h3>
               <p className="mt-1 text-sm text-fg-secondary">{levelItems.length} items · Maximum available points: {levelItems.reduce((sum, item) => sum + item.allowablePoints, 0)}</p>
@@ -383,43 +406,66 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
                 </div>
               </section>
             ))}
-          </TabsContent>
-        );
-      })}
+          </>
+        )}
+      </div>
+    );
+  };
 
-      {reviewResult && (
-        <section ref={reviewRef} tabIndex={-1} aria-labelledby="meat-review-heading" className="space-y-4 border-t border-line pt-6 outline-none">
-          <div>
-            <h3 id="meat-review-heading" className="text-base font-semibold text-fg">Review before submission</h3>
-            <p className="mt-1 text-sm text-fg-secondary">Confirm the calculated MEAT result before submitting this assessment for Admin review.</p>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            {[
-              ['Level 1', `${reviewResult.level1Score} / ${maxPointsForLevel(1)}`],
-              ['Level 2', `${reviewResult.level2Score} / ${maxPointsForLevel(2)}`],
-              ['Level 3', `${reviewResult.level3Score} / ${maxPointsForLevel(3)}`],
-              ['Level 4', `${reviewResult.level4Score} / ${maxPointsForLevel(4)}`],
-              ['Total Cumulative Score', `${reviewResult.totalCumulativeScore} / ${totalAvailablePoints}`],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-md border border-line bg-surface-raised px-3 py-2">
-                <p className="text-sm text-fg-secondary">{label}</p>
-                <p className="text-sm font-bold text-fg">{value}</p>
-              </div>
-            ))}
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Overall Rating</p><p className="text-sm font-semibold text-fg">{reviewResult.overallRating}</p></div>
-            <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Management Level Achieved</p><p className="text-sm font-semibold text-fg">{reviewResult.managementLevelAchieved}</p></div>
-            <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Age Eligibility</p><p className="text-sm font-semibold text-fg">{reviewResult.ageEligibility.years} completed year(s)</p></div>
-            <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Threshold Status</p><p className="text-sm font-semibold text-fg">{([1, 2, 3, 4] as const).map((level) => `L${level}: ${reviewResult.thresholdStatus[String(level) as '1' | '2' | '3' | '4'].satisfied ? 'Pass' : 'Not met'}`).join(' · ')}</p></div>
-          </div>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={() => setReviewResult(null)}>Back to assessment</Button>
-            <Button onClick={() => save(true, true)}>Confirm and Submit</Button>
-          </div>
-        </section>
-      )}
-    </Tabs>
+  const selector = (
+    <SegmentedTabs items={stageItems} value={activeTab} onValueChange={setActiveTab} ariaLabel="MEAT assessment sections" idPrefix="meat" panelId="meat-stage-panel" />
+  );
+
+  /** The stage region: only this slides when the stage changes; the dialog frame, header, progress, selector and footer stay still. */
+  const stage = (
+    <PagedRegion pageKey={activeTab} direction={slide} onPageShown={(_, element) => resetScroll(element)}>
+      {renderStage(activeTab)}
+    </PagedRegion>
+  );
+
+  const reviewPanel = (
+    <>
+        {reviewResult && (
+          <section ref={reviewRef} tabIndex={-1} aria-labelledby="meat-review-heading" className="space-y-4 border-t border-line pt-6 outline-none">
+            <div>
+              <h3 id="meat-review-heading" className="text-base font-semibold text-fg">Review before submission</h3>
+              <p className="mt-1 text-sm text-fg-secondary">Confirm the calculated MEAT result before submitting this assessment for Admin review.</p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              {[
+                ['Level 1', `${reviewResult.level1Score} / ${maxPointsForLevel(1)}`],
+                ['Level 2', `${reviewResult.level2Score} / ${maxPointsForLevel(2)}`],
+                ['Level 3', `${reviewResult.level3Score} / ${maxPointsForLevel(3)}`],
+                ['Level 4', `${reviewResult.level4Score} / ${maxPointsForLevel(4)}`],
+                ['Total Cumulative Score', `${reviewResult.totalCumulativeScore} / ${totalAvailablePoints}`],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-md border border-line bg-surface-raised px-3 py-2">
+                  <p className="text-sm text-fg-secondary">{label}</p>
+                  <p className="text-sm font-bold text-fg">{value}</p>
+                </div>
+              ))}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Overall Rating</p><p className="text-sm font-semibold text-fg">{reviewResult.overallRating}</p></div>
+              <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Management Level Achieved</p><p className="text-sm font-semibold text-fg">{reviewResult.managementLevelAchieved}</p></div>
+              <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Age Eligibility</p><p className="text-sm font-semibold text-fg">{reviewResult.ageEligibility.years} completed year(s)</p></div>
+              <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Threshold Status</p><p className="text-sm font-semibold text-fg">{([1, 2, 3, 4] as const).map((level) => `L${level}: ${reviewResult.thresholdStatus[String(level) as '1' | '2' | '3' | '4'].satisfied ? 'Pass' : 'Not met'}`).join(' · ')}</p></div>
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={() => setReviewResult(null)}>Back to assessment</Button>
+              <Button onClick={() => save(true, true)}>Confirm and Submit</Button>
+            </div>
+          </section>
+        )}
+    </>
+  );
+
+  const body = (
+    <div className="space-y-6">
+      {selector}
+      {stage}
+      {reviewPanel}
+    </div>
   );
 
   if (embedded) return <div className="px-4 py-5 sm:px-6">{body}</div>;
@@ -453,13 +499,21 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
         )}
       </DialogHeader>
 
-      <DialogBody className="manual-mpa-modal manual-mpa-dark px-4 sm:px-6">
-        {body}
+      {/* The stage selector is NOT part of the scrolling body: it stays where it is while the assessment content below it changes and scrolls. */}
+      <div className="shrink-0 border-b border-line px-4 py-3 sm:px-6">{selector}</div>
+
+      {/* `scrollbar-gutter: stable`: this viewport always reserves the width of its scrollbar, so a stage that needs no scrolling (Assessment
+          Information) and one that does (a level) have exactly the same content width and the content never stretches or snaps when it appears. */}
+      <DialogBody className="manual-mpa-modal manual-mpa-dark px-4 [scrollbar-gutter:stable] sm:px-6">
+        <div className="space-y-6">
+          {stage}
+          {reviewPanel}
+        </div>
       </DialogBody>
 
       <DialogFooter className="flex-col !items-stretch gap-2 sm:flex-col sm:gap-3">
           {issuesVisible && submissionIssues && (
-          <InlineAlert tone="danger" role="alert" className="max-h-40 overflow-y-auto py-2">
+          <InlineAlert tone="danger" role="alert" motion="enter" className="max-h-40 overflow-y-auto py-2">
             <p className="font-semibold">{issueMessage}</p>
             {liveMissing.length > 0 && (
               <>
@@ -472,7 +526,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
         )}
         {formError && (
           <div ref={formErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-info-line">
-            <InlineAlert tone="danger" role="alert" className="py-2">{formError}</InlineAlert>
+            <InlineAlert tone="danger" role="alert" motion="enter" className="py-2">{formError}</InlineAlert>
           </div>
         )}
         <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">

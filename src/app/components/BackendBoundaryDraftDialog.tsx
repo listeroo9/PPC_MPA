@@ -254,7 +254,7 @@ export function BackendBoundaryDraftDialog({
               {applyBlockedReason} You can still Save Draft.
             </p>
           )}
-          {error && <InlineAlert tone="danger" role="alert">{error}</InlineAlert>}
+          {error && <InlineAlert tone="danger" role="alert" motion="enter">{error}</InlineAlert>}
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving || submitting || applying}>

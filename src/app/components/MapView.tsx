@@ -457,7 +457,7 @@ export function MapView({
         <NorthArrow className="absolute right-3 top-20 z-[1000] md:right-4 md:top-24" />
 
       {/* Map Legend */}
-      <div className="map-ui-panel absolute bottom-3 sm:bottom-6 right-3 sm:right-6 z-10 p-3 sm:p-4 rounded-lg max-w-[160px] sm:max-w-none">
+      <div className="map-ui-panel glass-soft absolute bottom-3 sm:bottom-6 right-3 sm:right-6 z-10 p-3 sm:p-4 rounded-lg max-w-[160px] sm:max-w-none">
         <h4 className="font-semibold mb-2 sm:mb-3 text-xs sm:text-sm">
           MPA Types
         </h4>

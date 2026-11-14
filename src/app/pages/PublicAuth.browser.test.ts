@@ -120,13 +120,15 @@ test("landing: no overflow at any size, axe-clean, one h1, working navigation, p
       const banner = page.getByRole("banner");
       assert.equal(await banner.getByRole("link", { name: /^(Home|Explore MPAs|Researcher Portal|Log in|Dashboard)$/ }).count(), 0, `${size.name}: no destination links in the header`);
       assert.equal(await banner.getByRole("button", { name: "Open menu" }).count(), 0, `${size.name}: no menu that would only hold About`);
-      assert.equal(await banner.getByRole("button", { name: "About" }).isVisible(), true, `${size.name}: About stays in the header`);
-      assert.equal(await page.getByRole("link", { name: "Explore the map" }).count(), 1);
-      assert.equal(await page.getByRole("link", { name: "Researcher Portal" }).count(), 1);
+      assert.equal(await banner.getByRole("link", { name: "About" }).isVisible(), true, `${size.name}: About stays in the header, as a link to the #about section`);
+      // the hero carries each primary action once (the closing band repeats the three choices once more, further down)
+      const hero = page.locator("section[aria-labelledby=landing-title]");
+      assert.equal(await hero.getByRole("link", { name: "Explore the map" }).count(), 1);
+      assert.equal(await hero.getByRole("link", { name: "Researcher Portal" }).count(), 1);
       assert.equal(await page.getByRole("button", { name: "Log in", exact: true }).count(), 1);
-      assert.equal(await page.getByRole("link", { name: "Explore the map" }).isVisible(), true);
+      assert.equal(await hero.getByRole("link", { name: "Explore the map" }).isVisible(), true);
       assert.equal(await page.getByRole("button", { name: "Log in", exact: true }).isVisible(), true);
-      assert.equal(await page.getByRole("link", { name: "Researcher Portal" }).isVisible(), true);
+      assert.equal(await hero.getByRole("link", { name: "Researcher Portal" }).isVisible(), true);
       await context.close();
     }
 
@@ -149,8 +151,8 @@ test("landing: no overflow at any size, axe-clean, one h1, working navigation, p
 
     // main calls to action
     for (const [control, target] of [
-      [(page: Page) => page.getByRole("link", { name: "Explore the map" }), "**/view-map"],
-      [(page: Page) => page.getByRole("link", { name: "Researcher Portal" }), "**/researchers"],
+      [(page: Page) => page.locator("section[aria-labelledby=landing-title]").getByRole("link", { name: "Explore the map" }), "**/view-map"],
+      [(page: Page) => page.locator("section[aria-labelledby=landing-title]").getByRole("link", { name: "Researcher Portal" }), "**/researchers"],
       [(page: Page) => page.getByRole("button", { name: "Log in", exact: true }), "**/login"],
     ] as const) {
       const cta = await openPublic(browser, base, "/", SIZES[0]);
@@ -159,11 +161,11 @@ test("landing: no overflow at any size, axe-clean, one h1, working navigation, p
       await cta.context.close();
     }
 
-    // About dialog (landing only)
+    // About is a section now (the dialog is gone): the header link scrolls to it, see Landing.browser.test.ts
     const about = await openPublic(browser, base, "/", SIZES[0]);
-    await about.page.getByRole("button", { name: "About" }).click();
-    await about.page.getByRole("dialog").getByText("About This System").waitFor();
-    await about.page.keyboard.press("Escape");
+    assert.equal(await about.page.getByRole("dialog").count(), 0);
+    await about.page.getByRole("banner").getByRole("link", { name: "About" }).click();
+    await about.page.locator("#about").waitFor();
     await about.context.close();
   });
 });
@@ -349,7 +351,7 @@ test("public map: read-only workspace, letters only for a selected multi-compone
       } else {
         await banner.getByRole("button", { name: "Open menu" }).click();
         const menu = page.getByRole("dialog");
-        assert.deepEqual((await menu.getByRole("link").allInnerTexts()).map((text) => text.trim()), ["Home", "Researcher Portal", "Log in"]);
+        assert.deepEqual((await menu.getByRole("link").allInnerTexts()).map((text) => text.trim()), ["Home", "Researcher Portal", "About", "Log in"]);
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "detached" });
       }

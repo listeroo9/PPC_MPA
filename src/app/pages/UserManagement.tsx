@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { Pencil, UserPlus, KeyRound, ShieldAlert, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
@@ -41,6 +42,7 @@ import {
 } from "../api/identity";
 import { useAuth } from "../contexts/AuthContext";
 import { ListPagination } from "../components/ListPagination";
+import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
 
 type UserForm = {
   displayName: string;
@@ -57,17 +59,39 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((part) 
 
 export default function UserManagement() {
   const { user: currentUser } = useAuth();
-  const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [userCount, setUserCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const [hasPrevious, setHasPrevious] = useState(false);
-  const [hasNext, setHasNext] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | AccountRole>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | AccountStatus>("all");
+  const pageSize = 25;
+  // Server pagination stays; accounts are read-mostly, so pages are cached briefly and the neighbours prefetched. Every mutation below calls
+  // `list.reload()` (which drops the cache), and a filter/search change is a different query (cache dropped, back to page 1).
+  const list = usePagedList<ManagedUser>({
+    queryKey: JSON.stringify([search, roleFilter, statusFilter]),
+    pageSize,
+    ttlMs: 45_000,
+    prefetch: { next: true, previous: true },
+    fetchPage: ({ page, pageSize: size, signal }) => listUsers({
+      page,
+      pageSize: size,
+      ordering: "display_name",
+      search,
+      role: roleFilter === "all" ? undefined : roleFilter,
+      status: statusFilter === "all" ? undefined : statusFilter,
+      signal,
+    }),
+  });
+  const users = useMemo(() => list.data?.results ?? [], [list.data]);
+  const userCount = list.count;
+  // loading placeholders only until the FIRST rows arrive (or after a filter change); paging keeps the rows that are on screen
+  const isLoading = list.data === null && list.error === null;
+  const error = list.error ? getApiErrorMessage(list.error) : "";
+  const reveal = useLoadReveal(isLoading);
+  const view = usePagedView(list);
   const [selected, setSelected] = useState<ManagedUser | null>(null);
+  // a reload refreshes the selected account from the new rows
+  useEffect(() => {
+    if (list.data) setSelected((previous) => previous ? list.data!.results.find((candidate) => candidate.userId === previous.userId) ?? null : null);
+  }, [list.data]);
   const [editUser, setEditUser] = useState<ManagedUser | null>(null);
   const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null);
@@ -104,8 +128,6 @@ export default function UserManagement() {
   const [confirmTemporaryPassword, setConfirmTemporaryPassword] = useState("");
   const [resetCurrentPassword, setResetCurrentPassword] = useState("");
   const [resetRecoveryKey, setResetRecoveryKey] = useState("");
-  const pageSize = 25;
-
   const clearPasswordResetState = () => {
     setTemporaryPassword("");
     setConfirmTemporaryPassword("");
@@ -156,43 +178,7 @@ export default function UserManagement() {
     if (recoveryAcknowledged) closeRecoveryResult();
   };
 
-  const reloadUsers = useCallback(async (signal?: AbortSignal) => {
-    setError("");
-    setIsLoading(true);
-    try {
-      const response = await listUsers({
-        page,
-        pageSize,
-        ordering: "display_name",
-        search,
-        role: roleFilter === "all" ? undefined : roleFilter,
-        status: statusFilter === "all" ? undefined : statusFilter,
-      });
-      if (signal?.aborted) return;
-      const currentUsers = response.results;
-      setUsers(currentUsers);
-      setUserCount(response.count);
-      setHasPrevious(response.previous !== null);
-      setHasNext(response.next !== null);
-      setSelected((previous) => previous
-        ? currentUsers.find((candidate) => candidate.userId === previous.userId) ?? null
-        : null);
-    } catch (loadError) {
-      if (!signal?.aborted) {
-        setUsers([]);
-        setUserCount(0);
-        setError(getApiErrorMessage(loadError));
-      }
-    } finally {
-      if (!signal?.aborted) setIsLoading(false);
-    }
-  }, [page, pageSize, roleFilter, search, statusFilter]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void reloadUsers(controller.signal);
-    return () => controller.abort();
-  }, [reloadUsers]);
+  const reloadUsers = async () => { list.reload(); };
 
   const visibleUsers = users;
 
@@ -409,15 +395,15 @@ export default function UserManagement() {
       </StatStrip>
 
       <FilterBar
-        search={{ label: "Search users", placeholder: "Search by name or email", value: search, onChange: (value) => { setSearch(value); setPage(1); } }}
+        search={{ label: "Search users", placeholder: "Search by name or email", value: search, onChange: (value) => { setSearch(value) } }}
         resetVisible={filtersActive}
-        onReset={() => { setSearch(""); setRoleFilter("all"); setStatusFilter("all"); setPage(1); }}
+        onReset={() => { setSearch(""); setRoleFilter("all"); setStatusFilter("all") }}
       >
-        <Select value={roleFilter} onValueChange={(value) => { setRoleFilter(value as "all" | AccountRole); setPage(1); }}>
+        <Select value={roleFilter} onValueChange={(value) => { setRoleFilter(value as "all" | AccountRole) }}>
           <SelectTrigger aria-label="Filter by role" className="w-full sm:w-40"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">All roles</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent>
         </Select>
-        <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value as "all" | AccountStatus); setPage(1); }}>
+        <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value as "all" | AccountStatus) }}>
           <SelectTrigger aria-label="Filter by status" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
@@ -428,14 +414,14 @@ export default function UserManagement() {
         </Select>
       </FilterBar>
 
-      {error && <InlineAlert tone="danger" role="alert"><p>{error}</p></InlineAlert>}
+      {error && <InlineAlert tone="danger" role="alert" motion="enter"><p>{error}</p></InlineAlert>}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section aria-labelledby="accounts-heading" className="min-w-0 space-y-3">
           <div>
             <h2 id="accounts-heading" className="text-base font-semibold text-fg">Internal accounts</h2>
             <p className="text-sm text-fg-muted">{userCount} matching account{userCount === 1 ? "" : "s"}.</p>
           </div>
-          <DataTable label="Internal accounts (scrollable)" tableLabel="Internal accounts">
+          <DataTable label="Internal accounts (scrollable)" tableLabel="Internal accounts" paged={view}>
             <THead>
               <tr>
                 <Th>Account</Th>
@@ -445,7 +431,7 @@ export default function UserManagement() {
                 <Th className="text-right">Actions</Th>
               </tr>
             </THead>
-            <TBody>
+            <TBody className={reveal}>
               {isLoading ? <TableSkeletonRows columns={5} rows={5} />
                 : visibleUsers.length === 0 ? (
                   <TableMessageRow columns={5}>
@@ -476,7 +462,7 @@ export default function UserManagement() {
                 ))}
             </TBody>
           </DataTable>
-          <ListPagination count={userCount} page={page} pageSize={pageSize} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />
+          <ListPagination {...pagerProps(list)} />
         </section>
 
         <Section
@@ -534,7 +520,7 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="new-email">Email<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label htmlFor="initial-password">Initial password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-fg-muted">At least 8 characters.</p></div>
-            {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
+            {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
           </form>
         </DialogContent>
@@ -548,7 +534,7 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="edit-email">Email<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="edit-email" type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={editForm.role} disabled={editUser.userId === currentUser?.id} onValueChange={(role) => setEditForm({ ...editForm, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Status</Label><Select value={editForm.status} disabled={editUser.userId === currentUser?.id} onValueChange={(status) => setEditForm({ ...editForm, status: status as AccountStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="suspended">Suspended</SelectItem></SelectContent></Select></div>
-            {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
+            {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setEditUser(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Saving..." : "Save changes"}</Button></DialogFooter>
           </form>}
         </DialogContent>
@@ -568,7 +554,7 @@ export default function UserManagement() {
               <div className="space-y-2"><Label htmlFor="reset-current-admin-password">Current Admin password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="reset-current-admin-password" autoComplete="current-password" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetCurrentPassword} onChange={(event) => setResetCurrentPassword(event.target.value)} required /></div>
               <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
             </>}
-            {formError && <InlineAlert tone="danger" role="alert"><p>{formError}</p></InlineAlert>}
+            {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="outline" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
           </form>
         </DialogContent>
@@ -625,7 +611,7 @@ export default function UserManagement() {
               />
               I confirm emergency recovery of {emergencyTarget?.displayName}.
             </label>
-            {emergencyError && <InlineAlert tone="danger" role="alert"><p>{emergencyError}</p></InlineAlert>}
+            {emergencyError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{emergencyError}</p></InlineAlert>}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={requestEmergencyDialogClose}>Cancel</Button>
               <Button type="submit" variant="destructive" disabled={isSaving || !emergencyConfirmed}>
@@ -668,7 +654,7 @@ export default function UserManagement() {
                   required
                 />
               </div>
-              {deleteError && <InlineAlert tone="danger" role="alert"><p>{deleteError}</p></InlineAlert>}
+              {deleteError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{deleteError}</p></InlineAlert>}
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={closeDeleteDialog} disabled={isSaving}>Cancel</Button>
                 <Button

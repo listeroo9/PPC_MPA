@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { Inbox } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
 import { getApiErrorMessage } from "../api/errors";
@@ -19,6 +20,8 @@ import {
   type ResearchRequestStatus,
 } from "../api/researchRequests";
 import { ListPagination } from "../components/ListPagination";
+import { PagedRegion } from "../components/ds/PagedRegion";
+import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
 import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
 import { EmptyState } from "../components/ds/EmptyState";
 import { Field } from "../components/ds/Field";
@@ -116,14 +119,28 @@ export default function ResearchDataRequests() {
   const [statusFilter, setStatusFilter] = useState<"all" | ResearchRequestStatus>("all");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [rows, setRows] = useState<ResearchAccessRequestRecord[]>([]);
-  const [count, setCount] = useState(0);
-  const [hasNext, setHasNext] = useState(false);
-  const [hasPrevious, setHasPrevious] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  // Server pagination stays. Request status is changed by admins, so this list is CONSERVATIVE: nothing is reused from a cache and nothing is
+  // prefetched (`ttlMs: 0`); it only keeps the rows on screen while the next page loads, joins an identical in-flight request, and lets the
+  // latest request win. Approve / reject / re-issue call `list.reload()`; a filter or search change is a new query.
+  const list = usePagedList<ResearchAccessRequestRecord>({
+    queryKey: JSON.stringify([statusFilter, search]),
+    pageSize: PAGE_SIZE,
+    ttlMs: 0,
+    fetchPage: ({ page, pageSize, signal }) => listResearchAccessRequests({
+      page,
+      pageSize,
+      status: statusFilter === "all" ? undefined : statusFilter,
+      search: search || undefined,
+      signal,
+    }),
+  });
+  const rows = useMemo(() => list.data?.results ?? [], [list.data]);
+  const count = list.count;
+  // placeholders only until the FIRST rows arrive (or after a filter change); paging keeps the rows on screen
+  const loading = list.data === null && list.error === null;
+  const reveal = useLoadReveal(loading);
+  const loadError = list.error ? getApiErrorMessage(list.error) : null;
+  const view = usePagedView(list);
 
   const [detail, setDetail] = useState<ResearchAccessRequestRecord | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -140,36 +157,7 @@ export default function ResearchDataRequests() {
   const [rejectReason, setRejectReason] = useState("");
   const [reissueOpen, setReissueOpen] = useState(false);
 
-  const reload = useCallback(() => setReloadToken((value) => value + 1), []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError(null);
-    listResearchAccessRequests({
-      page,
-      pageSize: PAGE_SIZE,
-      status: statusFilter === "all" ? undefined : statusFilter,
-      search: search || undefined,
-      signal: controller.signal,
-    })
-      .then((result) => {
-        setRows(result.results);
-        setCount(result.count);
-        setHasNext(result.next !== null);
-        setHasPrevious(result.previous !== null);
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setRows([]);
-        setCount(0);
-        setLoadError(getApiErrorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [page, statusFilter, search, reloadToken]);
+  const reload = list.reload;
 
   // Detail is driven by the route so an email deep link opens it directly.
   useEffect(() => {
@@ -282,7 +270,7 @@ export default function ResearchDataRequests() {
 
   const canReissue = detail?.status === "approved" && detail.claim.state !== "claimed";
   const filtersActive = statusFilter !== "all" || search !== "";
-  const resetFilters = () => { setPage(1); setStatusFilter("all"); setSearchInput(""); setSearch(""); };
+  const resetFilters = () => { setStatusFilter("all"); setSearchInput(""); setSearch(""); };
   const openRow = (row: ResearchAccessRequestRecord) => navigate(`${LIST_PATH}/${row.id}`);
   const rowAction = (row: ResearchAccessRequestRecord) => (row.status === "pending" ? "Review" : "View");
 
@@ -296,7 +284,7 @@ export default function ResearchDataRequests() {
 
       <FilterBar
         search={{ id: "research-request-search", label: "Search", placeholder: "Name, email or organization", value: searchInput, onChange: setSearchInput, maxLength: 200 }}
-        onSubmit={() => { setPage(1); setSearch(searchInput.trim()); }}
+        onSubmit={() => { setSearch(searchInput.trim()); }}
         resetVisible={filtersActive || searchInput !== ""}
         onReset={resetFilters}
         resultCount={loading ? undefined : `${count} request${count === 1 ? "" : "s"}`}
@@ -307,7 +295,7 @@ export default function ResearchDataRequests() {
             id="research-request-status-filter"
             className={SELECT_CLASS}
             value={statusFilter}
-            onChange={(event) => { setPage(1); setStatusFilter(event.target.value as "all" | ResearchRequestStatus); }}
+            onChange={(event) => { setStatusFilter(event.target.value as "all" | ResearchRequestStatus); }}
           >
             <option value="all">All</option>
             <option value="pending">Pending</option>
@@ -325,14 +313,14 @@ export default function ResearchDataRequests() {
         </div>
 
         {loadError && (
-          <InlineAlert tone="danger" role="alert">
+          <InlineAlert tone="danger" role="alert" motion="enter">
             <p>Unable to load research requests: {loadError}</p>
           </InlineAlert>
         )}
 
         {/* Desktop and tablet: a real table. */}
         <div className="hidden md:block">
-          <DataTable label="Research data requests (scrollable)" tableLabel="Research data requests">
+          <DataTable label="Research data requests (scrollable)" tableLabel="Research data requests" paged={view}>
             <THead>
               <tr>
                 <Th>Requester</Th>
@@ -343,7 +331,7 @@ export default function ResearchDataRequests() {
                 <Th className="text-right">Actions</Th>
               </tr>
             </THead>
-            <TBody>
+            <TBody className={reveal}>
               {loading ? (
                 <TableSkeletonRows columns={6} rows={4} />
               ) : rows.length === 0 && !loadError ? (
@@ -372,7 +360,7 @@ export default function ResearchDataRequests() {
         </div>
 
         {/* Phones: one record card per request (same data, one action). */}
-        <div className="md:hidden">
+        <div className={`md:hidden ${reveal}`}>
           {loading ? (
             <div role="status" aria-label="Loading research requests" className="space-y-3">
               {[0, 1, 2].map((item) => <Skeleton key={item} className="h-24 w-full" />)}
@@ -380,6 +368,7 @@ export default function ResearchDataRequests() {
           ) : rows.length === 0 && !loadError ? (
             <EmptyState icon={Inbox} title="No research data requests match." description={filtersActive ? "Try clearing the filters." : "Requests submitted through the Researcher Portal appear here."} />
           ) : (
+            <PagedRegion pageKey={view.pageKey} direction={view.direction}>
             <ul className="space-y-3">
               {rows.map((row) => (
                 <li key={row.id} data-research-card={row.id} className="space-y-2 rounded-lg border border-line bg-surface p-4">
@@ -399,12 +388,11 @@ export default function ResearchDataRequests() {
                 </li>
               ))}
             </ul>
+            </PagedRegion>
           )}
         </div>
 
-        {count > PAGE_SIZE && (
-          <ListPagination count={count} page={page} pageSize={PAGE_SIZE} hasPrevious={hasPrevious} hasNext={hasNext} onPageChange={setPage} />
-        )}
+        {count > PAGE_SIZE && <ListPagination {...pagerProps(list)} />}
       </section>
 
       {/* Detail (route-driven so email deep links open it) */}
@@ -421,9 +409,9 @@ export default function ResearchDataRequests() {
                 <Skeleton className="h-5 w-1/2" /><Skeleton className="h-4 w-2/3" /><Skeleton className="h-20 w-full" />
               </div>
             )}
-            {detailError && <InlineAlert tone="danger" role="alert"><p>Unable to load this request: {detailError}</p></InlineAlert>}
+            {detailError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Unable to load this request: {detailError}</p></InlineAlert>}
             {notice && (
-              <InlineAlert tone={notice.tone} role={notice.tone === "warning" ? "alert" : "status"} data-notice={notice.tone}>
+              <InlineAlert tone={notice.tone} role={notice.tone === "warning" ? "alert" : "status"} data-notice={notice.tone} motion="enter">
                 <p>{notice.text}</p>
               </InlineAlert>
             )}
@@ -485,7 +473,7 @@ export default function ResearchDataRequests() {
                   )}
                 </dl>
 
-                {actionError && <InlineAlert tone="danger" role="alert"><p>{actionError}</p></InlineAlert>}
+                {actionError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{actionError}</p></InlineAlert>}
 
                 {mode === "approve" && (
                   <form

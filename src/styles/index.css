@@ -1,6 +1,9 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+@import './motion.css';
+@import './glass.css';
+@import './scrollbars.css';
 @import './leaflet.css';
 @import './spatial.css';
 @import './globals.css';

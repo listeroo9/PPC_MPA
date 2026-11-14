@@ -75,14 +75,19 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
 
   return (
     <section aria-label="Map workspace" className={cn("spatial-workspace flex flex-col gap-3", className)}>
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold leading-snug text-fg sm:text-2xl">{title}</h1>
-          <p className="mt-1 text-sm text-fg-secondary">{description}</p>
-        </div>
-        {pageActions && <div className="flex flex-wrap items-center gap-2">{pageActions}</div>}
-      </header>
-      {alerts}
+      {/* Page chrome (title, description, actions, alerts): the part of a map page that may move with the navigation direction (see
+          `[data-page-chrome]` in motion.css). It is a SIBLING of the map frame below, so no transform ever sits above Leaflet; the route
+          surface itself stays opacity-only for map pages. */}
+      <div data-page-chrome="" className="flex flex-col gap-3">
+        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold leading-snug text-fg sm:text-2xl">{title}</h1>
+            <p className="mt-1 text-sm text-fg-secondary">{description}</p>
+          </div>
+          {pageActions && <div className="flex flex-wrap items-center gap-2">{pageActions}</div>}
+        </header>
+        {alerts}
+      </div>
       <div
         ref={frameRef}
         style={{ height, ["--spatial-attribution-offset" as string]: `${peekHeight}px`, ["--spatial-peek" as string]: `${peekHeight}px` }}

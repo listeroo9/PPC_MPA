@@ -30,7 +30,7 @@ test("MPA cards open the record modal and spatial editing stays within that work
   assert.match(writeDisabledBranch, /<MpaListPanel/);
   assert.doesNotMatch(writeDisabledBranch, /bg-blue-700|bg-slate-900|map-light-surface/);
   assert.doesNotMatch(writeDisabledBranch, /View Details|Edit Record|Boundary Management/);
-  assert.match(writeDisabledBranch, /onRequestEdit=\{isAdmin && recordMpaBeingEdited \? \(\) => setRecordFormMode\("edit"\)/);
+  assert.match(writeDisabledBranch, /onRequestEdit=\{isAdmin && recordMpaBeingEdited \? \(\) => \{ setRecordFormMode\("edit"\); recordHandoff\.goTo\(true\); \}/);
   assert.match(writeDisabledBranch, /onEditBoundaryDraft=\{openRecordBoundaryDraft\}/);
   assert.match(writeDisabledBranch, /onSubmitBoundaryDraft=\{submitRecordBoundaryDraft\}/);
   assert.match(formSource, /!isViewMode && <Button[^>]*onClick=\{addBoundaryComponent\}[^>]*>[\s\S]*?Add component/);

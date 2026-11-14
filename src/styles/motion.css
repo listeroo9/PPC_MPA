@@ -1,0 +1,253 @@
+/*
+ * UI-8 motion layer. Tokens live in theme.css (--motion-*, --motion-ease-*). Rules for everything in here:
+ *  - opacity and small translate/scale only (no filter, blur, will-change, or width/height animation);
+ *  - every duration comes from a token and stays <= 260ms;
+ *  - there is no per-class reduced-motion handling: the global rule at the end of theme.css shrinks every
+ *    transition and animation to 0.01ms, so state changes become instant without travel.
+ */
+
+@keyframes motion-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes motion-enter-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Opening a page. The travel comes from CSS variables set by `[data-route-direction]` (below); with no direction (hard load, reload, replace)
+   the defaults are a calm fade with a hair of scale and NO travel. Ends at `none` so no transform remains afterwards. */
+@keyframes motion-page-enter {
+  from { opacity: 0; transform: translate(var(--page-enter-x, 0px), var(--page-enter-y, 0px)) scale(var(--page-enter-scale, 0.99)); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Closing a page: it recedes in the direction set by `[data-exit-direction]` and fades out. Held at its end state until the router swaps the page. */
+@keyframes motion-page-exit {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate(var(--page-exit-x, 0px), var(--page-exit-y, 0px)) scale(var(--page-exit-scale, 0.992)); }
+}
+
+@keyframes motion-page-exit-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes motion-pop {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Content that replaces a skeleton or a previous phase. Opacity only, so it can never shift layout or create a containing block. */
+@utility motion-fade-in {
+  animation: motion-fade-in var(--motion-reveal) var(--motion-ease-out) backwards;
+}
+
+/* Opening a page, ordinary pages: fade + left step + settle, as one group (never on cards, rows or fields). */
+@utility motion-page-enter {
+  animation: motion-page-enter var(--motion-page) var(--motion-page-ease) backwards;
+  transform-origin: top center;
+}
+
+/* Opening a page that holds a Leaflet map (or a media background): opacity only, so no transform ever wraps the map. */
+@utility motion-page-fade {
+  animation: motion-fade-in var(--motion-page) var(--motion-page-ease) backwards;
+}
+
+/*
+ * Direction as meaning (lib/pageDirection.ts) -> distance. Moving DOWN the sidebar the content rises (the new page starts below, the old page leaves
+ * upward); moving UP it descends. Horizontal is a physical book: FORWARD pulls the current page to the LEFT and the next page arrives from the RIGHT
+ * (moving right -> left); BACK is the exact mirror. `layer-down` drops a new layer in from above; `layer-up` lifts the current layer away upward and
+ * the surface beneath simply fades in (no travel). `neutral` and `initial` have no travel.
+ */
+/* The stage trims the transient travel/scale overflow of the page surface so a transition never adds scrollbars (see RouteStage). */
+.route-stage { overflow: clip; }
+
+[data-route-direction="sidebar-down"] { --page-enter-y: 22px; --page-enter-scale: 0.988; }
+[data-route-direction="sidebar-up"] { --page-enter-y: -22px; --page-enter-scale: 0.988; }
+[data-route-direction="forward"] { --page-enter-x: 24px; --page-enter-scale: 0.988; }
+[data-route-direction="back"] { --page-enter-x: -24px; --page-enter-scale: 0.988; }
+[data-route-direction="layer-down"] { --page-enter-y: -36px; --page-enter-scale: 0.988; }
+[data-exit-direction="sidebar-down"] { --page-exit-y: -10px; }
+[data-exit-direction="sidebar-up"] { --page-exit-y: 10px; }
+[data-exit-direction="forward"] { --page-exit-x: -12px; }
+[data-exit-direction="back"] { --page-exit-x: 12px; }
+[data-exit-direction="layer-up"] { --page-exit-y: -28px; }
+
+/* Map pages (D2). Their route surface is opacity-only so no transform can sit above Leaflet; the directional movement is carried by the page
+   CHROME (title, description, actions, alerts) instead, a sibling of the map frame (components/spatial/SpatialWorkspace). The chrome reads the
+   same direction variables (they inherit from the surface) and the same keyframes, but only for a real direction: a hard load, reload and
+   neutral change stay a plain fade. The map frame, its overlays and the public site header never move. */
+:is([data-route-direction="sidebar-down"], [data-route-direction="sidebar-up"], [data-route-direction="forward"], [data-route-direction="back"], [data-route-direction="layer-down"]) [data-page-chrome] {
+  animation: motion-page-enter var(--motion-page) var(--motion-page-ease) backwards;
+  transform-origin: top center;
+}
+
+:is([data-exit-direction="sidebar-down"], [data-exit-direction="sidebar-up"], [data-exit-direction="forward"], [data-exit-direction="back"], [data-exit-direction="layer-up"]) [data-page-chrome] {
+  animation: motion-page-exit var(--motion-page-exit) var(--motion-ease-in) forwards;
+  transform-origin: top center;
+}
+
+/* Closing phase, added by lib/pageTransition.ts just before the router swaps pages. Unlayered so it wins over the opening utilities. The
+   page cannot be clicked while it closes (no double navigation). */
+[data-route-content].motion-page-exit {
+  animation: motion-page-exit var(--motion-page-exit) var(--motion-ease-in) forwards;
+  transform-origin: top center;
+  pointer-events: none;
+}
+
+[data-route-content].motion-page-exit-fade {
+  animation: motion-page-exit-fade var(--motion-page-exit) var(--motion-ease-in) forwards;
+  pointer-events: none;
+}
+
+/* Small surfaces that appear (alerts, legend body, peek list): opacity plus 4px of travel. */
+@utility motion-enter-up {
+  animation: motion-enter-up var(--motion-base) var(--motion-ease-out) backwards;
+}
+
+/* Opt-in feedback that appears in response to an action or an async result (alerts) and the routed-content entry: --motion-fast (150ms). */
+@utility motion-enter-up-fast {
+  animation: motion-enter-up var(--motion-fast) var(--motion-ease-out) backwards;
+}
+
+/* A dialog that comes from a control at the top of the page (opt-in: DialogContent motion="layer"). It reuses the `layer-down` / `layer-up` language of the
+   page transitions: it drops in from 36px above, fading in, and lifts away 28px upward, fading out. It rides on the transform property, so the dialog's own
+   centring (`translate`) is untouched, and it has no scale. The backdrop keeps its normal fade. */
+@keyframes motion-layer-in {
+  from { opacity: 0; transform: translateY(-36px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes motion-layer-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-28px); }
+}
+
+@utility motion-layer-dialog {
+  &[data-state="open"] { animation: motion-layer-in var(--motion-layer-open) var(--motion-page-ease) backwards; }
+  &[data-state="closed"] { animation: motion-layer-out var(--motion-layer-close) var(--motion-ease-in) forwards; }
+}
+
+/* The single sliding indicator behind the selected segment of a segmented control (components/ds/SegmentedTabs). */
+@utility motion-pill {
+  transition-property: transform, width;
+  transition-duration: var(--motion-pill);
+  transition-timing-function: var(--motion-ease-standard);
+}
+
+/* Reduced motion: the pill is simply on the selected segment (a 0.01ms transition would still show the old position for a frame). */
+@media (prefers-reduced-motion: reduce) {
+  .motion-pill { transition: none; }
+}
+
+/* One-time scroll reveal (lib/reveal.ts, components/ds/Reveal). Content is VISIBLE BY DEFAULT: `.motion-reveal` alone changes nothing. Only the script,
+   after deciding that a section genuinely starts below the fold and can be revealed safely, sets `data-reveal="pending"` (hidden, 14px low); the
+   observer then sets `done` (this transition plays) or `shown` (visible at once: focus, an anchor, reduced motion). Opacity + translate only,
+   no scale, no layout change. */
+@utility motion-reveal {
+  &[data-reveal="pending"] { opacity: 0; transform: translateY(var(--reveal-distance, 14px)); }
+  &[data-reveal="done"] { transition: opacity var(--motion-scroll) var(--motion-ease-out), transform var(--motion-scroll) var(--motion-ease-out); }
+}
+
+/* Nothing may stay hidden: print, reduced motion, and the `data-reveal-all` hook (tests/axe set it on <html>) show everything at once. */
+@media print {
+  .motion-reveal[data-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-reveal[data-reveal] { opacity: 1; transform: none; transition: none; }
+}
+
+html[data-reveal-all] .motion-reveal[data-reveal] { opacity: 1; transform: none; transition: none; }
+
+/* The one-time authenticated Welcome (components/WelcomeOverlay): the layer fades in while its content settles up 8px, holds, then fades out
+   to reveal the dashboard that has been loading underneath. Opacity + a small translate only; no bounce, no scale. */
+@keyframes motion-welcome-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes motion-welcome-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@utility motion-welcome-in {
+  animation: motion-fade-in var(--motion-welcome-enter) var(--motion-ease-out) backwards;
+}
+
+@utility motion-welcome-rise {
+  animation: motion-welcome-rise var(--motion-welcome-enter) var(--motion-ease-out) backwards;
+}
+
+@utility motion-welcome-out {
+  animation: motion-welcome-out var(--motion-welcome-exit) var(--motion-ease-in) forwards;
+}
+
+/* Inline stages and paged lists (components/ds/StageSwitch, PagedRegion): ONE region changes content, the page around it does not. The outgoing
+   content leaves first (inert), then the next arrives. Opacity + a small translate only, NO scale. Travel comes from the direction attributes:
+   `data-stage-direction` (forward/back: a hair of vertical settle) and `data-paged-direction` (next/previous: horizontal, the book grammar --
+   next leaves LEFT and arrives from the RIGHT, previous is the exact mirror). No attribute = a plain fade. */
+@keyframes motion-stage-enter {
+  from { opacity: 0; transform: translate(var(--stage-enter-x, 0px), var(--stage-enter-y, 0px)); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes motion-stage-exit {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate(var(--stage-exit-x, 0px), var(--stage-exit-y, 0px)); }
+}
+
+[data-stage-direction="forward"] { --stage-enter-y: 6px; --stage-exit-y: -4px; }
+[data-stage-direction="back"] { --stage-enter-y: -6px; --stage-exit-y: 4px; }
+[data-paged-direction="next"] { --stage-enter-x: 24px; --stage-exit-x: -16px; }
+[data-paged-direction="previous"] { --stage-enter-x: -24px; --stage-exit-x: 16px; }
+
+@utility motion-stage-enter {
+  animation: motion-stage-enter var(--motion-stage-enter) var(--motion-ease-out) backwards;
+}
+
+@utility motion-stage-exit {
+  animation: motion-stage-exit var(--motion-stage-exit) var(--motion-ease-in) forwards;
+  pointer-events: none;
+}
+
+/* Tiny marks that appear in place (check marks, spinners, badges). */
+@utility motion-pop {
+  animation: motion-pop var(--motion-fast) var(--motion-ease-out) backwards;
+}
+
+/* Buttons: control feedback plus a short press (scale). Duration order matches the property order below. */
+@utility transition-press {
+  transition-property: color, background-color, border-color, box-shadow, scale, transform;
+  transition-duration: var(--motion-fast), var(--motion-fast), var(--motion-fast), var(--motion-fast), var(--motion-instant), var(--motion-instant);
+  transition-timing-function: var(--motion-ease-standard);
+}
+
+/* Colour/state feedback for interactive controls (the properties the global control rule used to cover). */
+@utility transition-controls {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--motion-ease-standard);
+}
+
+/* Reduced motion: a new page simply appears. (The global rule in theme.css already zeroes every duration; this also removes the
+   initial from-keyframe frame, so no translate, scale or transparent frame is ever painted.) */
+@media (prefers-reduced-motion: reduce) {
+  .motion-page-enter,
+  .motion-page-fade,
+  .motion-stage-enter,
+  .motion-stage-exit,
+  .motion-layer-dialog,
+  .motion-welcome-in,
+  .motion-welcome-rise,
+  .motion-welcome-out,
+  [data-route-direction] [data-page-chrome],
+  [data-exit-direction] [data-page-chrome],
+  [data-route-content].motion-page-exit,
+  [data-route-content].motion-page-exit-fade {
+    animation: none;
+  }
+}

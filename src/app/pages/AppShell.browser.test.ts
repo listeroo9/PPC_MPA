@@ -4,6 +4,7 @@ import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 import { scanAccessibility } from "../test-utils/axe.ts";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 /**
  * Authenticated application shell (UI-3): grouped navigation per role, active route, sidebar collapse, mobile drawer,
@@ -30,8 +31,8 @@ interface Options { role: "Admin" | "Staff"; width?: number; height?: number; un
 
 async function openShell(browser: Browser, base: string, path: string, options: Options) {
   const context = await browser.newContext({ viewport: { width: options.width ?? 1440, height: options.height ?? 900 }, hasTouch: options.hasTouch });
+  await seedAuthenticatedSession(context, "shell-test-refresh");
   await context.addInitScript((collapsed) => {
-    sessionStorage.setItem("mpa_auth_refresh", "shell-test-refresh");
     if (collapsed) localStorage.setItem("mpa_sidebar_collapsed", "true");
   }, options.collapsed ?? false);
   const page = await context.newPage();
@@ -295,7 +296,7 @@ test("shell uses the safe-area tokens: header, drawer and page bottom clear simu
     const measure = () => page.evaluate(() => {
       const header = document.querySelector("header")!.getBoundingClientRect();
       const menu = document.querySelector('[data-testid="mobile-menu-trigger"]')!.getBoundingClientRect();
-      const container = document.querySelector("main > div") as HTMLElement;
+      const container = document.querySelector("main > [data-route-stage] > div") as HTMLElement;
       return { headerHeight: header.height, headerLeft: header.left, headerRight: header.right, menuLeft: menu.left, menuTop: menu.top, bottomPad: parseFloat(getComputedStyle(container).paddingBottom), width: window.innerWidth };
     });
     const before = await measure();

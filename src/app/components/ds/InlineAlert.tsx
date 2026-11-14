@@ -16,14 +16,20 @@ export interface InlineAlertProps extends Omit<HTMLAttributes<HTMLDivElement>, "
   role?: "alert" | "status";
   id?: string;
   className?: string;
+  /**
+   * Alerts are static by default. Pass "enter" only for a message that appears in response to a user action or an async
+   * result (a failed submit, an error that replaces a loading state): opacity + 4px, once, 150ms, no exit. Leave it off for
+   * banners that are present on first render or that stay for a long time.
+   */
+  motion?: "enter";
   children: ReactNode;
 }
 
 /** Inline message with a semantic tint, an icon and text: the state is never colour alone. */
-export function InlineAlert({ tone, role, id, className, children, ...rest }: InlineAlertProps) {
+export function InlineAlert({ tone, role, id, className, motion, children, ...rest }: InlineAlertProps) {
   const { box, icon, Icon } = TONES[tone];
   return (
-    <div {...rest} id={id} role={role} className={cn("flex items-start gap-3 rounded-lg border px-4 py-3 text-sm text-fg", box, className)}>
+    <div {...rest} id={id} role={role} className={cn("flex items-start gap-3 rounded-lg border px-4 py-3 text-sm text-fg", box, motion === "enter" && "motion-enter-up-fast", className)}>
       <Icon className={cn("mt-0.5 size-4 shrink-0", icon)} aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1 break-words">{children}</div>
     </div>

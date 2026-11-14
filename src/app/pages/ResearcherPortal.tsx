@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { ShieldCheck } from "lucide-react";
 import ResearcherPortalShell from "../components/ResearcherPortalShell";
+import { Reveal } from "../components/ds/Reveal";
 import { Button } from "../components/ui/button";
 import { RESEARCH_DATASET_LIST, shortFormatLabel } from "../lib/researchDatasets";
 
@@ -68,7 +69,8 @@ export default function ResearcherPortal() {
           </ol>
         </section>
 
-        <section aria-labelledby="datasets" className="space-y-5">
+        {/* The two sections below the fold reveal once as they scroll into view; the page itself (hero, actions, "How it works") is owned by the route entry. */}
+        <Reveal as="section" aria-labelledby="datasets" className="space-y-5">
           <div className="space-y-1">
             <h2 id="datasets" className="text-xl font-semibold text-fg">Available datasets</h2>
             <p className="text-[0.9375rem] text-fg-secondary">Request the ones you need. You can only download what your approved access includes.</p>
@@ -82,9 +84,9 @@ export default function ResearcherPortal() {
               </li>
             ))}
           </ul>
-        </section>
+        </Reveal>
 
-        <section aria-labelledby="privacy" className="rounded-lg border border-line bg-surface p-5 sm:p-6">
+        <Reveal as="section" aria-labelledby="privacy" className="glass-soft rounded-lg p-5 sm:p-6">
           <div className="mb-4 flex items-center gap-2">
             <ShieldCheck className="size-5 text-link" aria-hidden="true" />
             <h2 id="privacy" className="text-xl font-semibold text-fg">Your token and your privacy</h2>
@@ -103,7 +105,7 @@ export default function ResearcherPortal() {
               </ul>
             </div>
           </div>
-        </section>
+        </Reveal>
       </div>
     </ResearcherPortalShell>
   );

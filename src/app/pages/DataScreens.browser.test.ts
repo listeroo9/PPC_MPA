@@ -4,6 +4,7 @@ import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 import { scanAccessibility } from "../test-utils/axe.ts";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 /**
  * UI-4 data screens (Admin): responsive layout without page overflow, axe, table semantics, record cards on phones and
@@ -51,7 +52,7 @@ const notification = (n: number) => ({
 
 async function openScreen(browser: Browser, base: string, path: string, size: { width: number; height: number }, touch = false) {
   const context = await browser.newContext({ viewport: size, hasTouch: touch });
-  await context.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "data-screens-refresh"));
+  await seedAuthenticatedSession(context, "data-screens-refresh");
   const page = await context.newPage();
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());

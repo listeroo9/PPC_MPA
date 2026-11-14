@@ -5,6 +5,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 import { MEAT_ITEMS } from "../lib/meatAssessment.ts";
 import { scanAccessibility } from "../test-utils/axe.ts";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 /**
  * UI-4B complex forms: the MEAT assessment form (new, blocked submission, read-only results) at desktop, phone and
@@ -40,7 +41,7 @@ const assessmentDto = (status: "submitted" | "reviewed") => ({
 
 async function openMeat(browser: Browser, base: string, size: { width: number; height: number }, touch: boolean) {
   const context = await browser.newContext({ viewport: size, hasTouch: touch });
-  await context.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "complex-forms-refresh"));
+  await seedAuthenticatedSession(context, "complex-forms-refresh");
   const page = await context.newPage();
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
@@ -188,6 +189,8 @@ test("MEAT results: submitted and reviewed assessments are read-only, distinguis
         await dialog.getByRole("tab", { name: "Assessment Details" }).click();
         await page.waitForTimeout(250);
         await dialog.getByRole("tab", { name: /^Level 1/ }).click();
+        await dialog.getByText(/^1 of 1 pt$/).first().waitFor(); // the stage content arrives after the previous stage has slid out
+        await page.waitForFunction(() => [...document.querySelectorAll("[data-stage-phase]")].every((el) => el.getAttribute("data-stage-phase") === "idle"));
         if (process.env.UI4B_SHOTS) await page.screenshot({ path: `${process.env.UI4B_SHOTS}/meat-${size.name}-${reviewed ? "reviewed" : "submitted"}-readonly-details.png` });
         assert.equal(await dialog.getByRole("radio").count(), 0, "read-only answers are text, not disabled radios");
         assert.equal(await dialog.getByText(/^1 of 1 pt$/).first().isVisible(), true);

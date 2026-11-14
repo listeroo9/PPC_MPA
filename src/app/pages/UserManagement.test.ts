@@ -150,7 +150,7 @@ test("permanent deletion refreshes the list on success and displays backend erro
   assert.match(handler, /await permanentlyDeleteUser\(deleteTarget\.userId/);
   assert.match(handler, /closeDeleteDialog\(\);\s*setSelected\(null\);\s*await reloadUsers\(\)/);
   assert.match(handler, /catch \(deleteError\)[\s\S]*?setDeleteError\(message\)/);
-  assert.match(source, /\{deleteError && <InlineAlert tone="danger" role="alert"><p>\{deleteError\}<\/p><\/InlineAlert>\}/);
+  assert.match(source, /\{deleteError && <InlineAlert tone="danger" role="alert"(?: motion="enter")?><p>\{deleteError\}<\/p><\/InlineAlert>\}/);
 });
 
 test("permanent deletion is unavailable for the acting user's own account", () => {

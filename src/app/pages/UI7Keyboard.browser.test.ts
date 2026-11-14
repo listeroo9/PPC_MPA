@@ -114,6 +114,9 @@ test("Login: the Terms dialog closes on Escape without leaving the page and retu
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
+    // Radix moves focus into the dialog and starts listening for Escape right after it mounts; a key pressed in the very first frames is lost
+    // (it reproduces on the committed UI-7 code too). Wait until focus is inside, which is when the dialog is actually interactive.
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest("[role=dialog]")));
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await page.waitForTimeout(500);

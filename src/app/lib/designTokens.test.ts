@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 /**
@@ -137,4 +137,227 @@ test("UI-7: placeholders, disabled controls and the disabled-label token stay re
   atLeast(contrast("--focus-ring", ["--bg-surface", "--selected-bg"]), 3, "focus ring on a selected row");
   atLeast(contrast("--focus-ring", ["--bg-surface", "--hover-bg"]), 3, "focus ring on a hovered row");
   atLeast(contrast("--brand-text", ["--bg-surface", "--selected-bg"]), 4.5, "link text on a selected row");
+});
+
+const MOTION_CSS = readFileSync(new URL("../../styles/motion.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const INDEX_CSS = readFileSync(new URL("../../styles/index.css", import.meta.url), "utf8");
+
+test("UI-8 motion tokens: a small named scale, every duration <= 260ms, no spring or overshoot easing", () => {
+  const ms = (name: string) => { const match = /^(\d+)ms$/.exec(resolve(name)); assert.ok(match, `${name} is a millisecond duration`); return Number(match[1]); };
+  for (const name of ["--motion-instant", "--motion-fast", "--motion-base", "--motion-overlay", "--motion-exit"]) assert.ok(ms(name) <= 260, `${name} stays within the 260ms budget`);
+  assert.ok(ms("--motion-instant") < ms("--motion-fast") && ms("--motion-fast") <= ms("--motion-base") && ms("--motion-base") <= ms("--motion-overlay"), "the scale is ordered");
+  assert.ok(ms("--motion-exit") <= ms("--motion-overlay"), "exits are never slower than the overlay enter");
+  // Page entry and data reveal are the only slower tokens, never used by controls: page 240-300ms, reveal <= 260ms.
+  // Page transitions: the closing phase is short, the opening phase is slower, and the whole close -> open stays within about 600ms.
+  assert.ok(ms("--motion-page-exit") >= 160 && ms("--motion-page-exit") <= 200, `page closing is ${ms("--motion-page-exit")}ms (160-200ms)`);
+  assert.ok(ms("--motion-page") >= 320 && ms("--motion-page") <= 380, `page opening is ${ms("--motion-page")}ms (320-380ms)`);
+  assert.ok(ms("--motion-page-exit") + ms("--motion-page") <= 600, "close + open stays within 600ms");
+  assert.ok(ms("--motion-reveal") > ms("--motion-base") && ms("--motion-reveal") <= 260, "data reveal is slightly slower than base but within 260ms");
+  for (const name of ["--motion-ease-out", "--motion-ease-in", "--motion-ease-standard", "--motion-page-ease"]) {
+    const match = /^cubic-bezier\(([^)]+)\)$/.exec(resolve(name));
+    assert.ok(match, `${name} is a cubic-bezier`);
+    const [, y1, , y2] = match[1].split(",").map(Number);
+    assert.ok(y1 >= 0 && y1 <= 1 && y2 >= 0 && y2 <= 1, `${name} has no overshoot (y values stay within 0..1)`);
+  }
+  // the names must not shadow Tailwind's own --ease-* theme namespace
+  assert.equal(tokens.has("--ease-out"), false);
+});
+
+test("UI-8 motion layer: keyframes use tokens only, animate opacity/transform only, and the global reduced-motion rule is authoritative", () => {
+  assert.match(INDEX_CSS, /@import '\.\/motion\.css'/);
+  for (const utility of ["motion-fade-in", "motion-enter-up", "motion-pop", "transition-controls"]) assert.ok(MOTION_CSS.includes(`@utility ${utility}`), `${utility} is defined`);
+  assert.equal(/\b\d+m?s\b/.test(MOTION_CSS.replace(/\/\*[\s\S]*?\*\//g, "")), false, "motion.css has no literal durations: they come from tokens");
+  const keyframes = [...MOTION_CSS.matchAll(/@keyframes [\w-]+\s*\{([\s\S]*?\})\s*\}/g)].map((match) => match[1]);
+  assert.ok(keyframes.length >= 3);
+  for (const body of keyframes) assert.equal(/(filter|blur|width|height|top|left|margin)\s*:/.test(body), false, "keyframes only touch opacity/transform");
+  assert.equal(/will-change|backdrop-filter|blur\(/.test(MOTION_CSS.replace(/\/\*[\s\S]*?\*\//g, "")), false);
+  // reduced motion also removes delays, so nothing waits before it snaps to its final state
+  assert.match(THEME, /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation-delay:\s*0s !important[\s\S]*transition-delay:\s*0s !important/);
+});
+
+test("UI-8: the default control transition lives in the base layer and is token-driven, so component utilities can override it", () => {
+  const withoutComments = GLOBALS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const match = /@layer base\s*\{\s*button, a, input, textarea, select\s*\{([^}]*)\}/.exec(withoutComments);
+  assert.ok(match, "the button/a/input/textarea/select transition rule is inside @layer base");
+  assert.match(match[1], /var\(--motion-fast\)/);
+  assert.equal(/\b\d+ms\b/.test(match[1]), false, "no literal durations in the default control transition");
+  assert.equal(/^button, a, input, textarea, select\s*\{/m.test(withoutComments), false, "the unlayered rule that used to beat Tailwind utilities is gone");
+});
+
+test("UI-8 M2 controls: targeted transitions only, press feedback stays at 0.98 and never applies to disabled or link-style buttons", () => {
+  const read = (path: string) => readFileSync(new URL(`../components/${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const controls = ["ui/button.tsx", "ui/input.tsx", "ui/textarea.tsx", "ui/select.tsx", "ui/checkbox.tsx", "ui/switch.tsx", "ui/tabs.tsx", "ui/badge.tsx", "ds/DataTable.tsx", "spatial/MpaListPanel.tsx", "public/PublicMpaList.tsx"];
+  for (const file of controls) assert.equal(/transition-all/.test(read(file)), false, `${file} lists its transition properties instead of transition-all`);
+  // press feedback: only the approved scale, only while enabled
+  const button = read("ui/button.tsx");
+  assert.match(button, /transition-press/);
+  const presses = [...button.matchAll(/(?:^|[\s"'`])((?:\[&:not\(:disabled\)\]:)?active:scale-\S+?)(?=["'`\s,]|$)/g)].map((match) => match[1]);
+  assert.ok(presses.length >= 2, "button defines press feedback");
+  for (const press of presses) assert.ok(["[&:not(:disabled)]:active:scale-[0.98]", "[&:not(:disabled)]:active:scale-100"].includes(press), `only 0.98 (or reset), and only while not disabled, found ${press}`);
+  assert.equal(/\benabled:/.test(button), false, "`:enabled` never matches links (Button asChild renders <a>): use :not(:disabled)");
+  assert.match(button, /link: "[^"]*\[&:not\(:disabled\)\]:active:scale-100/, "link-style buttons never press-scale");
+  for (const file of ["ui/dialog.tsx", "ui/sheet.tsx", "ui/tabs.tsx", "ui/badge.tsx", "ds/DataTable.tsx", "spatial/MpaListPanel.tsx", "public/PublicMpaList.tsx"]) assert.equal(/\bactive:scale-/.test(read(file)), false, `${file} has no press scale (rows, tabs and badges do not bounce)`);
+  // fields ease border/ring/colour through the shared utility
+  for (const file of ["ui/input.tsx", "ui/textarea.tsx", "ui/select.tsx", "ui/checkbox.tsx", "ui/switch.tsx", "ui/tabs.tsx", "ui/badge.tsx"]) assert.match(read(file), /transition-controls/, `${file} uses transition-controls`);
+  assert.match(read("ui/checkbox.tsx"), /motion-pop/, "the check mark pops in on mount");
+  assert.match(read("ui/switch.tsx"), /transition-transform duration-\(--motion-fast\)/, "the switch thumb travels at the fast token");
+  assert.match(read("ui/tabs.tsx"), /data-\[state=active\]:fade-in-0/, "tab panels fade in, opacity only");
+  assert.equal(/slide-in/.test(read("ui/tabs.tsx")), false, "tab panels never slide");
+  assert.match(read("ui/button.tsx"), /motion-pop[^"]*"[^>]*aria-hidden="true"/, "the loading spinner pops in");
+  for (const file of ["spatial/MpaListPanel.tsx", "public/PublicMpaList.tsx"]) assert.match(read(file), /motion-pop[^"]*"[^/]*aria-label="Selected"/, `${file}: the selected check pops in and keeps its accessible label`);
+  assert.match(read("ds/DataTable.tsx"), /rotate-180/, "the sort arrow rotates for descending");
+});
+
+
+test("UI-8 page transition: direction is meaning, travel is small and mirrored, hard loads never slide, map routes are opacity-only, no 3D", () => {
+  const css = MOTION_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const frames = (name: string) => new RegExp(`@keyframes ${name}\\s*\\{\\s*from\\s*\\{([^}]*)\\}\\s*to\\s*\\{([^}]*)\\}`).exec(css);
+  const open = frames("motion-page-enter");
+  assert.ok(open, "motion-page-enter keyframes exist");
+  assert.match(open[1], /translate\(var\(--page-enter-x, 0px\), var\(--page-enter-y, 0px\)\)/, "opening travel comes from the direction variables and defaults to none (hard load, reload, replace)");
+  assert.match(open[1], /scale\(var\(--page-enter-scale, 0\.99\)\)/, "the default opening is a calm 0.99 -> 1 settle");
+  assert.match(open[2], /transform:\s*none/, "opening ends with no transform (nothing keeps containing sticky/fixed content)");
+  const close = frames("motion-page-exit");
+  assert.ok(close, "motion-page-exit keyframes exist");
+  assert.match(close[2], /translate\(var\(--page-exit-x, 0px\), var\(--page-exit-y, 0px\)\) scale\(var\(--page-exit-scale, 0\.992\)\)/);
+  assert.equal(/perspective|rotate|skew|blur|bounce|spring/.test(css), false, "no 3D, page curl, spring or blur");
+
+  // direction -> distance, one rule per semantic kind
+  const px = (selector: string, property: string) => {
+    const rule = new RegExp(`\\[${selector}\\]\\s*\\{([^}]*)\\}`).exec(css);
+    assert.ok(rule, `${selector} is defined`);
+    const value = new RegExp(`${property}:\\s*(-?\\d+(?:\\.\\d+)?)(?:px)?`).exec(rule[1]);
+    return value ? Number(value[1]) : 0;
+  };
+  const enter = (kind: string, axis: "x" | "y") => px(`data-route-direction="${kind}"`, `--page-enter-${axis}`);
+  const leave = (kind: string, axis: "x" | "y") => px(`data-exit-direction="${kind}"`, `--page-exit-${axis}`);
+  // moving down the sidebar the content rises: new page starts below (+), old page leaves upward (-); up is the exact mirror
+  assert.ok(enter("sidebar-down", "y") > 0 && leave("sidebar-down", "y") < 0);
+  assert.equal(enter("sidebar-up", "y"), -enter("sidebar-down", "y"));
+  assert.equal(leave("sidebar-up", "y"), -leave("sidebar-down", "y"));
+  // forward is a physical book: the current page is pulled LEFT and the next page arrives from the RIGHT (moving right -> left); back mirrors it
+  assert.ok(enter("forward", "x") > 0 && leave("forward", "x") < 0, "forward: the old page leaves left, the new page starts on the right");
+  assert.equal(enter("back", "x"), -enter("forward", "x"));
+  assert.equal(leave("back", "x"), -leave("forward", "x"));
+  // restrained distances: the incoming page carries most of the movement and nothing exceeds 28px
+  for (const kind of ["sidebar-down", "sidebar-up"]) { assert.ok(Math.abs(enter(kind, "y")) >= 18 && Math.abs(enter(kind, "y")) <= 28); assert.ok(Math.abs(leave(kind, "y")) >= 8 && Math.abs(leave(kind, "y")) <= 12); }
+  for (const kind of ["forward", "back"]) { assert.ok(Math.abs(enter(kind, "x")) >= 20 && Math.abs(enter(kind, "x")) <= 28); assert.ok(Math.abs(leave(kind, "x")) >= 10 && Math.abs(leave(kind, "x")) <= 14); assert.ok(Math.abs(leave(kind, "x")) < Math.abs(enter(kind, "x"))); }
+  // layers: the new layer drops in from ABOVE (28-40px), the current layer lifts away UPWARD; the surface beneath simply fades in (no travel)
+  assert.ok(enter("layer-down", "y") <= -28 && enter("layer-down", "y") >= -40, "layer-down: the new layer starts 28-40px above");
+  assert.equal(enter("layer-down", "x"), 0);
+  assert.ok(leave("layer-up", "y") <= -20 && leave("layer-up", "y") >= -36, "layer-up: the current layer lifts away upward");
+  assert.equal(/data-route-direction="layer-up"/.test(css), false, "layer-up reveals the surface beneath with no travel (it fades in)");
+  assert.equal(/data-exit-direction="layer-down"/.test(css), false, "the surface under a dropping layer only fades and recedes");
+  // 'initial' and 'neutral' have NO travel: a hard load never pretends the user came from somewhere
+  assert.equal(/data-route-direction="(?:initial|neutral)"/.test(css), false, "initial/neutral rely on the no-travel defaults");
+  assert.equal(/data-route-direction="[^"]*"\]\s*\{[^}]*(?:--page-enter-x|--page-enter-y)[^}]*\}/.test(css.replace(/data-route-direction="(?:sidebar-down|sidebar-up|forward|back|layer-down)"/g, "")), false);
+
+  // the closing phase is unlayered so it wins over the opening utility, and it blocks clicks on the closing page
+  assert.match(css, /\[data-route-content\]\.motion-page-exit\s*\{[^}]*animation:\s*motion-page-exit var\(--motion-page-exit\)[^}]*forwards[^}]*pointer-events:\s*none/);
+  const enterUtility = /@utility motion-page-enter\s*\{([^}]*)\}/.exec(css);
+  assert.ok(enterUtility && /var\(--motion-page\) var\(--motion-page-ease\)/.test(enterUtility[1]), "the opening uses the page-specific easing");
+  const fade = /@utility motion-page-fade\s*\{([^}]*)\}/.exec(css);
+  assert.ok(fade && /motion-fade-in var\(--motion-page\)/.test(fade[1]), "map/media pages reuse the opacity-only keyframes at the page duration");
+  assert.equal(/transform|scale|translate/.test(fade![1]), false);
+  const exitFade = /@keyframes motion-page-exit-fade\s*\{([\s\S]*?\})\s*\}/.exec(css);
+  assert.ok(exitFade && !/transform|scale|translate/.test(exitFade[1]), "the map/media closing phase is opacity only");
+
+  // the shared surface carries the direction; the shell chooses the category
+  const surface = readFileSync(new URL("../components/ds/RouteTransition.tsx", import.meta.url), "utf8");
+  assert.match(surface, /motion === "fade" \? "motion-page-fade" : "motion-page-enter"/);
+  assert.match(surface, /data-route-direction=\{direction\.current\.kind\}/);
+  const shell = readFileSync(new URL("../layouts/RootLayout.tsx", import.meta.url), "utf8");
+  assert.match(shell, /<RouteTransition motion=\{meta\.fullBleed \? "fade" : "enter"\}>/, "fullBleed (map/spatial) routes are the opacity-only category");
+  const routes = readFileSync(new URL("../routes.tsx", import.meta.url), "utf8");
+  assert.match(routes, /installPageTransition\(createBrowserRouter/, "the page transition is installed on the router once");
+  assert.match(routes, /path: "\/view-map"[\s\S]*?handle: \{ pageMotion: "fade", depth: 1 \}/, "the public map is map-safe (opacity only)");
+  assert.match(routes, /path: "\/",\s*Component: Landing,\s*handle: \{ pageMotion: "fade", depth: 0 \}/, "Landing keeps its media background still (opacity only)");
+});
+
+test("P0 stage/paged motion: tokens in range, horizontal travel mirrors, opacity + translate only (no scale), local clipping, reduced motion", () => {
+  const ms = (name: string) => { const match = /^(\d+)ms$/.exec(resolve(name)); assert.ok(match, `${name} is a millisecond duration`); return Number(match[1]); };
+  assert.ok(ms("--motion-stage-exit") >= 140 && ms("--motion-stage-exit") <= 180, `stage exit ${ms("--motion-stage-exit")}ms (140-180ms)`);
+  assert.ok(ms("--motion-stage-enter") >= 220 && ms("--motion-stage-enter") <= 280, `stage enter ${ms("--motion-stage-enter")}ms (220-280ms)`);
+  assert.ok(ms("--motion-stage-exit") < ms("--motion-stage-enter"), "the leaving content is quicker than the arriving content");
+  const css = MOTION_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const px = (name: string) => { const match = new RegExp(`${name}:\\s*(-?\\d+)px`).exec(css); assert.ok(match, `${name} is declared`); return Number(match[1]); };
+  const next = /\[data-paged-direction="next"\]\s*\{([^}]*)\}/.exec(css)![1];
+  const previous = /\[data-paged-direction="previous"\]\s*\{([^}]*)\}/.exec(css)![1];
+  const read = (block: string, name: string) => Number(new RegExp(`${name}:\\s*(-?\\d+)px`).exec(block)![1]);
+  assert.ok(read(next, "--stage-enter-x") > 0 && read(next, "--stage-exit-x") < 0, "Next: arrives from the right, leaves to the left");
+  assert.equal(read(previous, "--stage-enter-x"), -read(next, "--stage-enter-x"), "Previous mirrors Next (enter)");
+  assert.equal(read(previous, "--stage-exit-x"), -read(next, "--stage-exit-x"), "Previous mirrors Next (exit)");
+  for (const value of [read(next, "--stage-enter-x"), read(next, "--stage-exit-x"), px("--stage-enter-y"), px("--stage-exit-y")]) assert.ok(Math.abs(value) <= 28, "stage travel stays small");
+  const forward = /\[data-stage-direction="forward"\]\s*\{([^}]*)\}/.exec(css)![1];
+  const back = /\[data-stage-direction="back"\]\s*\{([^}]*)\}/.exec(css)![1];
+  assert.equal(read(back, "--stage-enter-y"), -read(forward, "--stage-enter-y"), "back mirrors the stage settle");
+  const frames = /@keyframes motion-stage-enter\s*\{[\s\S]*?\n\}/.exec(css)![0] + /@keyframes motion-stage-exit\s*\{[\s\S]*?\n\}/.exec(css)![0];
+  assert.equal(/scale|filter|blur|will-change/.test(frames), false, "stage keyframes are opacity + translate only");
+  assert.match(css, /@utility motion-stage-enter\s*\{[^}]*var\(--motion-stage-enter\)/);
+  assert.match(css, /@utility motion-stage-exit\s*\{[^}]*var\(--motion-stage-exit\)[^}]*forwards[^}]*pointer-events:\s*none/);
+  assert.match(MOTION_CSS, /prefers-reduced-motion: reduce\)[\s\S]*\.motion-stage-enter,\s*\.motion-stage-exit/, "reduced motion removes the stage animations");
+  const region = readFileSync(new URL("../components/ds/PagedRegion.tsx", import.meta.url), "utf8");
+  assert.match(region, /overflow-x-clip/, "the paged region clips sideways only, locally");
+  assert.equal(/overflow-hidden|overflow-clip(?!\w)/.test(region.replace(/overflow-x-clip/g, "")), false, "no vertical or global clipping");
+  const pagination = readFileSync(new URL("../components/ListPagination.tsx", import.meta.url), "utf8");
+  assert.match(pagination, /<nav[\s\S]*aria-label="Pagination"/);
+  assert.match(pagination, /role="status" aria-live="polite"/);
+  assert.match(pagination, /pointer-coarse:min-h-11/);
+  assert.equal(/scrollTo|scrollIntoView|focusPageStart/.test(pagination), false, "pagination never scrolls the page");
+});
+
+test("D2: map pages carry direction on the page chrome, never on the map; reduced motion removes it", () => {
+  const css = MOTION_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(css, /\[data-route-direction="forward"\][^{]*\[data-page-chrome\]\s*\{[^}]*animation:\s*motion-page-enter var\(--motion-page\) var\(--motion-page-ease\)/, "the chrome opens with the page keyframes, driven by the inherited direction variables");
+  assert.match(css, /\[data-exit-direction="forward"\][^{]*\[data-page-chrome\]\s*\{[^}]*animation:\s*motion-page-exit var\(--motion-page-exit\)/);
+  const entering = /:is\(([^)]*)\) \[data-page-chrome\]\s*\{[^}]*motion-page-enter/.exec(css)![1];
+  assert.equal(/initial|neutral/.test(entering), false, "initial and neutral changes never move the chrome");
+  assert.match(MOTION_CSS, /prefers-reduced-motion: reduce\)[\s\S]*\[data-route-direction\] \[data-page-chrome\]/, "reduced motion removes the chrome animation");
+  const workspace = readFileSync(new URL("../components/spatial/SpatialWorkspace.tsx", import.meta.url), "utf8");
+  const chrome = /<div data-page-chrome=""[\s\S]*?<\/header>\s*\{alerts\}\s*<\/div>/.exec(workspace);
+  assert.ok(chrome, "title, description, actions and alerts live in the chrome wrapper");
+  assert.equal(/\{map\}|leaflet/i.test(chrome[0]), false, "the map is a sibling of the chrome, never inside it");
+});
+
+test("Interaction phase: layer motion tokens, the pill, and the scope of the layer dialog", () => {
+  const ms = (name: string) => { const match = /^(\d+)ms$/.exec(resolve(name)); assert.ok(match, `${name} is a millisecond duration`); return Number(match[1]); };
+  assert.ok(ms("--motion-layer-open") >= 360 && ms("--motion-layer-open") <= 420, `layer open ${ms("--motion-layer-open")}ms (360-420ms)`);
+  assert.ok(ms("--motion-layer-close") < ms("--motion-layer-open") && ms("--motion-layer-close") >= 0.5 * ms("--motion-layer-open"), "the close is quicker than the open");
+  assert.ok(ms("--motion-pill") >= 180 && ms("--motion-pill") <= 240, `pill ${ms("--motion-pill")}ms (180-240ms)`);
+  const css = MOTION_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const layerIn = /@keyframes motion-layer-in\s*\{[\s\S]*?\n\}/.exec(css)![0];
+  const layerOut = /@keyframes motion-layer-out\s*\{[\s\S]*?\n\}/.exec(css)![0];
+  assert.match(layerIn, /translateY\(-(\d+)px\)/, "it drops in from above");
+  const dropIn = Number(/translateY\(-(\d+)px\)/.exec(layerIn)![1]);
+  assert.ok(dropIn >= 28 && dropIn <= 40, `the drop is ${dropIn}px (28-40px: no off-screen drop)`);
+  assert.match(layerOut, /translateY\(-\d+px\)/, "it lifts away upward");
+  assert.equal(/scale|filter|blur|bounce|spring|cubic-bezier\(0\.\d+, ?1\.\d+/.test(layerIn + layerOut), false, "fade and a vertical settle only");
+  assert.match(css, /@utility motion-layer-dialog\s*\{[\s\S]*?\[data-state="open"\][\s\S]*?motion-layer-in var\(--motion-layer-open\)/, "the open uses the token");
+  assert.match(MOTION_CSS, /prefers-reduced-motion: reduce\)[\s\S]*\.motion-layer-dialog/, "reduced motion removes the vertical travel");
+  assert.match(MOTION_CSS, /prefers-reduced-motion: reduce\)\s*\{\s*\.motion-pill\s*\{\s*transition:\s*none/, "reduced motion places the pill without a transition");
+  assert.match(css, /@utility motion-pill\s*\{[^}]*var\(--motion-pill\)/);
+  // the layer motion is opt-in and only the MEAT assessment uses it; every other dialog keeps the shared overlay motion
+  const dialog = readFileSync(new URL("../components/ui/dialog.tsx", import.meta.url), "utf8");
+  assert.match(dialog, /motion = "default"/, "the shared overlay motion is the default");
+  const users: string[] = [];
+  const walk = (dir: URL) => { for (const entry of readdirSync(dir, { withFileTypes: true })) { const child = new URL(entry.name + (entry.isDirectory() ? "/" : ""), dir); if (entry.isDirectory()) walk(child); else if (/\.tsx$/.test(entry.name) && /motion="layer"/.test(readFileSync(child, "utf8"))) users.push(entry.name); } };
+  walk(new URL("../", import.meta.url));
+  assert.deepEqual(users, ["ManagementEffectiveness.tsx"], "only the MEAT assessment dialog uses the layer motion");
+  // segmented control semantics
+  const segmented = readFileSync(new URL("../components/ds/SegmentedTabs.tsx", import.meta.url), "utf8");
+  for (const needle of ['role="tablist"', 'role="tab"', "aria-selected", "aria-controls", 'aria-hidden="true"', '"ArrowRight"', '"ArrowLeft"', '"Home"', '"End"']) assert.ok(segmented.includes(needle), `${needle} is implemented`);
+});
+
+test("auth shake: a tokenised ~300ms, transform-only, horizontal, replayable and never under reduced motion", () => {
+  const ms = (name: string) => { const match = /^(\d+)ms$/.exec(resolve(name)); assert.ok(match, `${name} is a millisecond duration`); return Number(match[1]); };
+  assert.ok(ms("--motion-shake") >= 250 && ms("--motion-shake") <= 350, `shake ${ms("--motion-shake")}ms (250-350ms)`);
+  const hook = readFileSync(new URL("../components/public/useShake.ts", import.meta.url), "utf8");
+  assert.match(hook, /SHAKE_OFFSETS = \[0, -5, 5, -3, 3, 0\]/, "left, right, smaller left, smaller right, rest");
+  assert.equal(/translateY|scale|rotate|top:|left:|margin|width|height/.test(hook.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")), false, "horizontal travel via transform only");
+  assert.match(hook, /prefersReducedMotion\(\)/, "no shake under reduced motion");
+  assert.match(hook, /running\.current\?\.cancel\(\)/, "a new shake restarts a running one");
+  assert.match(hook, /--motion-shake/, "the duration comes from the token");
+  const login = readFileSync(new URL("../pages/Login.tsx", import.meta.url), "utf8");
+  assert.match(login, /operation !== "resend" && error instanceof ApiError && \(error\.status === 401 \|\| error\.status === 400\)/, "only a server rejection of the credentials or code shakes");
+  assert.equal((login.match(/shake\(\)/g) ?? []).length, 2, "exactly the credentials and the code rejections call it");
 });

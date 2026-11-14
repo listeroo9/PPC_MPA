@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Page } from "playwright";
 import { createServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 /**
  * UI-5 correction: component letters (A/B/C…) are visual disambiguation aids. They appear only for the SELECTED MPA and only when
@@ -77,7 +78,7 @@ test("component letters: none without a selection, none for a single-component M
   try {
     for (const route of ["/dashboard/map/edit", "/dashboard/map"]) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-      await context.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "markers-refresh"));
+      await seedAuthenticatedSession(context, "markers-refresh");
       const page = await context.newPage();
       await mockApi(page, "Admin");
       await page.goto(`http://127.0.0.1:${address.port}${route}`);

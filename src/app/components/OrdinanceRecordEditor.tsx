@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { DialogPresence } from "./ds/DialogPresence";
 import { ImagePlus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import type { UserRole } from "../contexts/AuthContext";
@@ -896,7 +897,7 @@ export function OrdinanceRecordEditor({
           <DialogFooter className="flex-col !items-stretch gap-3 sm:flex-col">
             {footerError && (
               <div ref={saveErrorRef} tabIndex={-1} className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-line-strong">
-                <InlineAlert tone="danger" role="alert" data-testid="ordinance-save-error" className="py-2">{footerError}</InlineAlert>
+                <InlineAlert tone="danger" role="alert" motion="enter" data-testid="ordinance-save-error" className="py-2">{footerError}</InlineAlert>
               </div>
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -925,7 +926,7 @@ export function OrdinanceRecordEditor({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {iconTarget && <OrdinanceIconSelector
+      <DialogPresence>{iconTarget && <OrdinanceIconSelector
         open
         onOpenChange={(nextOpen) => { if (!nextOpen) setIconTarget(null); }}
         category={iconTarget.group === "permittedActivities" ? "allowed" satisfies OrdinanceIconCategory : "prohibited"}
@@ -936,7 +937,7 @@ export function OrdinanceRecordEditor({
         onSelect={(icon) => {
           updateRules(iconTarget.group, rules[iconTarget.group].map((rule) => rule.id === iconTarget.rowId ? { ...rule, iconKey: icon.iconKey } : rule));
         }}
-      />}
+      />}</DialogPresence>
     </>
   );
 }

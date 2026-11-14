@@ -1,7 +1,8 @@
 import { PageHeader } from "../components/ds/PageHeader";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { InlineAlert } from "../components/ds/InlineAlert";
 import { Skeleton } from "../components/ui/skeleton";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Eye, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -30,6 +31,8 @@ import {
 import { MeatAssessmentForm } from "../components/MeatAssessmentForm";
 import { MeatAssessmentResults } from "../components/MeatAssessmentResults";
 import { ListPagination } from "../components/ListPagination";
+import { PagedRegion } from "../components/ds/PagedRegion";
+import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
 import {
   countAnsweredMeatItems,
   evaluateMeatAssessment,
@@ -51,14 +54,9 @@ export function ManagementEffectiveness() {
   const { user, isStaff, isAdmin } = useAuth();
   const { activeMpas } = useMpa();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [meatAssessments, setMeatAssessments] = useState<MeatAssessment[]>([]);
-  const [assessmentCount, setAssessmentCount] = useState(0);
-  const [assessmentPage, setAssessmentPage] = useState(1);
-  const [assessmentHasPrevious, setAssessmentHasPrevious] = useState(false);
-  const [assessmentHasNext, setAssessmentHasNext] = useState(false);
   const [meatCatalog, setMeatCatalog] = useState<MeatItemDefinition[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [meatFormOpen, setMeatFormOpen] = useState(false);
   const [meatEditing, setMeatEditing] = useState<MeatAssessment | null>(null);
@@ -68,25 +66,33 @@ export function ManagementEffectiveness() {
   const [meatReturnReason, setMeatReturnReason] = useState("");
   const assessmentPageSize = 25;
 
-  const refreshMeatAssessments = useCallback(async () => {
-    const response = await listMeatAssessments(meatCatalog, {
-      page: assessmentPage,
-      pageSize: assessmentPageSize,
-    });
-    setMeatAssessments(response.results);
-    setAssessmentCount(response.count);
-    setAssessmentHasPrevious(response.previous !== null);
-    setAssessmentHasNext(response.next !== null);
-    setLoadError(null);
-    return response.results;
-  }, [assessmentPage, meatCatalog]);
+  // Server pagination stays. Assessments are read-mostly, so pages are cached briefly and the neighbours prefetched. Save / submit / review /
+  // return call `refreshMeatAssessments` (= `list.reload()`, which drops the cache); the list is a new query once the item catalog arrives
+  // (assessment scores are computed from it).
+  const list = usePagedList<MeatAssessment>({
+    queryKey: String(meatCatalog.length),
+    pageSize: assessmentPageSize,
+    ttlMs: 45_000,
+    prefetch: { next: true, previous: true },
+    fetchPage: ({ page, pageSize, signal }) => meatCatalog.length === 0
+      ? Promise.resolve({ count: 0, next: null, previous: null, results: [] })
+      : listMeatAssessments(meatCatalog, { page, pageSize, signal }),
+  });
+  const meatAssessments = useMemo(() => list.data?.results ?? [], [list.data]);
+  const assessmentCount = list.count;
+  // placeholders only until the FIRST rows arrive; paging keeps the rows on screen
+  const isLoading = catalogLoading || (meatCatalog.length > 0 && list.data === null && list.error === null);
+  const loadError = catalogError ?? (list.error ? getApiErrorMessage(list.error) : null);
+  const reveal = useLoadReveal(isLoading);
+  const view = usePagedView(list);
+  const refreshMeatAssessments = async () => { list.reload(); };
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     const loadCatalog = async () => {
-      setIsLoading(true);
-      setLoadError(null);
+      setCatalogLoading(true);
+      setCatalogError(null);
       try {
         const catalog = await listMeatItems(controller.signal);
         if (active) {
@@ -95,11 +101,10 @@ export function ManagementEffectiveness() {
       } catch (error) {
         if (active && !controller.signal.aborted) {
           setMeatCatalog([]);
-          setMeatAssessments([]);
-          setLoadError(getApiErrorMessage(error));
+          setCatalogError(getApiErrorMessage(error));
         }
       } finally {
-        if (active) setIsLoading(false);
+        if (active) setCatalogLoading(false);
       }
     };
     void loadCatalog();
@@ -108,33 +113,6 @@ export function ManagementEffectiveness() {
       controller.abort();
     };
   }, []);
-
-  useEffect(() => {
-    if (meatCatalog.length === 0) return;
-    const controller = new AbortController();
-    setIsLoading(true);
-    setLoadError(null);
-    listMeatAssessments(meatCatalog, {
-      page: assessmentPage,
-      pageSize: assessmentPageSize,
-      signal: controller.signal,
-    }).then((response) => {
-      if (controller.signal.aborted) return;
-      setMeatAssessments(response.results);
-      setAssessmentCount(response.count);
-      setAssessmentHasPrevious(response.previous !== null);
-      setAssessmentHasNext(response.next !== null);
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setMeatAssessments([]);
-        setAssessmentCount(0);
-        setLoadError(getApiErrorMessage(error));
-      }
-    }).finally(() => {
-      if (!controller.signal.aborted) setIsLoading(false);
-    });
-    return () => controller.abort();
-  }, [assessmentPage, meatCatalog]);
 
   useEffect(() => {
     if (isStaff && searchParams.get("new") === "1" && activeMpas.length && meatCatalog.length > 0) {
@@ -269,7 +247,7 @@ export function ManagementEffectiveness() {
       />
 
       {loadError && <p className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Backend MEAT data is unavailable: {loadError}</p>}
-      {actionError && !meatReturningId && <InlineAlert tone="danger" role="alert">{actionError}</InlineAlert>}
+      {actionError && !meatReturningId && <InlineAlert tone="danger" role="alert" motion="enter">{actionError}</InlineAlert>}
       {!loadError && !isLoading && activeMpas.length === 0 && <p className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning">No active backend MPA records are available for a new assessment.</p>}
 
       <Card>
@@ -293,8 +271,9 @@ export function ManagementEffectiveness() {
           </CardContent>
         )}
         {!isLoading && !loadError && meatAssessments.length > 0 && (
-          <CardContent>
+          <CardContent className={reveal}>
             <div className="overflow-x-auto">
+              <PagedRegion pageKey={view.pageKey} direction={view.direction} className="w-max min-w-full">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left">
@@ -340,15 +319,9 @@ export function ManagementEffectiveness() {
                   })}
                 </tbody>
               </table>
+              </PagedRegion>
             </div>
-            <ListPagination
-              count={assessmentCount}
-              page={assessmentPage}
-              pageSize={assessmentPageSize}
-              hasPrevious={assessmentHasPrevious}
-              hasNext={assessmentHasNext}
-              onPageChange={setAssessmentPage}
-            />
+            <ListPagination {...pagerProps(list)} />
             {meatReturningId && (
               <div className="mt-4 rounded-lg border border-warning-line bg-warning-bg p-4">
                 <p className="text-sm font-semibold text-warning">Return MEAT assessment to Staff</p>
@@ -359,7 +332,7 @@ export function ManagementEffectiveness() {
                   rows={3}
                   className="mt-3"
                 />
-                {actionError && <InlineAlert tone="danger" role="alert" className="mt-3">{actionError}</InlineAlert>}
+                {actionError && <InlineAlert tone="danger" role="alert" motion="enter" className="mt-3">{actionError}</InlineAlert>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => { void returnAssessment(); }}>Return Assessment</Button>
                   <Button size="sm" variant="outline" onClick={() => { setMeatReturningId(null); setMeatReturnReason(""); }}>Cancel</Button>
@@ -371,7 +344,8 @@ export function ManagementEffectiveness() {
       </Card>
 
       <Dialog open={meatFormOpen} onOpenChange={(open) => { if (!open) closeMeatForm(); }}>
-        <DialogContent size="lg" className="manual-mpa-modal manual-mpa-dark sm:h-[92dvh] sm:!max-w-[1100px]">
+        {/* The assessment is opened from the top-right action of this page: it drops in from above and lifts away upward (layer motion). */}
+        <DialogContent size="lg" motion="layer" className="manual-mpa-modal manual-mpa-dark sm:h-[92dvh] sm:!max-w-[1100px]">
           {meatEditing && (meatEditing.status === "Submitted" || meatEditing.status === "Reviewed") ? (
             <>
               <DialogHeader className="text-left">
@@ -406,7 +380,7 @@ export function ManagementEffectiveness() {
                     catalog={meatCatalog}
                   />
                 </TabsContent>
-                <TabsContent value="details" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <TabsContent value="details" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
                   <MeatAssessmentForm
                     initial={meatEditing}
                     mpas={activeMpas}

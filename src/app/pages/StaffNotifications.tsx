@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { LoadingState } from "../components/ds/LoadingState";
 import { Bell, CheckCircle2, CheckCheck, Clock, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router';
@@ -20,6 +21,8 @@ import type { ApprovalRequestSummary } from '../api/approvals.ts';
 import type { Notification } from '../api/notifications.ts';
 import { listNotifications } from '../api/notifications.ts';
 import { ListPagination } from '../components/ListPagination.tsx';
+import { PagedRegion } from '../components/ds/PagedRegion';
+import { pagerProps, usePagedList, usePagedView } from '../lib/usePagedList';
 import { getPendingApprovalRequests } from '../lib/approvalSelectors.ts';
 
 function formatDate(value: string) {
@@ -173,51 +176,25 @@ export default function StaffNotifications() {
   } = useMpa();
   const navigate = useNavigate();
   const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>('all');
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [notificationCount, setNotificationCount] = useState(0);
-  const [notificationPage, setNotificationPage] = useState(1);
-  const [notificationHasPrevious, setNotificationHasPrevious] = useState(false);
-  const [notificationHasNext, setNotificationHasNext] = useState(false);
-  const [notificationLoading, setNotificationLoading] = useState(false);
-  const [notificationListError, setNotificationListError] = useState<string | null>(null);
   const notificationPageSize = 25;
-
-  const loadNotifications = async (
-    page = notificationPage,
-    category = notificationFilter,
-    signal?: AbortSignal,
-  ) => {
-    setNotificationLoading(true);
-    setNotificationListError(null);
-    try {
-      const result = await listNotifications({
-        category,
-        page,
-        pageSize: notificationPageSize,
-        signal,
-      });
-      if (!signal?.aborted) {
-        setNotifications(result.results);
-        setNotificationCount(result.count);
-        setNotificationHasPrevious(result.previous !== null);
-        setNotificationHasNext(result.next !== null);
-      }
-    } catch (error) {
-      if (!signal?.aborted) {
-        setNotifications([]);
-        setNotificationCount(0);
-        setNotificationListError(error instanceof Error ? error.message : 'Unable to load notifications.');
-      }
-    } finally {
-      if (!signal?.aborted) setNotificationLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadNotifications(notificationPage, notificationFilter, controller.signal);
-    return () => controller.abort();
-  }, [notificationFilter, notificationPage]);
+  // Server pagination stays. Notifications change on their own (they are polled elsewhere) and reading one changes the next response, so this
+  // list is CONSERVATIVE: no cache reuse (`ttlMs: 0`), no prefetch. It keeps the rows on screen while the next page loads, joins identical
+  // in-flight requests and lets the latest request win (a superseded request is actually aborted). Mark-read / mark-all / Refresh call
+  // `list.reload()`; switching the filter is a new query.
+  const list = usePagedList<Notification>({
+    queryKey: notificationFilter,
+    pageSize: notificationPageSize,
+    ttlMs: 0,
+    fetchPage: ({ page, pageSize, signal }) => listNotifications({ category: notificationFilter, page, pageSize, signal }),
+  });
+  const notifications = useMemo(() => list.data?.results ?? [], [list.data]);
+  const notificationCount = list.count;
+  const notificationLoading = list.loading;
+  const notificationsReveal = useLoadReveal(list.data === null && list.error === null);
+  const requestsReveal = useLoadReveal(requestsLoading);
+  const notificationListError = list.error ? (list.error instanceof Error ? list.error.message : 'Unable to load notifications.') : null;
+  const view = usePagedView(list);
+  const loadNotifications = async () => { list.reload(); };
 
   if (!user) {
     return null;
@@ -255,7 +232,7 @@ export default function StaffNotifications() {
       />
 
       {notificationError && (
-        <InlineAlert tone="danger" role="alert">
+        <InlineAlert tone="danger" role="alert" motion="enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>Notifications could not be loaded or updated: {notificationError}</p>
             <Button size="sm" variant="outline" onClick={() => void refreshNotifications()}>Retry</Button>
@@ -263,10 +240,10 @@ export default function StaffNotifications() {
         </InlineAlert>
       )}
 
-      <FilterBar resultCount={notificationLoading && notifications.length === 0 ? undefined : `${notificationCount} notification${notificationCount === 1 ? '' : 's'}`}>
+      <FilterBar resultCount={list.data === null && list.error === null ? undefined : `${notificationCount} notification${notificationCount === 1 ? '' : 's'}`}>
         <div role="group" aria-label="Filter notifications" className="flex flex-wrap gap-2">
           {FILTERS.map(([filter, label]) => (
-            <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'outline'} aria-pressed={notificationFilter === filter} onClick={() => { setNotificationFilter(filter); setNotificationPage(1); }}>
+            <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'outline'} aria-pressed={notificationFilter === filter} onClick={() => { setNotificationFilter(filter); }}>
               {label}
             </Button>
           ))}
@@ -284,8 +261,8 @@ export default function StaffNotifications() {
         description="Notifications are private to your authenticated account and stored by the backend."
         className="[&>div:last-child]:p-0"
       >
-        {notificationListError && <InlineAlert tone="danger" role="alert" className="m-4"><p>{notificationListError}</p></InlineAlert>}
-        {notificationLoading && notifications.length === 0 ? (
+        {notificationListError && <InlineAlert tone="danger" role="alert" motion="enter" className="m-4"><p>{notificationListError}</p></InlineAlert>}
+        {list.data === null && list.error === null ? (
           <div role="status" aria-label="Loading notifications" className="space-y-4 p-5">
             {[0, 1, 2].map((row) => <div key={row} className="space-y-2"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-4 w-3/4" /></div>)}
           </div>
@@ -296,7 +273,8 @@ export default function StaffNotifications() {
             description={notificationFilter === 'all' ? 'Updates about approvals, assessments and incidents will appear here.' : undefined}
           />
         ) : (
-          <ul className="divide-y divide-line">
+          <PagedRegion pageKey={view.pageKey} direction={view.direction}>
+          <ul className={`divide-y divide-line ${notificationsReveal}`}>
             {notifications.map((notification) => (
               <NotificationRow
                 key={notification.id}
@@ -309,16 +287,10 @@ export default function StaffNotifications() {
               />
             ))}
           </ul>
+          </PagedRegion>
         )}
         <div className="px-4 pb-4">
-          <ListPagination
-            count={notificationCount}
-            page={notificationPage}
-            pageSize={notificationPageSize}
-            hasPrevious={notificationHasPrevious}
-            hasNext={notificationHasNext}
-            onPageChange={setNotificationPage}
-          />
+          <ListPagination {...pagerProps(list)} />
         </div>
       </Section>
 
@@ -329,7 +301,7 @@ export default function StaffNotifications() {
           action={<Button type="button" size="sm" variant="outline" onClick={() => void refreshRequests()} disabled={requestsLoading}>Refresh requests</Button>}
         >
           {requestsError && (
-            <InlineAlert tone="danger" role="alert" className="mb-4">
+            <InlineAlert tone="danger" role="alert" motion="enter" className="mb-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p>Requests could not be loaded: {requestsError}</p>
                 <Button size="sm" variant="outline" onClick={() => void refreshRequests()}>Retry</Button>
@@ -350,7 +322,7 @@ export default function StaffNotifications() {
                 ) : requestGroups[status].length === 0 ? (
                   <div className="rounded-lg border border-line bg-surface"><EmptyState title={`No ${status} requests.`} className="py-8" /></div>
                 ) : (
-                  <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+                  <ul className={`divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface ${requestsReveal}`}>
                     {requestGroups[status].map((request) => <RequestRow key={request.id} request={request} />)}
                   </ul>
                 )}

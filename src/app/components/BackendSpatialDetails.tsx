@@ -224,7 +224,7 @@ export function BackendSpatialDetails({
       </div>
       {componentLoading[mpa.id] && <p className="text-sm text-fg-secondary" role="status">Loading backend components…</p>}
       {!componentLoading[mpa.id] && componentErrors[mpa.id] && (
-        <InlineAlert tone="danger" role="alert">Components unavailable: {componentErrors[mpa.id]}</InlineAlert>
+        <InlineAlert tone="danger" role="alert" motion="enter">Components unavailable: {componentErrors[mpa.id]}</InlineAlert>
       )}
       {!componentLoading[mpa.id] && !componentErrors[mpa.id] && components.length === 0 && (
         <p className="text-sm text-fg-secondary">No spatial components returned by the backend.</p>
@@ -247,7 +247,7 @@ export function BackendSpatialDetails({
         <div className="space-y-3 border-t border-line pt-4">
           <h4 className="text-sm font-semibold text-fg">Selected component</h4>
           {detailLoading[selectedComponentId] && <p className="text-xs text-fg-secondary" role="status">Loading component details…</p>}
-          {detailErrors[selectedComponentId] && <InlineAlert tone="danger" role="alert">Component details unavailable: {detailErrors[selectedComponentId]}</InlineAlert>}
+          {detailErrors[selectedComponentId] && <InlineAlert tone="danger" role="alert" motion="enter">Component details unavailable: {detailErrors[selectedComponentId]}</InlineAlert>}
           {componentDetails[selectedComponentId] && (
             <div className="space-y-0.5 text-xs text-fg-secondary">
               {componentDetails[selectedComponentId].zone_name && <p>Zone: {componentDetails[selectedComponentId].zone_name}</p>}
@@ -302,7 +302,7 @@ export function BackendSpatialDetails({
           <div className="space-y-2">
             <h5 className="text-xs font-semibold uppercase tracking-wide text-fg-secondary">Boundary versions</h5>
             {historyLoading[selectedComponentId] && <p className="text-xs text-fg-secondary" role="status">Loading boundary history…</p>}
-            {historyErrors[selectedComponentId] && <InlineAlert tone="danger" role="alert">Boundary history unavailable: {historyErrors[selectedComponentId]}</InlineAlert>}
+            {historyErrors[selectedComponentId] && <InlineAlert tone="danger" role="alert" motion="enter">Boundary history unavailable: {historyErrors[selectedComponentId]}</InlineAlert>}
             {!historyLoading[selectedComponentId] && !historyErrors[selectedComponentId] && selectedHistory?.length === 0 && (
               <p className="text-xs text-fg-secondary">No boundary-version history available.</p>
             )}

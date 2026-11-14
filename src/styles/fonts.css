@@ -1,3 +1,7 @@
 /* Self-hosted UI font (no third-party font requests). Source Sans 3 is a variable font (wght 200-900);
    the browser only downloads the unicode-range subsets a page actually uses. */
 @import '@fontsource-variable/source-sans-3/wght.css';
+
+/* Editorial display serif (Source Serif 4, variable weight): Landing headings and pull quotes ONLY, via --font-display / the font-display utility.
+   Body, UI, forms and navigation stay Source Sans 3. Self-hosted, subsets are fetched only when a page uses them. */
+@import '@fontsource-variable/source-serif-4/wght.css';

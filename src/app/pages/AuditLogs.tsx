@@ -1,5 +1,6 @@
 import { ChevronDown, FileText } from 'lucide-react';
-import { useState, useEffect, type ReactNode } from 'react';
+import { useLoadReveal } from "../components/ds/useLoadReveal";
+import { useState, useMemo, type ReactNode } from 'react';
 import { listAuditLogs, type AuditLogEntry } from '../api/audit';
 import { getApiErrorMessage } from '../api/errors';
 import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from '../components/ds/DataTable';
@@ -12,6 +13,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components/ui/sheet';
 import { ListPagination } from '../components/ListPagination';
+import { pagerProps, usePagedList, usePagedView } from '../lib/usePagedList';
 
 interface FilterState {
   searchTerm: string;
@@ -63,22 +65,17 @@ export default function AuditLogs() {
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [count, setCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const [hasPrevious, setHasPrevious] = useState(false);
-  const [hasNext, setHasNext] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const pageSize = 25;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setIsLoading(true);
-    setError(null);
-    listAuditLogs({
+  // Server pagination stays. Audit history is append-only and read-only (nothing here mutates it), so pages are cached briefly and the
+  // neighbours prefetched; a different filter is a different query (cache dropped, back to page 1).
+  const list = usePagedList<AuditLogEntry>({
+    queryKey: JSON.stringify(filters),
+    pageSize,
+    ttlMs: 45_000,
+    prefetch: { next: true, previous: true },
+    fetchPage: ({ page, pageSize: size, signal }) => listAuditLogs({
       page,
-      pageSize,
+      pageSize: size,
       search: filters.searchTerm,
       status: filters.statusFilter === 'All' ? undefined : filters.statusFilter.toLowerCase() as 'success' | 'failed',
       user: filters.userFilter,
@@ -88,37 +85,23 @@ export default function AuditLogs() {
       role: filters.roleFilter,
       dateFrom: filters.dateFrom,
       dateTo: filters.dateTo,
-      signal: controller.signal,
-    })
-      .then((response) => {
-        setLogs(response.results);
-        setCount(response.count);
-        setHasPrevious(response.previous !== null);
-        setHasNext(response.next !== null);
-      })
-      .catch((loadError: unknown) => {
-        if (!controller.signal.aborted) {
-          setLogs([]);
-          setCount(0);
-          setHasPrevious(false);
-          setHasNext(false);
-          setError(getApiErrorMessage(loadError));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false);
-      });
-    return () => controller.abort();
-  }, [filters, page]);
+      signal,
+    }),
+  });
+  const logs = useMemo(() => list.data?.results ?? [], [list.data]);
+  const count = list.count;
+  // placeholders only until the FIRST rows arrive (or after a filter change); paging keeps the rows on screen
+  const isLoading = list.data === null && list.error === null;
+  const error = list.error ? getApiErrorMessage(list.error) : null;
+  const reveal = useLoadReveal(isLoading);
+  const view = usePagedView(list);
 
   const updateFilter = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setFilters((current) => ({ ...current, [key]: value }));
-    setPage(1);
   };
 
   const resetFilters = () => {
     setFilters(EMPTY_FILTERS);
-    setPage(1);
   };
 
   const filtersActive = (Object.keys(EMPTY_FILTERS) as Array<keyof FilterState>).some((key) => filters[key] !== EMPTY_FILTERS[key]);
@@ -128,7 +111,7 @@ export default function AuditLogs() {
     <div className="space-y-6">
       <PageHeader size="page" title="Audit Logs" description="System activity and security monitoring" />
 
-      {error && <InlineAlert tone="danger" role="alert"><p>Backend audit history is unavailable: {error}</p></InlineAlert>}
+      {error && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend audit history is unavailable: {error}</p></InlineAlert>}
 
       <div className="space-y-2">
         <FilterBar
@@ -189,7 +172,7 @@ export default function AuditLogs() {
       </div>
 
       {/* Dense log table: scrolls inside its own region on narrow screens rather than turning into cards. */}
-      <DataTable label="Recent activity (scrollable)" tableLabel="Audit log entries">
+      <DataTable label="Recent activity (scrollable)" tableLabel="Audit log entries" paged={view}>
         <THead>
           <tr>
             <Th>Timestamp</Th>
@@ -201,7 +184,7 @@ export default function AuditLogs() {
             <Th className="text-right">Details</Th>
           </tr>
         </THead>
-        <TBody>
+        <TBody className={reveal}>
           {isLoading ? (
             <TableSkeletonRows columns={7} rows={6} />
           ) : logs.length === 0 ? (
@@ -242,14 +225,7 @@ export default function AuditLogs() {
           )}
         </TBody>
       </DataTable>
-      <ListPagination
-        count={count}
-        page={page}
-        pageSize={pageSize}
-        hasPrevious={hasPrevious}
-        hasNext={hasNext}
-        onPageChange={setPage}
-      />
+      <ListPagination {...pagerProps(list)} />
 
       {/* Detail view */}
       <Sheet open={!!selectedLog} onOpenChange={(open) => { if (!open) setSelectedLog(null); }}>
@@ -262,7 +238,7 @@ export default function AuditLogs() {
                 <h2 className="text-lg font-semibold text-fg">Event Details</h2>
               </div>
 
-              <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
+              <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-[calc(1.5rem+var(--safe-bottom))] pt-5">
                 <DetailBlock label="Action"><p className="text-base font-medium text-fg">{selectedLog.action}</p></DetailBlock>
                 <DetailBlock label="Status"><StatusBadge status={selectedLog.status} /></DetailBlock>
                 <DetailBlock label="User">
@@ -302,10 +278,6 @@ export default function AuditLogs() {
                   {selectedLog.ipAddress && <TechRow label="IP Address"><span className="font-mono">{selectedLog.ipAddress}</span></TechRow>}
                   <TechRow label="Log ID"><span className="break-words font-mono">{selectedLog.id}</span></TechRow>
                 </div>
-              </div>
-
-              <div className="border-t border-line px-6 py-4 pb-[calc(1rem+var(--safe-bottom))]">
-                <Button type="button" variant="outline" className="w-full" onClick={() => setSelectedLog(null)}>Close</Button>
               </div>
             </div>
           )}

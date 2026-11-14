@@ -63,6 +63,8 @@ test("the shell keeps header, content and footer inside simulated notch / home-i
     await page.goto(`${base}/researchers`);
     await page.locator("main").waitFor();
 
+    // the page plays its opening phase on load; measure the settled layout, not a frame in the middle of it
+    await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
     const measure = () => page.evaluate(() => {
       const box = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; };
       const brand = document.querySelector("header a")!.getBoundingClientRect();

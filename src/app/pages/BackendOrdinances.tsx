@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DialogPresence, useModalHandoff } from "../components/ds/DialogPresence";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { LoadingState } from "../components/ds/LoadingState";
 import { Calendar, FileText, Pencil, RefreshCw, ScrollText, FilePlus2, Replace, Ban } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -124,6 +126,7 @@ export function BackendOrdinances() {
     refreshRelationships,
     refreshMpaLegalData,
   } = useOrdinances();
+  const reveal = useLoadReveal(listLoading);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [activeModal, setActiveModal] = useState<ActiveOrdinanceModal>(null);
@@ -140,6 +143,8 @@ export function BackendOrdinances() {
   const [focusDeleteButton, setFocusDeleteButton] = useState(false);
   const ordinanceListHeadingRef = useRef<HTMLHeadingElement>(null);
   const editorOpen = activeModal === "editor";
+  // View -> Correct, Editor -> Delete confirmation and back are hand-offs: the current dialog finishes its exit, then the next one opens
+  const handoff = useModalHandoff<ActiveOrdinanceModal>(activeModal, setActiveModal);
 
   const filters = useMemo(() => ({
     ...(statusFilter === "all" ? {} : { legal_status: statusFilter }),
@@ -474,7 +479,7 @@ export function BackendOrdinances() {
       </FilterBar>
 
       {listError && (
-        <InlineAlert tone="danger" role="alert">
+        <InlineAlert tone="danger" role="alert" motion="enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>Ordinances could not be loaded: {listError}</p>
             <Button type="button" size="sm" variant="outline" onClick={() => { void refreshOrdinances(filters); }}>Retry</Button>
@@ -482,10 +487,10 @@ export function BackendOrdinances() {
         </InlineAlert>
       )}
       {editorError && !editorOpen && (
-        <InlineAlert tone="danger" role="alert"><p>Ordinance details could not be loaded: {editorError}</p></InlineAlert>
+        <InlineAlert tone="danger" role="alert" motion="enter"><p>Ordinance details could not be loaded: {editorError}</p></InlineAlert>
       )}
 
-      <div aria-live="polite">
+      <div aria-live="polite" className={reveal}>
         {listLoading && (
           <div role="status" aria-label="Loading ordinances from the backend" className="space-y-3">
             {[0, 1, 2].map((row) => <Skeleton key={row} className="h-32 w-full" />)}
@@ -537,9 +542,9 @@ export function BackendOrdinances() {
         <LoadingState label="Loading Ordinance details…" rows={2} />
       )}
       {editorError && editorOpen && (
-        <InlineAlert tone="danger" role="alert"><p>{editorError}</p></InlineAlert>
+        <InlineAlert tone="danger" role="alert" motion="enter"><p>{editorError}</p></InlineAlert>
       )}
-      {editorOpen && <OrdinanceRecordEditor
+      <DialogPresence show={editorOpen} onExited={handoff.flush}><OrdinanceRecordEditor
         open
         mode={editorMode}
         ordinance={editorRecord}
@@ -570,17 +575,19 @@ export function BackendOrdinances() {
         onRequestCorrect={isAdmin ? () => {
           setEditorError(null);
           setEditorMode("correct");
+          handoff.goTo("editor");
         } : undefined}
         onRequestDelete={isAdmin ? () => {
           setEditorError(null);
           setFocusDeleteButton(false);
           setDeleteReason("");
           setForceDeleteReason("");
-          setActiveModal("delete-confirm");
+          handoff.goTo("delete-confirm");
         } : undefined}
         onCancelEdit={() => {
           setEditorError(null);
           setEditorMode("view");
+          handoff.goTo("editor");
         }}
         onClose={() => {
           if (!editorSaving) {
@@ -590,60 +597,60 @@ export function BackendOrdinances() {
           }
         }}
         onSave={handleEditorSave}
-      />}
-      {activeModal === "delete-confirm" && editorRecord && isAdmin && (
+      /></DialogPresence>
+      <DialogPresence show={activeModal === "delete-confirm" && Boolean(editorRecord) && isAdmin} onExited={handoff.flush}>
         <OrdinanceDeleteConfirmation
           open
-          ordinance={editorRecord}
+          ordinance={editorRecord as Ordinance}
           reason={deleteReason}
           onReasonChange={setDeleteReason}
           onOpenChange={(open) => {
             if (!open) {
               setFocusDeleteButton(true);
               setDeleteReason("");
-              setActiveModal("editor");
+              handoff.goTo("editor");
             }
           }}
           onDelete={handleEditorDelete}
           onDeleteBlocked={(reason) => {
             setDeleteReason(reason);
-            setActiveModal("delete-blocked");
+            handoff.goTo("delete-blocked");
           }}
         />
-      )}
-      {activeModal === "delete-blocked" && editorRecord && isAdmin && (
+      </DialogPresence>
+      <DialogPresence show={activeModal === "delete-blocked" && Boolean(editorRecord) && isAdmin} onExited={handoff.flush}>
         <OrdinanceDeleteBlockedConfirmation
           open
           onOpenChange={(open) => {
             if (!open) {
               setDeleteReason("");
               setFocusDeleteButton(true);
-              setActiveModal("editor");
+              handoff.goTo("editor");
             }
           }}
-          onBack={() => setActiveModal("delete-confirm")}
+          onBack={() => handoff.goTo("delete-confirm")}
           onContinue={() => {
             if (!deleteReason) return;
             setForceDeleteReason(deleteReason);
-            setActiveModal("force-delete-confirm");
+            handoff.goTo("force-delete-confirm");
           }}
         />
-      )}
-      {activeModal === "force-delete-confirm" && editorRecord && isAdmin && (
+      </DialogPresence>
+      <DialogPresence show={activeModal === "force-delete-confirm" && Boolean(editorRecord) && isAdmin} onExited={handoff.flush}>
         <OrdinanceForceDeleteConfirmation
           open
-          ordinance={editorRecord}
+          ordinance={editorRecord as Ordinance}
           reason={forceDeleteReason || "erroneous"}
           onOpenChange={(open) => {
             if (!open) {
-              setActiveModal("delete-confirm");
+              handoff.goTo("delete-confirm");
             }
           }}
           onForceDelete={async (currentPassword) => {
             await handleForceDelete(currentPassword, forceDeleteReason || "erroneous");
           }}
         />
-      )}
+      </DialogPresence>
     </div>
   );
 }

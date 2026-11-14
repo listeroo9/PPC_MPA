@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 90_000 }, async () => {
   const vite = await createServer({
@@ -21,9 +22,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
 
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
-    await context.addInitScript(() => {
-      sessionStorage.setItem("mpa_auth_refresh", "manual-mpa-page-test-refresh");
-    });
+    await seedAuthenticatedSession(context, "manual-mpa-page-test-refresh");
     const page = await context.newPage();
 
     await page.route("**/api/v1/**", async (route) => {

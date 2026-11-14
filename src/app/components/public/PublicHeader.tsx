@@ -2,6 +2,8 @@ import { LogIn, Menu } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
+import { followAboutAnchor } from "../../lib/sectionAnchor";
+
 import logo from "../../../assets/logo.png";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
@@ -26,11 +28,11 @@ const linkClass = (active: boolean) => cn(
  * Compact public navigation. Only routes that exist are linked. Below 768px the links move into a menu sheet (modal, so focus
  * is trapped while it is open); every target is at least 44px tall on touch.
  */
-export function PublicHeader({ systemName, current, onAbout, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true }: {
+export function PublicHeader({ systemName, current, about, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true }: {
   systemName: string;
   current?: PublicNavKey;
-  /** Landing only: opens the About dialog. */
-  onAbout?: () => void;
+  /** "page": the Landing itself (scrolls to its #about section); "link": any other public page (goes to /#about on the Landing). */
+  about?: "page" | "link";
   /** Page-specific controls (for example the public map Reporting Info button). */
   trailing?: ReactNode;
   /** When someone is already logged in, the login link becomes a Dashboard link. */
@@ -46,6 +48,11 @@ export function PublicHeader({ systemName, current, onAbout, trailing, signedIn 
   const items = NAV.filter((item) => links.includes(item.key));
   // With nothing but About to offer, a menu would only hide one control: show it directly instead.
   const hasMenu = items.length > 0 || showAccount;
+  const aboutLink = (className: string, onNavigate?: () => void) => about === "page"
+    ? (
+      <a href="#about" className={className} onClick={(event) => followAboutAnchor(event, onNavigate)}>About</a>
+    )
+    : <Link to={{ pathname: "/", hash: "#about" }} className={className} onClick={onNavigate}>About</Link>;
   const accountLink = signedIn ? { to: "/dashboard", label: "Dashboard" } : { to: "/login", label: "Log in" };
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
@@ -59,12 +66,12 @@ export function PublicHeader({ systemName, current, onAbout, trailing, signedIn 
           {items.map((item) => (
             <Link key={item.key} to={item.to} aria-current={current === item.key ? "page" : undefined} className={linkClass(current === item.key)}>{item.label}</Link>
           ))}
-          {onAbout && <button type="button" onClick={onAbout} className={linkClass(false)}>About</button>}
+          {about && aboutLink(linkClass(false))}
         </nav>}
 
         <div className="flex items-center gap-2">
           {trailing}
-          {!hasMenu && onAbout && <button type="button" onClick={onAbout} className={cn(linkClass(false), "pointer-coarse:min-h-11")}>About</button>}
+          {!hasMenu && about && aboutLink(cn(linkClass(false), "pointer-coarse:min-h-11"))}
           {showAccount && (
             <Button asChild size="sm" className="hidden md:inline-flex">
               <Link to={accountLink.to}><LogIn aria-hidden="true" />{accountLink.label}</Link>
@@ -88,7 +95,7 @@ export function PublicHeader({ systemName, current, onAbout, trailing, signedIn 
             {items.map((item) => (
               <Link key={item.key} to={item.to} aria-current={current === item.key ? "page" : undefined} onClick={() => setMenuOpen(false)} className={cn(linkClass(current === item.key), "min-h-12 text-base")}>{item.label}</Link>
             ))}
-            {onAbout && <button type="button" onClick={() => { setMenuOpen(false); onAbout(); }} className={cn(linkClass(false), "min-h-12 text-left text-base")}>About</button>}
+            {about && aboutLink(cn(linkClass(false), "min-h-12 text-left text-base"), () => setMenuOpen(false))}
             {showAccount && <Link to={accountLink.to} onClick={() => setMenuOpen(false)} className={cn(linkClass(false), "mt-2 min-h-12 border-t border-line pt-1 text-base")}>{accountLink.label}</Link>}
           </nav>
         </SheetContent>

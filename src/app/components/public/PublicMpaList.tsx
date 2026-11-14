@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { useLoadReveal } from "../ds/useLoadReveal";
 import { LoadingState } from "../ds/LoadingState";
 
 import type { MPA } from "../../data/mockData";
@@ -22,13 +23,14 @@ export function PublicMpaList({ mpas, selectedId, emptyMessage, loading = false,
   onSelect: (mpa: MPA) => void;
   className?: string;
 }) {
+  const reveal = useLoadReveal(loading);
   if (mpas.length === 0) {
     return loading
       ? <LoadingState label="Loading public MPAs…" rows={3} className={cn("px-4 py-4", className)} />
       : <p className={cn("px-4 py-4 text-sm text-fg-secondary", className)}>{emptyMessage}</p>;
   }
   return (
-    <ul className={cn("divide-y divide-line", className)} aria-label="Marine protected areas">
+    <ul className={cn("divide-y divide-line", reveal, className)} aria-label="Marine protected areas">
       {mpas.map((mpa) => {
         const selected = selectedId === mpa.id;
         const classification = getMpaClassificationStyle(mpa.managementType ?? mpa.type);
@@ -40,13 +42,13 @@ export function PublicMpaList({ mpas, selectedId, emptyMessage, loading = false,
               data-selected={selected ? "true" : undefined}
               onClick={() => onSelect(mpa)}
               className={cn(
-                "flex w-full min-w-0 flex-col gap-1 border-l-2 px-4 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand pointer-coarse:min-h-14",
+                "flex w-full min-w-0 flex-col gap-1 border-l-2 px-4 py-3 text-left outline-none transition-controls focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand pointer-coarse:min-h-14",
                 selected ? "border-l-brand bg-selected" : "border-l-transparent hover:bg-hover",
               )}
             >
               <span className="flex items-start justify-between gap-2">
                 <span className="min-w-0 break-words text-sm font-semibold text-fg">{mpa.name}</span>
-                {selected && <Check className="mt-0.5 size-4 shrink-0 text-link" aria-label="Selected" />}
+                {selected && <Check className="motion-pop mt-0.5 size-4 shrink-0 text-link" aria-label="Selected" />}
               </span>
               <span className="flex items-center gap-2 text-xs text-fg-secondary">
                 <span aria-hidden="true" className="size-3 shrink-0 rounded-sm border border-line-strong" style={{ backgroundColor: classification.color }} />

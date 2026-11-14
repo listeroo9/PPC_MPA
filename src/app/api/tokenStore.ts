@@ -7,6 +7,11 @@ export interface TokenStorage {
 }
 
 export const REFRESH_TOKEN_STORAGE_KEY = "mpa_auth_refresh";
+/**
+ * The authenticated Welcome has been shown in this session. It lives in the same sessionStorage as the refresh token (same tab, same
+ * lifetime) and is removed whenever the tokens are cleared, so logout, session expiry and any local sign-out start the next login afresh.
+ */
+export const WELCOME_SEEN_STORAGE_KEY = "mpa_welcome_seen";
 
 export class AuthTokenStore {
   private accessToken: string | null = null;
@@ -46,6 +51,7 @@ export class AuthTokenStore {
   clearTokens(): void {
     this.accessToken = null;
     this.getStorage()?.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+    this.getStorage()?.removeItem(WELCOME_SEEN_STORAGE_KEY);
   }
 
   private getStorage(): TokenStorage | undefined {

@@ -726,6 +726,7 @@ export default function PublicMapViewer() {
       <PublicHeader
         systemName={settings.systemInformation.name}
         current="map"
+        about="link"
         links={["home", "researchers"]}
         wide
         signedIn={isAuthenticated}
@@ -760,7 +761,7 @@ export default function PublicMapViewer() {
             </Button>
           )}
           alerts={publicMpaError ? (
-            <InlineAlert tone="danger" role="alert">
+            <InlineAlert tone="danger" role="alert" motion="enter">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>Public MPA data is unavailable: {publicMpaError}</span>
                 <Button type="button" size="sm" variant="outline" onClick={retryPublicMpas}>Retry</Button>

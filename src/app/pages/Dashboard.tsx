@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { useNavigate } from "react-router";
 import { CheckCircle2, Leaf, Trees, Waves } from "lucide-react";
 
@@ -125,7 +126,7 @@ function DashboardEcosystemCard({
           );
         })}
       </ul>
-      {error && <InlineAlert tone="danger" role="alert" className="mt-3"><p>Backend ecosystem records are unavailable: {error}</p></InlineAlert>}
+      {error && <InlineAlert tone="danger" role="alert" motion="enter" className="mt-3"><p>Backend ecosystem records are unavailable: {error}</p></InlineAlert>}
     </Section>
   );
 }
@@ -134,6 +135,7 @@ export function Dashboard() {
   const { user } = useAuth();
   const { notifications, unreadNotificationCount, notificationError, allMpas, draftMpas, mpaCount } = useMpa();
   const { requests: approvalRequests, pendingCount, listLoading: approvalLoading, listError: approvalError } = useApprovals();
+  const attentionReveal = useLoadReveal(approvalLoading);
   const { records: ecosystemRecords, error: ecosystemError, loading: ecosystemLoading } = useEcosystems();
   const navigate = useNavigate();
   const ecosystemCoverageForDashboard = aggregateBaselineHectares(
@@ -242,8 +244,8 @@ export function Dashboard() {
     return (
       <div className="space-y-8">
         <PageHeader size="page" title="Management Overview" description="Monitor Marine Protected Area activities, pending actions, assessments, and system activity." />
-        {incidentError && <InlineAlert tone="danger" role="alert"><p>Backend incident data unavailable: {incidentError}</p></InlineAlert>}
-        {auditError && <InlineAlert tone="danger" role="alert"><p>Backend audit history unavailable: {auditError}</p></InlineAlert>}
+        {incidentError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend incident data unavailable: {incidentError}</p></InlineAlert>}
+        {auditError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend audit history unavailable: {auditError}</p></InlineAlert>}
 
         <StatStrip label="Key figures">
           {kpis.map((kpi) => (
@@ -263,11 +265,11 @@ export function Dashboard() {
               <Skeleton className="h-5 w-1/2" />
             </div>
           )}
-          {approvalError && <InlineAlert tone="danger" role="alert" className="my-3"><p>Approval requests unavailable: {approvalError}</p></InlineAlert>}
+          {approvalError && <InlineAlert tone="danger" role="alert" motion="enter" className="my-3"><p>Approval requests unavailable: {approvalError}</p></InlineAlert>}
           {!approvalLoading && !approvalError && attentionItems.length === 0 ? (
             <EmptyState icon={CheckCircle2} title="No pending actions" description="All current requests have been reviewed." className="py-6" />
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className={`divide-y divide-line ${attentionReveal}`}>
               {attentionItems.map((item, index) => (
                 <WorkRow
                   key={`${item.type}-${item.title}-${index}`}
@@ -307,7 +309,7 @@ export function Dashboard() {
             className="border-t border-line pt-5"
           >
             {meatError ? (
-              <InlineAlert tone="danger" role="alert"><p>Backend MEAT data is unavailable: {meatError}</p></InlineAlert>
+              <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend MEAT data is unavailable: {meatError}</p></InlineAlert>
             ) : (
               <Metrics label="MEAT assessments" items={[{ label: "Reviewed assessments", value: reviewedAssessments.length, tone: "success" }, { label: "Awaiting Admin review", value: submittedAssessments.length, tone: "info" }]} />
             )}
@@ -400,10 +402,10 @@ export function Dashboard() {
             </>
           )}
         />
-        {notificationError && <InlineAlert tone="danger" role="alert"><p>Backend notifications are unavailable: {notificationError}</p></InlineAlert>}
-        {incidentError && <InlineAlert tone="danger" role="alert"><p>Backend incident data unavailable: {incidentError}</p></InlineAlert>}
-        {meatError && <InlineAlert tone="danger" role="alert"><p>Backend MEAT data unavailable: {meatError}</p></InlineAlert>}
-        {auditError && <InlineAlert tone="danger" role="alert"><p>Backend audit history unavailable: {auditError}</p></InlineAlert>}
+        {notificationError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend notifications are unavailable: {notificationError}</p></InlineAlert>}
+        {incidentError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend incident data unavailable: {incidentError}</p></InlineAlert>}
+        {meatError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend MEAT data unavailable: {meatError}</p></InlineAlert>}
+        {auditError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend audit history unavailable: {auditError}</p></InlineAlert>}
 
         <StatStrip label="Key figures">
           {kpis.map((kpi) => (
@@ -472,7 +474,7 @@ export function Dashboard() {
             className="border-t border-line pt-5"
           >
             {meatError ? (
-              <InlineAlert tone="danger" role="alert"><p>Backend MEAT data is unavailable.</p></InlineAlert>
+              <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend MEAT data is unavailable.</p></InlineAlert>
             ) : (
               <Metrics
                 label="My MEAT assessments"
@@ -500,7 +502,7 @@ export function Dashboard() {
                 { label: "My pending requests", value: myPendingRequests.length },
               ]}
             />
-            {approvalError && <InlineAlert tone="danger" role="alert" className="mt-3"><p>Approval requests could not be loaded: {approvalError}</p></InlineAlert>}
+            {approvalError && <InlineAlert tone="danger" role="alert" motion="enter" className="mt-3"><p>Approval requests could not be loaded: {approvalError}</p></InlineAlert>}
           </Section>
 
           <Section

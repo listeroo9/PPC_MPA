@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { CheckCircle2, Clock, RefreshCw, XCircle } from "lucide-react";
 import L from "leaflet";
 import type { MultiPolygon } from "geojson";
@@ -267,6 +268,7 @@ export default function AdminApprovals() {
   const pendingBoundaryCount = getPendingApprovalCountByType(requests, "mpa_boundary");
   const pendingMpaCount = getPendingApprovalCountByType(requests, "mpa");
   const pendingComponentCount = getPendingApprovalCountByType(requests, "mpa_component");
+  const reveal = useLoadReveal(listLoading);
   const visibleRequests = useMemo(() => {
     return filterApprovalRequests(requests, statusFilter, typeFilter, search);
   }, [requests, search, statusFilter, typeFilter]);
@@ -365,7 +367,7 @@ export default function AdminApprovals() {
       />
 
       {listError && (
-        <InlineAlert tone="danger" role="alert">
+        <InlineAlert tone="danger" role="alert" motion="enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>Backend approvals could not be loaded: {listError}</p>
             <Button size="sm" variant="outline" onClick={() => void refreshRequests()}>Retry</Button>
@@ -428,7 +430,7 @@ export default function AdminApprovals() {
             description={statusFilter === "pending" && typeFilter === "all" && !search.trim() ? "Requests submitted by Staff for Admin decision appear here." : undefined}
           />
         )}
-        <ul className="divide-y divide-line">
+        <ul className={`divide-y divide-line ${reveal}`}>
           {visibleRequests.map((request) => {
             const canDecide = canDecideApprovalRequest(request, isAdmin);
             const isUnsupported = request.status === "pending" && !canDecideApprovalRequest(request, true);
@@ -476,7 +478,7 @@ export default function AdminApprovals() {
                 <Skeleton className="h-5 w-1/2" /><Skeleton className="h-4 w-2/3" /><Skeleton className="h-24 w-full" />
               </div>
             )}
-            {detailError && <InlineAlert tone="danger" role="alert"><p>Request details unavailable: {detailError}</p></InlineAlert>}
+            {detailError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Request details unavailable: {detailError}</p></InlineAlert>}
             {selectedRequest && <RequestDetail request={selectedRequest} />}
             {selectedSummary?.status === "pending" && selectedSummary.requestType === "ordinance" && (
               <InlineAlert tone="warning"><p>Ordinance approval is not supported. This legacy request cannot be approved or rejected in this workflow.</p></InlineAlert>
@@ -517,7 +519,7 @@ export default function AdminApprovals() {
                 aria-describedby={describedBy("approval-decision-note", { hint: selectedRequest?.requestType === "mpa_boundary" && decisionDialog === "approve" })}
               />
             </Field>
-            {decisionError && <InlineAlert tone="danger" role="alert"><p>{decisionError}</p></InlineAlert>}
+            {decisionError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{decisionError}</p></InlineAlert>}
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setDecisionDialog(null)} disabled={decisionBusy}>Cancel</Button>

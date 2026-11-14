@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 test("MPA record opens read-only, edits in place, and preserves boundary approval permissions", { timeout: 90_000 }, async () => {
   const vite = await createServer({
@@ -19,9 +20,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
 
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
-    await context.addInitScript(() => {
-      sessionStorage.setItem("mpa_auth_refresh", "map-editor-page-test-refresh");
-    });
+    await seedAuthenticatedSession(context, "map-editor-page-test-refresh");
     const page = await context.newPage();
     const mpaPatchPayloads: Record<string, unknown>[] = [];
     let componentCreatePayload: Record<string, unknown> | undefined;
@@ -624,10 +623,15 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.ok(editButtonBounds && closeButtonBounds);
     assert.ok(closeButtonBounds.x - (editButtonBounds.x + editButtonBounds.width) >= 24, "Edit and Close should have a visible gap");
 
+    // View -> Edit is a hand-off: the read-only dialog finishes its exit, then the Edit dialog opens; two dialogs are never active together
+    await page.evaluate(() => { const w = window as unknown as { __maxDialogs: number; __watch: boolean }; w.__maxDialogs = 0; w.__watch = true; const tick = () => { w.__maxDialogs = Math.max(w.__maxDialogs, document.querySelectorAll('[role="dialog"]:not([data-state="closed"])').length); if (w.__watch) requestAnimationFrame(tick); }; tick(); });
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
+    assert.equal(await page.evaluate(() => { (window as unknown as { __watch: boolean }).__watch = false; return (window as unknown as { __maxDialogs: number }).__maxDialogs; }), 1, "never two active dialogs during View -> Edit");
     assert.equal(await recordDialog.count(), 1);
-    assert.equal(await recordDialogHandle.evaluate((element) => element.isConnected), true);
+    assert.equal(await recordDialogHandle.evaluate((element) => element.isConnected), false, "the read-only dialog fully closed before Edit opened");
+    const editDialogHandle = await recordDialog.elementHandle();
+    assert.ok(editDialogHandle);
     assert.equal(await page.getByRole("textbox", { name: "MPA Name / Complete Name" }).inputValue(), "Test Marine Sanctuary");
     assert.equal(await page.getByRole("textbox", { name: "Sitio" }).inputValue(), "Sitio North");
     assert.equal(await page.getByRole("textbox", { name: "Location / Area Covered" }).inputValue(), "Barangay 1");
@@ -652,7 +656,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.getByRole("button", { name: "Save Changes", exact: true }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
     assert.equal(await page.getByRole("dialog").count(), 1);
-    assert.equal(await recordDialogHandle.evaluate((element) => element.isConnected), true);
+    assert.equal(await editDialogHandle.evaluate((element) => element.isConnected), true, "saving refreshes the open dialog in place");
     assert.equal(mpaPatchPayloads.at(-1)?.barangay, "Honda Bay, Barangay 1");
     await page.getByText("Honda Bay, Barangay 1", { exact: true }).waitFor();
 
@@ -666,7 +670,9 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.equal(await recordDialog.count(), 1);
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
-    assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), true);
+    assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), false, "View -> Edit replaced the dialog");
+    const secondEditHandle = await recordDialog.elementHandle();
+    assert.ok(secondEditHandle);
     assert.equal(await page.getByRole("dialog").count(), 1);
     assert.ok(await page.getByRole("button", { name: "Add component", exact: true }).isVisible());
     await page.getByRole("button", { name: "Add component", exact: true }).click();
@@ -683,7 +689,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     await page.getByText("MPA record and spatial components saved.", { exact: true }).last().waitFor();
     assert.equal(componentCreatePayload?.name, "New reserve");
     assert.equal(componentCreatePayload?.component_type, "reserve");
-    assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), true);
+    assert.equal(await secondEditHandle.evaluate((element) => element.isConnected), true);
     await page.getByRole("heading", { name: "New reserve", exact: true }).waitFor();
 
     await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -705,7 +711,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.equal(await page.getByRole("textbox").count(), 0);
     await page.getByText("Anchoring is prohibited.", { exact: true }).waitFor();
     assert.equal(await recordDialog.count(), 1);
-    assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), true);
+    assert.equal(await secondEditHandle.evaluate((element) => element.isConnected), false, "Cancel hands back to a fresh read-only dialog");
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await recordDialog.waitFor({ state: "detached" });
     assert.equal(await secondRecordDialogHandle.evaluate((element) => element.isConnected), false);

@@ -3,6 +3,7 @@ import { Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Field } from '../components/ds/Field';
 import { PageHeader } from '../components/ds/PageHeader';
+import { Reveal } from '../components/ds/Reveal';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -26,13 +27,13 @@ function ToggleRow({ label, description, checked, onChange }: { label: string; d
 /** A settings group: what it is on the left, its controls on the right, separated by a divider (no card per group). */
 function SettingsGroup({ id, title, description, children }: { id: string; title: string; description: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={`${id}-heading`} className="grid gap-4 border-t border-line pt-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10">
+    <Reveal as="section" aria-labelledby={`${id}-heading`} className="grid gap-4 border-t border-line pt-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10">
       <div className="space-y-1">
         <h2 id={`${id}-heading`} className="text-base font-semibold text-fg">{title}</h2>
         <p className="text-sm text-fg-muted">{description}</p>
       </div>
       <div>{children}</div>
-    </section>
+    </Reveal>
   );
 }
 

@@ -1,5 +1,9 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { RouteStage, RouteTransition } from "../components/ds/RouteTransition";
+import { skipNextExit } from "../lib/pageTransition";
+import { hasSeenWelcome, markWelcomeSeen } from "../lib/welcomeSession";
+import { WelcomeOverlay } from "../components/WelcomeOverlay";
 import { Bell, CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Waves } from "lucide-react";
 import { toast } from "sonner";
 
@@ -42,12 +46,15 @@ export function RootLayout() {
   const role: ShellRole | undefined = user?.role === "admin" || user?.role === "staff" ? user.role : undefined;
   const groups = useMemo(() => visibleNavGroups(role), [role]);
   const meta = routeMeta(location.pathname, role);
-  const systemName = systemSettings.systemInformation.name;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readCollapsed);
   const mainRef = useRef<HTMLElement | null>(null);
   const drawerNavigated = useRef(false);
+  // The one-time Welcome: decided once, when the authenticated app first mounts in this session (after login, or after the mandatory password change).
+  const [welcomeActive, setWelcomeActive] = useState(() => !hasSeenWelcome());
+  const shellRef = useRef<HTMLDivElement>(null);
+  const welcomeJustClosed = useRef(false);
   const lastPath = useRef(location.pathname);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
@@ -67,12 +74,28 @@ export function RootLayout() {
     (heading ?? main).focus({ preventScroll: true });
   }, []);
 
-  // Orientation on route change: document title, scroll to top, and focus the page start. Skipped while the
-  // researcher is typing in a field, and for drawer navigation (the drawer hands focus over once it has closed).
+  // While the Welcome is up the shell is inert: nothing underneath can take focus or be read, but it keeps mounting and loading as normal.
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    if (welcomeActive) shell.setAttribute("inert", "");
+    else shell.removeAttribute("inert");
+  }, [welcomeActive]);
+  const finishWelcome = useCallback(() => {
+    markWelcomeSeen();
+    welcomeJustClosed.current = true;
+    setWelcomeActive(false);
+  }, []);
+  // After it closes (and the shell is interactive again): the existing logical page-start focus.
   useEffect(() => {
-    document.title = `${meta.title} · ${systemName}`;
-  }, [meta.title, systemName]);
+    if (!welcomeActive && welcomeJustClosed.current) {
+      welcomeJustClosed.current = false;
+      focusPageStart();
+    }
+  }, [welcomeActive, focusPageStart]);
 
+  // Orientation on route change: scroll to top and focus the page start (the tab title is DocumentTitle's job). Skipped while the
+  // researcher is typing in a field, and for drawer navigation (the drawer hands focus over once it has closed).
   useEffect(() => {
     if (lastPath.current === location.pathname) return;
     lastPath.current = location.pathname;
@@ -130,7 +153,7 @@ export function RootLayout() {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="mpa-shell flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] text-fg">
+      <div ref={shellRef} className="mpa-shell relative flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] text-fg">
         <a
           href="#app-main"
           onClick={(event) => { event.preventDefault(); focusPageStart(); }}
@@ -194,7 +217,7 @@ export function RootLayout() {
                       pathname={location.pathname}
                       counts={counts}
                       touch
-                      onNavigate={() => { drawerNavigated.current = true; setMobileMenuOpen(false); }}
+                      onNavigate={() => { drawerNavigated.current = true; skipNextExit(); setMobileMenuOpen(false); }}
                     />
                   </div>
                   <div className="space-y-3 border-t border-line p-4">
@@ -222,7 +245,7 @@ export function RootLayout() {
               {role === "admin" && (approvalError || pendingCount > 0) && (
                 <Link
                   to="/dashboard/admin-approvals"
-                  className="inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-md border border-warning-line bg-warning-bg px-2 text-sm font-medium text-warning transition-colors hover:brightness-110 pointer-coarse:min-h-11 xl:px-2.5"
+                  className="motion-pop inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-md border border-warning-line bg-warning-bg px-2 text-sm font-medium text-warning transition-colors hover:brightness-110 pointer-coarse:min-h-11 xl:px-2.5"
                 >
                   <CheckCircle className="size-4 shrink-0" aria-hidden="true" />
                   <span className="sr-only">Admin approvals: </span>
@@ -250,7 +273,7 @@ export function RootLayout() {
                   >
                     <Bell className="size-5" aria-hidden="true" />
                     {(notificationError || notificationCount > 0) && (
-                      <Badge variant={notificationError ? "danger" : "info"} aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-5 min-w-5 px-1">
+                      <Badge variant={notificationError ? "danger" : "info"} aria-hidden="true" className="motion-pop absolute -right-0.5 -top-0.5 h-5 min-w-5 px-1">
                         {notificationError ? "!" : showCount(notificationCount)}
                       </Badge>
                     )}
@@ -298,7 +321,8 @@ export function RootLayout() {
             {!sidebarCollapsed && <p className="border-t border-line px-4 py-3 text-xs text-fg-muted">Metrics use saved records.</p>}
           </div>
 
-          <main id="app-main" ref={mainRef} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas focus:outline-none">
+          <main id="app-main" ref={mainRef} data-scroll-root="" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas focus:outline-none">
+            <RouteStage className="min-h-full">
             <PageContainer fullBleed={meta.fullBleed}>
               {isLoadingMpas && (
                 <InlineAlert tone="info" role="status" className="mb-4">
@@ -320,13 +344,21 @@ export function RootLayout() {
                   <p>No MPAs are currently available from the management service.</p>
                 </InlineAlert>
               )}
-              <Suspense fallback={<RouteFallback />}>
-                <Outlet />
-              </Suspense>
+              {/* The routed page only (never the shell or the alerts above): it closes before the router swaps it and opens after.
+                  Pages with a Leaflet map (fullBleed) use the opacity-only category so no transform ever wraps the map.
+                  The drawer skips the closing phase (its sheet already closes) via skipNextExit. */}
+              <RouteTransition motion={meta.fullBleed ? "fade" : "enter"}>
+                <Suspense fallback={<RouteFallback />}>
+                  <Outlet />
+                </Suspense>
+              </RouteTransition>
             </PageContainer>
+            </RouteStage>
           </main>
         </div>
       </div>
+      {/* The one-time Welcome: a layer above the (inert) shell, not a modal; the shell above keeps mounting and loading underneath. Toasts sit above it. */}
+      {welcomeActive && user && <WelcomeOverlay name={user.name} role={user.role === "admin" ? "Admin" : "Staff"} onDone={finishWelcome} />}
     </TooltipProvider>
   );
 }

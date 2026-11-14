@@ -1,4 +1,5 @@
 import { PageHeader } from "../components/ds/PageHeader";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { Skeleton } from "../components/ui/skeleton";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -87,6 +88,7 @@ export function EcosystemInventory() {
     error,
     refreshEcosystemRecords,
   } = useEcosystems();
+  const reveal = useLoadReveal(loading);
   const [search, setSearch] = useState("");
   const [mpaFilter, setMpaFilter] = useState("all");
   const [barangayFilter, setBarangayFilter] = useState("all");
@@ -324,7 +326,7 @@ export function EcosystemInventory() {
       <div className="grid gap-5 xl:grid-cols-[1fr_1.2fr]">
         <Card>
           <CardHeader><CardTitle>Baseline area by ecosystem</CardTitle><CardDescription>Hectare totals only; dated monitoring values are not accumulated here.</CardDescription></CardHeader>
-          <CardContent>
+          <CardContent className={reveal}>
             {loading
               ? <div role="status" aria-label="Loading ecosystem records"><Skeleton className="h-[260px] w-full" /></div>
               : error
@@ -334,7 +336,7 @@ export function EcosystemInventory() {
         </Card>
         <Card>
           <CardHeader><CardTitle>Record history</CardTitle><CardDescription>Separate backend rows preserve baseline, monitoring, and legacy-unclassified records.</CardDescription></CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className={`space-y-3 ${reveal}`}>
             {loading && <div className="space-y-3" role="status" aria-label="Loading ecosystem records"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div>}
             {!loading && filteredRecords.length === 0 && <p className="py-5 text-sm text-fg-muted">{error ? "Records are unavailable until the backend can be reached." : "No ecosystem records are available for this filter."}</p>}
             {filteredRecords.map((record) => (

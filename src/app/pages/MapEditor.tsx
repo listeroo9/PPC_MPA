@@ -56,6 +56,7 @@ import { MpaListPanel } from "../components/spatial/MpaListPanel";
 import { MapLegend } from "../components/spatial/MapLegend";
 import { SpatialSelectionPanel } from "../components/spatial/SpatialSelectionPanel";
 import { InlineAlert } from "../components/ds/InlineAlert";
+import { DialogPresence, useModalHandoff } from "../components/ds/DialogPresence";
 import type { CoordinateSystem } from "../components/MapView";
 import { decimalToDdm, decimalToDms, formatDdm, formatDms, type CoordinateDisplayFormat } from "../lib/manualCoordinates";
 import { ManualMpaEntryForm } from "../components/ManualMpaEntryForm";
@@ -436,6 +437,8 @@ export function MapEditor() {
   const [geometryEditMode, setGeometryEditMode] =
     useState(false);
   const [recordModalOpen, setRecordModalOpen] = useState(false);
+  // View <-> Edit of the MPA record is a hand-off: the record dialog finishes its exit, then it opens again in the other mode
+  const recordHandoff = useModalHandoff<true>(recordModalOpen ? true : null, (next) => setRecordModalOpen(next === true));
   /** Persistent failure shown inside the Manual MPA dialog (server/API save failures and blocked requests). */
   const [manualMpaError, setManualMpaError] = useState<string | null>(null);
   const [fitAllNonce, setFitAllNonce] = useState(0);
@@ -729,6 +732,7 @@ export function MapEditor() {
   const returnToMpaRecordView = () => {
     if (!recordMpaBeingEdited) return;
     setRecordFormMode("view");
+    recordHandoff.goTo(true);
   };
 
   const handleSaveNewMpa = (newMpa: MPA) => {
@@ -1465,12 +1469,12 @@ export function MapEditor() {
           alerts={(
             <>
               {isAdmin && mapBoundaryDisplayErrors.length > 0 && (
-                <InlineAlert tone="danger" role="alert">
+                <InlineAlert tone="danger" role="alert" motion="enter">
                   Recorded boundary display unavailable: {mapBoundaryDisplayErrors.join("; ")}
                 </InlineAlert>
               )}
               {selectedComponentError && selectedForPanel && (
-                <InlineAlert tone="danger" role="alert">
+                <InlineAlert tone="danger" role="alert" motion="enter">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <span>Spatial components for {selectedForPanel.name} could not be loaded: {selectedComponentError}</span>
                     <Button type="button" size="sm" variant="outline" onClick={() => void refreshComponents(selectedForPanel.id)}>Retry</Button>
@@ -1533,11 +1537,11 @@ export function MapEditor() {
             </SpatialSelectionPanel>
           ) : undefined}
         />
-        {recordModalOpen && (
+        <DialogPresence show={recordModalOpen} onExited={recordHandoff.flush}>
           <ManualMpaEntryForm
             mode={recordFormMode}
             existingMpa={recordFormMode === "create" ? undefined : recordMpaBeingEdited ?? undefined}
-            onRequestEdit={isAdmin && recordMpaBeingEdited ? () => setRecordFormMode("edit") : undefined}
+            onRequestEdit={isAdmin && recordMpaBeingEdited ? () => { setRecordFormMode("edit"); recordHandoff.goTo(true); } : undefined}
             editDisabled={Boolean(recordMpaBeingEdited?.archived) || recordMpaBeingEdited?.status !== "active"}
             onCancelEdit={returnToMpaRecordView}
             isStaff={isStaffOnly}
@@ -1554,27 +1558,29 @@ export function MapEditor() {
             submitError={manualMpaError}
             onCancel={resetNewMpaForm}
           />
-        )}
-        {readOnlyMpa && boundaryDraftComponent && (
-          <BackendBoundaryDraftDialog
-            open={boundaryDraftDialogOpen}
-            mpa={readOnlyMpa}
-            component={boundaryDraftComponent}
-            currentBoundary={currentBoundaries[boundaryDraftComponent.id] ?? null}
-            draft={boundaryDraftVersion}
-            onOpenChange={handleBoundaryDraftDialogChange}
-            onSave={saveBackendBoundaryDraft}
-            onSubmit={submitBackendBoundaryDraft}
-            canApply={isAdmin}
-            applyBlockedReason={isAdmin ? boundaryApplyBlockedReason(boundaryDraftComponent) : undefined}
-            onApply={(input, draftId) => applyBackendBoundary(
-              boundaryDraftComponent,
-              input,
-              draftId,
-            )}
-            onDraftSaved={setBoundaryDraftVersion}
-          />
-        )}
+        </DialogPresence>
+        <DialogPresence>
+          {readOnlyMpa && boundaryDraftComponent && (
+            <BackendBoundaryDraftDialog
+              open={boundaryDraftDialogOpen}
+              mpa={readOnlyMpa}
+              component={boundaryDraftComponent}
+              currentBoundary={currentBoundaries[boundaryDraftComponent.id] ?? null}
+              draft={boundaryDraftVersion}
+              onOpenChange={handleBoundaryDraftDialogChange}
+              onSave={saveBackendBoundaryDraft}
+              onSubmit={submitBackendBoundaryDraft}
+              canApply={isAdmin}
+              applyBlockedReason={isAdmin ? boundaryApplyBlockedReason(boundaryDraftComponent) : undefined}
+              onApply={(input, draftId) => applyBackendBoundary(
+                boundaryDraftComponent,
+                input,
+                draftId,
+              )}
+              onDraftSaved={setBoundaryDraftVersion}
+            />
+          )}
+        </DialogPresence>
       </>
     );
   }
@@ -1793,7 +1799,7 @@ export function MapEditor() {
           onOpenChange={setMetadataDialogOpen}
           onSave={saveMpaMetadata}
         />
-        {recordModalOpen && (
+        <DialogPresence show={recordModalOpen} onExited={recordHandoff.flush}>
           <ManualMpaEntryForm
             mode="create"
             isStaff={isStaffOnly}
@@ -1806,7 +1812,7 @@ export function MapEditor() {
             onSubmitForApproval={handleSendNewMpaRequest}
             onCancel={resetNewMpaForm}
           />
-        )}
+        </DialogPresence>
         {readOnlyMpa && (
           <SpatialComponentMetadataDialog
             open={componentDialogOpen}
@@ -1818,26 +1824,28 @@ export function MapEditor() {
             onSave={saveComponentMetadata}
           />
         )}
-        {readOnlyMpa && boundaryDraftComponent && (
-          <BackendBoundaryDraftDialog
-            open={boundaryDraftDialogOpen}
-            mpa={readOnlyMpa}
-            component={boundaryDraftComponent}
-            currentBoundary={currentBoundaries[boundaryDraftComponent.id] ?? null}
-            draft={boundaryDraftVersion}
-            onOpenChange={handleBoundaryDraftDialogChange}
-            onSave={saveBackendBoundaryDraft}
-            onSubmit={submitBackendBoundaryDraft}
-            canApply={isAdmin}
-            applyBlockedReason={isAdmin ? boundaryApplyBlockedReason(boundaryDraftComponent) : undefined}
-            onApply={(input, draftId) => applyBackendBoundary(
-              boundaryDraftComponent,
-              input,
-              draftId,
-            )}
-            onDraftSaved={setBoundaryDraftVersion}
-          />
-        )}
+        <DialogPresence>
+          {readOnlyMpa && boundaryDraftComponent && (
+            <BackendBoundaryDraftDialog
+              open={boundaryDraftDialogOpen}
+              mpa={readOnlyMpa}
+              component={boundaryDraftComponent}
+              currentBoundary={currentBoundaries[boundaryDraftComponent.id] ?? null}
+              draft={boundaryDraftVersion}
+              onOpenChange={handleBoundaryDraftDialogChange}
+              onSave={saveBackendBoundaryDraft}
+              onSubmit={submitBackendBoundaryDraft}
+              canApply={isAdmin}
+              applyBlockedReason={isAdmin ? boundaryApplyBlockedReason(boundaryDraftComponent) : undefined}
+              onApply={(input, draftId) => applyBackendBoundary(
+                boundaryDraftComponent,
+                input,
+                draftId,
+              )}
+              onDraftSaved={setBoundaryDraftVersion}
+            />
+          )}
+        </DialogPresence>
       </div>
     );
   }
@@ -1938,7 +1946,7 @@ export function MapEditor() {
         {/* Sidebar */}
         <div className="space-y-6">
           {/* New MPA Form */}
-          {recordModalOpen && (
+          <DialogPresence show={recordModalOpen} onExited={recordHandoff.flush}>
             <ManualMpaEntryForm
               key={recordMpaBeingEdited?.id || pendingDraftMpa?.id || "create-mpa-record"}
               mode={recordMpaBeingEdited ? "edit" : "create"}
@@ -1954,7 +1962,7 @@ export function MapEditor() {
               onSubmitForApproval={handleSendNewMpaRequest}
               onCancel={resetNewMpaForm}
             />
-          )}
+          </DialogPresence>
 
           {/* Selected MPA Details */}
           {selectedMpaData && !recordModalOpen && (
@@ -2576,19 +2584,21 @@ export function MapEditor() {
         </div>
       </div>
 
-      {revisionComponent && selectedMpaData && (
-        <MpaBoundaryRevisionDialog
-          open
-          mpa={selectedMpaData}
-          component={revisionComponent}
-          isStaff={isStaffOnly}
-          actorId={user?.id}
-          role={user?.role || "staff"}
-          calculateArea={calculatePolygonArea}
-          onCancel={() => setRevisionComponent(null)}
-          onSave={handleSaveBoundaryRevision}
-        />
-      )}
+      <DialogPresence>
+        {revisionComponent && selectedMpaData && (
+          <MpaBoundaryRevisionDialog
+            open
+            mpa={selectedMpaData}
+            component={revisionComponent}
+            isStaff={isStaffOnly}
+            actorId={user?.id}
+            role={user?.role || "staff"}
+            calculateArea={calculatePolygonArea}
+            onCancel={() => setRevisionComponent(null)}
+            onSave={handleSaveBoundaryRevision}
+          />
+        )}
+      </DialogPresence>
       <Dialog
         open={verificationTarget !== null}
         onOpenChange={(open) => {

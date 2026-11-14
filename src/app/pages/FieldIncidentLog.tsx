@@ -1,4 +1,5 @@
 import { PageHeader } from "../components/ds/PageHeader";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlertTriangle, ArrowLeft, MapPin, Save, Send } from "lucide-react";
@@ -140,6 +141,7 @@ export default function FieldIncidentLog() {
   const [form, setForm] = useState(initialForm);
   const [incident, setIncident] = useState<FieldIncident | null>(null);
   const [loading, setLoading] = useState(Boolean(incidentId));
+  const reveal = useLoadReveal(loading);
   const [saving, setSaving] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -242,7 +244,7 @@ export default function FieldIncidentLog() {
   if (loadError) return <Card><CardHeader><CardTitle>Incident report unavailable</CardTitle><CardDescription>{loadError}</CardDescription></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className={`mx-auto max-w-5xl space-y-6 ${reveal}`}>
       <div className="flex items-start gap-3">
         <Button type="button" variant="outline" size="icon" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></Button>
         <PageHeader
@@ -333,7 +335,7 @@ export default function FieldIncidentLog() {
 
         {incident?.analysis && <Card><CardHeader><CardTitle>Rule-based operational assessment</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>{incident.analysis.summary}</p><p><strong>Suggested severity:</strong> {incident.analysis.suggestedSeverity || "Not assessed"}</p><p><strong>Suggested priority:</strong> {incident.analysis.priorityLevel || "Not assessed"}</p><p><strong>Recommended action:</strong> {incident.analysis.recommendedAction}</p><p><strong>Risk factors:</strong> {incident.analysis.detectedRiskFactors?.join(", ") || "None detected"}</p></CardContent></Card>}
 
-        {formError && <InlineAlert tone="danger" role="alert">{formError}</InlineAlert>}
+        {formError && <InlineAlert tone="danger" role="alert" motion="enter">{formError}</InlineAlert>}
         <div className="flex flex-wrap justify-end gap-3">
           <Button type="button" variant="outline" onClick={() => navigate("/dashboard/field-incidents")}>Cancel</Button>
           {isEditable && <Button type="submit" loading={saving}><Save className="mr-2 h-4 w-4" />{saving ? "Saving…" : "Save draft"}</Button>}

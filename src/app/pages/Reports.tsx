@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { Skeleton } from "../components/ui/skeleton";
 import { Link } from "react-router";
 import { BarChart3, Download, FileText, MapPin, Printer, ShieldAlert, Sprout, Waves } from "lucide-react";
@@ -111,7 +112,8 @@ function backendLegalRecordStatus(
 }
 
 function Metric({ label, value, detail, icon: Icon, tone }: { label: string; value: string | number; detail: string; icon: typeof Waves; tone: string }) {
-  return <Card className="border-line"><CardContent className="flex items-start justify-between p-4"><div><p className="text-xs font-medium uppercase tracking-wide text-fg-muted">{label}</p>{value === "Loading" ? <Skeleton className="mt-2 h-9 w-20" role="status" aria-label="Loading" /> : <p className="mt-2 text-3xl font-semibold text-fg">{value}</p>}<p className="mt-1 text-xs text-fg-muted">{detail}</p></div><div className={`rounded-md p-2 ${tone}`}><Icon className="h-5 w-5" /></div></CardContent></Card>;
+  const reveal = useLoadReveal(value === "Loading");
+  return <Card className="border-line"><CardContent className="flex items-start justify-between p-4"><div><p className="text-xs font-medium uppercase tracking-wide text-fg-muted">{label}</p>{value === "Loading" ? <Skeleton className="mt-2 h-9 w-20" role="status" aria-label="Loading" /> : <p className={`mt-2 text-3xl font-semibold text-fg ${reveal}`}>{value}</p>}<p className="mt-1 text-xs text-fg-muted">{detail}</p></div><div className={`rounded-md p-2 ${tone}`}><Icon className="h-5 w-5" /></div></CardContent></Card>;
 }
 
 export function Reports() {

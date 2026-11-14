@@ -1,5 +1,6 @@
 import { RouterProvider } from 'react-router';
 import { router } from './routes';
+import { DocumentTitle } from './components/DocumentTitle';
 import { Toaster } from './components/ui/sonner';
 import { AuthProvider } from './contexts/AuthContext';
 import { MpaProvider } from './contexts/MpaContext';
@@ -16,6 +17,7 @@ export default function App() {
           <OrdinanceProvider>
             <ApprovalProvider>
               <EcosystemProvider>
+                <DocumentTitle router={router} />
                 <RouterProvider router={router} />
                 <Toaster />
               </EcosystemProvider>

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 const ADMIN_BASE = "/api/v1/admin/research-api-clients/";
 const FIRST_SECRET = `ppcr_aaaaaaaaaaaa_${"F".repeat(43)}`;
@@ -51,7 +52,7 @@ interface MockOptions {
 
 async function openPage(browser: Browser, base: string, options: MockOptions) {
   const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
-  await context.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "research-page-test-refresh"));
+  await seedAuthenticatedSession(context, "research-page-test-refresh");
   const page = await context.newPage();
   const adminCalls: Array<{ method: string; path: string; body: unknown }> = [];
   const clients: Array<Record<string, unknown>> = [
@@ -119,6 +120,16 @@ async function openPage(browser: Browser, base: string, options: MockOptions) {
 async function menuItem(page: Page, clientId: string, name: string) {
   await page.getByRole("menu").waitFor({ state: "detached" }).catch(() => undefined);
   await page.locator(`[data-research-client="${clientId}"]`).getByRole("button", { name: /^More actions for/ }).click();
+  // Ready = a user could act on the menu: open, focus inside it, its open animation finished, and a frame painted since. Radix mounts the content
+  // first and registers the dismissable layer (Escape handling) in effects a task or two later; measured: an Escape dispatched in the same task as the
+  // menu entering the DOM is ignored 15 of 15 times, one a millisecond later 0 of 15. A real key press can only fall in that gap by accident, so the helper
+  // waits for the state a person is in instead of racing the first item's existence.
+  await page.getByRole("menu").waitFor();
+  await page.waitForFunction(() => {
+    const menu = document.querySelector<HTMLElement>("[role=menu][data-state=open]");
+    return Boolean(menu && menu.contains(document.activeElement) && menu.getAnimations().every((animation) => animation.playState === "finished"));
+  });
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   return page.getByRole("menuitem", { name });
 }
 

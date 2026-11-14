@@ -115,7 +115,7 @@ test("manual MPA entry keeps the dark scrollable shell and fixed action area", (
 test("manual MPA entry supports a read-only record view and Admin edit transition", () => {
   assert.match(formSource, /mode\?: "create" \| "view" \| "edit"/);
   assert.match(formSource, /data-testid="mpa-record-dialog"/);
-  assert.match(formSource, /<Dialog open modal/);
+  assert.match(formSource, /<Dialog open=\{open\} modal/);
   assert.doesNotMatch(formSource, /mainModalOpen|setMainModalOpen/);
   assert.match(formSource, /isViewMode && onRequestEdit/);
   assert.match(formSource, /onCancelEdit \? onCancelEdit : requestMainModalClose/);

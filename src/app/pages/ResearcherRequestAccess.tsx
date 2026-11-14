@@ -82,7 +82,7 @@ export default function ResearcherRequestAccess() {
   if (sent) {
     return (
       <ResearcherPortalShell title="Request access">
-        <div className="max-w-2xl space-y-5">
+        <div className="max-w-2xl space-y-5 motion-fade-in">
           <InlineAlert tone="success" role="status">
             <p className="font-semibold">Request received.</p>
             <p className="text-fg-secondary">
@@ -184,8 +184,8 @@ export default function ResearcherRequestAccess() {
           </fieldset>
 
           <div className="space-y-4">
-            {error?.place === "required" && <InlineAlert tone="danger" role="alert"><p>{error.message}</p></InlineAlert>}
-            {error?.place === "form" && <InlineAlert tone="danger" role="alert"><p>{error.message}</p></InlineAlert>}
+            {error?.place === "required" && <InlineAlert tone="danger" role="alert" motion="enter"><p>{error.message}</p></InlineAlert>}
+            {error?.place === "form" && <InlineAlert tone="danger" role="alert" motion="enter"><p>{error.message}</p></InlineAlert>}
             <Button type="submit" size="lg" loading={sending}>{sending ? "Sending…" : "Send request"}</Button>
           </div>
         </form>

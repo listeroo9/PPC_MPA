@@ -227,12 +227,12 @@ export function AuthenticatedMap() {
       alerts={(
         <>
           {spatialLoadErrors.length > 0 && (
-            <InlineAlert tone="danger" role="alert">
+            <InlineAlert tone="danger" role="alert" motion="enter">
               <p className="font-semibold">Some backend spatial data could not be loaded.</p>
               <ul className="list-inside list-disc">{spatialLoadErrors.map((item) => <li key={`${item.id}-${item.message}`}>{item.label}: {item.message}</li>)}</ul>
             </InlineAlert>
           )}
-          {detailError && <InlineAlert tone="danger" role="alert">Unable to load MPA details: {detailError}</InlineAlert>}
+          {detailError && <InlineAlert tone="danger" role="alert" motion="enter">Unable to load MPA details: {detailError}</InlineAlert>}
         </>
       )}
       map={(

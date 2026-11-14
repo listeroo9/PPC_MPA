@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DialogPresence } from "./ds/DialogPresence";
 import type { UserRole } from "../contexts/AuthContext";
 import type { MPA, MpaOrdinanceDetails, OrdinanceRuleEntry, OrdinanceStatus } from "../data/mockData";
 import { Button } from "./ui/button";
@@ -74,6 +75,8 @@ interface ManualMpaFormState {
 
 interface ManualMpaEntryFormProps {
   mode?: "create" | "view" | "edit";
+  /** False while the dialog animates out (DialogPresence); the form is always mounted open otherwise. */
+  open?: boolean;
   existingMpa?: MPA;
   onRequestEdit?: () => void;
   editDisabled?: boolean;
@@ -225,6 +228,7 @@ export function ManualMpaEntryForm({
   mode = "create",
   existingMpa,
   onRequestEdit,
+  open = true,
   editDisabled = false,
   onCancelEdit,
   isStaff,
@@ -864,7 +868,7 @@ export function ManualMpaEntryForm({
     : undefined;
   return (
     <>
-    <Dialog open modal onOpenChange={(open) => { if (!open) requestMainModalClose(); }}>
+    <Dialog open={open} modal onOpenChange={(next) => { if (!next) requestMainModalClose(); }}>
       <DialogContent
         data-testid="mpa-record-dialog"
         size="lg"
@@ -899,7 +903,7 @@ export function ManualMpaEntryForm({
         <DialogBody className="space-y-8 px-4 sm:px-7">
         {isViewMode && submitError && (
           <div ref={submitErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-info-line">
-            <InlineAlert tone="danger" role="alert" data-testid="mpa-submit-error">{submitError}</InlineAlert>
+            <InlineAlert tone="danger" role="alert" motion="enter" data-testid="mpa-submit-error">{submitError}</InlineAlert>
           </div>
         )}
         <section aria-labelledby="mpa-basic-information">
@@ -1178,7 +1182,7 @@ export function ManualMpaEntryForm({
         {!isViewMode && <DialogFooter className="flex-col !items-stretch gap-2 sm:flex-col sm:gap-3">
           {!isViewMode && submitError && (
             <div ref={submitErrorRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-info-line">
-              <InlineAlert tone="danger" role="alert" data-testid="mpa-submit-error" className="py-2">{submitError}</InlineAlert>
+              <InlineAlert tone="danger" role="alert" motion="enter" data-testid="mpa-submit-error" className="py-2">{submitError}</InlineAlert>
             </div>
           )}
           {currentValidationMessage && <InlineAlert tone="warning" role="status" data-testid="mpa-validation-message" className="py-2">{currentValidationMessage}</InlineAlert>}
@@ -1221,7 +1225,7 @@ export function ManualMpaEntryForm({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-    {iconSelectorTarget && <OrdinanceIconSelector
+    <DialogPresence>{iconSelectorTarget && <OrdinanceIconSelector
       open
       onOpenChange={(open) => { if (!open) setIconSelectorTarget(null); }}
       category={iconSelectorTarget.category}
@@ -1231,7 +1235,7 @@ export function ManualMpaEntryForm({
       darkTheme
       allowManagement
       onSelect={(icon) => setActivityIcon(iconSelectorTarget.kind, iconSelectorTarget.rowId, icon)}
-    />}
+    />}</DialogPresence>
     </>
   );
 }

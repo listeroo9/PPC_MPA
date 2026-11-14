@@ -1,14 +1,15 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowUp, ChevronsUpDown } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../ui/utils";
 import { Skeleton } from "../ui/skeleton";
+import { PagedRegion, type PagedDirection } from "./PagedRegion";
 
 /**
  * Thin dark-token layer over a plain <table>: scrolls horizontally inside its own region (never the page), keeps real
  * table semantics, compact rows on desktop and comfortable rows on touch, tabular numerals, optional sticky header.
  */
-export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightClass, className, children }: {
+export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightClass, className, paged, children }: {
   /** Accessible name of the scroll region (also announces that it scrolls). */
   label: string;
   /** Accessible name of the <table> itself, when screens need it to differ from the region's. */
@@ -17,8 +18,14 @@ export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightCl
   /** e.g. `max-h-[70dvh]` so a long table scrolls inside itself and the sticky header has something to stick to. */
   maxHeightClass?: string;
   className?: string;
+  /**
+   * Server-paginated tables: the table (header and rows) slides inside the stationary frame when `pageKey` changes (Next leaves left, Previous
+   * right; see PagedRegion). Pass `usePagedView(list)`. Omit for tables that do not paginate.
+   */
+  paged?: { pageKey: string | number; direction: PagedDirection };
   children: ReactNode;
 }) {
+  const table = <table aria-label={tableLabel} className="w-full min-w-max border-collapse text-sm">{children}</table>;
   return (
     <div
       role="region"
@@ -27,7 +34,7 @@ export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightCl
       data-sticky-header={stickyHeader || undefined}
       className={cn("relative overflow-auto rounded-lg border border-line bg-surface", stickyHeader && (maxHeightClass ?? "max-h-[70dvh]"), className)}
     >
-      <table aria-label={tableLabel} className="w-full min-w-max border-collapse text-sm">{children}</table>
+      {paged ? <PagedRegion pageKey={paged.pageKey} direction={paged.direction} className="w-max min-w-full">{table}</PagedRegion> : table}
     </div>
   );
 }
@@ -77,16 +84,16 @@ export function SortableHead<K extends string>({ label, sortKey, sort, onSort, n
 }) {
   const active = sort?.key === sortKey;
   const direction = active ? sort!.direction : null;
-  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ChevronsUpDown;
+  const Icon = direction ? ArrowUp : ChevronsUpDown;
   return (
     <Th numeric={numeric} aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"} className={cn("p-0", className)}>
       <button
         type="button"
         onClick={() => onSort({ key: sortKey, direction: direction === "asc" ? "desc" : "asc" })}
-        className={cn("flex w-full items-center gap-1.5 px-3 py-2 text-xs font-semibold uppercase tracking-wide hover:text-fg pointer-coarse:py-3", numeric ? "justify-end" : "justify-start", active && "text-fg")}
+        className={cn("flex w-full items-center gap-1.5 px-3 py-2 text-xs font-semibold uppercase tracking-wide transition-controls hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand pointer-coarse:py-3", numeric ? "justify-end" : "justify-start", active && "text-fg")}
       >
         {label}
-        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+        <Icon className={cn("size-3.5 shrink-0 transition-[transform,color] duration-(--motion-fast) ease-(--motion-ease-standard)", direction === "desc" && "rotate-180", active ? "text-link" : "text-fg-muted")} aria-hidden="true" />
       </button>
     </Th>
   );

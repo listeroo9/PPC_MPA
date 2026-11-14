@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRestoreFocusToOpener } from "./restoreFocus";
+import { OverlayOpenContext, useFrozenWhileClosed, useRestoreFocusToOpener } from "./restoreFocus";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { XIcon } from "lucide-react";
 
@@ -10,7 +10,11 @@ import { cn } from "./utils";
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+  return (
+    <OverlayOpenContext.Provider value={props.open}>
+      <DialogPrimitive.Root data-slot="dialog" {...props} />
+    </OverlayOpenContext.Provider>
+  );
 }
 
 function DialogTrigger({
@@ -40,7 +44,7 @@ const DialogOverlay = React.forwardRef<
       ref={ref}
       data-slot="dialog-overlay"
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-scrim",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-(--motion-overlay) data-[state=closed]:duration-(--motion-exit) ease-(--motion-ease-out) data-[state=closed]:ease-(--motion-ease-in) fixed inset-0 z-50 bg-scrim",
         className,
       )}
       {...props}
@@ -58,8 +62,8 @@ type DialogSize = "sm" | "md" | "lg";
 
 const SIZE_CLASSES: Record<DialogSize, string> = {
   sm: "sm:max-w-[420px]",
-  md: "sm:max-w-[720px] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
-  lg: "sm:max-w-[960px] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
+  md: "sm:max-w-[720px] max-sm:zoom-in-100 max-sm:zoom-out-100 max-sm:data-[state=open]:slide-in-from-bottom-3 max-sm:data-[state=closed]:slide-out-to-bottom-3 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
+  lg: "sm:max-w-[960px] max-sm:zoom-in-100 max-sm:zoom-out-100 max-sm:data-[state=open]:slide-in-from-bottom-3 max-sm:data-[state=closed]:slide-out-to-bottom-3 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
 };
 
 const STRUCTURE =
@@ -67,18 +71,32 @@ const STRUCTURE =
   "[&>[data-slot=dialog-body]]:min-h-0 [&>[data-slot=dialog-body]]:flex-1 [&>[data-slot=dialog-body]]:overflow-y-auto [&>[data-slot=dialog-body]]:overscroll-contain [&>[data-slot=dialog-body]]:px-5 [&>[data-slot=dialog-body]]:py-5 " +
   "[&>[data-slot=dialog-footer]]:shrink-0 [&>[data-slot=dialog-footer]]:border-t [&>[data-slot=dialog-footer]]:border-line [&>[data-slot=dialog-footer]]:bg-surface [&>[data-slot=dialog-footer]]:px-5 [&>[data-slot=dialog-footer]]:py-3 max-sm:[&>[data-slot=dialog-footer]]:pb-[calc(0.75rem+var(--safe-bottom))]";
 
+/**
+ * `default`: the shared overlay motion (fade + restrained scale, 240ms in / 150ms out). `layer`: a surface that comes from a control at the TOP of
+ * the page (the MEAT assessment, opened from the page's top-right action): it drops in from above (36px, fade, no scale, 380ms) and lifts away
+ * upward when it closes (28px, fade, 230ms). Opt-in per dialog; the backdrop keeps its normal fade either way.
+ */
+type DialogMotion = "default" | "layer";
+
+const MOTION_CLASSES: Record<DialogMotion, string> = {
+  default: "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-97 data-[state=open]:zoom-in-97 duration-(--motion-overlay) data-[state=closed]:duration-(--motion-exit) ease-(--motion-ease-out) data-[state=closed]:ease-(--motion-ease-in)",
+  layer: "motion-layer-dialog",
+};
+
 type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   overlayClassName?: string;
   onCloseButtonClick?: () => void;
   closeButtonDisabled?: boolean;
   size?: DialogSize;
+  motion?: DialogMotion;
 };
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, overlayClassName, onCloseButtonClick, closeButtonDisabled, size, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+>(({ className, children, overlayClassName, onCloseButtonClick, closeButtonDisabled, size, motion = "default", onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const restoreFocus = useRestoreFocusToOpener(onOpenAutoFocus, onCloseAutoFocus);
+  const content = useFrozenWhileClosed(children);
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay className={overlayClassName} />
@@ -86,7 +104,8 @@ const DialogContent = React.forwardRef<
         ref={ref}
         data-slot="dialog-content"
         className={cn(
-          "bg-overlay text-fg border-line data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
+          "glass-overlay text-fg fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg sm:max-w-lg",
+          MOTION_CLASSES[motion],
           size && SIZE_CLASSES[size],
           size && STRUCTURE,
           className,
@@ -94,7 +113,7 @@ const DialogContent = React.forwardRef<
         {...props}
         {...restoreFocus}
       >
-        {children}
+        {content}
         {onCloseButtonClick ? (
           <button
             type="button"

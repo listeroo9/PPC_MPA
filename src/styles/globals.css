@@ -54,8 +54,14 @@
 	--mpa-muted: var(--text-muted);
 }
 
-button, a, input, textarea, select {
-	transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+/*
+ * Default feedback for interactive elements. It lives in the base layer so component utilities (press feedback, opacity,
+ * transform) can override it; unlayered it used to beat every Tailwind transition class on these elements.
+ */
+@layer base {
+	button, a, input, textarea, select {
+		transition: border-color var(--motion-fast) var(--motion-ease-standard), background-color var(--motion-fast) var(--motion-ease-standard), color var(--motion-fast) var(--motion-ease-standard), box-shadow var(--motion-fast) var(--motion-ease-standard);
+	}
 }
 
 .mpa-shell {
@@ -197,9 +203,14 @@ button, a, input, textarea, select {
 }
 
 .map-ui-control,
+.map-ui-panel:not(.glass-soft) {
+	background: var(--surface-1) !important;
+}
+
+/* a glass-soft panel takes its surface from glass.css (solid fallback, translucent where blur is supported) */
+.map-ui-control,
 .map-ui-panel {
 	border: 1px solid var(--border) !important;
-	background: var(--surface-1) !important;
 	color: var(--text-primary) !important;
 	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26);
 }
@@ -334,7 +345,7 @@ button, a, input, textarea, select {
 	background: transparent !important;
 	color: var(--text-secondary) !important;
 	opacity: 1 !important;
-	transition: background-color 140ms ease, color 140ms ease !important;
+	transition: background-color var(--motion-fast) var(--motion-ease-standard), color var(--motion-fast) var(--motion-ease-standard) !important;
 }
 
 .manual-mpa-dark > button[data-slot='dialog-close']:hover:not(:disabled) {

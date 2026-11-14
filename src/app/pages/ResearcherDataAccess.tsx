@@ -349,22 +349,22 @@ export default function ResearcherDataAccess() {
               </div>
 
               {access.state === "ok" && !noData && dataset && (
-                <InlineAlert tone="success" role="status">
+                <InlineAlert tone="success" role="status" motion="enter">
                   <p>Access confirmed. {access.available} {datasetNoun(dataset, "available", access.available)} available.</p>
                 </InlineAlert>
               )}
               {noData && dataset && (
-                <InlineAlert tone="warning" role="status">
+                <InlineAlert tone="warning" role="status" motion="enter">
                   <p>{dataset.emptyMessage ?? "Access confirmed, but no data is currently available for your access."}</p>
                 </InlineAlert>
               )}
               {access.state === "ok-all" && (
-                <InlineAlert tone={access.summary.included.length > 0 ? "success" : "warning"} role="status">
+                <InlineAlert tone={access.summary.included.length > 0 ? "success" : "warning"} role="status" motion="enter">
                   <p><SummaryText summary={access.summary} prefix="Access confirmed." /></p>
                 </InlineAlert>
               )}
               {access.state === "error" && (
-                <InlineAlert tone={accessTone} role="alert" id="rd-access-error"><p>{access.message}</p></InlineAlert>
+                <InlineAlert tone={accessTone} role="alert" id="rd-access-error" motion="enter"><p>{access.message}</p></InlineAlert>
               )}
 
               {download.state === "running" && (
@@ -381,19 +381,19 @@ export default function ResearcherDataAccess() {
                 </div>
               )}
               {download.state === "done" && !download.summary && dataset && (
-                <InlineAlert tone="success" role="status">
+                <InlineAlert tone="success" role="status" motion="enter">
                   <p className="font-semibold">Download complete</p>
                   <p>Downloaded {download.count} {datasetNoun(dataset, "downloaded", download.count)} as {download.filename}. You can download again any time while your access is active.</p>
                 </InlineAlert>
               )}
               {download.state === "done" && download.summary && (
-                <InlineAlert tone="success" role="status">
+                <InlineAlert tone="success" role="status" motion="enter">
                   <p className="font-semibold">Download complete</p>
                   <p><SummaryText summary={download.summary} prefix={`Downloaded ${download.filename}.`} /> You can download again any time while your access is active.</p>
                 </InlineAlert>
               )}
               {download.state === "error" && (
-                <InlineAlert tone={errorTone(download.kind)} role="alert"><p>{download.message}</p></InlineAlert>
+                <InlineAlert tone={errorTone(download.kind)} role="alert" motion="enter"><p>{download.message}</p></InlineAlert>
               )}
             </div>
           </FormSection>

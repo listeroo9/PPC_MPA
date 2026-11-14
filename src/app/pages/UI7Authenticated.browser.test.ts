@@ -6,6 +6,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 
 import { scanAccessibility } from "../test-utils/axe.ts";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 /**
  * UI-7 authenticated sweep (Admin and Staff) on representative screens at every supported viewport: no horizontal page
@@ -33,7 +34,7 @@ const approval = (index: number) => ({
 
 async function open(browser: Browser, base: string, path: string, role: "Admin" | "Staff", width: number, height: number, touch = false) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch });
-  await context.addInitScript(() => { sessionStorage.setItem("mpa_auth_refresh", "ui7-refresh"); });
+  await seedAuthenticatedSession(context, "ui7-refresh");
   const page = await context.newPage();
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
@@ -138,7 +139,7 @@ test("screenshots: dense table, loading skeleton, drawer, account menu and table
     // loading skeleton: the ecosystem read never answers while we capture
     {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-      await context.addInitScript(() => { sessionStorage.setItem("mpa_auth_refresh", "ui7-refresh"); });
+      await seedAuthenticatedSession(context, "ui7-refresh");
       const page = await context.newPage();
       await page.route("**/api/v1/**", async (route) => {
         const url = new URL(route.request().url());

@@ -4,6 +4,7 @@ import test from "node:test";
 import { chromium, type Page } from "playwright";
 import { scanAccessibility } from "../test-utils/axe.ts";
 import { createServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 /**
  * Review screenshots only: wait until the visible Leaflet layer has finished (no zoom animation, every tile of the visible
@@ -47,9 +48,7 @@ test("UI-5 Map Editor workspace: responsive layout, empty state, and a failed Ma
 
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
-    await context.addInitScript(() => {
-      sessionStorage.setItem("mpa_auth_refresh", "manual-mpa-page-test-refresh");
-    });
+    await seedAuthenticatedSession(context, "manual-mpa-page-test-refresh");
     const page = await context.newPage();
 
     await page.route("**/api/v1/**", async (route) => {
@@ -239,7 +238,7 @@ test("UI-5 Map Editor workspace: responsive layout, empty state, and a failed Ma
     assert.equal(await page.getByText("Current boundary").first().isVisible(), true);
     assert.equal(await page.getByText("Draft boundary").first().isVisible(), true, "Admin sees the recorded-boundary legend entries");
     assert.ok((await overflow()) <= 0, "no page overflow at 1366");
-    const frame = await page.locator(".spatial-workspace > div").nth(0).boundingBox().catch(() => null);
+    const frame = await page.locator(".spatial-workspace > div:not([data-page-chrome])").nth(0).boundingBox().catch(() => null);
     assert.ok(frame === null || frame.height >= 420, "the workspace keeps a usable height");
     assert.deepEqual((await scanAccessibility(page, { include: '[aria-label="Map workspace"]' })).map((f) => f.id), [], "desktop workspace accessibility");
     await shoot(page, "mocked-workspace-empty-1366");
