@@ -1,0 +1,17 @@
+/*
+ * Controls (C phase): the invisible hit-area that lets a dense button reach 44px on touch without growing its visual height.
+ * `sm` buttons are 40px tall on coarse pointers; the pseudo-element adds 3px above and below (measured from the padding box, so a bordered button lands on 44px and a borderless one on 46px) and a table row does not
+ * get taller. Positioned only when the button is not already positioned (absolute/fixed/sticky/relative callers keep their own layout).
+ * Colour, radius and depth are NOT here: they are the --button-* tokens in theme.css, used by ui/button.tsx.
+ */
+@media (pointer: coarse) {
+  [data-slot="button"][data-size="sm"]:not(.absolute, .fixed, .sticky, .relative) {
+    position: relative;
+  }
+
+  [data-slot="button"][data-size="sm"]::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0; /* the pseudo-element is positioned from the padding box, so a 1px border costs 1px: -3px gives a bordered 40px button exactly 44px */
+  }
+}

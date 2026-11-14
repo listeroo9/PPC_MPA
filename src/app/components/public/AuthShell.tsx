@@ -1,6 +1,7 @@
-import { ArrowLeft } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { Link } from "react-router";
+
+import { NavButton } from "../ds/NavButton";
 
 import logo from "../../../assets/logo.png";
 import { cn } from "../ui/utils";
@@ -39,10 +40,7 @@ export function AuthShell({ systemName, children, width = "md", showHome = true,
           <span className="min-w-0 truncate text-sm font-semibold">{systemName ?? "Marine Protected Areas"}</span>
         </Link>
         {showHome && (
-          <Link to="/" className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm text-fg-secondary outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11">
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Back to Home
-          </Link>
+          <NavButton to="/" className="shrink-0">Back to Home</NavButton>
         )}
       </div>
       <main id="auth-main" className="flex flex-1 items-center justify-center px-4 py-8 sm:py-12">

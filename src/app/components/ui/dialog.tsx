@@ -3,7 +3,7 @@
 import * as React from "react";
 import { OverlayOpenContext, useFrozenWhileClosed, useRestoreFocusToOpener } from "./restoreFocus";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { XIcon } from "lucide-react";
+import { CloseButton } from "./close-button";
 
 import { cn } from "./utils";
 
@@ -60,6 +60,9 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
  */
 type DialogSize = "sm" | "md" | "lg";
 
+/** Where the close control sits: top right, below the status bar on phones. */
+const CLOSE_POSITION = "absolute top-3 right-3 max-sm:top-[calc(0.5rem+var(--safe-top))]";
+
 const SIZE_CLASSES: Record<DialogSize, string> = {
   sm: "sm:max-w-[420px]",
   md: "sm:max-w-[720px] max-sm:zoom-in-100 max-sm:zoom-out-100 max-sm:data-[state=open]:slide-in-from-bottom-3 max-sm:data-[state=closed]:slide-out-to-bottom-3 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
@@ -115,21 +118,10 @@ const DialogContent = React.forwardRef<
       >
         {content}
         {onCloseButtonClick ? (
-          <button
-            type="button"
-            data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 max-sm:top-[calc(0.5rem+var(--safe-top))] rounded-md p-2 pointer-coarse:p-3 opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-            aria-label="Close"
-            disabled={closeButtonDisabled}
-            onClick={onCloseButtonClick}
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </button>
+          <CloseButton data-slot="dialog-close" className={CLOSE_POSITION} disabled={closeButtonDisabled} onClick={onCloseButtonClick} />
         ) : (
-          <DialogPrimitive.Close data-slot="dialog-close" aria-label="Close" disabled={closeButtonDisabled} className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 max-sm:top-[calc(0.5rem+var(--safe-top))] rounded-md p-2 pointer-coarse:p-3 opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
-            <XIcon />
-            <span className="sr-only">Close</span>
+          <DialogPrimitive.Close asChild disabled={closeButtonDisabled}>
+            <CloseButton data-slot="dialog-close" className={CLOSE_POSITION} />
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>

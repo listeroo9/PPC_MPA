@@ -215,6 +215,13 @@
 	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26);
 }
 
+/* the same 2px focus ring as every other control, visible over the map */
+.map-ui-control:focus-visible,
+.map-ui-panel button:focus-visible {
+	outline: 2px solid var(--focus-ring);
+	outline-offset: 2px;
+}
+
 .map-ui-control:hover:not(:disabled),
 .map-ui-panel button:hover:not(:disabled) {
 	background: var(--surface-3) !important;
@@ -334,38 +341,7 @@
 	color: var(--mpa-modal-text) !important;
 }
 
-.manual-mpa-dark > button[data-slot='dialog-close'] {
-	display: flex !important;
-	width: 2.25rem !important;
-	height: 2.25rem !important;
-	align-items: center !important;
-	justify-content: center !important;
-	border-radius: 0.375rem !important;
-	padding: 0 !important;
-	background: transparent !important;
-	color: var(--text-secondary) !important;
-	opacity: 1 !important;
-	transition: background-color var(--motion-fast) var(--motion-ease-standard), color var(--motion-fast) var(--motion-ease-standard) !important;
-}
-
-.manual-mpa-dark > button[data-slot='dialog-close']:hover:not(:disabled) {
-	background: #a52f38 !important;
-	color: #fff !important;
-	opacity: 1 !important;
-}
-
-.manual-mpa-dark > button[data-slot='dialog-close']:focus-visible {
-	outline: 2px solid var(--accent-hover) !important;
-	outline-offset: 2px !important;
-}
-
-.manual-mpa-dark > button[data-slot='dialog-close'] svg {
-	width: 1rem !important;
-	height: 1rem !important;
-	color: inherit !important;
-	opacity: 1 !important;
-}
-
+/* The close (X) in these dialogs is the shared CloseButton (ui/close-button.tsx): neutral, tokenised, 44px on touch. The legacy red-on-hover override that lived here is gone. */
 .manual-mpa-dark [role='tab'][data-value='all'][data-state='active'] {
 	color: #14232d !important;
 }

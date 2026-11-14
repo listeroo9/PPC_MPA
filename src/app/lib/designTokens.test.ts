@@ -361,3 +361,74 @@ test("auth shake: a tokenised ~300ms, transform-only, horizontal, replayable and
   assert.match(login, /operation !== "resend" && error instanceof ApiError && \(error\.status === 401 \|\| error\.status === 400\)/, "only a server rejection of the credentials or code shakes");
   assert.equal((login.match(/shake\(\)/g) ?? []).length, 2, "exactly the credentials and the code rejections call it");
 });
+
+test("C controls: every button state and the close control meet contrast, and the focus ring is findable on every surface a button can sit on", () => {
+  atLeast(contrast("--button-primary-fg", ["--button-primary"]), 4.5, "primary label");
+  atLeast(contrast("--button-primary-fg", ["--button-primary-hover"]), 4.5, "primary label on hover");
+  atLeast(contrast("--text-primary", ["--button-secondary"]), 4.5, "secondary label");
+  atLeast(contrast("--text-primary", ["--button-secondary-hover"]), 4.5, "secondary label on hover");
+  atLeast(contrast("--danger-solid-fg", ["--button-danger"]), 4.5, "destructive label");
+  atLeast(contrast("--danger-solid-fg", ["--button-danger-hover"]), 4.5, "destructive label on hover");
+  // the secondary control's boundary is visible against the surfaces it sits on (WCAG 1.4.11)
+  for (const surface of ["--bg-canvas", "--bg-surface", "--bg-overlay"]) atLeast(contrast("--button-border", [surface]), 3, `secondary border on ${surface}`);
+  atLeast(contrast("--button-border-hover", ["--button-secondary-hover"]), 3, "secondary border on hover");
+  assert.ok(contrast("--button-border-hover", ["--bg-surface"]) > contrast("--button-border", ["--bg-surface"]), "the hover border is brighter than the resting border");
+  // the focus ring on canvas, card, raised, dialog and a secondary button
+  for (const surface of ["--bg-canvas", "--bg-surface", "--bg-surface-raised", "--bg-overlay", "--button-secondary"]) atLeast(contrast("--focus-ring", [surface]), 3, `focus ring on ${surface}`);
+  // the quiet close icon stays readable on a dialog and on a card, and brightens on hover
+  atLeast(contrast("--text-muted", ["--bg-overlay"]), 4.5, "close icon on a dialog");
+  atLeast(contrast("--text-primary", ["--bg-overlay", "--hover-bg"]), 4.5, "close icon on hover");
+});
+
+test("C controls: colours come from tokens only; the close control is neutral; Dialog and Sheet use the shared close; the hit-area keeps dense buttons 44px on touch", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  for (const file of ["components/ui/button.tsx", "components/ui/close-button.tsx", "components/ds/NavButton.tsx"]) {
+    const text = read(file).replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|\b(?:bg|text|border|ring|outline)-(?:red|rose|blue|slate|gray|white|black|emerald|amber|teal|cyan)-\d{2,3}\b/.test(text), false, `${file}: no hard-coded colour, only tokens`);
+  }
+  const close = read("components/ui/close-button.tsx").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.equal(/danger|destructive|red/.test(close), false, "close is neutral, never red");
+  assert.match(close, /pointer-coarse:size-11/, "44px on coarse pointers");
+  assert.match(close, /rounded-\[var\(--button-radius\)\]/, "the shared radius token");
+  for (const file of ["components/ui/dialog.tsx", "components/ui/sheet.tsx"]) {
+    const text = read(file);
+    assert.match(text, /CloseButton/, `${file} uses the shared close control`);
+    assert.equal(/XIcon/.test(text), false, `${file} no longer hand-rolls the X`);
+  }
+  assert.match(read("components/public/AuthShell.tsx"), /<NavButton to="\/"/, "Login/Auth Back to Home is a navigation button, not floating text");
+  const css = read("../styles/buttons.css");
+  assert.match(css, /@media \(pointer: coarse\)[\s\S]*\[data-size="sm"\]::after[\s\S]*inset: -3px 0/, "sm buttons get a 3px hit-area above and below on touch (a bordered 40px button -> 44px)");
+  const button = read("components/ui/button.tsx");
+  assert.match(button, /\[&\[aria-busy=true\]>svg\]:hidden/, "the spinner replaces the leading icon while loading");
+  assert.match(button, /outline:\s*\n?\s*"border border-button-border bg-button-secondary/, "outline is an alias of secondary");
+});
+
+test("C controls under a sunlight veil (28% white over everything): the secondary border, muted text and disabled text stay perceivable while the hierarchy holds", () => {
+  const veil = (name: string): Rgba => over([255, 255, 255, 0.28], parse(resolve(name)));
+  const ratio = (fg: Rgba, bg: Rgba) => { const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); };
+  // the secondary button's boundary (WCAG 1.4.11 is 3:1) where the surface is the page canvas or a card
+  for (const surface of ["--bg-canvas", "--bg-surface"]) atLeast(ratio(veil("--button-border"), veil(surface)), 3, `secondary border on ${surface} under glare`);
+  // secondary text keeps 4.5:1; muted text is allowed to compress but not below 3.5:1 on a card (4.5:1 would flatten the hierarchy)
+  atLeast(ratio(veil("--text-secondary"), veil("--bg-surface")), 4.5, "secondary text under glare");
+  atLeast(ratio(veil("--text-muted"), veil("--bg-surface")), 3.5, "muted text under glare");
+  atLeast(ratio(veil("--disabled-fg"), veil("--bg-surface-raised")), 2.7, "disabled text under glare");
+  // hierarchy in the normal state: secondary > muted > disabled, each step clearly visible
+  const onRaised = (name: string) => contrast(name, ["--bg-surface-raised"]);
+  assert.ok(onRaised("--text-secondary") - onRaised("--text-muted") >= 1.5, "secondary text is clearly above muted text");
+  assert.ok(onRaised("--text-muted") - onRaised("--disabled-fg") >= 1.5, "muted text is clearly above disabled text");
+  atLeast(onRaised("--disabled-fg"), 4.5, "disabled text stays readable in the normal state");
+  // the dark UI is not louder than before: muted text stays well under the primary text
+  assert.ok(contrast("--text-primary", ["--bg-surface"]) - contrast("--text-muted", ["--bg-surface"]) >= 5, "muted text is still far below primary text");
+});
+
+test("C direction (option B): primary buttons are solid with a 1px top highlight and the 8px rectangle everywhere: no gradient, no glow, no pill", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
+  const button = read("components/ui/button.tsx");
+  assert.equal(/gradient|rounded-full|rounded-3xl|blur|drop-shadow/.test(button), false, "the shared Button has no gradient, pill or glow");
+  assert.match(button, /default: "bg-button-primary[^"]*shadow-\[inset_0_1px_0_var\(--button-highlight\),var\(--button-shadow\)\]/, "the primary is the solid fill with the 1px top highlight");
+  assert.equal(/linear-gradient|--button-primary-(?:from|to)|--button-glow/.test(read("../styles/theme.css")), false, "no gradient or glow tokens exist");
+  for (const file of ["pages/Landing.tsx", "pages/Login.tsx", "components/public/AuthShell.tsx", "components/ds/NavButton.tsx", "components/landing/ProgramSections.tsx", "components/landing/ProtectedWaters.tsx"]) {
+    // decorative numbered badges are not controls
+    assert.equal(/rounded-full/.test(read(file).replace(/<span aria-hidden="true"[^>]*rounded-full[^>]*>/g, "")), false, `${file}: no pill-shaped controls`);
+  }
+});

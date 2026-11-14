@@ -29,7 +29,7 @@
   /* Text */
   --text-primary: #e8f1f4;
   --text-secondary: #b5c9d1;
-  --text-muted: #8ea8b4;
+  --text-muted: #9ab2bd; /* 7.5:1 on the card; ~3.9:1 under a 28% sunlight veil (was 3.5:1). Still clearly below --text-secondary (9.7:1). */
 
   /* Brand / interaction */
   --brand: #39b8c8;
@@ -38,6 +38,22 @@
   --hover-bg: rgba(151, 207, 218, 0.08);
   --selected-bg: rgba(57, 184, 200, 0.14);
   --focus-ring: #55d4df;
+
+  /* Controls (C phase): the one place button colours, radius and depth are defined. ui/button.tsx and ui/close-button.tsx only reference these, so a
+     future Light theme redefines them and no component changes. Depth is two cues at most: a 1px top highlight and one short shadow. */
+  --button-primary: var(--brand);
+  --button-primary-hover: #4cc6d5;
+  --button-primary-fg: var(--brand-fg);
+  --button-highlight: rgba(255, 255, 255, 0.22);
+  --button-secondary: var(--bg-surface-raised);
+  --button-secondary-hover: var(--bg-hover-solid);
+  --button-border: #8097a7; /* 5.5:1 on the card and 3.1:1 under a 28% sunlight veil (was 2.7:1); 4.3:1 on a dialog surface */
+  --button-border-hover: #9bb1be;
+  --button-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --button-danger: var(--danger-solid);
+  --button-danger-hover: #9f3631;
+  --button-radius: var(--radius); /* 8px: lines up with inputs and cards */
+  --button-radius-sm: calc(var(--radius) - 2px); /* 6px: dense rows and toolbars */
 
   /* Status (text/icon colour + tinted background + border) */
   --success: #6fd3a4;
@@ -54,7 +70,7 @@
   --info-line: rgba(124, 192, 255, 0.38);
   --danger-solid: #b83f3a;
   --danger-solid-fg: #ffffff;
-  --disabled-fg: #6f8896;
+  --disabled-fg: #7a93a1; /* 4.6:1 on the raised surface (was 4.0:1); disabled controls stay obviously disabled through their flat fill, missing border/shadow and no-press behaviour, not through illegible text */
   --disabled-bg: #12293b;
 
   /* Ordinance pictograms are dark-on-light artwork: they always sit on this light tile, in any theme */
@@ -255,6 +271,15 @@
   --color-fg: var(--text-primary);
   --color-fg-secondary: var(--text-secondary);
   --color-fg-muted: var(--text-muted);
+  --color-button-primary: var(--button-primary);
+  --color-button-primary-hover: var(--button-primary-hover);
+  --color-button-primary-fg: var(--button-primary-fg);
+  --color-button-secondary: var(--button-secondary);
+  --color-button-secondary-hover: var(--button-secondary-hover);
+  --color-button-border: var(--button-border);
+  --color-button-border-hover: var(--button-border-hover);
+  --color-button-danger: var(--button-danger);
+  --color-button-danger-hover: var(--button-danger-hover);
   --color-brand: var(--brand);
   --color-brand-fg: var(--brand-fg);
   --color-link: var(--brand-text);

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { OverlayOpenContext, useFrozenWhileClosed, useRestoreFocusToOpener } from "./restoreFocus";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
-import { XIcon } from "lucide-react";
+import { CloseButton } from "./close-button";
 
 import { cn } from "./utils";
 
@@ -82,9 +82,8 @@ function SheetContent({
         {...restoreFocus}
       >
         {content}
-        <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-[calc(0.5rem+var(--safe-top))] right-2 rounded-md p-2 pointer-coarse:p-3.5 opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
-          <XIcon className="size-4" />
-          <span className="sr-only">Close</span>
+        <SheetPrimitive.Close asChild>
+          <CloseButton data-slot="sheet-close" className="absolute top-[calc(0.5rem+var(--safe-top))] right-2" />
         </SheetPrimitive.Close>
       </SheetPrimitive.Content>
     </SheetPortal>

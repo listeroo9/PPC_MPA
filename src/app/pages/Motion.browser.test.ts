@@ -60,8 +60,8 @@ test("M0: motion tokens resolve in the browser and the default control transitio
     });
     assert.deepEqual(tokens, { "--motion-instant": "100ms", "--motion-fast": "150ms", "--motion-base": "200ms", "--motion-overlay": "240ms", "--motion-exit": "150ms" });
 
-    // A plain link has no utility of its own, so it gets the base-layer default.
-    const link = page.getByRole("link", { name: /Back to Home/ }).first();
+    // A plain link has no utility of its own, so it gets the base-layer default. (Back to Home is a Button now; the brand link is the plain one.)
+    const link = page.locator('a[href="/"]:not([data-slot="button"])').first();
     const linkStyle = await link.evaluate((element) => { const s = getComputedStyle(element); return { property: s.transitionProperty, duration: s.transitionDuration }; });
     assert.match(linkStyle.property, /color/);
     assert.deepEqual([...new Set(toMs(linkStyle.duration))], [150], "default control duration comes from --motion-fast");
@@ -824,7 +824,11 @@ test("M3 close -> open: repeated clicks never stack transitions, the last target
       window.history.back();
     });
     await page.waitForFunction(() => location.pathname === "/dashboard", undefined, { timeout: 10_000 });
-    await page.waitForTimeout(600); // long enough for the dropped navigation to have fired if it were going to
+    // history is authoritative (D4): the page closes (180ms), the destination opens (380ms). Wait for that to be DONE, then give the dropped click time to
+    // fire if it were going to (a fixed 600ms was shorter than close + open on a loaded machine and caught the opening mid-fade).
+    await page.waitForFunction(() => document.querySelector("[data-route-content]")?.getAttribute("data-route-content") === "/dashboard" && document.querySelectorAll("[data-route-content]").length === 1, undefined, { timeout: 10_000 });
+    await settleAnimations(page);
+    await page.waitForTimeout(500);
     const cancelled = await page.evaluate(() => {
       const wrapper = document.querySelector("[data-route-content]") as HTMLElement;
       return { path: location.pathname, closing: wrapper.className.includes("motion-page-exit"), inert: wrapper.hasAttribute("inert"), opacity: getComputedStyle(wrapper).opacity, wrappers: document.querySelectorAll("[data-route-content]").length };

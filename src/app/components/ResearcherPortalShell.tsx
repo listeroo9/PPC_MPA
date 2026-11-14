@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router";
-import { ArrowLeft, Waves } from "lucide-react";
+import { Waves } from "lucide-react";
 
+import { NavButton } from "./ds/NavButton";
 import { cn } from "./ui/utils";
 
 /**
@@ -61,10 +62,7 @@ export default function ResearcherPortalShell({
               <NavLink to="/researchers" end className={link}>Portal</NavLink>
               <NavLink to="/researchers/request" className={link}>Request access</NavLink>
               <NavLink to="/researchers/data" className={link}>Download data</NavLink>
-              <Link to="/" className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-sm text-fg-muted transition-colors hover:bg-hover hover:text-fg pointer-coarse:min-h-11 sm:ml-2">
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                Back to main site
-              </Link>
+              <NavButton to="/" quiet className="sm:ml-2">Back to main site</NavButton>
             </nav>
           )}
         </div>

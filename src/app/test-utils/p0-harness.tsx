@@ -2,7 +2,10 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "../../styles/index.css";
+import { Plus, Trash2 } from "lucide-react";
+
 import { ListPagination } from "../components/ListPagination";
+import { Button } from "../components/ui/button";
 import { PagedRegion, type PagedDirection } from "../components/ds/PagedRegion";
 import { Reveal } from "../components/ds/Reveal";
 import { StageSwitch } from "../components/ds/StageSwitch";
@@ -105,6 +108,37 @@ function RevealScenario() {
   return inner ? <div data-scroll-root="" id="scroller" style={{ height: 600, overflowY: "auto" }}>{content}</div> : content;
 }
 
+
+function ButtonsScenario() {
+  const [loading, setLoading] = useState(false);
+  w.__setLoading = setLoading;
+  return (
+    <div style={{ padding: 24, display: "grid", gap: 16, width: 560 }} className="bg-surface">
+      <div id="variants" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <Button id="b-primary">Save</Button>
+        <Button id="b-secondary" variant="secondary">Cancel</Button>
+        <Button id="b-outline" variant="outline">Outline</Button>
+        <Button id="b-ghost" variant="ghost">Ghost</Button>
+        <Button id="b-destructive" variant="destructive"><Trash2 />Delete</Button>
+        <Button id="b-link" variant="link">Link</Button>
+        <Button id="b-disabled" disabled>Disabled</Button>
+        <Button id="b-disabled-secondary" variant="secondary" disabled>Disabled</Button>
+      </div>
+      <div id="sizes" style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <Button id="s-sm" size="sm" variant="secondary">Small</Button>
+        <Button id="s-default" variant="secondary">Default</Button>
+        <Button id="s-lg" size="lg">Large</Button>
+        <Button id="s-icon" size="icon" variant="secondary" aria-label="Add item"><Plus /></Button>
+      </div>
+      <div id="loading" style={{ display: "flex", gap: 12 }}>
+        <Button id="l-icon" loading={loading}><Plus />Add item</Button>
+        <Button id="l-plain" loading={loading} variant="secondary">Submit</Button>
+      </div>
+      <button id="raw-next" type="button">after</button>
+    </div>
+  );
+}
+
 function Harness() {
   const scenario = new URLSearchParams(location.search).get("s");
   useEffect(() => { document.documentElement.setAttribute("data-ready", scenario ?? ""); }, [scenario]);
@@ -113,6 +147,7 @@ function Harness() {
   if (scenario === "pagination") return <PaginationScenario />;
   if (scenario === "hook") return <HookScenario />;
   if (scenario === "reveal") return <RevealScenario />;
+  if (scenario === "buttons") return <ButtonsScenario />;
   return <p>unknown scenario</p>;
 }
 
