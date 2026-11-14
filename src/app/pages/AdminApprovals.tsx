@@ -455,7 +455,7 @@ export default function AdminApprovals() {
                   primary={<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(request.id)}>Review details</Button>}
                   items={decidable ? [
                     { label: "Approve", icon: CheckCircle2, onSelect: () => { setSelectedId(request.id); openDecision("approve"); } },
-                    { label: "Reject", icon: XCircle, destructive: true, onSelect: () => { setSelectedId(request.id); openDecision("reject"); } },
+                    { label: "Reject", icon: XCircle, onSelect: () => { setSelectedId(request.id); openDecision("reject"); } },
                   ] : []}
                 />
               </li>
@@ -486,7 +486,8 @@ export default function AdminApprovals() {
           </DialogBody>
           {selectedSummary && canDecideApprovalRequest(selectedSummary, isAdmin) && selectedRequest && (
             <DialogFooter className="gap-2">
-              <Button type="button" variant="destructive" onClick={() => openDecision("reject")} disabled={decisionBusy || Boolean(decisionDialog)}>Reject</Button>
+              {/* Reject only OPENS the decision dialog (a required reason, Cancel, and a red confirm), so it is an attention-level secondary action; the red button is the confirmation. */}
+              <Button type="button" variant="secondary" onClick={() => openDecision("reject")} disabled={decisionBusy || Boolean(decisionDialog)}><XCircle aria-hidden="true" />Reject</Button>
               <Button type="button" onClick={() => openDecision("approve")} disabled={decisionBusy || Boolean(decisionDialog)}>
                 {selectedSummary.requestType === "mpa_boundary" ? "Approve Boundary" : "Approve"}
               </Button>

@@ -53,7 +53,7 @@ export default function ResearcherPortalShell({
           {minimal ? (
             <div className="flex items-center gap-3">{brand}</div>
           ) : (
-            <Link to="/researchers" className="flex items-center gap-3 rounded-md">
+            <Link to="/researchers" className="flex min-h-9 items-center gap-3 rounded-md pointer-coarse:min-h-11">
               {brand}
             </Link>
           )}

@@ -432,3 +432,18 @@ test("C direction (option B): primary buttons are solid with a 1px top highlight
     assert.equal(/rounded-full/.test(read(file).replace(/<span aria-hidden="true"[^>]*rounded-full[^>]*>/g, "")), false, `${file}: no pill-shaped controls`);
   }
 });
+
+test("U fields: the text-field edge is a step above the generic control border, stays out of 'bright outline' territory, and is findable in glare and focus", () => {
+  for (const surface of ["--bg-canvas", "--bg-surface", "--bg-surface-raised"]) atLeast(contrast("--field-border", [surface]), 3.5, `field border on ${surface}`);
+  atLeast(contrast("--field-border", ["--bg-overlay"]), 3, "field border on a dialog");
+  assert.equal(resolve("--input"), resolve("--field-border"), "border-input uses the field border");
+  assert.ok(contrast("--field-border", ["--bg-surface"]) > contrast("--border-control", ["--bg-surface"]), "brighter than the generic control border");
+  assert.ok(contrast("--field-border", ["--bg-surface"]) < contrast("--button-border", ["--bg-surface"]), "but quieter than the secondary button border, so fields do not out-shout buttons");
+  const veil = (name: string): Rgba => over([255, 255, 255, 0.28], parse(resolve(name)));
+  const ratio = (fg: Rgba, bg: Rgba) => { const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); };
+  assert.ok(ratio(veil("--field-border"), veil("--bg-surface")) >= 2.6, "field border under glare");
+  // focus: the ring colour is a solid token (the 70% soft ring in input/textarea/select sits on top of a solid ring-coloured border)
+  atLeast(contrast("--focus-ring", ["--bg-surface"]), 3, "focus border on the card");
+  const read = (path: string) => readFileSync(new URL(`../components/ui/${path}`, import.meta.url), "utf8");
+  for (const file of ["input.tsx", "textarea.tsx", "select.tsx"]) assert.match(read(file), /focus-visible:ring-ring\/70/, `${file}: a stronger focus ring than the old 50%`);
+});

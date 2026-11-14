@@ -529,17 +529,14 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
             <InlineAlert tone="danger" role="alert" motion="enter" className="py-2">{formError}</InlineAlert>
           </div>
         )}
-        <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">
-          {readOnly ? (
-            <Button variant="outline" onClick={onCancel}>Close</Button>
-          ) : (
-            <>
-              <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-              <Button variant="outline" onClick={() => save(false)}>Save Draft</Button>
-              <Button onClick={() => save(true)}>Submit Assessment</Button>
-            </>
-          )}
-        </div>
+        {/* read-only: the X and Escape close the dialog, so there is no footer button to duplicate them */}
+        {!readOnly && (
+          <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">
+            <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+            <Button variant="outline" onClick={() => save(false)}>Save Draft</Button>
+            <Button onClick={() => save(true)}>Submit Assessment</Button>
+          </div>
+        )}
       </DialogFooter>
     </>
   );

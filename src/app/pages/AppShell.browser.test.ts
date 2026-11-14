@@ -263,8 +263,10 @@ test("header controls fit and stay 44px on a phone; the title is visible", { tim
     await page.getByRole("link", { name: "Notifications: 120 unread" }).waitFor();
     await page.getByRole("button", { name: "Account: Test Admin" }).waitFor();
     const header = page.locator("header").first();
+    // the pending-approvals indicator pops in (a short scale animation): measure the PRESSABLE target once it has settled (mid-pop it measured 43x40; settled it is 47x44)
+    await page.waitForFunction(() => document.getAnimations().length === 0);
     const boxes = await header.locator("a, button").evaluateAll((items) => items.filter((item) => (item as HTMLElement).offsetParent).map((item) => { const r = item.getBoundingClientRect(); return { name: item.getAttribute("aria-label"), w: r.width, h: r.height, right: r.right }; }));
-    for (const box of boxes) assert.ok(box.w >= 40 && box.h >= 40 && box.right <= 390, `${box.name}: ${box.w}x${box.h} right=${box.right}`);
+    for (const box of boxes) assert.ok(box.w >= 44 && box.h >= 44 && box.right <= 390, `${box.name}: ${box.w}x${box.h} right=${box.right}`);
     assert.equal(await page.locator("header p", { hasText: "Ordinances" }).first().isVisible(), true, "the page title stays visible");
     assert.equal(await page.getByText("99+").count(), 1, "large counts are clamped in the badge");
     await context.close();

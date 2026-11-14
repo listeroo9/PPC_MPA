@@ -6,6 +6,10 @@ import { Plus, Trash2 } from "lucide-react";
 
 import { ListPagination } from "../components/ListPagination";
 import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { PasswordInput } from "../components/PasswordInput";
+import { Switch } from "../components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { PagedRegion, type PagedDirection } from "../components/ds/PagedRegion";
 import { Reveal } from "../components/ds/Reveal";
 import { StageSwitch } from "../components/ds/StageSwitch";
@@ -139,6 +143,19 @@ function ButtonsScenario() {
   );
 }
 
+function TouchScenario() {
+  return (
+    <div style={{ padding: 24, display: "grid", gap: 28, width: 360 }} className="bg-surface text-fg">
+      <div id="t-switch-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span>Show ecosystem coverage</span><Switch id="t-switch" aria-label="Show ecosystem coverage" /></div>
+      <Tabs defaultValue="a"><TabsList id="t-tabs"><TabsTrigger id="t-tab-a" value="a">Analytics</TabsTrigger><TabsTrigger id="t-tab-b" value="b">Report Builder</TabsTrigger></TabsList></Tabs>
+      <div><PasswordInput id="t-password" aria-label="Password" /></div>
+      <label id="t-check-row" className="flex items-center gap-2 text-sm"><input id="t-check" type="checkbox" />Immediate response required</label>
+      <div style={{ display: "flex", gap: 8 }}><Button id="t-all" size="sm" variant="secondary">All</Button><Button id="t-unread" size="sm" variant="secondary">Unread</Button></div>
+      <Input id="t-input" aria-label="Email" placeholder="name@organization.gov" />
+    </div>
+  );
+}
+
 function Harness() {
   const scenario = new URLSearchParams(location.search).get("s");
   useEffect(() => { document.documentElement.setAttribute("data-ready", scenario ?? ""); }, [scenario]);
@@ -148,6 +165,7 @@ function Harness() {
   if (scenario === "hook") return <HookScenario />;
   if (scenario === "reveal") return <RevealScenario />;
   if (scenario === "buttons") return <ButtonsScenario />;
+  if (scenario === "touch") return <TouchScenario />;
   return <p>unknown scenario</p>;
 }
 

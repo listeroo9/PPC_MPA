@@ -242,3 +242,61 @@ test("Back to Home: a real button surface (not floating text), keyboard reachabl
     }
   });
 });
+
+/** The pressable region of an element on touch: the largest box around its centre in which every point still hits the element (or its label). */
+async function pressable(page: Page, selector: string) {
+  return page.locator(selector).evaluate((element) => {
+    const r = element.getBoundingClientRect();
+    const owner = (target: Element | null) => Boolean(target && (target === element || element.contains(target) || target.closest("label")?.contains(element) || (element.closest("label") && target.closest("label") === element.closest("label"))));
+    const cx = r.x + r.width / 2;
+    const cy = r.y + r.height / 2;
+    const reach = (dx: number, dy: number) => { let n = 0; for (let step = 1; step <= 40; step += 1) { if (owner(document.elementFromPoint(cx + dx * step, cy + dy * step))) n = step; else break; } return n; };
+    return { width: Math.round(reach(1, 0) + reach(-1, 0) + 1), height: Math.round(reach(0, 1) + reach(0, -1) + 1) };
+  });
+}
+
+test("U touch targets: switches, tabs, the password toggle, checkbox rows and narrow compact buttons are 44px to press on touch, not just to look at", { timeout: 120_000 }, async () => {
+  await withServer(async ({ browser, base }) => {
+    const { context, page } = await newContext(browser, { touch: true, width: 390, height: 844 });
+    await page.goto(`${base}/src/app/test-utils/p0-harness.html?s=touch`);
+    await page.locator("#t-switch").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const targets: Array<[string, string, number, number]> = [
+      ["switch", "#t-switch", 44, 44], ["tab A", "#t-tab-a", 44, 44], ["tab B", "#t-tab-b", 44, 44],
+      ["password toggle", "[data-slot=password-input] button", 44, 44], ["checkbox row", "#t-check", 44, 44], ["compact All", "#t-all", 44, 44], ["compact Unread", "#t-unread", 44, 44],
+      ["input", "#t-input", 80, 44],
+    ];
+    for (const [name, selector, minWidth, minHeight] of targets) {
+      const size = await pressable(page, selector);
+      assert.ok(size.width >= minWidth && size.height >= minHeight, `${name}: pressable ${size.width}x${size.height} (needs ${minWidth}x${minHeight})`);
+    }
+    // neighbours never steal each other's hit area: the two compact buttons side by side
+    const a = await page.locator("#t-all").boundingBox();
+    const u = await page.locator("#t-unread").boundingBox();
+    const midGap = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-slot=button]")?.id ?? null, { x: (a!.x + a!.width + u!.x) / 2 - 3, y: a!.y + a!.height / 2 });
+    assert.ok(midGap === "t-all" || midGap === null, "the first button's extender does not cover the second");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0, true);
+    await context.close();
+  });
+});
+
+test("U fields: the text-field edge is visible and the focus state is clearly stronger than the resting edge", { timeout: 120_000 }, async () => {
+  await withServer(async ({ browser, base }) => {
+    const { context, page } = await newContext(browser);
+    await page.goto(`${base}/src/app/test-utils/p0-harness.html?s=touch`);
+    await page.locator("#t-input").waitFor();
+    const rest = await style(page, "#t-input", "border-top-color", "border-top-width", "box-shadow");
+    assert.equal(rest["border-top-color"], "rgb(106, 133, 151)", "the resting edge is the --field-border token");
+    assert.equal(rest["border-top-width"], "1px");
+    await page.keyboard.press("Tab"); // focus the first focusable, then move to the input
+    await page.focus("#t-input");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.activeElement?.id === "t-input");
+    await page.waitForTimeout(250);
+    const focus = await style(page, "#t-input", "border-top-color", "box-shadow");
+    assert.notEqual(focus["border-top-color"], rest["border-top-color"], "focus changes the edge colour");
+    assert.match(focus["box-shadow"], /\dpx/, "and adds a 3px ring");
+    await context.close();
+  });
+});

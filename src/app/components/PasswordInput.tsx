@@ -21,7 +21,7 @@ export function PasswordInput({
       <Input
         {...props}
         type={visible ? "text" : "password"}
-        className={cn("pr-12", className)}
+        className={cn("pr-12 pointer-coarse:pr-14", className)}
       />
       <button
         type="button"
@@ -30,7 +30,7 @@ export function PasswordInput({
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setVisible((previous) => !previous)}
         className={cn(
-          "absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-fg-secondary transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-2",
+          "absolute right-2 top-1/2 inline-flex size-8 pointer-coarse:size-11 pointer-coarse:right-1 -translate-y-1/2 items-center justify-center rounded-md text-fg-secondary transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-2",
           visibilityButtonClassName,
         )}
       >

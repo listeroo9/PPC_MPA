@@ -317,8 +317,8 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     assert.ok(await iconLibrary.getByText("Reusable icons for permitted and prohibited activities.").isVisible());
     assert.ok(await iconLibrary.getByRole("button", { name: "Add Icon" }).isVisible());
     assert.ok(await iconLibrary.getByText("Bundled", { exact: true }).first().isVisible());
-    assert.ok(await iconLibrary.getByRole("button", { name: "Edit", exact: true }).first().isVisible());
-    assert.ok(await iconLibrary.getByRole("button", { name: "Delete", exact: true }).first().isVisible());
+    assert.ok(await iconLibrary.getByRole("button", { name: /^Edit icon / }).first().isVisible());
+    assert.ok(await iconLibrary.getByRole("button", { name: /^Delete icon / }).first().isVisible());
 
     const search = iconLibrary.getByRole("textbox", { name: "Search icon library" });
     await search.fill("anchoring");
@@ -332,7 +332,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     await page.getByRole("option", { name: "Prohibited", exact: true }).click();
     assert.ok(await iconLibrary.getByText("No Anchoring", { exact: true }).isVisible());
 
-    await iconLibrary.getByRole("button", { name: "Edit", exact: true }).first().click();
+    await iconLibrary.getByRole("button", { name: /^Edit icon / }).first().click();
     await page.getByRole("heading", { name: "Edit Icon" }).waitFor();
     assert.ok(await page.getByRole("tab", { name: "Prohibited" }).isVisible());
     assert.ok(await page.getByRole("textbox", { name: "Icon Name" }).isVisible());
@@ -342,7 +342,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "Icon Library" }).waitFor();
 
-    await iconLibrary.getByRole("button", { name: "Delete", exact: true }).first().click();
+    await iconLibrary.getByRole("button", { name: /^Delete icon / }).first().click();
     await page.getByRole("heading", { name: "Delete icon?" }).waitFor();
     assert.ok(await page.getByText("Bundled system icons are protected and cannot be deleted.").isVisible());
     await page.getByRole("button", { name: "Cancel" }).click();

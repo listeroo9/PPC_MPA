@@ -77,6 +77,15 @@ async function footerInViewport(page: Page) {
   });
 }
 
+/** The close (X) of the open dialog is on screen and at least 32px (44px on touch): read-only views have no footer button, the X is the way out. */
+async function closeInViewport(page: Page) {
+  return page.evaluate(() => {
+    const close = document.querySelector('[role="dialog"] [data-slot="dialog-close"]');
+    const rect = close?.getBoundingClientRect();
+    return Boolean(rect && rect.width >= 32 && rect.height >= 32 && rect.top >= 0 && rect.bottom <= window.innerHeight + 1 && rect.right <= window.innerWidth + 1);
+  });
+}
+
 const SIZES = [
   { name: "desktop", width: 1440, height: 900, touch: false },
   { name: "phone", width: 390, height: 844, touch: true },
@@ -179,7 +188,7 @@ test("MEAT results: submitted and reviewed assessments are read-only, distinguis
         }
         assert.equal(await dialog.getByText("Read-only").first().isVisible(), true, "the read-only state is stated");
         assert.ok((await pageOverflow(page)) <= 0, `${size.name}: results do not overflow the page`);
-        assert.equal(await footerInViewport(page), true, `${size.name}: Close stays reachable`);
+        assert.equal(await closeInViewport(page), true, `${size.name}: the close control stays reachable (read-only results have no footer button)`);
         if (process.env.UI4B_SHOTS) await page.screenshot({ path: `${process.env.UI4B_SHOTS}/meat-${size.name}-${reviewed ? "reviewed" : "submitted"}-results.png` });
         // phones get stacked rows instead of a 850px table
         const table = dialog.getByRole("table", { name: "MPA level assessment results" });

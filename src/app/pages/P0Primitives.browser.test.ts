@@ -261,6 +261,7 @@ test("ListPagination: nav + polite status, explicit loading state, stable contro
     assert.match(await status.innerText(), /Showing 26–50 of 100/);
     assert.match(await status.textContent() ?? "", /page 2 of 4/, "the page number is available to assistive tech");
     const boxes = async () => ({ previous: await nav.getByRole("button", { name: "Previous" }).boundingBox(), next: await nav.getByRole("button", { name: "Next" }).boundingBox() });
+    await page.evaluate(() => document.fonts.ready); // measured: with the web font still loading the baseline is 731.984/80.016px, after it 732/80 (the fallback font makes "Previous" a hair wider than the 80px minimum)
     const before = await boxes();
 
     await page.evaluate(() => (window as unknown as { __setPagination: (p: object) => void }).__setPagination({ loading: true, pendingPage: 3 }));

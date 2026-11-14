@@ -394,9 +394,7 @@ export function ManagementEffectiveness() {
                   />
                 </TabsContent>
               </Tabs>
-              <DialogFooter>
-                <Button variant="outline" onClick={closeMeatForm}>Close</Button>
-              </DialogFooter>
+              {/* read-only results: the X and Escape close it; a footer holding only Close would be a duplicate choice */}
             </>
           ) : (
             <MeatAssessmentForm

@@ -15,3 +15,18 @@
     inset: -3px 0; /* the pseudo-element is positioned from the padding box, so a 1px border costs 1px: -3px gives a bordered 40px button exactly 44px */
   }
 }
+
+/* Native checkboxes and radios (forms, field screens): a 24px box on touch, and the row that holds one is a 44px target. The label is the real
+   pressable area (clicking its text toggles the input), so a label that wraps a checkbox never gets shorter than 44px. */
+@media (pointer: coarse) {
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  label:has(> input[type="checkbox"], > input[type="radio"]) {
+    min-height: 2.75rem;
+    align-items: center;
+  }
+}

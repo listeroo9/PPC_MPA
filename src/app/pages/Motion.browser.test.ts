@@ -960,11 +960,15 @@ test("M3 close -> open under reduced motion: no closing phase, no wait, no slide
     // authenticated
     const shell = await shellWith(browser, base, "/dashboard", { reducedMotion: "reduce" });
     await recordRouteEntry(shell.page, (await routeAnimation(shell.page))?.key);
-    const started = await shell.page.evaluate(() => performance.now());
+    // time from the click REACHING THE PAGE (not from the test starting the click: Playwright's actionability checks and a loaded machine add hundreds of ms
+    // that have nothing to do with the app) to the new page being mounted. A closing phase would add at least its 180ms animation.
+    await shell.page.evaluate(() => document.addEventListener("click", () => { (window as unknown as { __clickAt: number }).__clickAt = performance.now(); }, { capture: true, once: true }));
     await navLink(shell.page, "/dashboard/notifications").click();
     const record = await routeRecord(shell.page);
+    const clickAt = await shell.page.evaluate(() => (window as unknown as { __clickAt: number }).__clickAt);
     assert.equal(record.exits, 0, "no closing phase under reduced motion");
-    assert.ok(record.entry.t - started < 250, `navigation did not wait for an invisible transition (${Math.round(record.entry.t - started)}ms)`);
+    assert.equal(await shell.page.locator("[inert], [class*='motion-page-exit']").count(), 0, "nothing was left inert or closing");
+    assert.ok(record.entry.t - clickAt < 150, `navigation did not wait for an invisible transition (${Math.round(record.entry.t - clickAt)}ms from the click reaching the page)`);
     const wrapper = await shell.page.locator("[data-route-content]").evaluate((element) => { const style = getComputedStyle(element); return { animationName: style.animationName, transform: style.transform, translate: style.translate, scale: style.scale, opacity: style.opacity }; });
     assert.deepEqual(wrapper, { animationName: "none", transform: "none", translate: "none", scale: "none", opacity: "1" });
     assert.equal(record.entry.direction, "sidebar-down", "the direction metadata still exists, with no visual effect");

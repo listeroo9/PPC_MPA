@@ -57,7 +57,7 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
       <div className={cn("mx-auto flex min-h-14 items-center justify-between gap-3 px-4 sm:px-6", wide ? "max-w-[1600px]" : "max-w-7xl")}>
-        <Link to="/" className="flex min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand">
+        <Link to="/" className="flex min-h-9 min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11">
           <img src={logo} alt="" className="size-9 shrink-0 object-contain" />
           <span className="min-w-0 truncate text-sm font-semibold text-fg">{systemName}</span>
         </Link>

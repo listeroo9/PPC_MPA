@@ -176,6 +176,7 @@ export default function StaffNotifications() {
   } = useMpa();
   const navigate = useNavigate();
   const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>('all');
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const notificationPageSize = 25;
   // Server pagination stays. Notifications change on their own (they are polled elsewhere) and reading one changes the next response, so this
   // list is CONSERVATIVE: no cache reuse (`ttlMs: 0`), no prefetch. It keeps the rows on screen while the next page loads, joins identical
@@ -249,7 +250,11 @@ export default function StaffNotifications() {
           ))}
         </div>
         {unreadCount > 0 && (
-          <Button variant="outline" size="sm" className="sm:ml-auto" onClick={async () => { await markNotificationsRead(); await loadNotifications(); }}>
+          // acknowledged at once: the button shows its pending state and cannot be pressed twice while the request and the refetch run
+          <Button variant="outline" size="sm" className="sm:ml-auto" loading={markingAllRead} onClick={async () => {
+            setMarkingAllRead(true);
+            try { await markNotificationsRead(); await loadNotifications(); } finally { setMarkingAllRead(false); }
+          }}>
             <CheckCheck aria-hidden="true" />Mark all read
           </Button>
         )}

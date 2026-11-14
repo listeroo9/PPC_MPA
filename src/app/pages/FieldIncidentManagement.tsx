@@ -359,9 +359,7 @@ export default function FieldIncidentManagement() {
               )}
             </div>}
           </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setSelected(null)}>Close</Button>
-          </DialogFooter>
+          {/* read-only details: the X, Escape and the backdrop close it, so a footer holding only another Close would be a duplicate choice */}
         </DialogContent>
       </Dialog>
     </div>

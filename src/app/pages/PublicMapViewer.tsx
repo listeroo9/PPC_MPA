@@ -656,7 +656,7 @@ export default function PublicMapViewer() {
   const profileMenu = isAuthenticated && user ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={`Account: ${user.name}`} className="flex min-h-10 items-center gap-2 rounded-lg p-1 text-fg outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11">
+        <button type="button" aria-label={`Account: ${user.name}`} className="flex min-h-10 items-center justify-center gap-2 rounded-lg p-1 text-fg outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           <Avatar className="size-8 border border-line-strong">
             <AvatarImage src={user.avatar} alt="" />
             <AvatarFallback className="bg-surface-raised text-xs text-fg">{getInitials(user.name)}</AvatarFallback>

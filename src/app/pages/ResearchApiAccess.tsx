@@ -579,9 +579,7 @@ export default function ResearchApiAccess() {
               </dl>
             )}
           </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDetailClient(null)}>Close</Button>
-          </DialogFooter>
+          {/* read-only details: the X, Escape and the backdrop close it; no duplicate Close in a footer */}
         </DialogContent>
       </Dialog>
 

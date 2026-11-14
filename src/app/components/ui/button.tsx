@@ -33,8 +33,8 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline [&:not(:disabled)]:active:scale-100",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3 pointer-coarse:h-11",
-        sm: "h-8 rounded-[var(--button-radius-sm)] gap-1.5 px-3 has-[>svg]:px-2.5 pointer-coarse:h-10",
+        default: "h-9 px-4 py-2 has-[>svg]:px-3 pointer-coarse:h-11 pointer-coarse:min-w-11",
+        sm: "h-8 rounded-[var(--button-radius-sm)] gap-1.5 px-3 has-[>svg]:px-2.5 pointer-coarse:h-10 pointer-coarse:min-w-11",
         lg: "h-11 px-6 has-[>svg]:px-4",
         icon: "size-9 pointer-coarse:size-11",
       },

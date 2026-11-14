@@ -187,7 +187,7 @@ export function Login() {
 
     setIsSubmitting(true);
     try {
-      const challenge = await login(email, password);
+      const challenge = await login(email.trim(), password);
       setOtp("");
       if ("mfaRequired" in challenge) {
         setStage({

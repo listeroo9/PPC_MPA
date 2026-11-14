@@ -8,7 +8,7 @@ import {
   type OrdinanceIconRecord,
 } from "../lib/ordinanceIconLibrary";
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
-import { ImagePlus, Pencil, Plus, Search, ShieldAlert } from "lucide-react";
+import { ImagePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -128,10 +128,10 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
             Icon storage is not available yet. This preview will not be saved.
           </p>
           <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
-            <div>{icon && <Button type="button" variant="ghost" className="rounded-sm text-danger" disabled title="Icon deletion is not available yet">Delete</Button>}</div>
+            <div>{icon && <Button type="button" variant="secondary" disabled title="Icon deletion is not available yet"><Trash2 aria-hidden="true" />Delete</Button>}</div>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" className="rounded-sm border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="button" className="rounded-sm bg-info-bg text-fg" disabled title="Icon storage is not available yet">Save Icon</Button>
+              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button type="button" disabled title="Icon storage is not available yet">Save Icon</Button>
             </div>
           </div>
         </div>
@@ -240,14 +240,15 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
                     <span className="rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fg-secondary">{icon.category}</span>
                     {isAdmin && (
                       <div className="flex items-center gap-1">
-                        <Button type="button" variant="outline" size="sm" className="h-8 rounded-sm border-line-strong bg-surface text-fg" onClick={() => {
+                        <Button type="button" variant="secondary" size="sm" aria-label={`Edit icon ${icon.name}`} onClick={() => {
                           setEditingIcon(icon);
                           setEditorOpen(true);
                         }}>
-                          <Pencil className="mr-1 size-3.5" />Edit
+                          <Pencil aria-hidden="true" />Edit
                         </Button>
-                        <Button type="button" variant="ghost" size="sm" className="h-8 rounded-sm text-danger" onClick={() => setPendingDelete(icon)}>
-                          <ShieldAlert className="mr-1 size-3.5" />Delete
+                        {/* Delete only opens the confirmation (the confirmation owns the destructive treatment), so it is a secondary action with a trash icon and a verb. */}
+                        <Button type="button" variant="secondary" size="sm" aria-label={`Delete icon ${icon.name}`} onClick={() => setPendingDelete(icon)}>
+                          <Trash2 aria-hidden="true" />Delete
                         </Button>
                       </div>
                     )}
@@ -273,7 +274,7 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg">Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
