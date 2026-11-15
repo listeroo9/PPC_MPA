@@ -246,7 +246,7 @@ export function EcosystemInventory() {
           </div>
           <div className="flex items-center gap-2">
             <Badge variant="outline">{recordMpaIds.size} MPA{recordMpaIds.size === 1 ? "" : "s"} with records</Badge>
-            <Button type="button" size="sm" variant="outline" onClick={() => void refreshEcosystemRecords()} disabled={loading}>
+            <Button type="button" size="sm" variant="secondary" onClick={() => void refreshEcosystemRecords()} disabled={loading}>
               <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh
             </Button>
           </div>
@@ -360,9 +360,9 @@ export function EcosystemInventory() {
                   const actions = ecosystemRecordActions(record, canWrite, Boolean(record.mpaId) && activeMpas.some((mpa) => mpa.id === record.mpaId));
                   return (
                     <div className="flex shrink-0 flex-wrap gap-2">
-                      {actions.canEdit && <Button type="button" size="sm" variant="outline" onClick={() => openEdit(record)}>Edit</Button>}
-                      {actions.canVerify && <Button type="button" size="sm" variant="outline" disabled={verifyingId !== null} onClick={() => void changeVerification(record, "verify")}>Verify</Button>}
-                      {actions.canUnverify && <Button type="button" size="sm" variant="outline" disabled={verifyingId !== null} onClick={() => void changeVerification(record, "unverify")}>Return to unreviewed</Button>}
+                      {actions.canEdit && <Button type="button" size="sm" variant="secondary" onClick={() => openEdit(record)}>Edit</Button>}
+                      {actions.canVerify && <Button type="button" size="sm" variant="secondary" disabled={verifyingId !== null} onClick={() => void changeVerification(record, "verify")}>Verify</Button>}
+                      {actions.canUnverify && <Button type="button" size="sm" variant="secondary" disabled={verifyingId !== null} onClick={() => void changeVerification(record, "unverify")}>Return to unreviewed</Button>}
                     </div>
                   );
                 })()}
@@ -381,7 +381,7 @@ export function EcosystemInventory() {
         </CardContent>
       </Card>
 
-      <div className="flex justify-end"><Link to="/dashboard/map"><Button type="button" variant="outline"><Map className="mr-2 h-4 w-4" />View MPA map</Button></Link></div>
+      <div className="flex justify-end"><Link to="/dashboard/map"><Button type="button" variant="secondary"><Map className="mr-2 h-4 w-4" />View MPA map</Button></Link></div>
 
       <Dialog open={formOpen} onOpenChange={(open) => {
         if (!open && !saving) {
@@ -449,7 +449,7 @@ export function EcosystemInventory() {
           </div>
           {writeError && <p className="text-sm text-destructive" role="alert">{writeError}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setFormOpen(false)} disabled={saving}>Cancel</Button>
+            <Button type="button" variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>Cancel</Button>
             <Button
               type="button"
               onClick={() => void save()}

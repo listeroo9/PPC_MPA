@@ -53,12 +53,12 @@ export default function NotFound() {
           </Button>
         )}
         {isAuthenticated ? (
-          <Button type="button" variant="outline" className="h-11 flex-1" onClick={goBack}>
+          <Button type="button" variant="secondary" className="h-11 flex-1" onClick={goBack}>
             <ArrowLeft aria-hidden="true" />
             Go Back
           </Button>
         ) : (
-          <Button asChild variant="outline" className="h-11 flex-1">
+          <Button asChild variant="secondary" className="h-11 flex-1">
             <Link to="/"><Home aria-hidden="true" />Go Home</Link>
           </Button>
         )}

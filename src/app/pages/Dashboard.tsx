@@ -47,11 +47,19 @@ const formatDate = (value: string) => {
 };
 
 /** A row of small metrics (label under value) used inside the domain sections. */
+/** Columns follow the item count so no value is left hanging alone on a row: 2 -> 2, 3 -> 3 (stacked on phones), 4 -> 2x2 beside another section / 4 across. */
+const METRIC_COLUMNS: Record<number, string> = {
+  2: "grid-cols-2",
+  3: "grid-cols-1 min-[480px]:grid-cols-3",
+  4: "grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4",
+};
+
+/** One shared metric layout for every dashboard section: equal columns, labels on the top line, values on a common baseline per row. */
 function Metrics({ items, label }: { items: Array<{ label: string; value: ReactNode; tone?: StatTone }>; label: string }) {
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4">
+    <div role="group" aria-label={label} className={`grid gap-x-6 gap-y-5 ${METRIC_COLUMNS[items.length] ?? METRIC_COLUMNS[4]}`}>
       {items.map((item) => (
-        <Stat key={item.label} size="md" label={item.label} value={item.value} tone={item.tone} className="px-0 py-0" />
+        <Stat key={item.label} size="md" aligned label={item.label} value={item.value} tone={item.tone} className="px-0 py-0 sm:px-0" />
       ))}
     </div>
   );
@@ -68,7 +76,7 @@ function WorkRow({ badge, title, meta, actionLabel, onAction }: { badge: ReactNo
         </div>
         <p className="text-sm text-fg-muted">{meta}</p>
       </div>
-      <Button size="sm" variant="outline" onClick={onAction} className="self-start sm:self-center">{actionLabel}</Button>
+      <Button size="sm" variant="secondary" onClick={onAction} className="self-start sm:self-center">{actionLabel}</Button>
     </li>
   );
 }
@@ -110,7 +118,7 @@ function DashboardEcosystemCard({
     <Section
       title="Baseline Ecosystem Coverage"
       description="Declared baseline coverage from backend records; monitoring observations are excluded."
-      action={<Button type="button" size="sm" variant="outline" onClick={onOpen}>View ecosystem inventory</Button>}
+      action={<Button type="button" size="sm" variant="secondary" onClick={onOpen}>View ecosystem inventory</Button>}
     >
       <p className="mb-3 text-2xl font-semibold tabular-nums text-fg">
         {loading ? "Loading" : error ? "Unavailable" : hasArea ? `${formatArea(total)} ha` : "Not recorded"}
@@ -257,7 +265,7 @@ export function Dashboard() {
           variant="framed"
           title="Requires Attention"
           description="Backend approval requests and submitted assessments awaiting Admin action."
-          action={<Button variant="outline" size="sm" onClick={() => navigate("/dashboard/admin-approvals")}>Review Approvals</Button>}
+          action={<Button variant="secondary" size="sm" onClick={() => navigate("/dashboard/admin-approvals")}>Review Approvals</Button>}
         >
           {approvalLoading && (
             <div role="status" aria-label="Loading backend approval requests" className="space-y-3 py-3">
@@ -288,7 +296,7 @@ export function Dashboard() {
           <Section
             title="MPA Management"
             description="Operational lifecycle counts and retained MPA records."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/map")}>View MPA Map</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/map")}>View MPA Map</Button>}
             className="border-t border-line pt-5"
           >
             <Metrics
@@ -305,7 +313,7 @@ export function Dashboard() {
           <Section
             title="Management Effectiveness"
             description="Backend MEAT assessment workflow."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/effectiveness")}>View Effectiveness</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/effectiveness")}>View Effectiveness</Button>}
             className="border-t border-line pt-5"
           >
             {meatError ? (
@@ -318,7 +326,7 @@ export function Dashboard() {
           <Section
             title="Field Operations"
             description="Current incident workload from backend records."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/field-incidents")}>View Field Incidents</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/field-incidents")}>View Field Incidents</Button>}
             className="border-t border-line pt-5"
           >
             <Metrics
@@ -339,7 +347,7 @@ export function Dashboard() {
           variant="framed"
           title="Recent Activity"
           description="Recent successful events from the system audit log."
-          action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/audit-logs")}>View Audit Logs</Button>}
+          action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/audit-logs")}>View Audit Logs</Button>}
         >
           {recentActivity.length === 0 ? (
             <EmptyState title="No recent system activity recorded" className="py-6" />
@@ -398,7 +406,7 @@ export function Dashboard() {
           actions={(
             <>
               <Button onClick={() => navigate("/dashboard/effectiveness?new=1")}>New Assessment</Button>
-              <Button variant="outline" onClick={() => navigate("/dashboard/field-incident-log")}>Log Field Incident</Button>
+              <Button variant="secondary" onClick={() => navigate("/dashboard/field-incident-log")}>Log Field Incident</Button>
             </>
           )}
         />
@@ -429,7 +437,7 @@ export function Dashboard() {
           variant="framed"
           title="My Pending Work"
           description="Requests and assessments associated with your Staff account."
-          action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/notifications")}>View Requests</Button>}
+          action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/notifications")}>View Requests</Button>}
         >
           {myPendingWork.length === 0 ? (
             <EmptyState icon={CheckCircle2} title="You're all caught up" description="Nothing is waiting on you right now." className="py-6" />
@@ -453,7 +461,7 @@ export function Dashboard() {
           <Section
             title="Field Operations"
             description="Incidents recorded by your Staff account."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/field-incidents")}>View Field Incidents</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/field-incidents")}>View Field Incidents</Button>}
             className="border-t border-line pt-5"
           >
             <Metrics
@@ -470,7 +478,7 @@ export function Dashboard() {
           <Section
             title="Management Effectiveness"
             description="Your backend MEAT assessment workflow status."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/effectiveness")}>Open Effectiveness</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/effectiveness")}>Open Effectiveness</Button>}
             className="border-t border-line pt-5"
           >
             {meatError ? (
@@ -491,7 +499,7 @@ export function Dashboard() {
           <Section
             title="MPA Management"
             description="Backend MPA records and approval requests from the backend workflow."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/map")}>Open MPA Map</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/map")}>Open MPA Map</Button>}
             className="border-t border-line pt-5"
           >
             <Metrics
@@ -508,7 +516,7 @@ export function Dashboard() {
           <Section
             title="Ordinances"
             description="Published ordinance records are managed separately from approval workflows."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/ordinances")}>View Ordinances</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/ordinances")}>View Ordinances</Button>}
             className="border-t border-line pt-5"
           >
             <p className="text-sm text-fg-muted">Ordinance submissions are not available in the backend approval workflow.</p>
@@ -520,7 +528,7 @@ export function Dashboard() {
             variant="framed"
             title="Notifications"
             description="System updates for your account."
-            action={<Button size="sm" variant="outline" onClick={() => navigate("/dashboard/notifications")}>View Notifications{unreadNotificationCount > 0 ? ` (${unreadNotificationCount})` : ""}</Button>}
+            action={<Button size="sm" variant="secondary" onClick={() => navigate("/dashboard/notifications")}>View Notifications{unreadNotificationCount > 0 ? ` (${unreadNotificationCount})` : ""}</Button>}
           >
             {notifications.length === 0 ? (
               <EmptyState title="No notifications yet" className="py-6" />

@@ -399,7 +399,7 @@ export function MpaBoundaryApprovalsTab() {
             />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRejectOpen(false)}>
+            <Button variant="secondary" onClick={() => setRejectOpen(false)}>
               Cancel
             </Button>
             <Button variant="destructive" onClick={handleReject}>

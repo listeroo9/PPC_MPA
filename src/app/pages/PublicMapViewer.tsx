@@ -684,7 +684,7 @@ export default function PublicMapViewer() {
             <p className="mt-1 text-sm text-fg-secondary">{selectedMpa.barangay}, Puerto Princesa City</p>
           </div>
           <div className="flex shrink-0 gap-1">
-            <Button type="button" variant="outline" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
+            <Button type="button" variant="secondary" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
             <Button type="button" variant="ghost" size="icon" onClick={dismissSelection} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
           </div>
         </div>
@@ -703,8 +703,8 @@ export default function PublicMapViewer() {
         {settings.publicMap.showOrdinanceInformation && <p className="text-xs text-fg-secondary">Ordinance: {selectedOrdinanceNumber}</p>}
         {settings.publicMap.showOrdinanceInformation && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Ordinance quick actions for selected MPA">
-            <Button type="button" variant="outline" size="sm" className="min-h-9 pointer-coarse:min-h-11" onClick={() => jumpToOrdinanceSection('permitted')} aria-label={`Do's: view allowed activities for ${selectedMpa.name}`}><CheckCircle2 className="text-success" aria-hidden="true" />Do&apos;s</Button>
-            <Button type="button" variant="outline" size="sm" className="min-h-9 pointer-coarse:min-h-11" onClick={() => jumpToOrdinanceSection('prohibited')} aria-label={`Don'ts: view prohibited activities for ${selectedMpa.name}`}><XCircle className="text-danger" aria-hidden="true" />Don&apos;ts</Button>
+            <Button type="button" variant="secondary" size="sm" className="min-h-9 pointer-coarse:min-h-11" onClick={() => jumpToOrdinanceSection('permitted')} aria-label={`Do's: view allowed activities for ${selectedMpa.name}`}><CheckCircle2 className="text-success" aria-hidden="true" />Do&apos;s</Button>
+            <Button type="button" variant="secondary" size="sm" className="min-h-9 pointer-coarse:min-h-11" onClick={() => jumpToOrdinanceSection('prohibited')} aria-label={`Don'ts: view prohibited activities for ${selectedMpa.name}`}><XCircle className="text-danger" aria-hidden="true" />Don&apos;ts</Button>
           </div>
         )}
       </div>
@@ -732,7 +732,7 @@ export default function PublicMapViewer() {
         signedIn={isAuthenticated}
         trailing={(
           <>
-            <Button type="button" variant="outline" size="sm" className="gap-2" aria-expanded={contactOpen} onClick={() => setContactOpen(true)}>
+            <Button type="button" variant="secondary" size="sm" className="gap-2" aria-expanded={contactOpen} onClick={() => setContactOpen(true)}>
               <Phone aria-hidden="true" />
               <span className="hidden sm:inline">Reporting Info</span>
               <span className="sr-only sm:hidden">Reporting Info</span>
@@ -747,16 +747,16 @@ export default function PublicMapViewer() {
           description="Explore published marine protected areas. This map is read-only."
           pageActions={(
             <>
-              <Button type="button" variant="outline" aria-pressed={showEffectiveness} className={toggleClass(showEffectiveness)} onClick={() => setShowEffectiveness((value) => !value)}>
+              <Button type="button" variant="secondary" aria-pressed={showEffectiveness} className={toggleClass(showEffectiveness)} onClick={() => setShowEffectiveness((value) => !value)}>
                 <Activity aria-hidden="true" />Effectiveness
               </Button>
-              <Button type="button" variant="outline" aria-pressed={showIncidents} className={toggleClass(showIncidents)} onClick={() => setShowIncidents((value) => !value)}>
+              <Button type="button" variant="secondary" aria-pressed={showIncidents} className={toggleClass(showIncidents)} onClick={() => setShowIncidents((value) => !value)}>
                 <ShieldAlert aria-hidden="true" />Approved incidents
               </Button>
             </>
           )}
           mapAction={(
-            <Button type="button" variant="outline" aria-label="Fit all public MPAs" disabled={publishedMpas.length === 0} className="shadow-[var(--shadow-2)]" onClick={() => setFitAllRequest((value) => value + 1)}>
+            <Button type="button" variant="secondary" aria-label="Fit all public MPAs" disabled={publishedMpas.length === 0} className="shadow-[var(--shadow-2)]" onClick={() => setFitAllRequest((value) => value + 1)}>
               <LocateFixed aria-hidden="true" />Fit all
             </Button>
           )}
@@ -764,7 +764,7 @@ export default function PublicMapViewer() {
             <InlineAlert tone="danger" role="alert" motion="enter">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>Public MPA data is unavailable: {publicMpaError}</span>
-                <Button type="button" size="sm" variant="outline" onClick={retryPublicMpas}>Retry</Button>
+                <Button type="button" size="sm" variant="secondary" onClick={retryPublicMpas}>Retry</Button>
               </div>
             </InlineAlert>
           ) : undefined}

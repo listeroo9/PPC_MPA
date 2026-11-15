@@ -23,6 +23,9 @@ export async function seedAuthenticatedSession(
   options: { welcome?: "seen" | "unseen" } = {},
 ): Promise<void> {
   const welcome = options.welcome ?? "seen";
+  // Test aid only: `MPA_TEST_THEME=light` runs any authenticated suite (and its screenshots) in the Light theme through the real preference key.
+  const theme = process.env.MPA_TEST_THEME === "light" || process.env.MPA_TEST_THEME === "dark" ? process.env.MPA_TEST_THEME : null;
+  if (theme) await target.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, theme);
   await target.addInitScript(
     (seed) => {
       sessionStorage.setItem(seed.refreshKey, seed.refreshToken);

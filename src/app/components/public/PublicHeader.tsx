@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { followAboutAnchor } from "../../lib/sectionAnchor";
 
 import logo from "../../../assets/logo.png";
+import { ThemeToggle } from "../ds/ThemeToggle";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { cn } from "../ui/utils";
@@ -55,7 +56,7 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
     : <Link to={{ pathname: "/", hash: "#about" }} className={className} onClick={onNavigate}>About</Link>;
   const accountLink = signedIn ? { to: "/dashboard", label: "Dashboard" } : { to: "/login", label: "Log in" };
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
+    <header data-shell="canvas" className="sticky top-0 z-40 border-b border-line pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
       <div className={cn("mx-auto flex min-h-14 items-center justify-between gap-3 px-4 sm:px-6", wide ? "max-w-[1600px]" : "max-w-7xl")}>
         <Link to="/" className="flex min-h-9 min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11">
           <img src={logo} alt="" className="size-9 shrink-0 object-contain" />
@@ -71,6 +72,7 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
 
         <div className="flex items-center gap-2">
           {trailing}
+          <ThemeToggle />
           {!hasMenu && about && aboutLink(cn(linkClass(false), "pointer-coarse:min-h-11"))}
           {showAccount && (
             <Button asChild size="sm" className="hidden md:inline-flex">
@@ -78,7 +80,7 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
             </Button>
           )}
           {hasMenu && (
-            <Button type="button" variant="outline" size="icon" className="md:hidden" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
+            <Button type="button" variant="secondary" size="icon" className="md:hidden" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
               <Menu aria-hidden="true" />
             </Button>
           )}

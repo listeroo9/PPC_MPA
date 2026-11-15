@@ -224,7 +224,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         {recordedBoundary?.status === "draft" && recordedBoundary.id && (
           <div className="flex flex-wrap gap-2">
             {onEditDraft && (
-              <Button type="button" size="sm" variant="outline" onClick={() => onEditDraft(component.id, recordedBoundary.id)}>
+              <Button type="button" size="sm" variant="secondary" onClick={() => onEditDraft(component.id, recordedBoundary.id)}>
                 {isAdmin ? "Edit Boundary" : "Edit Draft Boundary"}
               </Button>
             )}
@@ -263,8 +263,8 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
           <p className="text-xs text-fg-secondary">Its geometry and source details are saved independently.</p>
         </div>
         {!revisionOnly && <div className="flex items-center gap-1">
-          <Button type="button" variant="outline" size="sm" disabled={!canMoveUp} aria-label={`Move up component ${index + 1}`} onClick={() => onMove(component.id, "up")}>Move up</Button>
-          <Button type="button" variant="outline" size="sm" disabled={!canMoveDown} aria-label={`Move down component ${index + 1}`} onClick={() => onMove(component.id, "down")}>Move down</Button>
+          <Button type="button" variant="secondary" size="sm" disabled={!canMoveUp} aria-label={`Move up component ${index + 1}`} onClick={() => onMove(component.id, "up")}>Move up</Button>
+          <Button type="button" variant="secondary" size="sm" disabled={!canMoveDown} aria-label={`Move down component ${index + 1}`} onClick={() => onMove(component.id, "down")}>Move down</Button>
           <Button type="button" variant="ghost" size="icon" disabled={(!isPersistedComponent && componentCount <= 1) || hasChildren} aria-label={`${isPersistedComponent ? "Retire" : "Remove"} component ${index + 1}`} onClick={() => onRequestRemove(component.id)}><X className="size-4" /></Button>
         </div>}
       </header>
@@ -373,7 +373,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         <div className="space-y-2 rounded-sm border border-line bg-surface p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-fg">{coordinateFormat === "projected-xy" ? "Projected source points" : "Boundary points"}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => onAddPoint(component.id)}><Plus className="mr-1 size-3" />Add row</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => onAddPoint(component.id)}><Plus className="mr-1 size-3" />Add row</Button>
           </div>
           {coordinateRows.map((row, rowIndex) => (
             <div key={row.id} className="space-y-2 border-b border-line py-2 last:border-0">

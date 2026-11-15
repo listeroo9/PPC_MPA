@@ -360,7 +360,7 @@ export default function AdminApprovals() {
         title="Admin Approvals"
         description="Requests and decisions are authoritative in the backend approval workflow."
         actions={(
-          <Button type="button" variant="outline" onClick={() => void refreshRequests()} disabled={listLoading}>
+          <Button type="button" variant="secondary" onClick={() => void refreshRequests()} disabled={listLoading}>
             <RefreshCw className={listLoading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />Refresh
           </Button>
         )}
@@ -370,7 +370,7 @@ export default function AdminApprovals() {
         <InlineAlert tone="danger" role="alert" motion="enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>Backend approvals could not be loaded: {listError}</p>
-            <Button size="sm" variant="outline" onClick={() => void refreshRequests()}>Retry</Button>
+            <Button size="sm" variant="secondary" onClick={() => void refreshRequests()}>Retry</Button>
           </div>
         </InlineAlert>
       )}
@@ -452,7 +452,7 @@ export default function AdminApprovals() {
                 </div>
                 <RowActions
                   subject={requestTitle(request)}
-                  primary={<Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(request.id)}>Review details</Button>}
+                  primary={<Button type="button" size="sm" variant="secondary" onClick={() => setSelectedId(request.id)}>Review details</Button>}
                   items={decidable ? [
                     { label: "Approve", icon: CheckCircle2, onSelect: () => { setSelectedId(request.id); openDecision("approve"); } },
                     { label: "Reject", icon: XCircle, onSelect: () => { setSelectedId(request.id); openDecision("reject"); } },
@@ -523,7 +523,7 @@ export default function AdminApprovals() {
             {decisionError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{decisionError}</p></InlineAlert>}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDecisionDialog(null)} disabled={decisionBusy}>Cancel</Button>
+            <Button type="button" variant="secondary" onClick={() => setDecisionDialog(null)} disabled={decisionBusy}>Cancel</Button>
             <Button type="button" variant={decisionDialog === "reject" ? "destructive" : "default"} loading={decisionBusy} onClick={() => void confirmDecision()} disabled={decisionBusy || (decisionDialog === "reject" && !decisionText.trim())}>
               {decisionBusy
                 ? "Saving…"

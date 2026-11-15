@@ -464,7 +464,7 @@ export function BackendOrdinances() {
               key={status}
               type="button"
               size="sm"
-              variant={statusFilter === status ? "default" : "outline"}
+              variant={statusFilter === status ? "default" : "secondary"}
               aria-pressed={statusFilter === status}
               onClick={() => setStatusFilter(status)}
             >
@@ -472,7 +472,7 @@ export function BackendOrdinances() {
             </Button>
           ))}
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => void refreshOrdinances(filters)} disabled={listLoading}>
+        <Button type="button" variant="secondary" size="sm" onClick={() => void refreshOrdinances(filters)} disabled={listLoading}>
           <RefreshCw className={listLoading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />
           Refresh
         </Button>
@@ -482,7 +482,7 @@ export function BackendOrdinances() {
         <InlineAlert tone="danger" role="alert" motion="enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>Ordinances could not be loaded: {listError}</p>
-            <Button type="button" size="sm" variant="outline" onClick={() => { void refreshOrdinances(filters); }}>Retry</Button>
+            <Button type="button" size="sm" variant="secondary" onClick={() => { void refreshOrdinances(filters); }}>Retry</Button>
           </div>
         </InlineAlert>
       )}
@@ -756,7 +756,7 @@ function OrdinanceSummaryCard({
             <RowActions
               className="flex flex-wrap items-center gap-2 pt-2"
               subject={`Ordinance ${ordinance.number}`}
-              primary={<Button type="button" size="sm" variant="outline" onClick={onViewDetails}>View Details</Button>}
+              primary={<Button type="button" size="sm" variant="secondary" onClick={onViewDetails}>View Details</Button>}
               items={secondaryActions}
             />
           </div>

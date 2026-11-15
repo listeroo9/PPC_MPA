@@ -30,7 +30,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const count = (pattern: RegExp, text: string) => (text.match(pattern) ?? []).length;
 
 /** Baselines measured at the end of UI-6 (!important lowered 243 -> 234 in UI-4B, then -> 157 in UI-6 when the legacy public/login/landing rules were removed, -> 132 in UI-7 when 25 declarations with no remaining selector users were deleted). They must never increase. */
-const BASELINE = { paletteClasses: 281, hexColours: 25, importantInGlobals: 112 };
+const BASELINE = { paletteClasses: 3, hexColours: 25, importantInGlobals: 112 };
 
 test("hard-coded palette classes and hex colours in components never increase", () => {
   const totals = files.reduce((sum, file) => { const text = read(file); return { palette: sum.palette + count(PALETTE, text), hex: sum.hex + count(HEX, text) }; }, { palette: 0, hex: 0 });
@@ -53,12 +53,11 @@ const UI4_FILES = [
   "components/BackendOrdinanceAdminTools", "components/MpaBoundaryApprovalsTab", "components/MpaBoundaryRevisionDialog",
   "components/BackendBoundaryDraftDialog", "components/MpaMetadataDialog", "components/SubmitMpaRequestDialog", "components/ManualBoundaryComponentCard",
   "components/OrdinanceIconSelector", "components/OrdinanceIconLibraryManager", "components/ListPagination", "components/PasswordInput",
+  // D5: the last legacy-palette holdouts, now on semantic tokens
+  "pages/MapEditor", "components/PasswordChangeForm", "components/PublicMeatEffectivenessSummary",
 ].map((name) => `app/${name}.tsx`);
 
-/**
- * UI-5: the authenticated spatial workspace. MapEditor.tsx itself is not listed yet: it still contains two unreachable legacy
- * branches (mpaWritesEnabled is false) with palette classes; they are removed in a separate, approved cleanup.
- */
+/** UI-5: the authenticated spatial workspace. (MapEditor.tsx moved to the token-only list in D5.) */
 /** UI-6: public landing, public map and the login family. Token-only (no palette classes, hex or gradients). */
 const UI6_FILES = [
   "pages/Landing", "pages/Login", "pages/AccessDenied", "pages/NotFound", "pages/RequiredPasswordChange", "pages/PublicMapViewer",

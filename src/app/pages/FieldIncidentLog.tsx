@@ -246,7 +246,7 @@ export default function FieldIncidentLog() {
   return (
     <div className={`mx-auto max-w-5xl space-y-6 ${reveal}`}>
       <div className="flex items-start gap-3">
-        <Button type="button" variant="outline" size="icon" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button type="button" variant="secondary" size="icon" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></Button>
         <PageHeader
           size="page"
           title={incident ? "Incident Report Draft" : "New Field Incident"}
@@ -315,7 +315,7 @@ export default function FieldIncidentLog() {
               <div className="space-y-2"><Label htmlFor="latitude">Latitude <span className="font-normal text-fg-muted">(required with longitude when location is exact)</span></Label><Input id="latitude" type="number" step="any" value={form.latitude} disabled={!isEditable} onChange={(event) => updateForm("latitude", event.target.value)} /></div>
               <div className="space-y-2"><Label htmlFor="longitude">Longitude <span className="font-normal text-fg-muted">(required with latitude when location is exact)</span></Label><Input id="longitude" type="number" step="any" value={form.longitude} disabled={!isEditable} onChange={(event) => updateForm("longitude", event.target.value)} /></div>
             </div>
-            <Button type="button" variant="outline" disabled={!isEditable} onClick={() => setMapOpen((open) => !open)}><MapPin className="mr-2 h-4 w-4" />{mapOpen ? "Hide map picker" : "Choose point on map (optional)"}</Button>
+            <Button type="button" variant="secondary" disabled={!isEditable} onClick={() => setMapOpen((open) => !open)}><MapPin className="mr-2 h-4 w-4" />{mapOpen ? "Hide map picker" : "Choose point on map (optional)"}</Button>
             {mapOpen && <div className="h-[320px] overflow-hidden rounded-md border"><SimpleMapView mpas={activeMpas} onCoordinateClick={(latitude, longitude) => { updateForm("latitude", latitude.toFixed(7)); updateForm("longitude", longitude.toFixed(7)); }} hideLegend hideBaseMapControls /></div>}
             <p className="text-xs text-fg-muted">Point coordinates are stored as WGS84 longitude/latitude. The MPA association and observed location may differ.</p>
           </CardContent>
@@ -337,7 +337,7 @@ export default function FieldIncidentLog() {
 
         {formError && <InlineAlert tone="danger" role="alert" motion="enter">{formError}</InlineAlert>}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button type="button" variant="outline" onClick={() => navigate("/dashboard/field-incidents")}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={() => navigate("/dashboard/field-incidents")}>Cancel</Button>
           {isEditable && <Button type="submit" loading={saving}><Save className="mr-2 h-4 w-4" />{saving ? "Saving…" : "Save draft"}</Button>}
           {isEditable && <Button type="button" disabled={saving} onClick={submitForReview}><Send className="mr-2 h-4 w-4" />{incident?.reviewStatus === "returned" ? "Resubmit for review" : "Submit for review"}</Button>}
         </div>

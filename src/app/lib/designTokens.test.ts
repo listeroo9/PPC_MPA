@@ -13,8 +13,8 @@ const GLOBALS = readFileSync(new URL("../../styles/globals.css", import.meta.url
 const INDEX_HTML = readFileSync(new URL("../../../index.html", import.meta.url), "utf8");
 
 function darkBlock(): string {
-  const start = THEME.indexOf(':root,\n:root[data-theme="dark"] {');
-  assert.ok(start >= 0, 'theme.css defines the ":root, :root[data-theme=\\"dark\\"]" token block');
+  const start = THEME.indexOf(':root,\n[data-theme="dark"] {');
+  assert.ok(start >= 0, 'theme.css defines the ":root, [data-theme=\\"dark\\"]" token block');
   const end = THEME.indexOf("\n}\n", start);
   return THEME.slice(start, end);
 }
@@ -57,10 +57,10 @@ function atLeast(ratio: number, minimum: number, label: string) {
 
 test("theme architecture: data-theme is authoritative, tokens are the source, no contradictory .dark token block", () => {
   assert.match(INDEX_HTML, /<html[^>]*data-theme="dark"/);
-  assert.ok(THEME.includes(':root[data-theme="dark"]'));
+  assert.ok(THEME.includes('[data-theme="dark"]'));
   assert.equal(/^\.dark\s*\{/m.test(THEME), false, "the unused neutral-grey .dark token block is gone");
-  assert.ok(THEME.includes('/* Future Light theme'), "the future [data-theme=light] block has a documented placeholder");
-  assert.equal(/^:root\[data-theme="light"\]\s*\{/m.test(THEME.replace(/\/\*[\s\S]*?\*\//g, "")), false, "Light mode is not implemented yet (only the commented placeholder exists)");
+  assert.match(THEME.replace(/\/\*[\s\S]*?\*\//g, ""), /:root\[data-theme="light"\],\s*\[data-theme="light"\],\s*\.map-light-surface \{/, "Light is ONE block: the root, a light subtree and the legacy always-light map workspace");
+  assert.equal(/\.light-app/.test(THEME), false, "no second, legacy light mechanism");
   for (const name of [
     "--bg-canvas", "--bg-surface", "--bg-surface-raised", "--bg-overlay", "--border-subtle", "--border-control", "--text-primary", "--text-secondary",
     "--text-muted", "--brand", "--brand-fg", "--brand-text", "--hover-bg", "--selected-bg", "--focus-ring", "--success", "--warning", "--danger", "--info",
@@ -400,7 +400,7 @@ test("C controls: colours come from tokens only; the close control is neutral; D
   assert.match(css, /@media \(pointer: coarse\)[\s\S]*\[data-size="sm"\]::after[\s\S]*inset: -3px 0/, "sm buttons get a 3px hit-area above and below on touch (a bordered 40px button -> 44px)");
   const button = read("components/ui/button.tsx");
   assert.match(button, /\[&\[aria-busy=true\]>svg\]:hidden/, "the spinner replaces the leading icon while loading");
-  assert.match(button, /outline:\s*\n?\s*"border border-button-border bg-button-secondary/, "outline is an alias of secondary");
+  assert.doesNotMatch(button, /\boutline:\s*\n?\s*"border border-button-border/, "the deprecated outline alias is gone: secondary is the only raised-surface variant");
 });
 
 test("C controls under a sunlight veil (28% white over everything): the secondary border, muted text and disabled text stay perceivable while the hierarchy holds", () => {
@@ -446,4 +446,68 @@ test("U fields: the text-field edge is a step above the generic control border, 
   atLeast(contrast("--focus-ring", ["--bg-surface"]), 3, "focus border on the card");
   const read = (path: string) => readFileSync(new URL(`../components/ui/${path}`, import.meta.url), "utf8");
   for (const file of ["input.tsx", "textarea.tsx", "select.tsx"]) assert.match(read(file), /focus-visible:ring-ring\/70/, `${file}: a stronger focus ring than the old 50%`);
+});
+
+/** The Light theme: the dark token map with the `:root[data-theme="light"]` overrides on top (aliases resolve through the same names). */
+const lightTokens = new Map(tokens);
+{
+  const start = THEME.indexOf(':root[data-theme="light"],');
+  assert.ok(start >= 0, "theme.css defines the Light block");
+  const block = THEME.slice(start, THEME.indexOf("\n}\n", start));
+  for (const match of block.matchAll(/^\s*(--[a-z0-9-]+):\s*([^;]+);/gm)) lightTokens.set(match[1], match[2].trim());
+}
+function lightResolve(name: string, seen: string[] = []): string {
+  assert.ok(!seen.includes(name), `circular token ${name}`);
+  const value = lightTokens.get(name);
+  assert.ok(value !== undefined, `light token ${name} is defined`);
+  const alias = /^var\((--[a-z0-9-]+)\)$/.exec(value);
+  return alias ? lightResolve(alias[1], [...seen, name]) : value;
+}
+function lightContrast(fgName: string, bgNames: string[]): number {
+  let bg = parse(lightResolve(bgNames[0]));
+  for (const name of bgNames.slice(1)) bg = over(parse(lightResolve(name)), bg);
+  const fg = over(parse(lightResolve(fgName)), bg);
+  const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+test("D5 Light tokens: text, links, controls, borders, focus, statuses and scrollbars meet contrast on every light surface", () => {
+  const surfaces = ["--bg-canvas", "--bg-surface", "--bg-surface-raised", "--bg-overlay"];
+  for (const surface of surfaces) {
+    atLeast(lightContrast("--text-primary", [surface]), 7, `primary text on ${surface}`);
+    atLeast(lightContrast("--text-secondary", [surface]), 4.5, `secondary text on ${surface}`);
+    atLeast(lightContrast("--text-muted", [surface]), 4.5, `muted text / placeholder on ${surface}`);
+    atLeast(lightContrast("--brand-text", [surface]), 4.5, `link text on ${surface}`);
+    atLeast(lightContrast("--focus-ring", [surface]), 3, `focus ring on ${surface}`);
+    atLeast(lightContrast("--button-border", [surface]), 3, `secondary button border on ${surface}`);
+    atLeast(lightContrast("--field-border", [surface]), 3, `field border on ${surface}`);
+    for (const status of ["--success", "--warning", "--danger", "--info"]) atLeast(lightContrast(status, [surface]), 4.5, `${status} text on ${surface}`);
+  }
+  atLeast(lightContrast("--border-control", ["--bg-surface"]), 3, "generic control border on a card");
+  atLeast(lightContrast("--border-control", ["--bg-canvas"]), 3, "generic control border on the canvas");
+  // statuses on their own tint over a card and over the canvas
+  for (const status of ["success", "warning", "danger", "info"]) for (const base of ["--bg-surface", "--bg-canvas"]) atLeast(lightContrast(`--${status}`, [base, `--${status}-bg`]), 4.5, `${status} text on its tint over ${base}`);
+  // controls: Option B labels and states
+  atLeast(lightContrast("--button-primary-fg", ["--button-primary"]), 4.5, "primary label");
+  atLeast(lightContrast("--button-primary-fg", ["--button-primary-hover"]), 4.5, "primary label on hover");
+  atLeast(lightContrast("--text-primary", ["--button-secondary"]), 4.5, "secondary label");
+  atLeast(lightContrast("--text-primary", ["--button-secondary-hover"]), 4.5, "secondary label on hover");
+  atLeast(lightContrast("--danger-solid-fg", ["--button-danger"]), 4.5, "destructive label");
+  atLeast(lightContrast("--danger-solid-fg", ["--button-danger-hover"]), 4.5, "destructive label on hover");
+  atLeast(lightContrast("--button-primary", ["--bg-surface"]), 3, "the primary button's edge against a card");
+  atLeast(lightContrast("--disabled-fg", ["--bg-surface-raised"]), 3, "disabled labels stay perceivable");
+  assert.notEqual(lightResolve("--disabled-fg"), lightResolve("--text-muted"), "and are dimmer than muted text");
+  // the highlight is a visible light line on the brand fill, not muddy: lighter than the fill
+  const highlight = parse(lightResolve("--button-highlight"));
+  assert.ok(highlight[3] >= 0.25 && highlight[0] === 255, "the 1px top highlight is white at >= 25% on the teal fill");
+  // hierarchy, not an inversion: dark text on light surfaces, deeper teal than the dark theme's
+  assert.ok(luminance(parse(lightResolve("--bg-canvas"))) > 0.8 && luminance(parse(lightResolve("--text-primary"))) < 0.05);
+  assert.ok(luminance(parse(lightResolve("--brand"))) < luminance(parse(resolve("--brand"))), "the light brand is deeper so white labels keep 4.5:1");
+  // scrollbars: a visible thumb on card and canvas, hover then active darker
+  for (const surface of ["--bg-surface", "--bg-canvas"]) atLeast(lightContrast("--scrollbar-thumb", [surface]), 2.8, `scrollbar thumb on ${surface}`);
+  assert.ok(luminance(parse(lightResolve("--scrollbar-thumb-active"))) < luminance(parse(lightResolve("--scrollbar-thumb-hover"))) && luminance(parse(lightResolve("--scrollbar-thumb-hover"))) < luminance(parse(lightResolve("--scrollbar-thumb"))), "hover and active step darker");
+  // every token the dark theme defines as a VALUE (not an alias) has a Light counterpart, so no dark colour leaks into Light
+  const darkOnly = [...tokens.entries()].filter(([name, value]) => /^#|^rgba?\(/.test(value) && !lightTokens.has(name) || (lightTokens.get(name) === value && /^#|^rgba?\(/.test(value) && !["--button-radius", "--shadow-1"].includes(name))).map(([name]) => name);
+  const allowed = new Set(["--button-highlight", "--danger-solid", "--danger-solid-fg", "--button-danger-hover", "--destructive-foreground", "--scrollbar-track", "--pictogram-bg"]);
+  assert.deepEqual(darkOnly.filter((name) => !allowed.has(name) && !name.startsWith("--chart") && !name.startsWith("--motion") && !name.startsWith("--font") && !name.startsWith("--space")), [], "no dark colour value is left un-themed in Light");
 });

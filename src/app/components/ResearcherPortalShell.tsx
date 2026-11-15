@@ -3,6 +3,7 @@ import { Link, NavLink } from "react-router";
 import { Waves } from "lucide-react";
 
 import { NavButton } from "./ds/NavButton";
+import { ThemeToggle } from "./ds/ThemeToggle";
 import { cn } from "./ui/utils";
 
 /**
@@ -31,9 +32,9 @@ export default function ResearcherPortalShell({
   const brand = (
     <>
       <Waves className="size-6 shrink-0 text-link" aria-hidden="true" />
-      <span className="flex flex-col leading-tight">
-        <span className="text-xs text-fg-muted">Puerto Princesa MPA</span>{" "}
-        <span className="text-base font-semibold text-fg">Research Data Portal</span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-xs text-fg-muted">Puerto Princesa MPA</span>{" "}
+        <span className="truncate text-base font-semibold text-fg">Research Data Portal</span>
       </span>
     </>
   );
@@ -48,21 +49,22 @@ export default function ResearcherPortalShell({
       >
         Skip to main content
       </a>
-      <header className="-ml-[var(--safe-left)] -mr-[var(--safe-right)] border-b border-line bg-surface pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-8">
+      <header data-shell="surface" className="-ml-[var(--safe-left)] -mr-[var(--safe-right)] border-b border-line pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-6 lg:px-8">
           {minimal ? (
             <div className="flex items-center gap-3">{brand}</div>
           ) : (
-            <Link to="/researchers" className="flex min-h-9 items-center gap-3 rounded-md pointer-coarse:min-h-11">
+            <Link to="/researchers" className="flex min-h-9 min-w-0 items-center gap-3 rounded-md pointer-coarse:min-h-11">
               {brand}
             </Link>
           )}
           {!minimal && (
-            <nav aria-label="Researcher portal" className="flex flex-wrap items-center gap-1">
+            <nav aria-label="Researcher portal" className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
               <NavLink to="/researchers" end className={link}>Portal</NavLink>
               <NavLink to="/researchers/request" className={link}>Request access</NavLink>
               <NavLink to="/researchers/data" className={link}>Download data</NavLink>
               <NavButton to="/" quiet className="sm:ml-2">Back to main site</NavButton>
+              <ThemeToggle />
             </nav>
           )}
         </div>

@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { Link } from "react-router";
 
 import { NavButton } from "../ds/NavButton";
+import { ThemeToggle } from "../ds/ThemeToggle";
 
 import logo from "../../../assets/logo.png";
 import { cn } from "../ui/utils";
@@ -39,12 +40,13 @@ export function AuthShell({ systemName, children, width = "md", showHome = true,
           <img src={logo} alt="" className="size-9 shrink-0 object-contain" />
           <span className="min-w-0 truncate text-sm font-semibold">{systemName ?? "Marine Protected Areas"}</span>
         </Link>
-        {showHome && (
-          <NavButton to="/" className="shrink-0">Back to Home</NavButton>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          <ThemeToggle />
+          {showHome && <NavButton to="/" className="shrink-0">Back to Home</NavButton>}
+        </div>
       </div>
       <main id="auth-main" className="flex flex-1 items-center justify-center px-4 py-8 sm:py-12">
-        <div ref={cardRef} className={cn("w-full rounded-lg border border-line bg-surface p-6 sm:p-8", width === "md" ? "max-w-[26rem]" : "max-w-xl")}>{children}</div>
+        <div ref={cardRef} data-glass-light="strong" className={cn("w-full rounded-lg border border-line p-6 sm:p-8", width === "md" ? "max-w-[26rem]" : "max-w-xl")}>{children}</div>
       </main>
     </div>
   );

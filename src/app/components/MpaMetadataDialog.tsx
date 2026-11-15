@@ -202,7 +202,7 @@ export function MpaMetadataDialog({
           </div>
           {error && <p role="alert" className="rounded border border-danger-line bg-danger-bg p-3 text-sm text-danger">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={saving || !form.name.trim() || !form.mpaType.trim()}>

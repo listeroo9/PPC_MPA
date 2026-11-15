@@ -37,7 +37,7 @@ export function RowActions({ subject, primary, items = [], className }: {
       {items.length > 0 && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" size="icon" aria-label={`More actions for ${subject}`}>
+            <Button type="button" variant="secondary" size="icon" aria-label={`More actions for ${subject}`}>
               <MoreHorizontal aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>

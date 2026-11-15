@@ -73,7 +73,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
               visibilityButtonClassName={required
-                ? "text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                ? "text-fg-secondary hover:bg-hover hover:text-fg"
                 : undefined}
               required
             />
@@ -86,7 +86,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
               visibilityButtonClassName={required
-                ? "text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                ? "text-fg-secondary hover:bg-hover hover:text-fg"
                 : undefined}
               minLength={8}
               required
@@ -100,17 +100,17 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
               value={confirmNewPassword}
               onChange={(event) => setConfirmNewPassword(event.target.value)}
               visibilityButtonClassName={required
-                ? "text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                ? "text-fg-secondary hover:bg-hover hover:text-fg"
                 : undefined}
               minLength={8}
               required
             />
           </div>
-          {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+          {error && <p className="text-sm text-danger" role="alert">{error}</p>}
           <Button type="submit" disabled={isSaving}>
             {isSaving ? "Saving..." : "Change password"}
           </Button>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-fg-muted">
             Changing your password logs out all active sessions. Log in again when complete.
           </p>
         </form>

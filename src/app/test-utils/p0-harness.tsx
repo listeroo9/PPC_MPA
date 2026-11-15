@@ -121,7 +121,7 @@ function ButtonsScenario() {
       <div id="variants" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <Button id="b-primary">Save</Button>
         <Button id="b-secondary" variant="secondary">Cancel</Button>
-        <Button id="b-outline" variant="outline">Outline</Button>
+        <Button id="b-outline" variant="secondary">Outline</Button>
         <Button id="b-ghost" variant="ghost">Ghost</Button>
         <Button id="b-destructive" variant="destructive"><Trash2 />Delete</Button>
         <Button id="b-link" variant="link">Link</Button>

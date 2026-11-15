@@ -43,7 +43,7 @@ export default function ResearcherPortal() {
       <div className="space-y-14">
         <div className="flex flex-wrap gap-3">
           <Button asChild size="lg"><Link to="/researchers/request">Request access</Link></Button>
-          <Button asChild size="lg" variant="outline"><Link to="/researchers/data">I have a token — download data</Link></Button>
+          <Button asChild size="lg" variant="secondary"><Link to="/researchers/data">I have a token — download data</Link></Button>
         </div>
 
         <section aria-labelledby="how-it-works" className="space-y-5">

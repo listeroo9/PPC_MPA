@@ -454,7 +454,7 @@ export default function UserManagement() {
                     <Td>
                       <RowActions
                         subject={candidate.displayName}
-                        primary={<Button size="sm" variant="outline" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}>View</Button>}
+                        primary={<Button size="sm" variant="secondary" onClick={() => setSelected(candidate)} aria-label={`View ${candidate.displayName}`}>View</Button>}
                         items={rowActions(candidate)}
                       />
                     </Td>
@@ -521,7 +521,7 @@ export default function UserManagement() {
             <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label htmlFor="initial-password">Initial password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-fg-muted">At least 8 characters.</p></div>
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
-            <DialogFooter><Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -535,7 +535,7 @@ export default function UserManagement() {
             <div className="space-y-2"><Label>Role</Label><Select value={editForm.role} disabled={editUser.userId === currentUser?.id} onValueChange={(role) => setEditForm({ ...editForm, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Status</Label><Select value={editForm.status} disabled={editUser.userId === currentUser?.id} onValueChange={(status) => setEditForm({ ...editForm, status: status as AccountStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="suspended">Suspended</SelectItem></SelectContent></Select></div>
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
-            <DialogFooter><Button type="button" variant="outline" onClick={() => setEditUser(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Saving..." : "Save changes"}</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="secondary" onClick={() => setEditUser(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Saving..." : "Save changes"}</Button></DialogFooter>
           </form>}
         </DialogContent>
       </Dialog>
@@ -555,7 +555,7 @@ export default function UserManagement() {
               <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
             </>}
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
-            <DialogFooter><Button type="button" variant="outline" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="secondary" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -613,7 +613,7 @@ export default function UserManagement() {
             </label>
             {emergencyError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{emergencyError}</p></InlineAlert>}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={requestEmergencyDialogClose}>Cancel</Button>
+              <Button type="button" variant="secondary" onClick={requestEmergencyDialogClose}>Cancel</Button>
               <Button type="submit" variant="destructive" disabled={isSaving || !emergencyConfirmed}>
                 {isSaving ? "Recovering..." : "Suspend and recover Admin"}
               </Button>
@@ -656,7 +656,7 @@ export default function UserManagement() {
               </div>
               {deleteError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{deleteError}</p></InlineAlert>}
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={closeDeleteDialog} disabled={isSaving}>Cancel</Button>
+                <Button type="button" variant="secondary" onClick={closeDeleteDialog} disabled={isSaving}>Cancel</Button>
                 <Button
                   type="submit"
                   variant="destructive"

@@ -686,7 +686,7 @@ export function ManualMpaEntryForm({
               <Input aria-label={`${prefix} ${index + 1} name`} placeholder={prefix} className={inputClass} value={row.name} onChange={(event) => updateActivityRow(setter, row.id, "name", event.target.value)} />
               <Input aria-label={`${prefix} ${index + 1} description`} placeholder="Description / condition" className={inputClass} value={row.description} onChange={(event) => updateActivityRow(setter, row.id, "description", event.target.value)} />
             </div>
-            <Button type="button" variant="outline" className="h-auto min-h-12 w-full justify-start rounded-md px-3 py-2 text-left" onClick={() => setIconSelectorTarget({ rowId: row.id, category, kind })}>
+            <Button type="button" variant="secondary" className="h-auto min-h-12 w-full justify-start rounded-md px-3 py-2 text-left" onClick={() => setIconSelectorTarget({ rowId: row.id, category, kind })}>
               {row.iconUrl ? <img src={row.iconUrl} alt="" className="size-9 shrink-0 rounded-sm bg-surface object-contain p-0.5" /> : <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface text-xs text-fg-secondary">Icon</span>}
               <span className="min-w-0"><span className="block text-xs text-fg-secondary">Icon</span><span className="block truncate text-sm font-semibold">{row.iconName || "Select icon"}</span><span className="sr-only"> for {prefix} {index + 1}</span></span>
             </Button>
@@ -940,7 +940,7 @@ export function ManualMpaEntryForm({
                 {sameNumberOrdinances.map((candidate) => (
                   <li key={candidate.id} className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-info-line bg-surface p-2">
                     <span>{candidate.number} — {candidate.title}<span className="block text-xs text-fg-secondary">{candidate.issuingBody}</span></span>
-                    <Button type="button" size="sm" variant="outline" aria-pressed={form.existingOrdinanceId === candidate.id} onClick={() => updateForm("existingOrdinanceId", candidate.id)}>
+                    <Button type="button" size="sm" variant="secondary" aria-pressed={form.existingOrdinanceId === candidate.id} onClick={() => updateForm("existingOrdinanceId", candidate.id)}>
                       {form.existingOrdinanceId === candidate.id ? "Using existing Ordinance" : "Use existing Ordinance"}
                     </Button>
                   </li>
@@ -977,7 +977,7 @@ export function ManualMpaEntryForm({
               <h3 id="spatial-components" className={sectionHeadingClass}>C. SPATIAL COMPONENTS / BOUNDARIES</h3>
               <p className="mt-1 text-sm text-fg-secondary">{isViewMode ? "Recorded boundaries are shown separately from current authoritative geometry. Draft boundaries remain unverified until the established review workflow." : "Add one or more distinct boundary components. Each component keeps its own coordinates and source details."}</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" onClick={addBoundaryComponent}><Plus className="mr-2 size-4" />Add component</Button>}
+            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" onClick={addBoundaryComponent}><Plus className="mr-2 size-4" />Add component</Button>}
           </div>
           {!isViewMode && <InlineAlert tone="info" className="mb-3 py-2">
             When entering boundary coordinates, provide at least three valid points.
@@ -1028,7 +1028,7 @@ export function ManualMpaEntryForm({
             <p className="text-sm text-fg-secondary">No current boundary coordinates.</p>
           )}
           {retiredBoundaryComponents.length > 0 && mode === "edit" && <>
-            <Button type="button" variant="outline" size="sm" className="mt-3 border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => setShowRetiredComponents((shown) => !shown)}>
+            <Button type="button" variant="secondary" size="sm" className="mt-3 border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => setShowRetiredComponents((shown) => !shown)}>
               {showRetiredComponents ? "Hide" : "Show"} retired components ({retiredBoundaryComponents.length})
             </Button>
             {showRetiredComponents && <div className="mt-3 space-y-2" aria-label="Retired boundary components">
@@ -1041,7 +1041,7 @@ export function ManualMpaEntryForm({
                     <p className="mt-1 text-sm text-fg-secondary">Last recorded boundary: {component.originalComponent?.boundaryVersions?.find((version) => version.status === "current")?.effectiveDate || "date not recorded"} · {component.originalComponent?.boundaryVersions?.filter((version) => version.status === "historical").length || 0} historical version(s)</p>
                     {!canReactivate && <p className="text-xs text-warning">Reactivate the parent component first.</p>}
                   </div>
-                  <Button type="button" variant="outline" size="sm" disabled={!canReactivate} onClick={() => setBoundaryComponents((components) => reactivateManualBoundaryComponent(components, component.id))}>Reactivate</Button>
+                  <Button type="button" variant="secondary" size="sm" disabled={!canReactivate} onClick={() => setBoundaryComponents((components) => reactivateManualBoundaryComponent(components, component.id))}>Reactivate</Button>
                 </div>;
               })}
             </div>}
@@ -1103,7 +1103,7 @@ export function ManualMpaEntryForm({
               <h3 id="permitted-activities" className={sectionHeadingClass}>E. PERMITTED / ALLOWED ACTIVITIES</h3>
               <p className="mt-1 text-sm text-fg-secondary">Record summarized activities and conditions with a short ordinance reference.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-permitted-activity" onClick={() => setPermittedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Activity</Button>}
+            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-permitted-activity" onClick={() => setPermittedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Activity</Button>}
           </div>
           {renderActivityRows(permittedActivities, setPermittedActivities, "Permitted activity", "allowed", "permitted")}
         </section>
@@ -1114,7 +1114,7 @@ export function ManualMpaEntryForm({
               <h3 id="prohibited-activities" className={sectionHeadingClass}>F. PROHIBITED ACTIVITIES</h3>
               <p className="mt-1 text-sm text-fg-secondary">Summarize prohibited activities; the source ordinance remains authoritative.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-prohibited-activity" onClick={() => setProhibitedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Prohibited Activity</Button>}
+            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-prohibited-activity" onClick={() => setProhibitedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Prohibited Activity</Button>}
           </div>
           {renderActivityRows(prohibitedActivities, setProhibitedActivities, "Prohibited activity", "prohibited", "prohibited")}
         </section>
@@ -1125,7 +1125,7 @@ export function ManualMpaEntryForm({
               <h3 id="restrictions-conditions" className={sectionHeadingClass}>G. RESTRICTIONS / CONDITIONS</h3>
               <p className="mt-1 text-sm text-fg-secondary">Use for ordinance rules that are neither a simple permission nor prohibition.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-restriction" onClick={() => setRestrictions((rows) => [...rows, createRestrictionRow()])}><Plus className="mr-2 size-4" />Add Restriction</Button>}
+            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-restriction" onClick={() => setRestrictions((rows) => [...rows, createRestrictionRow()])}><Plus className="mr-2 size-4" />Add Restriction</Button>}
           </div>
           <div className="space-y-3">
             {restrictions.length === 0 && isViewMode && <p className="text-sm text-fg-secondary">No restrictions recorded.</p>}
@@ -1150,7 +1150,7 @@ export function ManualMpaEntryForm({
               <h3 id="penalties-fines" className={sectionHeadingClass}>H. PENALTIES / FINES</h3>
               <p className="mt-1 text-sm text-fg-secondary">Amount is optional; use the description for imprisonment or other consequences.</p>
             </div>
-            {!isViewMode && <Button type="button" variant="outline" className="shrink-0" id="add-penalty" onClick={() => setPenalties((rows) => [...rows, createPenaltyRow()])}><Plus className="mr-2 size-4" />Add Penalty</Button>}
+            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-penalty" onClick={() => setPenalties((rows) => [...rows, createPenaltyRow()])}><Plus className="mr-2 size-4" />Add Penalty</Button>}
           </div>
           <div className="space-y-3">
             {penalties.length === 0 && isViewMode && <p className="text-sm text-fg-secondary">No penalties recorded.</p>}
@@ -1189,9 +1189,9 @@ export function ManualMpaEntryForm({
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <span className="text-sm text-fg-secondary">* Required fields. A submitted polygon requires at least three valid points.</span>
             <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">
-              <Button type="button" variant="outline" className="sm:min-w-24" onClick={mode === "edit" && onCancelEdit ? onCancelEdit : requestMainModalClose}>Cancel</Button>
+              <Button type="button" variant="secondary" className="sm:min-w-24" onClick={mode === "edit" && onCancelEdit ? onCancelEdit : requestMainModalClose}>Cancel</Button>
               {isStaff ? <>
-                <Button type="button" variant="outline" disabled={!canSave} onClick={() => handleSubmit("draft")}><Save className="mr-2 size-4" />Save Draft</Button>
+                <Button type="button" variant="secondary" disabled={!canSave} onClick={() => handleSubmit("draft")}><Save className="mr-2 size-4" />Save Draft</Button>
                 <Button type="button" disabled={!canSave} onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
               </> : <Button type="button" className="sm:min-w-32" disabled={!canSave} onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
             </div>

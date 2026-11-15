@@ -195,7 +195,7 @@ export function AuthenticatedMap() {
           </p>
         </div>
         <div className="flex shrink-0 gap-1">
-          <Button type="button" variant="outline" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
+          <Button type="button" variant="secondary" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
           <Button type="button" variant="ghost" size="icon" onClick={dismissSelectedMpa} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
         </div>
       </div>
@@ -218,12 +218,12 @@ export function AuthenticatedMap() {
       description="Inspect MPA boundaries and read-only information."
       pageActions={(
         <>
-          <Button type="button" variant="outline" aria-pressed={showEffectiveness} onClick={() => setShowEffectiveness((value) => !value)} className={toggleClass(showEffectiveness)}><Activity aria-hidden="true" />Effectiveness</Button>
-          <Button type="button" variant="outline" aria-pressed={showIncidents} onClick={() => setShowIncidents((value) => !value)} className={toggleClass(showIncidents)}><ShieldAlert aria-hidden="true" />Approved incidents</Button>
-          <Button asChild variant="outline"><Link to="/dashboard/map/edit"><Pencil aria-hidden="true" />Edit map</Link></Button>
+          <Button type="button" variant="secondary" aria-pressed={showEffectiveness} onClick={() => setShowEffectiveness((value) => !value)} className={toggleClass(showEffectiveness)}><Activity aria-hidden="true" />Effectiveness</Button>
+          <Button type="button" variant="secondary" aria-pressed={showIncidents} onClick={() => setShowIncidents((value) => !value)} className={toggleClass(showIncidents)}><ShieldAlert aria-hidden="true" />Approved incidents</Button>
+          <Button asChild variant="secondary"><Link to="/dashboard/map/edit"><Pencil aria-hidden="true" />Edit map</Link></Button>
         </>
       )}
-      mapAction={<Button type="button" variant="outline" aria-label="Fit all MPAs" onClick={() => setFitAllRequest((value) => value + 1)} className="shadow-[var(--shadow-2)]"><LocateFixed aria-hidden="true" />Fit all</Button>}
+      mapAction={<Button type="button" variant="secondary" aria-label="Fit all MPAs" onClick={() => setFitAllRequest((value) => value + 1)} className="shadow-[var(--shadow-2)]"><LocateFixed aria-hidden="true" />Fit all</Button>}
       alerts={(
         <>
           {spatialLoadErrors.length > 0 && (

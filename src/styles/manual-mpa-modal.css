@@ -3,7 +3,7 @@
 }
 
 .manual-mpa-modal.manual-mpa-dark {
-  color-scheme: dark;
+  color-scheme: var(--scheme, dark);
 }
 
 .manual-mpa-modal.manual-mpa-dark input:not([type="checkbox"]),

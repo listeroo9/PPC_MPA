@@ -28,7 +28,7 @@ export function AccessDenied() {
           : 'Log in with your management account, or go back to continue browsing.'}
       </p>
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => navigate(-1)}>
+        <Button type="button" variant="secondary" className="h-11 flex-1" onClick={() => navigate(-1)}>
           <ArrowLeft aria-hidden="true" />
           Go back
         </Button>

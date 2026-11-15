@@ -9,7 +9,7 @@ import { PagedRegion, type PagedDirection } from "./PagedRegion";
  * Thin dark-token layer over a plain <table>: scrolls horizontally inside its own region (never the page), keeps real
  * table semantics, compact rows on desktop and comfortable rows on touch, tabular numerals, optional sticky header.
  */
-export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightClass, className, paged, children }: {
+export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightClass, className, paged, fit = false, children }: {
   /** Accessible name of the scroll region (also announces that it scrolls). */
   label: string;
   /** Accessible name of the <table> itself, when screens need it to differ from the region's. */
@@ -23,18 +23,23 @@ export function DataTable({ label, tableLabel, stickyHeader = false, maxHeightCl
    * right; see PagedRegion). Pass `usePagedView(list)`. Omit for tables that do not paginate.
    */
   paged?: { pageKey: string | number; direction: PagedDirection };
+  /**
+   * Fit the available width instead of scrolling: `table-layout: fixed`, so cell content wraps or truncates and never widens the table. Give the
+   * table a `<colgroup>` (fixed widths for the compact columns; the free columns share the rest). Use it where the row can grow taller.
+   */
+  fit?: boolean;
   children: ReactNode;
 }) {
-  const table = <table aria-label={tableLabel} className="w-full min-w-max border-collapse text-sm">{children}</table>;
+  const table = <table aria-label={tableLabel} data-fit={fit || undefined} className={cn("w-full border-collapse text-sm", fit ? "table-fixed [&_th]:whitespace-normal" : "min-w-max")}>{children}</table>;
   return (
     <div
       role="region"
       aria-label={label}
       tabIndex={0}
       data-sticky-header={stickyHeader || undefined}
-      className={cn("relative overflow-auto rounded-lg border border-line bg-surface", stickyHeader && (maxHeightClass ?? "max-h-[70dvh]"), className)}
+      className={cn("relative overflow-auto rounded-lg border border-line bg-surface shadow-[var(--shadow-surface)]", stickyHeader && (maxHeightClass ?? "max-h-[70dvh]"), className)}
     >
-      {paged ? <PagedRegion pageKey={paged.pageKey} direction={paged.direction} className="w-max min-w-full">{table}</PagedRegion> : table}
+      {paged ? <PagedRegion pageKey={paged.pageKey} direction={paged.direction} className={fit ? "w-full" : "w-max min-w-full"}>{table}</PagedRegion> : table}
     </div>
   );
 }

@@ -163,7 +163,7 @@ export function MpaBoundaryRevisionDialog({
           </>
         )}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
           <Button type="button" disabled={Boolean(loadError) || !hasValidGeometry || !sourceOrdinanceId || !effectiveDate} onClick={save}>
             {isStaff ? "Submit Revision for Approval" : "Publish Boundary Revision"}
           </Button>

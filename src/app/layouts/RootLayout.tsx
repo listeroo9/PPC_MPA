@@ -4,7 +4,7 @@ import { RouteStage, RouteTransition } from "../components/ds/RouteTransition";
 import { skipNextExit } from "../lib/pageTransition";
 import { hasSeenWelcome, markWelcomeSeen } from "../lib/welcomeSession";
 import { WelcomeOverlay } from "../components/WelcomeOverlay";
-import { Bell, CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Waves } from "lucide-react";
+import { Bell, CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { toast } from "sonner";
 
 import { InlineAlert } from "../components/ds/InlineAlert";
@@ -22,6 +22,8 @@ import { useMpa } from "../contexts/MpaContext";
 import { useSystemSettings } from "../lib/systemSettings";
 import { visibleNavGroups, routeMeta, type ShellRole } from "./navigation";
 import { AccountMenu, initialsOf } from "./shell/AccountMenu";
+import { BrandMark } from "./shell/BrandMark";
+import { ThemeToggle } from "../components/ds/ThemeToggle";
 import { SidebarNav, type NavCounts } from "./shell/SidebarNav";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "mpa_sidebar_collapsed";
@@ -163,7 +165,8 @@ export function RootLayout() {
         </a>
 
         <header
-          className="z-40 -ml-[var(--safe-left)] -mr-[var(--safe-right)] shrink-0 border-b border-line bg-surface pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]"
+          data-shell="app-header"
+          className="z-40 -ml-[var(--safe-left)] -mr-[var(--safe-right)] shrink-0 border-b border-line pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]"
           onTouchStart={onTouchStart}
           onTouchEnd={onHeaderTouchEnd}
         >
@@ -176,7 +179,7 @@ export function RootLayout() {
               </SheetTrigger>
               <SheetContent
                 side="left"
-                className="w-[min(20rem,85vw)] max-w-none gap-0 border-line bg-surface p-0"
+                className="shell-marine w-[min(20rem,85vw)] max-w-none gap-0 p-0"
                 onTouchStart={onTouchStart}
                 onTouchEnd={onDrawerTouchEnd}
                 onCloseAutoFocus={(event) => {
@@ -189,17 +192,15 @@ export function RootLayout() {
                 <SheetTitle className="sr-only">Navigation menu</SheetTitle>
                 <SheetDescription className="sr-only">Pages you can open with your role</SheetDescription>
                 <div className="flex h-full min-h-0 flex-col pb-[var(--safe-bottom)] pl-[var(--safe-left)] pt-[var(--safe-top)]">
-                  <div className="flex items-center gap-3 border-b border-line px-4 py-3 pr-14">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface-raised">
-                      <Waves className="size-5 text-link" aria-hidden="true" />
-                    </span>
+                  <div data-shell-divider="" className="flex items-center gap-3 border-b px-4 py-3 pr-14">
+                    <BrandMark className="size-11" />
                     <span className="min-w-0 leading-tight">
                       <span className="line-clamp-2 break-words text-sm font-semibold text-fg" title={systemSettings.systemInformation.name}>{systemSettings.systemInformation.name}</span>
                       <span className="block truncate text-xs text-fg-muted" title={systemSettings.systemInformation.organization}>{systemSettings.systemInformation.organization}</span>
                     </span>
                   </div>
                   {isAuthenticated && user && (
-                    <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+                    <div data-shell-divider="" className="flex items-center gap-3 border-b px-4 py-3">
                       <Avatar className="size-9 border border-line-strong">
                         <AvatarImage src={user.avatar} alt="" />
                         <AvatarFallback className="bg-surface-raised text-xs font-semibold text-fg">{initialsOf(user.name)}</AvatarFallback>
@@ -220,11 +221,11 @@ export function RootLayout() {
                       onNavigate={() => { drawerNavigated.current = true; skipNextExit(); setMobileMenuOpen(false); }}
                     />
                   </div>
-                  <div className="space-y-3 border-t border-line p-4">
-                    <p className="text-xs text-fg-muted">Metrics use saved records.</p>
+                  <div data-shell-divider="" className="space-y-3 border-t p-4">
+                    <p data-shell-label="" className="text-xs">Metrics use saved records.</p>
                     {isAuthenticated && (
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         className="w-full gap-2 border-danger-line text-danger hover:bg-danger-bg hover:text-danger"
                         data-testid="mobile-signout-button"
                         onClick={() => { void handleLogout(); setMobileMenuOpen(false); }}
@@ -238,6 +239,8 @@ export function RootLayout() {
               </SheetContent>
             </Sheet>
 
+            {/* Desktop: the system identity sits at the left of the bar (quieter than the page's <h1>); the logo itself belongs to the sidebar. */}
+            <p className="hidden min-w-0 max-w-[22rem] shrink-0 truncate text-sm font-semibold text-fg-secondary lg:block xl:max-w-none" data-testid="header-system-name" title={systemSettings.systemInformation.name}>{systemSettings.systemInformation.name}</p>
             {/* On desktop the page's own <h1> is the title, so the bar repeats it only below lg, where the sidebar is hidden. */}
             <PageHeader title={meta.title} breadcrumbs={meta.breadcrumbs} as="p" titleClassName="lg:hidden" className="min-w-0 flex-1" />
 
@@ -278,10 +281,11 @@ export function RootLayout() {
                       </Badge>
                     )}
                   </Link>
+                  <ThemeToggle className="size-10 pointer-coarse:size-11" />
                   <AccountMenu user={user} onSignOut={handleLogout} />
                 </>
               ) : (
-                <Button onClick={() => navigate("/login")} variant="outline" className="gap-2">
+                <Button onClick={() => navigate("/login")} variant="secondary" className="gap-2">
                   <LogIn aria-hidden="true" />
                   Log in
                 </Button>
@@ -292,20 +296,19 @@ export function RootLayout() {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div
-            className={`hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 ease-linear motion-reduce:transition-none lg:flex ${sidebarCollapsed ? "w-16" : "w-[15.5rem]"}`}
+            data-shell="app-sidebar"
+            className={`shell-marine relative z-30 hidden shrink-0 flex-col border-r transition-[width] duration-200 ease-linear motion-reduce:transition-none lg:flex ${sidebarCollapsed ? "w-16" : "w-[15.5rem]"}`}
           >
-            <div className={`flex min-h-14 shrink-0 items-center border-b border-line px-3 py-2 ${sidebarCollapsed ? "justify-center" : "justify-between gap-2"}`}>
-              {!sidebarCollapsed && (
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface-raised">
-                    <Waves className="size-[18px] text-link" aria-hidden="true" />
-                  </span>
+            <div data-shell-divider="" className={`flex shrink-0 border-b px-3 py-3 ${sidebarCollapsed ? "flex-col items-center gap-2" : "items-center justify-between gap-2"}`}>
+              <div className={`flex min-w-0 items-center gap-3 ${sidebarCollapsed ? "justify-center" : ""}`}>
+                <BrandMark className={sidebarCollapsed ? "size-10" : "size-12"} />
+                {!sidebarCollapsed && (
                   <span className="min-w-0 leading-tight">
                     <span className="line-clamp-2 break-words text-sm font-semibold text-fg" title={systemSettings.systemInformation.name}>{systemSettings.systemInformation.name}</span>
-                    <span className="block truncate text-xs text-fg-muted" title={systemSettings.systemInformation.organization}>{systemSettings.systemInformation.organization}</span>
+                    <span className="block truncate text-xs" data-shell-label="" title={systemSettings.systemInformation.organization}>{systemSettings.systemInformation.organization}</span>
                   </span>
-                </div>
-              )}
+                )}
+              </div>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button type="button" variant="ghost" size="icon" onClick={toggleSidebar} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed}>
@@ -315,10 +318,10 @@ export function RootLayout() {
                 <TooltipContent side="right">{sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
               </Tooltip>
             </div>
-            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-4 ${sidebarCollapsed ? "px-2" : "px-3"}`}>
+            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-4 ${sidebarCollapsed ? "px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "px-3"}`}>
               <SidebarNav groups={groups} role={role} pathname={location.pathname} counts={counts} collapsed={sidebarCollapsed} />
             </div>
-            {!sidebarCollapsed && <p className="border-t border-line px-4 py-3 text-xs text-fg-muted">Metrics use saved records.</p>}
+            {!sidebarCollapsed && <p data-shell-divider="" data-shell-label="" className="border-t px-4 py-3 text-xs">Metrics use saved records.</p>}
           </div>
 
           <main id="app-main" ref={mainRef} data-scroll-root="" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas focus:outline-none">
@@ -333,7 +336,7 @@ export function RootLayout() {
                 <InlineAlert tone="danger" role="alert" className="mb-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <span>MPA records could not be loaded: {mpaError}</span>
-                    <Button size="sm" variant="outline" disabled={isLoadingMpas} onClick={() => void refreshMpas()}>
+                    <Button size="sm" variant="secondary" disabled={isLoadingMpas} onClick={() => void refreshMpas()}>
                       Retry
                     </Button>
                   </div>

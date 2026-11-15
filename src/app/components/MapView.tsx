@@ -511,7 +511,7 @@ export function MapView({
             aria-pressed={measuringMode}
             className={`shadow-lg whitespace-nowrap text-xs sm:text-sm ${
               measuringMode
-                ? "map-ui-control bg-blue-700 text-white hover:bg-blue-800"
+                ? "map-ui-control bg-button-primary text-button-primary-fg hover:bg-button-primary-hover"
                 : "map-ui-control"
             }`}
           >
@@ -540,30 +540,30 @@ export function MapView({
           </div>
 
           <div className="space-y-2 sm:space-y-3">
-            <div className="rounded-lg border border-slate-700 bg-slate-900 p-2 sm:p-3">
-              <p className="text-xs text-gray-600 mb-1">
+            <div className="rounded-lg border border-line bg-surface-raised p-2 sm:p-3">
+              <p className="text-xs text-fg-secondary mb-1">
                 Total Distance
               </p>
-              <p className="text-xl sm:text-2xl font-bold text-blue-600">
+              <p className="text-xl sm:text-2xl font-bold text-info">
                 {(totalDistance / 1000).toFixed(3)} km
               </p>
-              <p className="text-xs sm:text-sm text-gray-500">
+              <p className="text-xs sm:text-sm text-fg-muted">
                 {totalDistance.toFixed(2)} m
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-700 bg-slate-900 p-2 sm:p-3">
-              <p className="text-xs text-gray-600 mb-1">
+            <div className="rounded-lg border border-line bg-surface-raised p-2 sm:p-3">
+              <p className="text-xs text-fg-secondary mb-1">
                 Points Marked
               </p>
-              <p className="text-lg sm:text-lg font-semibold text-gray-700">
+              <p className="text-lg sm:text-lg font-semibold text-fg-secondary">
                 {measurementPoints.length}{" "}
                 {measurementPoints.length === 1
                   ? "point"
                   : "pts"}
               </p>
               {measurementPoints.length > 0 && (
-                <p className="text-xs text-gray-500 mt-1">
+                <p className="text-xs text-fg-muted mt-1">
                   {measurementPoints.length - 1}{" "}
                   {measurementPoints.length - 1 === 1
                     ? "segment"
@@ -575,7 +575,7 @@ export function MapView({
             <div className="flex gap-2">
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={clearMeasurements}
                 disabled={measurementPoints.length === 0}
                 className="flex-1 text-xs sm:text-sm"
@@ -585,8 +585,8 @@ export function MapView({
               </Button>
             </div>
 
-            <div className="pt-2 border-t border-gray-200">
-              <p className="text-xs text-gray-600">
+            <div className="pt-2 border-t border-line">
+              <p className="text-xs text-fg-secondary">
                 💡 Click map to add points
               </p>
             </div>

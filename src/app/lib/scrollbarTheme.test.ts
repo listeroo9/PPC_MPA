@@ -11,7 +11,7 @@ const channel = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const luminance = (hex: string) => { const [r, g, b] = rgb(hex).map(channel); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
 const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
-const darkToken = (name: string) => new RegExp(String.raw`:root,\s*:root\[data-theme="dark"\]\s*\{[\s\S]*?--${name}:\s*([^;]+);`).exec(THEME)![1]!.trim();
+const darkToken = (name: string) => new RegExp(String.raw`:root,\s*\[data-theme="dark"\]\s*\{[\s\S]*?--${name}:\s*([^;]+);`).exec(THEME)![1]!.trim();
 
 test("the semantic scrollbar tokens carry the dark-theme values and the architecture can take a light theme by redefining them", () => {
   assert.equal(darkToken("scrollbar-track"), "transparent", "the track blends with whatever surface it sits on");
@@ -29,7 +29,8 @@ test("the semantic scrollbar tokens carry the dark-theme values and the architec
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), false, "scrollbars.css contains no colour values, only tokens");
   assert.match(css, /scrollbar-color:\s*var\(--scrollbar-thumb\) var\(--scrollbar-track\)/);
   // a future light theme: the tokens live in the theme block, and the legacy light block already redefines them
-  assert.match(THEME, /\.light-app \{[\s\S]*--scrollbar-track:[\s\S]*--scrollbar-thumb:/);
+  assert.match(THEME, /:root\[data-theme="light"\][\s\S]*--scrollbar-thumb:[\s\S]*--scrollbar-thumb-hover:[\s\S]*--scrollbar-thumb-active:/, "the Light theme block redefines the scrollbar tokens");
+  assert.equal(/\.light-app/.test(THEME), false, "no second, legacy light mechanism");
 });
 
 test("browser strategy: webkit rules for Chromium/WebKit, standard properties only for Firefox, platform scrollbars on touch and forced colours", () => {

@@ -415,9 +415,9 @@ export function BackendOrdinanceAdminTools({
             <Button type="button" size="sm" onClick={saveAssociation} disabled={Boolean(busy) || (!associationMpaId && !editingAssociationId)}>
               {busy === "association" ? "Saving…" : isEditingAssociation ? "Update association" : "Associate MPA"}
             </Button>
-            {isEditingAssociation && <Button type="button" size="sm" variant="outline" onClick={resetAssociation}>Cancel edit</Button>}
+            {isEditingAssociation && <Button type="button" size="sm" variant="secondary" onClick={resetAssociation}>Cancel edit</Button>}
             {!isEditingAssociation && detail.linkedMpas.length > 0 && (
-              <Button type="button" size="sm" variant="outline" onClick={() => {
+              <Button type="button" size="sm" variant="secondary" onClick={() => {
                 const link = detail.linkedMpas[0];
                 setEditingAssociationId(link.mpa.id);
                 setAssociationScope(link.relationshipScope);
@@ -434,7 +434,7 @@ export function BackendOrdinanceAdminTools({
           {rules.map((rule) => (
             <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2 text-sm">
               <span>{rule.type}: {rule.description} · {rule.scopeType === "entire_mpa" ? "Entire MPA" : rule.component?.name ?? rule.spatialComponentId}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => setEditingRuleId(rule.id)}>Edit</Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => setEditingRuleId(rule.id)}>Edit</Button>
             </div>
           ))}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -495,7 +495,7 @@ export function BackendOrdinanceAdminTools({
             <Button type="button" size="sm" onClick={saveRule} disabled={Boolean(busy) || !ruleDescription.trim() || (ruleScopeType === "component" && !ruleComponentId)}>
               {busy === "rule" ? "Saving…" : editingRuleId ? "Update rule" : "Add rule"}
             </Button>
-            {editingRuleId && <Button type="button" size="sm" variant="outline" onClick={() => setEditingRuleId("")}>Cancel edit</Button>}
+            {editingRuleId && <Button type="button" size="sm" variant="secondary" onClick={() => setEditingRuleId("")}>Cancel edit</Button>}
           </div>
         </div>
       </details>
@@ -504,7 +504,7 @@ export function BackendOrdinanceAdminTools({
         <summary className="cursor-pointer text-sm font-medium">Sections</summary>
         <div className="mt-3 space-y-3">
           {sections.map((section) => (
-            <Button key={section.id} type="button" size="sm" variant={editingSectionId === section.id ? "secondary" : "outline"} onClick={() => setEditingSectionId(section.id)}>
+            <Button key={section.id} type="button" size="sm" variant={editingSectionId === section.id ? "secondary" : "secondary"} onClick={() => setEditingSectionId(section.id)}>
               {section.sequenceNumber}. {section.label}{section.title ? ` · ${section.title}` : ""}
             </Button>
           ))}
@@ -517,7 +517,7 @@ export function BackendOrdinanceAdminTools({
           <div className="space-y-1"><Label htmlFor={`section-content-${ordinanceId}`}>Content</Label><Textarea id={`section-content-${ordinanceId}`} value={sectionContent} onChange={(event) => setSectionContent(event.target.value)} /></div>
           <div className="flex gap-2">
             <Button type="button" size="sm" onClick={saveSection} disabled={Boolean(busy) || !sectionLabel.trim() || !sectionContent.trim()}>{busy === "section" ? "Saving…" : editingSectionId ? "Update section" : "Add section"}</Button>
-            {editingSectionId && <Button type="button" size="sm" variant="outline" onClick={() => setEditingSectionId("")}>Cancel edit</Button>}
+            {editingSectionId && <Button type="button" size="sm" variant="secondary" onClick={() => setEditingSectionId("")}>Cancel edit</Button>}
           </div>
         </div>
       </details>
@@ -526,7 +526,7 @@ export function BackendOrdinanceAdminTools({
         <summary className="cursor-pointer text-sm font-medium">Legal relationships</summary>
         <div className="mt-3 space-y-3">
           {editableRelationships.map((relationship) => (
-            <Button key={relationship.id} type="button" size="sm" variant={editingRelationshipId === relationship.id ? "secondary" : "outline"} onClick={() => setEditingRelationshipId(relationship.id)}>
+            <Button key={relationship.id} type="button" size="sm" variant={editingRelationshipId === relationship.id ? "secondary" : "secondary"} onClick={() => setEditingRelationshipId(relationship.id)}>
               This ordinance {relationship.type} Ordinance No. {relationship.targetOrdinance.number}
             </Button>
           ))}
@@ -552,7 +552,7 @@ export function BackendOrdinanceAdminTools({
           <p className="text-xs text-muted-foreground">Direction is explicit: this ordinance is the source and the selected ordinance is the target. The backend resolver determines the resulting legal state.</p>
           <div className="flex gap-2">
             <Button type="button" size="sm" onClick={saveRelationship} disabled={Boolean(busy) || !relationshipTargetId}>{busy === "relationship" ? "Saving…" : editingRelationshipId ? "Update relationship" : "Create relationship"}</Button>
-            {editingRelationshipId && <Button type="button" size="sm" variant="outline" onClick={() => setEditingRelationshipId("")}>Cancel edit</Button>}
+            {editingRelationshipId && <Button type="button" size="sm" variant="secondary" onClick={() => setEditingRelationshipId("")}>Cancel edit</Button>}
           </div>
         </div>
       </details>
@@ -569,7 +569,7 @@ export function BackendOrdinanceAdminTools({
             <Textarea id={`retirement-reason-${ordinanceId}`} value={retirementReason} onChange={(event) => setRetirementReason(event.target.value)} />
           </div>
         )}
-        <Button type="button" size="sm" variant="outline" className="mt-3" onClick={changeLifecycle} disabled={Boolean(busy) || (detail.lifecycleStatus === "active" && !retirementReason.trim())}>
+        <Button type="button" size="sm" variant="secondary" className="mt-3" onClick={changeLifecycle} disabled={Boolean(busy) || (detail.lifecycleStatus === "active" && !retirementReason.trim())}>
           {busy === "lifecycle" ? "Saving…" : detail.lifecycleStatus === "retired" ? "Reactivate ordinance" : "Retire ordinance"}
         </Button>
       </details>

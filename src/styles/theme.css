@@ -14,7 +14,7 @@
  *  - Contrast of every text/background pair is asserted by src/app/lib/designTokens.test.ts.
  */
 :root,
-:root[data-theme="dark"] {
+[data-theme="dark"] {
   /* Surfaces */
   --bg-canvas: #071521;
   --bg-surface: #0d2030;
@@ -102,6 +102,27 @@
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-2: 0 8px 20px rgba(0, 0, 0, 0.3);
   --shadow-3: 0 16px 40px rgba(0, 0, 0, 0.4);
+  --scheme: dark; /* the colour-scheme of native widgets inside the theme-following modals (.manual-mpa-dark) */
+  /* Marine shell (sidebar / drawer): a restrained deep-ocean gradient. The -a stops are the translucent glass fill; the solid ones are the opaque fallback. */
+  --shell-side-top: #081b29;
+  --shell-side-mid: #0b2738;
+  --shell-side-bot: #10384a;
+  --shell-side-top-a: rgba(8, 27, 41, 0.94);
+  --shell-side-mid-a: rgba(11, 39, 56, 0.92);
+  --shell-side-bot-a: rgba(16, 56, 74, 0.94);
+  --shell-side-edge: rgba(150, 205, 222, 0.2); /* the cool border */
+  --shell-side-sheen: rgba(190, 232, 245, 0.12); /* the inner highlight edge */
+  --shell-side-label: #9fb8c6; /* group labels / footer on the gradient */
+  --shell-side-shadow: 6px 0 18px -10px rgba(0, 0, 0, 0.5);
+  --nav-hover: rgba(94, 200, 216, 0.1);
+  --nav-selected: rgba(94, 200, 216, 0.14);
+  --nav-selected-solid: #0f3445;
+  --nav-selected-edge: rgba(94, 200, 216, 0.42);
+  --nav-selected-sheen: rgba(255, 255, 255, 0.1);
+  --shadow-card: 0 16px 36px rgba(0, 0, 0, 0.13); /* cards in the app shell */
+  --shadow-surface: none; /* tables and KPI panels stay flat in the dark theme */
+  --shadow-chrome: 0 12px 34px rgba(0, 0, 0, 0.2); /* a page header band inside the content */
+  --shadow-panel: 0 8px 20px rgba(0, 0, 0, 0.26); /* floating map controls and panels */
   /* Motion (UI-8): opacity + small translate only, every duration <= 260ms. See motion.css; reduced motion is handled globally at the end of this file. */
   --motion-instant: 100ms; /* press / hover feedback */
   --motion-fast: 150ms; /* menus, tooltips, control colour, alerts, exits */
@@ -191,30 +212,120 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
-/* Future Light theme: redefine the same token names here. Intentionally NOT implemented yet.
-:root[data-theme="light"] {
-  --bg-canvas: ...;
-}
-*/
+/*
+ * LIGHT theme (D5). The ONE light mechanism: `:root[data-theme="light"]` (set on <html> by the theme control and the pre-paint script in index.html).
+ * It redefines the semantic colour tokens only; every legacy alias and shadcn name above is `var(--...)`, so components change by inheritance and
+ * none of them has a `light:` or `dark:` variant. The same block also applies to a `[data-theme="light"]` subtree and to the legacy
+ * `.map-light-surface` (the always-light map editor workspace), so there is no second light system. A `[data-theme="dark"]` subtree (the Landing
+ * hero, which sits on dark ocean imagery in either theme) re-applies the dark tokens through the first block of this file.
+ * Light is a hierarchy of its own (light ocean/slate neutrals, a deeper teal for text and fills so white labels keep >= 4.5:1), not an inversion.
+ */
+:root[data-theme="light"],
+[data-theme="light"],
+.map-light-surface {
+  color-scheme: light;
 
-.light-app {
-  --app-bg: #f4f7f9;
-  --surface-1: #ffffff;
-  --surface-2: #edf2f5;
-  --surface-3: #e2e9ed;
-  --border: #cbd5dc;
+  /* Surfaces */
+  --bg-canvas: #e4eff5; /* coastal mist: a light marine blue, clearly not white */
+  --bg-surface: #f8fbfd; /* cards and tables: a pale blue-white, lighter than the canvas */
+  --bg-surface-raised: #edf5f9; /* table headers, secondary controls, wells */
+  --bg-overlay: #fbfdfe; /* dialogs and sheets: the most opaque, whitest layer */
+  --bg-hover-solid: #d9e8f0;
+
+  /* Borders */
+  --border-subtle: rgba(26, 70, 98, 0.16); /* cool navy-tinted divider and card edge */
+  --border-control: #6f8aa0;
+
+  /* Text */
   --text-primary: #14232d;
-  --text-secondary: #3f5664;
-  --text-muted: #5f7480;
-  --accent: #137f91;
-  --accent-hover: #0d6678;
+  --text-secondary: #3a5262;
+  --text-muted: #4f6778;
+
+  /* Brand / interaction */
+  --brand: #0f7f90;
+  --brand-fg: #ffffff;
+  --brand-text: #0b6677;
+  --hover-bg: rgba(15, 127, 144, 0.08);
+  --selected-bg: rgba(15, 127, 144, 0.15);
+  --focus-ring: #0b6677;
+
+  /* Controls (Option B: solid + 1px top highlight) */
+  --button-primary-hover: #0c6c7b;
+  --button-highlight: rgba(255, 255, 255, 0.3);
+  --button-border: #5f7b93;
+  --button-border-hover: #46627a;
+  --button-shadow: 0 1px 2px rgba(19, 52, 74, 0.16);
+  --button-danger-hover: #9f3631;
+  --field-border: #6a869c;
+  --input-background: #f0f6fa; /* a pale blue-white well: distinct from the card it sits on */
+  --input-bg: #f0f6fa;
+
+  /* Status */
+  --success: #17703f;
+  --success-bg: rgba(23, 112, 63, 0.1);
+  --success-line: rgba(23, 112, 63, 0.4);
+  --warning: #7f5000;
+  --warning-bg: rgba(176, 112, 0, 0.12);
+  --warning-line: rgba(138, 90, 0, 0.42);
   --danger: #b42318;
-  --input-bg: #ffffff;
-  --input-border: #9aabb5;
-  --scrollbar-track: #edf2f5;
-  --scrollbar-thumb: #8193a0;
-  --scrollbar-thumb-hover: #667d8d;
-  --scrollbar-thumb-active: #506878;
+  --danger-bg: rgba(180, 35, 24, 0.08);
+  --danger-line: rgba(180, 35, 24, 0.4);
+  --info: #1e5fa8;
+  --info-bg: rgba(30, 95, 168, 0.08);
+  --info-line: rgba(30, 95, 168, 0.4);
+  --danger-solid: #b83f3a;
+  --danger-solid-fg: #ffffff;
+  --disabled-fg: #6f838f;
+  --disabled-bg: #eaf0f3;
+
+  /* Map overlays and charts */
+  --map-panel-bg: rgba(255, 255, 255, 0.96);
+  --chart-1: #0f7f90;
+  --chart-2: #b36b00;
+  --chart-3: #2f6fb8;
+  --chart-4: #7452c8;
+  --chart-5: #c2417b;
+
+  /* Depth and scrim */
+  --scrim: rgba(12, 32, 46, 0.45);
+  --shadow-1: 0 1px 2px rgba(19, 52, 74, 0.12);
+  --shadow-2: 0 8px 20px rgba(19, 52, 74, 0.12);
+  --shadow-3: 0 16px 40px -8px rgba(19, 52, 74, 0.24);
+  --scheme: light;
+  --shell-side-top: #dceff7;
+  --shell-side-mid: #c9e2ef;
+  --shell-side-bot: #b8d4e7;
+  --shell-side-top-a: rgba(220, 239, 247, 0.9);
+  --shell-side-mid-a: rgba(201, 226, 239, 0.88);
+  --shell-side-bot-a: rgba(184, 212, 231, 0.9);
+  --shell-side-edge: rgba(26, 70, 98, 0.22);
+  --shell-side-sheen: rgba(255, 255, 255, 0.7);
+  --shell-side-label: #2a4658;
+  --shell-side-shadow: 6px 0 18px -10px rgba(19, 52, 74, 0.35);
+  --nav-hover: rgba(15, 127, 144, 0.12);
+  --nav-selected: rgba(255, 255, 255, 0.62);
+  --nav-selected-solid: #f4fafc;
+  --nav-selected-edge: rgba(15, 127, 144, 0.42);
+  --nav-selected-sheen: rgba(255, 255, 255, 0.9);
+  --shadow-card: 0 6px 18px -8px rgba(19, 52, 74, 0.2); /* one cool navy layer */
+  --shadow-surface: 0 1px 3px rgba(19, 52, 74, 0.1); /* tables, KPI panels */
+  --shadow-chrome: 0 1px 0 rgba(26, 70, 98, 0.14);
+  --shadow-panel: 0 6px 16px -6px rgba(19, 52, 74, 0.26);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #667f93;
+  --scrollbar-thumb-hover: #4f6a7f;
+  --scrollbar-thumb-active: #3d566a;
+
+  /* Names that are values, not aliases, in the dark block */
+  --secondary-foreground: #1d3442;
+  --accent-foreground: #0b4b58;
+  --destructive: #b42318;
+  --switch-background: #9fb2bd;
+  --sidebar: #eef5f9;
+  --sidebar-foreground: #1d3442;
+  --sidebar-accent: #d9e8f0;
+  --sidebar-border: rgba(26, 70, 98, 0.16);
 }
 
 /* Scrollbar rules live in styles/scrollbars.css (global, token-driven, not tied to the authenticated shell). */

@@ -40,7 +40,8 @@ export default function Landing() {
       <PublicHeader systemName={settings.systemInformation.name} current="home" about="page" signedIn={isAuthenticated} links={[]} showAccount={false} />
 
       <main id="home" tabIndex={-1} className="outline-none">
-        <section aria-labelledby="landing-title" className="relative isolate overflow-hidden border-b border-line">
+        {/* The hero sits on dark ocean imagery in BOTH themes: it re-applies the dark tokens for its subtree (the marine identity stays; everything below it follows the theme). */}
+        <section aria-labelledby="landing-title" data-theme="dark" className="relative isolate overflow-hidden border-b border-line bg-canvas text-fg">
           <HeroMedia />
           <div className="motion-page-enter relative mx-auto grid min-h-[calc(100dvh-3.5rem)] max-w-7xl content-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,.8fr)] lg:items-center lg:gap-16 lg:px-8 lg:py-20">
             <div className="max-w-2xl">
@@ -58,7 +59,7 @@ export default function Landing() {
                 <Button asChild size="lg" className="h-12 px-6 text-base">
                   <Link to="/view-map"><Map aria-hidden="true" />Explore the map</Link>
                 </Button>
-                <Button asChild size="lg" variant="outline" className="h-12 px-6 text-base">
+                <Button asChild size="lg" variant="secondary" className="h-12 px-6 text-base">
                   <Link to="/researchers"><FlaskConical aria-hidden="true" />Researcher Portal</Link>
                 </Button>
               </div>

@@ -186,7 +186,7 @@ export default function FieldIncidentManagement() {
         description="Review incident reports and track approved operational incidents."
         actions={(
           <>
-            <Button type="button" variant="outline" onClick={() => void reload()} disabled={list.loading}>
+            <Button type="button" variant="secondary" onClick={() => void reload()} disabled={list.loading}>
               <RefreshCw className={list.loading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />Refresh
             </Button>
             {user?.role === "staff" && <Button type="button" onClick={() => navigate("/dashboard/field-incident-log")}><Plus aria-hidden="true" />New report</Button>}
@@ -230,7 +230,7 @@ export default function FieldIncidentManagement() {
           <InlineAlert tone="danger" role="alert" motion="enter">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p>Unable to load incidents: {error}</p>
-              <Button type="button" size="sm" variant="outline" onClick={() => void reload()} disabled={list.loading}>Retry</Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => void reload()} disabled={list.loading}>Retry</Button>
             </div>
           </InlineAlert>
         )}
@@ -339,7 +339,7 @@ export default function FieldIncidentManagement() {
                   <Field id="review-feedback" label="Feedback required to return report">
                     <Textarea id="review-feedback" value={feedback} onChange={(event) => setFeedback(event.target.value)} />
                   </Field>
-                  <Button type="button" variant="outline" disabled={working || !feedback.trim()} onClick={() => void handleReturn()}><ShieldAlert aria-hidden="true" />Return to Staff</Button>
+                  <Button type="button" variant="secondary" disabled={working || !feedback.trim()} onClick={() => void handleReturn()}><ShieldAlert aria-hidden="true" />Return to Staff</Button>
                 </section>
               )}
 
@@ -352,7 +352,7 @@ export default function FieldIncidentManagement() {
                   <h3 className="font-semibold text-fg">Operational status</h3>
                   <div className="flex flex-wrap gap-2">
                     {transitionOptions(selected, user?.role === "admin").map((status) => (
-                      <Button key={status} type="button" variant="outline" disabled={working} onClick={() => void handleStatusChange(status)}>Change to {status}</Button>
+                      <Button key={status} type="button" variant="secondary" disabled={working} onClick={() => void handleStatusChange(status)}>Change to {status}</Button>
                     ))}
                   </div>
                 </section>

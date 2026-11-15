@@ -452,7 +452,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
               <div className="rounded-md border border-line bg-surface-raised px-3 py-2"><p className="text-sm text-fg-secondary">Threshold Status</p><p className="text-sm font-semibold text-fg">{([1, 2, 3, 4] as const).map((level) => `L${level}: ${reviewResult.thresholdStatus[String(level) as '1' | '2' | '3' | '4'].satisfied ? 'Pass' : 'Not met'}`).join(' · ')}</p></div>
             </div>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button variant="outline" onClick={() => setReviewResult(null)}>Back to assessment</Button>
+              <Button variant="secondary" onClick={() => setReviewResult(null)}>Back to assessment</Button>
               <Button onClick={() => save(true, true)}>Confirm and Submit</Button>
             </div>
           </section>
@@ -517,7 +517,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
             <p className="font-semibold">{issueMessage}</p>
             {liveMissing.length > 0 && (
               <>
-                <Button type="button" size="sm" variant="outline" onClick={() => goToItem(liveMissing[0])}>Go to first unanswered item ({liveMissing[0]})</Button>
+                <Button type="button" size="sm" variant="secondary" onClick={() => goToItem(liveMissing[0])}>Go to first unanswered item ({liveMissing[0]})</Button>
                 <details><summary className="cursor-pointer font-semibold">Show unanswered item IDs</summary><p className="mt-2 break-words">{liveMissing.join(', ')}</p></details>
               </>
             )}
@@ -533,7 +533,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
         {!readOnly && (
           <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">
             <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-            <Button variant="outline" onClick={() => save(false)}>Save Draft</Button>
+            <Button variant="secondary" onClick={() => save(false)}>Save Draft</Button>
             <Button onClick={() => save(true)}>Submit Assessment</Button>
           </div>
         )}

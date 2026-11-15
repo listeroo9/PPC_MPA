@@ -8,7 +8,7 @@ import { cn } from "./utils";
 /**
  * The shared button. Colours, radius and depth come from the `--button-*` tokens (theme.css); nothing here is a hard-coded colour.
  *
- *  - Variants: `default` (= primary), `secondary` (a raised surface with a visible border; `outline` is kept as an alias of it), `ghost`, `destructive`,
+ *  - Variants: `default` (= primary), `secondary` (a raised surface with a visible border), `ghost`, `destructive`,
  *    `link`. There is no glass variant: glass is a surface (glass.css) and a button placed on it is just a `secondary`.
  *  - Sizes: `sm` 32px (dense rows, 6px radius), `default` 36px, `lg` 44px, `icon` 36px square. On coarse pointers they grow to 40-44px; `sm` reaches
  *    44px through an invisible hit-area (buttons.css) so dense tables do not get taller.
@@ -25,8 +25,6 @@ const buttonVariants = cva(
         destructive:
           "bg-button-danger text-danger-solid-fg shadow-[var(--button-shadow)] [&:not(:disabled)]:hover:bg-button-danger-hover focus-visible:outline-[var(--danger)] disabled:pointer-events-auto disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-fg-muted disabled:opacity-100 disabled:shadow-none",
         secondary:
-          "border border-button-border bg-button-secondary text-fg shadow-[var(--button-shadow)] [&:not(:disabled)]:hover:border-button-border-hover [&:not(:disabled)]:hover:bg-button-secondary-hover",
-        outline:
           "border border-button-border bg-button-secondary text-fg shadow-[var(--button-shadow)] [&:not(:disabled)]:hover:border-button-border-hover [&:not(:disabled)]:hover:bg-button-secondary-hover",
         ghost:
           "hover:bg-hover hover:text-fg",

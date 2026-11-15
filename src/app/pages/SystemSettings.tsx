@@ -91,7 +91,7 @@ export default function SystemSettings() {
         actions={(
           <>
             <p role="status" className="text-sm text-fg-muted">{hasChanges ? 'Unsaved changes' : 'All changes saved'}</p>
-            <Button variant="outline" disabled={!hasChanges} onClick={() => setSettings(savedSettings)}>
+            <Button variant="secondary" disabled={!hasChanges} onClick={() => setSettings(savedSettings)}>
               Cancel
             </Button>
             <Button
@@ -217,7 +217,7 @@ export default function SystemSettings() {
       </SettingsGroup>
 
       <SettingsGroup id="system-maintenance" title="System Maintenance" description="Reset the current configuration to the approved backend defaults.">
-        <Button variant="outline" onClick={restoreDefaults}>
+        <Button variant="secondary" onClick={restoreDefaults}>
           Restore default settings
         </Button>
       </SettingsGroup>

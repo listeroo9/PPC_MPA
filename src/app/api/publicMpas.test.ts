@@ -64,8 +64,8 @@ test("empty public response remains empty without any browser-domain fallback", 
   assert.deepEqual(await listPublicMpas(), []);
 });
 
-test("public map pages use the public MPA hook rather than the private context list", () => {
-  for (const filename of ["../pages/PublicMapViewer.tsx", "../pages/PublicMapViewerPage.tsx"]) {
+test("the public map page uses the public MPA hook rather than the private context list", () => {
+  for (const filename of ["../pages/PublicMapViewer.tsx"]) {
     const source = readFileSync(new URL(filename, import.meta.url), "utf8");
     assert.match(source, /usePublicMpas/);
     assert.doesNotMatch(source, /useMpa\(|getPublicMpaProjections/);

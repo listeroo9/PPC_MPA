@@ -69,14 +69,27 @@ export function ResearchStatusBadge({ status }: { status: ResearchClientEffectiv
   return <StatusBadge status={status} label={STATUS_LABELS[status]} data-research-status={status} />;
 }
 
+/** A compact two-line timestamp (date over time) so a date column never forces the table wide. The value itself is unchanged: it is the same instant, exposed via <time>. */
+function DateStack({ value, empty = "—" }: { value: string | null; empty?: string }) {
+  if (!value) return <>{empty}</>;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return <>{value}</>;
+  return (
+    <time dateTime={value} className="block">
+      <span className="block whitespace-nowrap text-fg">{date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</span>
+      <span className="block whitespace-nowrap text-fg-muted">{date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
+    </time>
+  );
+}
+
 function ScopeChips({ scopes }: { scopes: ResearchScope[] }) {
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex min-w-0 flex-wrap gap-1">
       {scopes.map((scope) => (
         <span
           key={scope}
           title={`${scope} — ${RESEARCH_SCOPE_DETAILS[scope].availability}`}
-          className="rounded border border-line-strong bg-surface-raised px-1.5 py-0.5 text-xs text-fg-secondary"
+          className="max-w-full rounded border border-line-strong bg-surface-raised px-1.5 py-0.5 text-xs text-fg-secondary"
         >
           {RESEARCH_SCOPE_DETAILS[scope].label}
         </span>
@@ -322,8 +335,18 @@ export default function ResearchApiAccess() {
           <InlineAlert tone="danger" role="alert" motion="enter"><p>Unable to load research clients: {loadError}</p></InlineAlert>
         )}
 
-        <div className="hidden md:block">
-          <DataTable label="Research API clients (scrollable)" tableLabel="Research API clients" paged={view}>
+        <div className="hidden lg:block">
+          <DataTable label="Research API clients" tableLabel="Research API clients" paged={view} fit>
+            <colgroup>
+              <col className="w-[17%]" />
+              <col className="w-[5.5rem]" />
+              <col className="w-[27%]" />
+              <col className="w-[5.75rem]" />
+              <col className="w-[5.75rem]" />
+              <col className="w-28" />
+              <col className="w-[5.75rem]" />
+              <col className="w-[7.5rem]" />
+            </colgroup>
             <THead>
               <tr>
                 <Th>Client</Th>
@@ -345,19 +368,19 @@ export default function ResearchApiAccess() {
                 clients.map((client) => (
                   <Tr key={client.id} data-research-client={client.id}>
                     <Td>
-                      <p className="font-medium text-fg">{client.name}</p>
-                      <p className="text-xs text-fg-muted">{client.organization}</p>
+                      <p className="break-words font-medium text-fg">{client.name}</p>
+                      <p className="break-words text-xs text-fg-muted">{client.organization}</p>
                     </Td>
                     <Td><ResearchStatusBadge status={client.effectiveStatus} /></Td>
                     <Td><ScopeChips scopes={client.scopes} /></Td>
-                    <Td className="text-xs text-fg-secondary">{formatDateTime(client.expiresAt, "Never")}</Td>
-                    <Td className="text-xs text-fg-secondary">{formatDateTime(client.lastUsedAt, "Never")}</Td>
-                    <Td><code className="font-mono text-xs">ppcr_{client.tokenPrefix}_…</code></Td>
-                    <Td className="text-xs text-fg-secondary">{formatDateTime(client.createdAt)}</Td>
+                    <Td className="align-top text-xs text-fg-secondary"><DateStack value={client.expiresAt} empty="Never" /></Td>
+                    <Td className="align-top text-xs text-fg-secondary"><DateStack value={client.lastUsedAt} empty="Never" /></Td>
+                    <Td className="align-top"><code title={`ppcr_${client.tokenPrefix}_…`} className="block truncate font-mono text-xs">ppcr_{client.tokenPrefix}_…</code></Td>
+                    <Td className="align-top text-xs text-fg-secondary"><DateStack value={client.createdAt} /></Td>
                     <Td>
                       <RowActions
                         subject={client.name}
-                        primary={<Button type="button" size="sm" variant="outline" onClick={() => setDetailClient(client)}>View</Button>}
+                        primary={<Button type="button" size="sm" variant="secondary" onClick={() => setDetailClient(client)}>View</Button>}
                         items={clientActions(client)}
                       />
                     </Td>
@@ -368,7 +391,7 @@ export default function ResearchApiAccess() {
           </DataTable>
         </div>
 
-        <div className={`md:hidden ${loadReveal}`}>
+        <div className={`lg:hidden ${loadReveal}`}>
           {loading ? (
             <div role="status" aria-label="Loading research clients" className="space-y-3">
               {[0, 1, 2].map((item) => <Skeleton key={item} className="h-28 w-full" />)}
@@ -388,10 +411,15 @@ export default function ResearchApiAccess() {
                     <ResearchStatusBadge status={client.effectiveStatus} />
                   </div>
                   <ScopeChips scopes={client.scopes} />
-                  <p className="text-xs text-fg-muted"><code className="font-mono">ppcr_{client.tokenPrefix}_…</code> · Expires {formatDateTime(client.expiresAt, "Never")} · Last used {formatDateTime(client.lastUsedAt, "Never")}</p>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
+                    <div className="min-w-0"><dt className="text-fg-muted">Token prefix</dt><dd><code title={`ppcr_${client.tokenPrefix}_…`} className="block truncate font-mono text-fg">ppcr_{client.tokenPrefix}_…</code></dd></div>
+                    <div><dt className="text-fg-muted">Expires</dt><dd><DateStack value={client.expiresAt} empty="Never" /></dd></div>
+                    <div><dt className="text-fg-muted">Last used</dt><dd><DateStack value={client.lastUsedAt} empty="Never" /></dd></div>
+                    <div><dt className="text-fg-muted">Created</dt><dd><DateStack value={client.createdAt} /></dd></div>
+                  </dl>
                   <RowActions
                     subject={client.name}
-                    primary={<Button type="button" size="sm" variant="outline" onClick={() => setDetailClient(client)}>View</Button>}
+                    primary={<Button type="button" size="sm" variant="secondary" onClick={() => setDetailClient(client)}>View</Button>}
                     items={clientActions(client)}
                   />
                 </li>
@@ -418,7 +446,8 @@ export default function ResearchApiAccess() {
             noValidate
             onSubmit={(event) => { event.preventDefault(); void submitCreate(); }}
           >
-            <DialogBody className="space-y-6">
+            {/* The body and footer sit inside the <form>, so DialogContent's direct-child layout rules do not reach them: the same ones, here. */}
+            <DialogBody className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
               <FormSection id="rc-client" title="Client" as="h3">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field id="research-client-name" label="Client name" required>
@@ -472,8 +501,8 @@ export default function ResearchApiAccess() {
                 </InlineAlert>
               )}
             </DialogBody>
-            <DialogFooter>
-              <Button type="button" variant="outline" disabled={submitting} onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <DialogFooter className="shrink-0 border-t border-line bg-surface px-5 py-3 max-sm:pb-[calc(0.75rem+var(--safe-bottom))]">
+              <Button type="button" variant="secondary" disabled={submitting} onClick={() => setCreateOpen(false)}>Cancel</Button>
               <Button type="submit" loading={submitting} disabled={submitting}>{submitting ? "Generating…" : "Generate Key"}</Button>
             </DialogFooter>
           </form>
@@ -518,7 +547,7 @@ export default function ResearchApiAccess() {
             )}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => void copyCredential()}>
+            <Button type="button" variant="secondary" onClick={() => void copyCredential()}>
               <Copy aria-hidden="true" />
               Copy
             </Button>

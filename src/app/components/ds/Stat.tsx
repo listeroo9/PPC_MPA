@@ -23,19 +23,24 @@ export interface StatProps {
   onClick?: () => void;
   /** `lg` for headline KPIs, `md` for secondary metric rows. */
   size?: "lg" | "md";
+  /**
+   * Metric grids: the block fills its grid row and the value sits at the bottom of it, so values in one row share a baseline even when a
+   * neighbouring label wraps to two lines (the label is never truncated to achieve that).
+   */
+  aligned?: boolean;
   className?: string;
 }
 
 /** A flat label / value / supporting-line block. Separated from its neighbours by dividers, not framed as a card. */
-export function Stat({ label, value, description, tone = "default", onClick, size = "lg", className }: StatProps) {
+export function Stat({ label, value, description, tone = "default", onClick, size = "lg", aligned = false, className }: StatProps) {
   const body = (
     <>
-      <span className="block text-sm font-medium text-fg-secondary">{label}</span>
-      <span className={cn("mt-1 block font-semibold tabular-nums leading-none", size === "lg" ? "text-3xl" : "text-2xl", TONE[tone])}>{value}</span>
+      <span className={cn("block text-sm font-medium text-fg-secondary", aligned && "pb-1")}>{label}</span>
+      <span className={cn("block font-semibold tabular-nums leading-none", aligned ? "mt-auto" : "mt-1", size === "lg" ? "text-3xl" : "text-2xl", TONE[tone])}>{value}</span>
       {description && <span className="mt-2 block text-sm leading-snug text-fg-muted">{description}</span>}
     </>
   );
-  if (!onClick) return <div className={cn("min-w-0 px-4 py-3 sm:px-5", className)}>{body}</div>;
+  if (!onClick) return <div className={cn("min-w-0 px-4 py-3 sm:px-5", aligned && "flex h-full flex-col", className)}>{body}</div>;
   return (
     <div className={cn("min-w-0", className)}>
       <button
@@ -56,7 +61,7 @@ export function StatStrip({ label, children, className }: { label: string; child
       role="group"
       aria-label={label}
       className={cn(
-        "grid grid-cols-1 divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x",
+        "grid grid-cols-1 divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--shadow-surface)] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x",
         // 2-column layout: a divider between rows and between columns.
         "[&>*]:border-line sm:[&>*:nth-child(n+3)]:border-t xl:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l xl:[&>*:nth-child(even)]:border-l-0",
         className,

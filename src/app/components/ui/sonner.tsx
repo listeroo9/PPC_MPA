@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTheme } from "next-themes";
+import { useTheme } from "../../lib/theme";
 import { Toaster as Sonner, ToasterProps } from "sonner";
 
 const DESKTOP_QUERY = "(min-width: 768px)";
@@ -25,7 +25,7 @@ function useIsDesktop() {
  * Toasts are transient (5s) and dismissible; anything the user must not miss is rendered inline instead.
  */
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme();
+  const { theme } = useTheme();
   const desktop = useIsDesktop();
 
   return (

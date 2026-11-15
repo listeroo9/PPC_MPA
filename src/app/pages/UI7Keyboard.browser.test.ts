@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
+import { waitForOverlayArmed } from "../test-utils/overlay.ts";
 
 /**
  * UI-7 keyboard sweep for surfaces the earlier suites do not cover: every tab stop on the public, auth and researcher
@@ -92,6 +93,7 @@ test("phone public menu sheet: Escape closes only the sheet and focus returns to
     await page.keyboard.press("Enter");
     const sheet = page.getByRole("dialog");
     await sheet.waitFor();
+    await waitForOverlayArmed(page); // Escape is ignored until Radix has registered the layer (see test-utils/overlay.ts)
     const inside = await page.evaluate(() => Boolean(document.activeElement?.closest("[role='dialog']")));
     assert.equal(inside, true, "focus moves into the sheet");
     for (let i = 0; i < 8; i += 1) {
@@ -100,7 +102,7 @@ test("phone public menu sheet: Escape closes only the sheet and focus returns to
     }
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "hidden" });
-    await page.waitForTimeout(500); // Radix restores focus when the closing animation unmounts the layer
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open menu"); // Radix restores focus when the closing animation unmounts the layer
     assert.equal(await trigger.evaluate((element) => element === document.activeElement), true, "focus returns to the menu button");
   });
 });
@@ -114,9 +116,10 @@ test("Login: the Terms dialog closes on Escape without leaving the page and retu
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
-    // Radix moves focus into the dialog and starts listening for Escape right after it mounts; a key pressed in the very first frames is lost
-    // (it reproduces on the committed UI-7 code too). Wait until focus is inside, which is when the dialog is actually interactive.
+    // Radix moves focus into the dialog and registers its layer right after it mounts; a key pressed in the very first frames is lost.
+    // Wait until focus is inside AND the layer is armed (see test-utils/overlay.ts), which is when the dialog is actually interactive.
     await page.waitForFunction(() => Boolean(document.activeElement?.closest("[role=dialog]")));
+    await waitForOverlayArmed(page);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await page.waitForTimeout(500);

@@ -16,7 +16,7 @@
  * Components use the class; they never write backdrop-blur-* or backdrop-filter themselves.
  */
 :root,
-:root[data-theme="dark"] {
+[data-theme="dark"] {
   --glass-soft-fill: rgba(13, 32, 48, 0.8);
   --glass-soft-blur: 5px;
   --glass-soft-solid: #0d2030; /* = --bg-surface */
@@ -32,13 +32,30 @@
   --glass-border: var(--border-subtle);
 }
 
+/* Light: cool blue-white glass over the coastal canvas or over imagery. Same restrained blur caps as dark; the solid fallbacks are pale blue-white. */
+:root[data-theme="light"],
+[data-theme="light"] {
+  --glass-soft-fill: rgba(246, 251, 253, 0.72);
+  --glass-soft-solid: #f8fbfd;
+  --glass-soft-lite: rgba(248, 252, 254, 0.94);
+  --glass-strong-fill: rgba(248, 252, 254, 0.86);
+  --glass-strong-solid: #f8fbfd;
+  --glass-strong-lite: rgba(248, 252, 254, 0.94);
+  --glass-overlay-fill: rgba(251, 253, 254, 0.94);
+  --glass-overlay-solid: #fbfdfe;
+  --glass-overlay-lite: rgba(251, 253, 254, 0.97);
+}
+
 @layer components {
   .glass-soft { --glass-fill: var(--glass-soft-fill); --glass-blur: var(--glass-soft-blur); --glass-solid: var(--glass-soft-solid); --glass-lite: var(--glass-soft-lite); }
   .glass-strong { --glass-fill: var(--glass-strong-fill); --glass-blur: var(--glass-strong-blur); --glass-solid: var(--glass-strong-solid); --glass-lite: var(--glass-strong-lite); }
+  /* Light-only glass for app chrome: <header data-shell> and <aside data-shell> (soft), the Login card [data-glass-light="strong"]. In Dark these are solid (light.css). */
+  [data-shell], [data-glass-light] { --glass-fill: var(--glass-soft-fill); --glass-blur: var(--glass-soft-blur); --glass-solid: var(--glass-soft-solid); --glass-lite: var(--glass-soft-lite); }
+  [data-glass-light="strong"] { --glass-fill: var(--glass-strong-fill); --glass-blur: var(--glass-strong-blur); --glass-solid: var(--glass-strong-solid); --glass-lite: var(--glass-strong-lite); }
   .glass-overlay { --glass-fill: var(--glass-overlay-fill); --glass-blur: var(--glass-overlay-blur); --glass-solid: var(--glass-overlay-solid); --glass-lite: var(--glass-overlay-lite); }
 
   /* 1. the fallback: a solid surface with a hairline border */
-  :is(.glass-soft, .glass-strong, .glass-overlay) {
+  :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
     background-color: var(--glass-solid);
     border-width: 1px;
     border-style: solid;
@@ -47,14 +64,14 @@
 
   /* 2. translucency and blur only where the browser can blur */
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    :is(.glass-soft, .glass-strong, .glass-overlay) {
+    :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
       background-color: var(--glass-fill);
       -webkit-backdrop-filter: blur(var(--glass-blur));
       backdrop-filter: blur(var(--glass-blur));
     }
     /* phones and touch: no blur, a nearly opaque fill */
     @media (pointer: coarse), (max-width: 639px) {
-      :is(.glass-soft, .glass-strong, .glass-overlay) {
+      :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
         background-color: var(--glass-lite);
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
@@ -64,13 +81,18 @@
 
   /* 3. opt-outs that always win: reduced transparency, forced colours, a map inside the surface */
   @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-    :is(.glass-soft, .glass-strong, .glass-overlay) {
+    :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
       background-color: var(--glass-solid);
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
   }
-  :is(.glass-soft, .glass-strong, .glass-overlay):has(.leaflet-container) {
+  /* the app header and sidebar have no scrolling content beneath them: translucent fill, no blur, no GPU layer */
+  :root[data-theme="light"] :is([data-shell="app-header"], [data-shell="app-sidebar"]) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])):has(.leaflet-container) {
     background-color: var(--glass-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

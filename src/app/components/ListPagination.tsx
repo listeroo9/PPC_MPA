@@ -75,7 +75,7 @@ export function ListPagination({
           ref={previousRef}
           type="button"
           size="sm"
-          variant="outline"
+          variant="secondary"
           className="min-w-20 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           disabled={!hasPrevious}
           onClick={() => { pressed.current = "previous"; onPageChange(Math.max(1, base - 1)); }}
@@ -86,7 +86,7 @@ export function ListPagination({
           ref={nextRef}
           type="button"
           size="sm"
-          variant="outline"
+          variant="secondary"
           className="min-w-20 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           disabled={!hasNext}
           onClick={() => { pressed.current = "next"; onPageChange(base + 1); }}

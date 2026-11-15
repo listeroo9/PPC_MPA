@@ -244,7 +244,7 @@ export default function ResearcherDataAccess() {
                   aria-invalid={tokenRejected ? true : undefined}
                   aria-describedby={[tokenRejected ? "rd-access-error" : null, "rd-token-hint"].filter(Boolean).join(" ")}
                 />
-                <Button type="button" variant="outline" onClick={() => setShow((value) => !value)} aria-label={show ? "Hide token" : "Show token"} className="shrink-0">
+                <Button type="button" variant="secondary" onClick={() => setShow((value) => !value)} aria-label={show ? "Hide token" : "Show token"} className="shrink-0">
                   {show ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                   {show ? "Hide" : "Show"}
                 </Button>
@@ -334,7 +334,7 @@ export default function ResearcherDataAccess() {
                 <Button
                   type="button"
                   size="lg"
-                  variant={access.state === "ok" || access.state === "ok-all" ? "outline" : "default"}
+                  variant={access.state === "ok" || access.state === "ok-all" ? "secondary" : "default"}
                   onClick={() => void check()}
                   disabled={!token.trim() || access.state === "checking" || running}
                 >
@@ -345,7 +345,7 @@ export default function ResearcherDataAccess() {
                     {running ? "Preparing…" : buttonLabel}
                   </Button>
                 )}
-                {running && <Button type="button" size="lg" variant="outline" onClick={cancel}>Cancel</Button>}
+                {running && <Button type="button" size="lg" variant="secondary" onClick={cancel}>Cancel</Button>}
               </div>
 
               {access.state === "ok" && !noData && dataset && (
@@ -399,7 +399,7 @@ export default function ResearcherDataAccess() {
           </FormSection>
 
           <div className="border-t border-line pt-5">
-            <Button type="button" variant="outline" onClick={clearAll}>Finish and clear token</Button>
+            <Button type="button" variant="secondary" onClick={clearAll}>Finish and clear token</Button>
             <p className="mt-2 text-sm text-fg-muted">Clears the token from this page. Do this when you are done, especially on a shared computer.</p>
           </div>
         </div>

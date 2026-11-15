@@ -71,7 +71,7 @@
 .mpa-shell :where(main) header {
 	background: var(--app-bg) !important;
 	border-color: var(--mpa-line) !important;
-	box-shadow: 0 12px 34px rgba(0, 0, 0, 0.2) !important;
+	box-shadow: var(--shadow-chrome) !important;
 }
 
 .mpa-shell :where(main) aside {
@@ -114,7 +114,7 @@
 
 [data-slot='card'] {
 	border-color: var(--mpa-line);
-	box-shadow: 0 16px 36px rgba(0, 0, 0, 0.13);
+	box-shadow: var(--shadow-card);
 }
 
 .mpa-shell [data-slot='card'] {
@@ -212,7 +212,7 @@
 .map-ui-panel {
 	border: 1px solid var(--border) !important;
 	color: var(--text-primary) !important;
-	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26);
+	box-shadow: var(--shadow-panel);
 }
 
 /* the same 2px focus ring as every other control, visible over the map */
@@ -280,7 +280,7 @@
 	overflow: hidden;
 	border: 1px solid var(--border) !important;
 	border-radius: 0.375rem !important;
-	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26) !important;
+	box-shadow: var(--shadow-panel) !important;
 }
 
 .mpa-shell .map-light-surface .leaflet-control-zoom a,
@@ -335,7 +335,7 @@
 	--mpa-modal-border: var(--border);
 	--mpa-modal-text: var(--text-primary);
 	--mpa-modal-secondary: var(--text-secondary);
-	color-scheme: dark;
+	color-scheme: var(--scheme, dark);
 	background-color: var(--mpa-modal-bg) !important;
 	border-color: var(--mpa-modal-border) !important;
 	color: var(--mpa-modal-text) !important;
@@ -347,7 +347,7 @@
 }
 
 .manual-mpa-modal.manual-mpa-dark {
-	color-scheme: dark;
+	color-scheme: var(--scheme, dark);
 }
 
 .manual-mpa-dark :not(img).bg-white,

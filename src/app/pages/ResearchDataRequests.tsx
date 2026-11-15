@@ -303,7 +303,7 @@ export default function ResearchDataRequests() {
             <option value="rejected">Rejected</option>
           </select>
         </div>
-        <Button type="submit" variant="outline">Search</Button>
+        <Button type="submit" variant="secondary">Search</Button>
       </FilterBar>
 
       <section aria-labelledby="research-requests-heading" className="space-y-3">
@@ -350,7 +350,7 @@ export default function ResearchDataRequests() {
                     <Td><ScopeChips scopes={row.requestedScopes} /></Td>
                     <Td className="text-xs text-fg-secondary">{formatDateTime(row.submittedAt)}</Td>
                     <Td className="text-right">
-                      <Button type="button" size="sm" variant="outline" onClick={() => openRow(row)}>{rowAction(row)}</Button>
+                      <Button type="button" size="sm" variant="secondary" onClick={() => openRow(row)}>{rowAction(row)}</Button>
                     </Td>
                   </Tr>
                 ))
@@ -383,7 +383,7 @@ export default function ResearchDataRequests() {
                   <ScopeChips scopes={row.requestedScopes} />
                   <div className="flex items-center justify-between gap-3 pt-1">
                     <p className="text-xs text-fg-muted">Submitted {formatDateTime(row.submittedAt)}</p>
-                    <Button type="button" size="sm" variant="outline" onClick={() => openRow(row)}>{rowAction(row)}</Button>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => openRow(row)}>{rowAction(row)}</Button>
                   </div>
                 </li>
               ))}
@@ -515,7 +515,7 @@ export default function ResearchDataRequests() {
                     </Field>
                     <div className="flex flex-wrap gap-2">
                       <Button type="submit" loading={busy} disabled={busy}>{busy ? "Approving…" : "Approve and email claim link"}</Button>
-                      <Button type="button" variant="outline" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
+                      <Button type="button" variant="secondary" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
                     </div>
                   </form>
                 )}
@@ -532,7 +532,7 @@ export default function ResearchDataRequests() {
                     </Field>
                     <div className="flex flex-wrap gap-2">
                       <Button type="submit" variant="destructive" loading={busy} disabled={busy}>{busy ? "Rejecting…" : "Reject request"}</Button>
-                      <Button type="button" variant="outline" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
+                      <Button type="button" variant="secondary" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
                     </div>
                   </form>
                 )}
@@ -541,13 +541,13 @@ export default function ResearchDataRequests() {
           </DialogBody>
 
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" disabled={busy} onClick={closeDetail}>Close</Button>
+            <Button type="button" variant="secondary" disabled={busy} onClick={closeDetail}>Close</Button>
             {canReissue && mode === "view" && (
-              <Button type="button" variant="outline" onClick={() => { setActionError(null); setReissueOpen(true); }}>Re-issue claim</Button>
+              <Button type="button" variant="secondary" onClick={() => { setActionError(null); setReissueOpen(true); }}>Re-issue claim</Button>
             )}
             {detail?.status === "pending" && mode === "view" && (
               <>
-                <Button type="button" variant="outline" onClick={() => { setActionError(null); setMode("reject"); }}>Reject…</Button>
+                <Button type="button" variant="secondary" onClick={() => { setActionError(null); setMode("reject"); }}>Reject…</Button>
                 <Button type="button" onClick={() => { setActionError(null); setMode("approve"); }}>Approve…</Button>
               </>
             )}

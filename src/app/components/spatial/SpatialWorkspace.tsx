@@ -121,7 +121,7 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
                 {listOpen ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronUp className="size-4 shrink-0" aria-hidden="true" />}
               </button>
               {hasDetail && (
-                <Button type="button" variant="outline" className="min-h-11 shrink-0" onClick={() => setDetailOpen(true)}>
+                <Button type="button" variant="secondary" className="min-h-11 shrink-0" onClick={() => setDetailOpen(true)}>
                   <PanelBottomOpen aria-hidden="true" />
                   Details
                 </Button>

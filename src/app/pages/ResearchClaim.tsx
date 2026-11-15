@@ -239,7 +239,7 @@ export default function ResearchClaim() {
             </p>
             <div className="space-y-2 border-t border-line pt-5">
               <p className="text-sm text-fg-muted">Press Done once you have saved the token. It is cleared from this page.</p>
-              <Button type="button" variant="outline" onClick={finish}>Done</Button>
+              <Button type="button" variant="secondary" onClick={finish}>Done</Button>
             </div>
           </div>
         )}

@@ -301,11 +301,11 @@ export function ManagementEffectiveness() {
                         <td className="px-3 py-3">
                           <div className="flex flex-wrap gap-1">
                             {isStaff && (assessment.status === "Draft" || assessment.status === "Returned") && (
-                              <Button size="sm" variant="outline" onClick={() => { void openMeatAssessment(assessment, false); }}>Continue</Button>
+                              <Button size="sm" variant="secondary" onClick={() => { void openMeatAssessment(assessment, false); }}>Continue</Button>
                             )}
                             {isAdmin && assessment.status === "Submitted" && (
                               <>
-                                <Button size="sm" variant="outline" onClick={() => { void reviewAssessment(assessment); }}>Review</Button>
+                                <Button size="sm" variant="secondary" onClick={() => { void reviewAssessment(assessment); }}>Review</Button>
                                 <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(assessment.id); setMeatReturnReason(""); }}>Return</Button>
                               </>
                             )}
@@ -335,7 +335,7 @@ export function ManagementEffectiveness() {
                 {actionError && <InlineAlert tone="danger" role="alert" motion="enter" className="mt-3">{actionError}</InlineAlert>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => { void returnAssessment(); }}>Return Assessment</Button>
-                  <Button size="sm" variant="outline" onClick={() => { setMeatReturningId(null); setMeatReturnReason(""); }}>Cancel</Button>
+                  <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(null); setMeatReturnReason(""); }}>Cancel</Button>
                 </div>
               </div>
             )}
@@ -361,7 +361,7 @@ export function ManagementEffectiveness() {
                 </div>
                 {isAdmin && meatEditing.status === "Submitted" && (
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={() => { void reviewAssessment(meatEditing); closeMeatForm(); }}>Review</Button>
+                    <Button size="sm" variant="secondary" onClick={() => { void reviewAssessment(meatEditing); closeMeatForm(); }}>Review</Button>
                     <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(meatEditing.id); setMeatReturnReason(""); closeMeatForm(); }}>Return</Button>
                   </div>
                 )}

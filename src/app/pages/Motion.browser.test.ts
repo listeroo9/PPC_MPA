@@ -506,6 +506,9 @@ async function recordRouteEntry(page: Page, initialKey: string | null | undefine
           pathname: location.pathname,
           mapAncestorTransforms: map ? leafAncestors(map) : null,
         };
+        // the lifecycle signal (not a wall-clock guess): when the closing animation itself ended
+        const exitRecord = store.exit;
+        element.addEventListener("animationend", (event) => { if (event.target === element && event.animationName.startsWith("motion-page-exit") && exitRecord.endedAt === undefined) exitRecord.endedAt = performance.now(); });
       }
     }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
     // opening phase: a new wrapper mounts
@@ -550,7 +553,7 @@ async function recordRouteEntry(page: Page, initialKey: string | null | undefine
       if (!["H1", "MAIN"].includes(target.tagName) || store.focus) return; // pages without a heading focus <main>
       const wrapper = document.querySelector("[data-route-content]") as HTMLElement | null;
       const animation = wrapper?.getAnimations()[0];
-      store.focus = { t: performance.now(), state: animation?.playState ?? "none", time: Number(animation?.currentTime ?? -1), inCurrentWrapper: Boolean(wrapper?.contains(target)) };
+      store.focus = { t: performance.now(), key: wrapper?.getAttribute("data-route-content") ?? null, state: animation?.playState ?? "none", time: Number(animation?.currentTime ?? -1), inCurrentWrapper: Boolean(wrapper?.contains(target)) };
     });
   }, initialKey);
 }
@@ -589,7 +592,7 @@ test("M3 close -> open (sidebar-down): the page closes upward, the route swaps a
     const acknowledged = await page.evaluate(() => {
       const link = document.querySelector('nav[aria-label="Main navigation"] a[href="/dashboard/notifications"]') as HTMLElement;
       const current = document.querySelector('nav[aria-label="Main navigation"] a[aria-current="page"]') as HTMLElement | null;
-      return { chosenSelected: link.className.includes("bg-selected"), path: location.pathname, current: current?.getAttribute("href") };
+      return { chosenSelected: link.getAttribute("data-nav-selected") === "true", path: location.pathname, current: current?.getAttribute("href") };
     });
     assert.equal(acknowledged.chosenSelected, true, "the clicked sidebar item is selected immediately");
     assert.equal(acknowledged.path, "/dashboard", "while the page is still closing");
@@ -627,7 +630,9 @@ test("M3 close -> open (sidebar-down): the page closes upward, the route swaps a
     // focus lifecycle: nothing is focused in the page that is going away; the destination heading takes focus once it exists
     await page.waitForFunction(() => Boolean((window as unknown as { __route: { focus?: unknown } }).__route.focus), undefined, { timeout: 5_000 });
     const after = await page.evaluate(() => (window as unknown as { __route: Record<string, any> }).__route);
-    assert.ok(after.focus.t >= entry.t - 5, "focus moved only after the destination existed");
+    // the heading takes focus in the same task that commits the page, while this recorder sees the mount a microtask later, so a timestamp
+    // comparison is scheduling-dependent; the lifecycle fact is which page existed when focus moved: the new one, never the one that closed
+    assert.equal(after.focus.key, entry.key, "focus moved only after the destination existed (the wrapper at focus time is the new page)");
     assert.equal(after.focus.inCurrentWrapper, true, "and it landed inside the new page, never the page that closed");
     if (after.hit) assert.equal(after.hit.ok, true, "the new content is hit-testable while it opens");
     await page.getByRole("button", { name: "Refresh", exact: true }).first().click({ force: true, timeout: 5_000 });
@@ -801,7 +806,7 @@ test("M3 close -> open: repeated clicks never stack transitions, the last target
     await page.waitForTimeout(700); // long enough for the cancelled navigation to have fired if it were going to
     const changedMind = await page.evaluate(() => {
       const wrapper = document.querySelector("[data-route-content]") as HTMLElement;
-      const selected = Array.from(document.querySelectorAll('nav[aria-label="Main navigation"] a')).filter((link) => link.className.includes("bg-selected")).map((link) => link.getAttribute("href"));
+      const selected = Array.from(document.querySelectorAll('nav[aria-label="Main navigation"] a')).filter((link) => link.getAttribute("data-nav-selected") === "true").map((link) => link.getAttribute("href"));
       return { path: location.pathname, closing: wrapper.className.includes("motion-page-exit"), inert: wrapper.hasAttribute("inert"), opacity: getComputedStyle(wrapper).opacity, selected };
     });
     assert.deepEqual(changedMind, { path: "/dashboard/ordinances", closing: false, inert: false, opacity: "1", selected: ["/dashboard/ordinances"] }, "the pending navigation was cancelled, the page is restored and the sidebar highlight returned");
@@ -856,8 +861,9 @@ test("M3 close -> open (public): book model for forward/back, a layer drop for L
       assert.equal(entry.category, expectation.entryCategory, `${label}: opening category`);
       assert.equal(Math.round(exit.duration), 180);
       assert.equal(Math.round(entry.duration), 380);
-      // a real closing phase is ~180ms; with none the gap would be near 0, so 100ms still proves it while tolerating scheduler jitter
-      assert.ok(entry.t - exit.t >= 100, `${label}: the page closed before the next opened (gap ${Math.round(entry.t - exit.t)}ms, exit ${Math.round(exit.duration)}ms)`);
+      // the route swaps only after the closing animation has ended: compare with the animation's own animationend, not a wall-clock gap
+      assert.ok(exit.endedAt !== undefined, `${label}: the closing animation ran to its end`);
+      assert.ok(entry.t >= exit.endedAt, `${label}: the page closed before the next opened (entry ${Math.round(entry.t - exit.t)}ms after the close began, the close ended at ${Math.round(exit.endedAt - exit.t)}ms)`);
       // distances come from the semantic direction (CSS variables), so the signs below are the whole story
       if (expectation.exitX !== undefined) assert.equal(exit.exitX, expectation.exitX, `${label}: closing x`);
       if (expectation.exitY !== undefined) assert.equal(exit.exitY, expectation.exitY, `${label}: closing y`);
@@ -1551,7 +1557,7 @@ test("D4 convergence: rapid Back converges on the final entry without stacking, 
       await page.waitForFunction((target) => location.pathname === target && document.querySelector("[data-route-content]")?.getAttribute("data-route-content") === target && document.querySelectorAll("[data-route-content]").length === 1, expected, { timeout: 10_000 });
       await settleAnimations(page);
       assert.equal(await page.locator("[data-route-content][inert], [class*='motion-page-exit']").count(), 0, `${expected}: no surface left inert or closing`);
-      const selected = await page.evaluate(() => Array.from(document.querySelectorAll('nav[aria-label="Main navigation"] a')).filter((link) => link.className.includes("bg-selected")).map((link) => link.getAttribute("href")));
+      const selected = await page.evaluate(() => Array.from(document.querySelectorAll('nav[aria-label="Main navigation"] a')).filter((link) => link.getAttribute("data-nav-selected") === "true").map((link) => link.getAttribute("href")));
       assert.deepEqual(selected, [expected], `${expected}: the sidebar highlights where we are, no stale pending target`);
     };
     // two Backs in the same tick: effectiveness -> ordinances -> notifications; only the final page opens, one close at most

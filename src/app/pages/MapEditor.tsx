@@ -133,7 +133,7 @@ function CoordinateRows({
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-semibold">Coordinates</p>
-        <Button size="sm" variant="outline" onClick={onAdd}>
+        <Button size="sm" variant="secondary" onClick={onAdd}>
           + Add Coordinate
         </Button>
       </div>
@@ -152,11 +152,11 @@ function CoordinateRows({
             >
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-600">
+                  <span className="text-xs font-medium text-fg-secondary">
                     Coordinate {index + 1}
                   </span>
                   {isPartial && !valid && (
-                    <span className="text-xs text-red-600">
+                    <span className="text-xs text-danger">
                       Invalid
                     </span>
                   )}
@@ -168,12 +168,12 @@ function CoordinateRows({
                     onRowChange(index, "lat", e.target.value)
                   }
                   className={
-                    isPartial && !valid ? "border-red-300" : ""
+                    isPartial && !valid ? "border-danger-line" : ""
                   }
                 />
               </div>
               <div className="space-y-1">
-                <span className="text-xs text-slate-600 invisible">
+                <span className="text-xs text-fg-secondary invisible">
                   Latitude
                 </span>
                 <Input
@@ -183,13 +183,13 @@ function CoordinateRows({
                     onRowChange(index, "lng", e.target.value)
                   }
                   className={
-                    isPartial && !valid ? "border-red-300" : ""
+                    isPartial && !valid ? "border-danger-line" : ""
                   }
                 />
               </div>
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={() => onRemove(index)}
                 disabled={rows.length === 1}
                 className="h-10 w-10 p-0"
@@ -200,7 +200,7 @@ function CoordinateRows({
           );
         })}
       </div>
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-fg-muted">
         Enter coordinates in decimal degrees. Only complete rows are
         included in the boundary preview.
       </p>
@@ -971,7 +971,7 @@ export function MapEditor() {
   };
 
   const editorLayoutClass = fullscreenMode
-    ? "fixed inset-0 z-[60] bg-white p-6 overflow-y-auto"
+    ? "fixed inset-0 z-[60] bg-surface p-6 overflow-y-auto"
     : "";
 
   const saveMpaMetadata = async (metadata: MpaMetadataInput) => {
@@ -1446,7 +1446,7 @@ export function MapEditor() {
           description="Explore marine protected areas and their current spatial information."
           pageActions={(
             <>
-              <Button asChild variant="outline">
+              <Button asChild variant="secondary">
                 <Link to="/dashboard/map">
                   <MapPin aria-hidden="true" />
                   View Map
@@ -1461,7 +1461,7 @@ export function MapEditor() {
             </>
           )}
           mapAction={(
-            <Button type="button" variant="outline" aria-label="Fit all MPAs" disabled={mapSpatialMpas.length === 0} className="shadow-[var(--shadow-2)]" onClick={() => setFitAllNonce((value) => value + 1)}>
+            <Button type="button" variant="secondary" aria-label="Fit all MPAs" disabled={mapSpatialMpas.length === 0} className="shadow-[var(--shadow-2)]" onClick={() => setFitAllNonce((value) => value + 1)}>
               <LocateFixed aria-hidden="true" />
               Fit all
             </Button>
@@ -1477,7 +1477,7 @@ export function MapEditor() {
                 <InlineAlert tone="danger" role="alert" motion="enter">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <span>Spatial components for {selectedForPanel.name} could not be loaded: {selectedComponentError}</span>
-                    <Button type="button" size="sm" variant="outline" onClick={() => void refreshComponents(selectedForPanel.id)}>Retry</Button>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => void refreshComponents(selectedForPanel.id)}>Retry</Button>
                   </div>
                 </InlineAlert>
               )}
@@ -1590,19 +1590,19 @@ export function MapEditor() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-slate-950">Boundary Management</h1>
-            <p className="mt-1 text-sm text-slate-600">Manage spatial components, boundary drafts, current boundaries, and revision history.</p>
+            <h1 className="text-2xl font-semibold text-fg">Boundary Management</h1>
+            <p className="mt-1 text-sm text-fg-secondary">Manage spatial components, boundary drafts, current boundaries, and revision history.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setShowAdvancedSpatialManagement(false)}>Return to map editor</Button>
+            <Button variant="secondary" onClick={() => setShowAdvancedSpatialManagement(false)}>Return to map editor</Button>
           </div>
         </div>
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
+        <div className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning" role="status">
           Admins can edit MPA and component metadata. Admins and Staff can save boundary drafts and submit them for approval; only the established approval workflow can make a revision current.
         </div>
         {mapSpatialMpas.length === 0 ? (
           <Card>
-            <CardContent className="p-5 text-sm text-slate-600">
+            <CardContent className="p-5 text-sm text-fg-secondary">
               {allMpas.length === 0
                 ? "No MPA records are currently available from the management service."
                 : "Loading backend spatial components…"}
@@ -1629,7 +1629,7 @@ export function MapEditor() {
               {isAdmin && readOnlyMpa && (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   disabled={readOnlyMpa.archived || readOnlyMpa.status === "archived"}
                   title={readOnlyMpa.archived || readOnlyMpa.status === "archived"
                     ? "Reactivate this MPA through its lifecycle workflow before editing metadata."
@@ -1643,7 +1643,7 @@ export function MapEditor() {
                 </Button>
               )}
               {isAdmin && readOnlyMpa && (readOnlyMpa.archived || readOnlyMpa.status === "archived") && (
-                <span className="text-sm text-slate-600">
+                <span className="text-sm text-fg-secondary">
                   Reactivate through the lifecycle workflow before editing metadata.
                 </span>
               )}
@@ -1654,7 +1654,7 @@ export function MapEditor() {
                 </Button>
               )}
               {isAdmin && readOnlyMpa && (readOnlyMpa.archived || readOnlyMpa.status !== "active") && (
-                <span className="text-sm text-slate-600">
+                <span className="text-sm text-fg-secondary">
                   Components can only be created or edited on an active MPA.
                 </span>
               )}
@@ -1677,20 +1677,20 @@ export function MapEditor() {
                 </Card>
                 <div className="space-y-3">
                   {isAdmin && mapBoundaryDisplayErrors.length > 0 && (
-                    <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
+                    <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">
                       Recorded boundary display unavailable: {mapBoundaryDisplayErrors.join("; ")}
                     </div>
                   )}
                   {readOnlyMpa.status !== "active" && (
-                    <p className="rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700" role="status">
+                    <p className="rounded border border-line bg-surface-raised p-3 text-sm text-fg-secondary" role="status">
                       This MPA is {readOnlyMpa.status}; its components and boundary history remain readable, but it is excluded from the active operational map.
                     </p>
                   )}
                   {componentLoading[readOnlyMpa.id] && (
-                    <p className="text-sm text-slate-500" role="status">Loading backend components…</p>
+                    <p className="text-sm text-fg-muted" role="status">Loading backend components…</p>
                   )}
                   {componentErrors[readOnlyMpa.id] && (
-                    <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
+                    <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">
                       Components unavailable: {componentErrors[readOnlyMpa.id]}
                     </div>
                   )}
@@ -1718,21 +1718,21 @@ export function MapEditor() {
                       const history = boundaryHistory[selectedComponent.id];
                       const hasPending = history?.some((version) => version.status === "pending") ?? false;
                       return (
-                        <div className="space-y-2 rounded-md border border-slate-200 p-3">
+                        <div className="space-y-2 rounded-md border border-line p-3">
                           <h3 className="text-sm font-semibold">Boundary revision</h3>
-                          <p className="text-xs text-slate-600">
+                          <p className="text-xs text-fg-secondary">
                             {isAdmin
                               ? "Create a draft to save unfinished work, or apply entered geometry directly as Current / Verified."
                               : "Create a persisted draft without changing current geometry. Submission creates a typed backend approval request."}
                           </p>
                           {hasPending && (
-                            <p className="text-xs text-amber-800" role="status">
+                            <p className="text-xs text-warning" role="status">
                               A boundary revision is already pending for this component.
                             </p>
                           )}
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="secondary"
                             disabled={!history || historyLoading[selectedComponent.id] || hasPending}
                             onClick={() => void openBoundaryDraft(selectedComponent)}
                           >
@@ -1746,19 +1746,19 @@ export function MapEditor() {
                       );
                     })()}
                   {readOnlyMpa.status === "active" && !readOnlyMpa.archived && isAdmin && (
-                    <div className="space-y-2 rounded-md border border-slate-200 p-3">
+                    <div className="space-y-2 rounded-md border border-line p-3">
                       <h3 className="text-sm font-semibold">Component metadata</h3>
                       {componentLoading[readOnlyMpa.id] && (
-                        <p className="text-xs text-slate-500" role="status">Loading components…</p>
+                        <p className="text-xs text-fg-muted" role="status">Loading components…</p>
                       )}
                       {componentErrors[readOnlyMpa.id] && (
-                        <p className="text-xs text-red-700" role="alert">
+                        <p className="text-xs text-danger" role="alert">
                           Component data unavailable: {componentErrors[readOnlyMpa.id]}
                         </p>
                       )}
                       {!componentLoading[readOnlyMpa.id] && !componentErrors[readOnlyMpa.id] && (
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm text-slate-700">
+                          <span className="text-sm text-fg-secondary">
                             {componentsByMpaId[readOnlyMpa.id]?.length ?? 0} backend component(s)
                           </span>
                           {readOnlyComponentId && (() => {
@@ -1767,12 +1767,12 @@ export function MapEditor() {
                             );
                             if (!selectedComponent) return null;
                             if (selectedComponent.status !== "active") {
-                              return <span className="text-sm text-slate-600">Retired components are read-only.</span>;
+                              return <span className="text-sm text-fg-secondary">Retired components are read-only.</span>;
                             }
                             return (
                               <Button
                                 type="button"
-                                variant="outline"
+                                variant="secondary"
                                 onClick={() => void openEditComponentDialog(selectedComponent)}
                               >
                                 Edit selected component
@@ -1784,7 +1784,7 @@ export function MapEditor() {
                     </div>
                   )}
                   {!isAdmin && (
-                    <p className="rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                    <p className="rounded border border-line bg-surface-raised p-3 text-xs text-fg-secondary">
                       Component creation and metadata editing are Admin-only. Staff lifecycle requests remain available through their existing approval workflow.
                     </p>
                   )}
@@ -1855,21 +1855,20 @@ export function MapEditor() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-3xl font-bold text-gray-900">
+          <h2 className="text-3xl font-bold text-fg">
             Interactive Map Editor
           </h2>
-          <p className="text-gray-600 mt-1">
+          <p className="text-fg-secondary mt-1">
             {isStaffOnly
               ? "Create and edit boundaries, then send requests for admin approval"
               : "Visualize, create, and edit MPA boundaries"}
           </p>
         </div>
         <div className="flex gap-2 sticky top-2 z-[70]">
-          <Button variant="outline" onClick={() => navigate("/dashboard/map")}>View Map</Button>
+          <Button variant="secondary" onClick={() => navigate("/dashboard/map")}>View Map</Button>
           <Button
-            variant={fullscreenMode ? "default" : "outline"}
+            variant={fullscreenMode ? "default" : "secondary"}
             onClick={() => setFullscreenMode((prev) => !prev)}
-            className={fullscreenMode ? "bg-blue-600 hover:bg-blue-700 text-white" : ""}
           >
             {fullscreenMode ? (
               <Minimize2 className="w-4 h-4 mr-2" />
@@ -1881,7 +1880,7 @@ export function MapEditor() {
           {!recordModalOpen && (
             <Button
               onClick={handleStartNewMpa}
-              className="rounded-sm bg-blue-700 text-white hover:bg-blue-800"
+              className="rounded-sm"
             >
               <Plus className="mr-2 size-4" />
               Add MPA Record
@@ -1986,7 +1985,7 @@ export function MapEditor() {
                   )}
                 </CardTitle>
                   {selectedMpaData.subareaName && !editMode && (
-                    <p className="text-xs font-normal text-slate-500">Spatial area: {selectedMpaData.subareaName}</p>
+                    <p className="text-xs font-normal text-fg-muted">Spatial area: {selectedMpaData.subareaName}</p>
                   )}
 
                 {/* RIGHT: BADGE + BUTTONS */}
@@ -2008,7 +2007,6 @@ export function MapEditor() {
                       onClick={() =>
                         setGeometryEditMode(!geometryEditMode)
                       }
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white"
                       title={!canEditLegacyShape
                         ? "Edit Shape is limited to a single legacy boundary. Use Edit Record to edit component geometry."
                         : "Edit the legacy single-boundary shape"}
@@ -2023,7 +2021,6 @@ export function MapEditor() {
                       <Button
                         size="sm"
                         onClick={() => handleStartEditMpaRecord(selectedMpaData)}
-                        className="bg-blue-600 hover:bg-blue-700 text-white"
                       >
                         Edit Record
                       </Button>
@@ -2032,14 +2029,13 @@ export function MapEditor() {
                         <Button
                           size="sm"
                           onClick={handleUpdateMpa}
-                          className="bg-blue-600 hover:bg-blue-700 text-white"
                         >
                           Save
                         </Button>
 
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant="secondary"
                           onClick={() => setEditMode(false)}
                         >
                           Cancel
@@ -2051,7 +2047,7 @@ export function MapEditor() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <p className="text-sm text-gray-600">Type</p>
+                  <p className="text-sm text-fg-secondary">Type</p>
                   {editMode ? (
                     <Select
                       value={editData.type}
@@ -2087,7 +2083,7 @@ export function MapEditor() {
                   )}
                 </div>
                 <div>
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-fg-secondary">
                     Location / Area Covered
                   </p>
                   {editMode ? (
@@ -2107,7 +2103,7 @@ export function MapEditor() {
                   )}
                 </div>
                 <div>
-                  <p className="text-sm text-gray-600">Area</p>
+                  <p className="text-sm text-fg-secondary">Area</p>
                   <p className="font-medium">
                     {editMode || geometryEditMode
                       ? editMpaArea > 0
@@ -2119,7 +2115,7 @@ export function MapEditor() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-fg-secondary">
                     Ordinance
                   </p>
                   {editMode ? (
@@ -2139,7 +2135,7 @@ export function MapEditor() {
                   )}
                 </div>
                 <div>
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-fg-secondary">
                     Established
                   </p>
                   {editMode ? (
@@ -2170,7 +2166,7 @@ export function MapEditor() {
                   <div className="space-y-2">
                     {/* Mangrove */}
                     <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-600">
+                      <span className="text-sm text-fg-secondary">
                         Mangrove
                       </span>
 
@@ -2202,7 +2198,7 @@ export function MapEditor() {
 
                     {/* Seagrass */}
                     <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-600">
+                      <span className="text-sm text-fg-secondary">
                         Seagrass
                       </span>
 
@@ -2234,7 +2230,7 @@ export function MapEditor() {
 
                     {/* Coral Reef */}
                     <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-600">
+                      <span className="text-sm text-fg-secondary">
                         Coral Reef
                       </span>
 
@@ -2272,23 +2268,23 @@ export function MapEditor() {
                     <section className="space-y-3">
                       <div>
                         <p className="text-sm font-semibold">Spatial Components & Boundary History</p>
-                        <p className="text-xs text-slate-500">Maps use each component's current version only. Legacy geometry is represented as an implicit current version until saved.</p>
+                        <p className="text-xs text-fg-muted">Maps use each component's current version only. Legacy geometry is represented as an implicit current version until saved.</p>
                       </div>
                       {selectedSpatialComponents.map((component) => {
                         const versions = [...(component.boundaryVersions || [])]
                           .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
                         const hasPendingRevision = versions.some((version) => version.status === "pending");
                         return (
-                          <article key={component.id} className="space-y-2 rounded border border-slate-200 p-3">
+                          <article key={component.id} className="space-y-2 rounded border border-line p-3">
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
                                 <p className="text-sm font-medium">{component.name || "Unlabeled legacy component"}</p>
-                                {component.componentType && <p className="text-xs text-slate-500">{component.componentType}</p>}
+                                {component.componentType && <p className="text-xs text-fg-muted">{component.componentType}</p>}
                               </div>
                               {(isAdmin || isStaffOnly) && (
                                 <Button
                                   size="sm"
-                                  variant="outline"
+                                  variant="secondary"
                                   disabled={isStaffOnly || hasPendingRequest(selectedMpaData.id) || hasPendingRevision}
                                   onClick={() => setRevisionComponent(component)}
                                 >
@@ -2296,11 +2292,11 @@ export function MapEditor() {
                                 </Button>
                               )}
                             </div>
-                            {isStaffOnly && <p className="text-xs text-amber-800">Boundary approval submission is unavailable until boundary versions can be persisted through the backend.</p>}
+                            {isStaffOnly && <p className="text-xs text-warning">Boundary approval submission is unavailable until boundary versions can be persisted through the backend.</p>}
                             {versions.length === 0 ? (
                               <div className="space-y-1">
-                                <p className="text-xs text-slate-600">Current · Verification status unavailable for legacy geometry · {formatArea(calculateMpaSpatialComponentAreaHa(component) || 0)} ha · history will be initialized when this record is revised.</p>
-                                {isAdmin && <p className="text-xs text-slate-500">A legacy boundary must first be saved as an explicit version before it can enter verification review.</p>}
+                                <p className="text-xs text-fg-secondary">Current · Verification status unavailable for legacy geometry · {formatArea(calculateMpaSpatialComponentAreaHa(component) || 0)} ha · history will be initialized when this record is revised.</p>
+                                {isAdmin && <p className="text-xs text-fg-muted">A legacy boundary must first be saved as an explicit version before it can enter verification review.</p>}
                               </div>
                             ) : (
                               <ol className="space-y-2">
@@ -2316,7 +2312,7 @@ export function MapEditor() {
                                     : verificationStatusLabel(version.verificationStatus);
                                   const sourceOrdinance = ordinancesForReadiness.find((item) => item.id === version.sourceOrdinanceId);
                                   return (
-                                    <li key={version.id} className="space-y-1 rounded bg-slate-50 p-2 text-xs text-slate-700">
+                                    <li key={version.id} className="space-y-1 rounded bg-surface-raised p-2 text-xs text-fg-secondary">
                                       <p>
                                         <span className="font-semibold">{boundaryStatusLabel(version.status)}</span>
                                         {" · Verification: "}<span className="font-semibold capitalize">{verificationLabel}</span>
@@ -2332,13 +2328,13 @@ export function MapEditor() {
                                       )}
                                       {version.verificationReviewedByName && <p>Reviewed by {version.verificationReviewedByName}{version.verificationReviewedAt ? ` · ${new Date(version.verificationReviewedAt).toLocaleString()}` : ""}</p>}
                                       {version.verificationNote && <p className="break-words">Review note: {version.verificationNote}</p>}
-                                      {readiness.blockingReasons.map((message) => <p key={message} className="text-red-700">{message}</p>)}
-                                      {readiness.warnings.map((message) => <p key={message} className="text-amber-800">{message}</p>)}
+                                      {readiness.blockingReasons.map((message) => <p key={message} className="text-danger">{message}</p>)}
+                                      {readiness.warnings.map((message) => <p key={message} className="text-warning">{message}</p>)}
                                       {isAdmin && version.status === "current" && version.verificationStatus !== "verified" && readiness.eligible && (
                                         <Button
                                           type="button"
                                           size="sm"
-                                          variant="outline"
+                                          variant="secondary"
                                           onClick={() => {
                                             setVerificationTarget({
                                               mpaId: selectedMpaData.id,
@@ -2366,7 +2362,7 @@ export function MapEditor() {
                 {isStaffOnly && (
                   <div className="space-y-2">
                     <Button
-                      className="w-full bg-gradient-to-r from-blue-600 to-teal-600"
+                      className="w-full"
                       onClick={handleSendUpdateRequest}
                       disabled={hasPendingRequest(selectedMpaData.id)}
                     >
@@ -2374,14 +2370,14 @@ export function MapEditor() {
                       Send Request to Admin
                     </Button>
                     {hasPendingRequest(selectedMpaData.id) && (
-                      <p className="text-xs text-amber-700 text-center">
+                      <p className="text-xs text-warning text-center">
                         A request for this MPA is already pending admin review.
                       </p>
                     )}
                     {selectedMpaData.status === "active" && (
                       <Button
-                        variant="outline"
-                        className="w-full border-red-300 text-red-700 hover:bg-red-50"
+                        variant="secondary"
+                        className="w-full border-danger-line text-danger hover:bg-danger-bg"
                         onClick={handleSendDeleteRequest}
                         disabled={hasPendingRequest(selectedMpaData.id)}
                       >
@@ -2396,8 +2392,8 @@ export function MapEditor() {
                   <div className="space-y-2">
                     {selectedMpaData && selectedMpaData.status === "active" && (
                       <Button
-                        variant="outline"
-                        className="w-full gap-2 border-amber-300 text-amber-800 hover:bg-amber-50"
+                        variant="secondary"
+                        className="w-full gap-2 border-warning-line text-warning hover:bg-warning-bg"
                         onClick={() => setLifecycleDialogAction("archive")}
                       >
                         Archive MPA
@@ -2405,8 +2401,8 @@ export function MapEditor() {
                     )}
                     {selectedMpaData && selectedMpaData.status === "archived" && (
                       <Button
-                        variant="outline"
-                        className="w-full gap-2 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                        variant="secondary"
+                        className="w-full gap-2 border-success-line text-success hover:bg-success-bg"
                         onClick={() => setLifecycleDialogAction("reactivate")}
                       >
                         Reactivate MPA
@@ -2433,7 +2429,7 @@ export function MapEditor() {
                   </p>
                   {selectedMpaData.multiPolygonRings &&
                     selectedMpaData.multiPolygonRings.length > 1 && (
-                      <p className="text-xs text-gray-600 mb-2">
+                      <p className="text-xs text-fg-secondary mb-2">
                         Multi-area MPA: {selectedMpaData.multiPolygonRings.length}{" "}
                         polygons. This list edits the first area only; map shows all.
                       </p>
@@ -2449,13 +2445,13 @@ export function MapEditor() {
                   ) : (
                     <div className="space-y-2">
                       <div className="flex items-center gap-2">
-                        <Label htmlFor="saved-coordinate-display" className="shrink-0 text-xs text-slate-600">Display As</Label>
+                        <Label htmlFor="saved-coordinate-display" className="shrink-0 text-xs text-fg-secondary">Display As</Label>
                         <Select value={coordinateDisplayFormat} onValueChange={(value) => setCoordinateDisplayFormat(value as CoordinateDisplayFormat)}>
                           <SelectTrigger id="saved-coordinate-display" className="h-8 w-44"><SelectValue /></SelectTrigger>
                           <SelectContent><SelectItem value="original">Original</SelectItem>{selectedMpaData.coordinates.length > 0 && <><SelectItem value="decimal">Decimal Degrees</SelectItem><SelectItem value="dms">DMS</SelectItem><SelectItem value="ddm">DDM</SelectItem></>}{selectedMpaData.coordinateSource?.coordinateSourceType === "projected-xy" && selectedMpaData.coordinateSource.crsVerification === "verified" && selectedMpaData.coordinateSource.verification === "verified" && <SelectItem value="projected">Source CRS / Projected</SelectItem>}</SelectContent>
                         </Select>
                       </div>
-                      <div className="max-h-48 space-y-2 overflow-y-auto rounded bg-gray-50 p-3 font-mono text-xs">
+                      <div className="max-h-48 space-y-2 overflow-y-auto rounded bg-surface-raised p-3 font-mono text-xs">
                         {(() => {
                           const normalized = stripClosedPolygon(selectedMpaData.coordinates);
                           const source = selectedMpaData.coordinateSource;
@@ -2467,21 +2463,21 @@ export function MapEditor() {
                               const componentName = component.name || component.componentType || `Component ${componentIndex + 1}`;
                               return <div key={component.id} className="space-y-2">
                                 <p className="font-sans font-medium">{componentName}</p>
-                                {componentSource.rawCoordinateText ? <><p className="whitespace-pre-wrap font-sans">{componentSource.rawCoordinateText}</p><p className="font-sans text-amber-800">Unresolved — spatial source preserved but cannot yet be applied to the map.</p></> : componentSource.points.length > 0 ? componentSource.points.map((point, index) => <div key={`${component.id}-source-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-gray-500">{point.pointNumber ?? index + 1}.</span>{componentSource.coordinateSourceType === "projected-xy" ? <><span>Easting {point.rawX ?? point.x ?? "Not recorded"}</span><span>Northing {point.rawY ?? point.y ?? "Not recorded"}</span></> : <><span>{point.sourceLongitude || "Not recorded"}</span><span>{point.sourceLatitude || "Not recorded"}</span></>}</div>) : <p className="font-sans text-slate-600">No original coordinate values were recorded for this component.</p>}
+                                {componentSource.rawCoordinateText ? <><p className="whitespace-pre-wrap font-sans">{componentSource.rawCoordinateText}</p><p className="font-sans text-warning">Unresolved — spatial source preserved but cannot yet be applied to the map.</p></> : componentSource.points.length > 0 ? componentSource.points.map((point, index) => <div key={`${component.id}-source-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-fg-muted">{point.pointNumber ?? index + 1}.</span>{componentSource.coordinateSourceType === "projected-xy" ? <><span>Easting {point.rawX ?? point.x ?? "Not recorded"}</span><span>Northing {point.rawY ?? point.y ?? "Not recorded"}</span></> : <><span>{point.sourceLongitude || "Not recorded"}</span><span>{point.sourceLatitude || "Not recorded"}</span></>}</div>) : <p className="font-sans text-fg-secondary">No original coordinate values were recorded for this component.</p>}
                               </div>;
                             });
                           }
-                          if (coordinateDisplayFormat === "original" && source?.rawCoordinateText) return <><p className="whitespace-pre-wrap font-sans">{source.rawCoordinateText}</p><p className="font-sans text-amber-800">Unresolved — spatial source preserved but cannot yet be applied to the map.</p></>;
+                          if (coordinateDisplayFormat === "original" && source?.rawCoordinateText) return <><p className="whitespace-pre-wrap font-sans">{source.rawCoordinateText}</p><p className="font-sans text-warning">Unresolved — spatial source preserved but cannot yet be applied to the map.</p></>;
                           if (coordinateDisplayFormat === "original" && source?.points.length) {
-                            return source.points.map((point, index) => <div key={`source-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-gray-500">{point.pointNumber ?? index + 1}.</span>{source.coordinateSourceType === "projected-xy" ? <><span>Easting {point.rawX ?? point.x ?? "Not recorded"}</span><span>Northing {point.rawY ?? point.y ?? "Not recorded"}</span></> : <><span>{point.sourceLongitude || "Not recorded"}</span><span>{point.sourceLatitude || "Not recorded"}</span></>}</div>);
+                            return source.points.map((point, index) => <div key={`source-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-fg-muted">{point.pointNumber ?? index + 1}.</span>{source.coordinateSourceType === "projected-xy" ? <><span>Easting {point.rawX ?? point.x ?? "Not recorded"}</span><span>Northing {point.rawY ?? point.y ?? "Not recorded"}</span></> : <><span>{point.sourceLongitude || "Not recorded"}</span><span>{point.sourceLatitude || "Not recorded"}</span></>}</div>);
                           }
-                          if (coordinateDisplayFormat === "original" && !normalized.length) return <p className="font-sans text-slate-600">{source?.verification === "unresolved" ? "Unresolved — spatial source preserved but cannot yet be applied to the map." : "No original coordinate values were recorded."}</p>;
-                          if (coordinateDisplayFormat === "projected" && source?.points.length) return source.points.map((point, index) => <div key={`projected-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-gray-500">{point.pointNumber ?? index + 1}.</span><span>Easting {point.rawX ?? point.x}</span><span>Northing {point.rawY ?? point.y} · {source.epsgCode}</span></div>);
+                          if (coordinateDisplayFormat === "original" && !normalized.length) return <p className="font-sans text-fg-secondary">{source?.verification === "unresolved" ? "Unresolved — spatial source preserved but cannot yet be applied to the map." : "No original coordinate values were recorded."}</p>;
+                          if (coordinateDisplayFormat === "projected" && source?.points.length) return source.points.map((point, index) => <div key={`projected-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-fg-muted">{point.pointNumber ?? index + 1}.</span><span>Easting {point.rawX ?? point.x}</span><span>Northing {point.rawY ?? point.y} · {source.epsgCode}</span></div>);
                           const mode = coordinateDisplayFormat === "original" ? "decimal" : coordinateDisplayFormat;
                           return normalized.map(([latitude, longitude], index) => {
                             const longitudeText = mode === "dms" ? formatDms(decimalToDms(longitude, "longitude")) : mode === "ddm" ? formatDdm(decimalToDdm(longitude, "longitude")) : String(longitude);
                             const latitudeText = mode === "dms" ? formatDms(decimalToDms(latitude, "latitude")) : mode === "ddm" ? formatDdm(decimalToDdm(latitude, "latitude")) : String(latitude);
-                            return <div key={`normalized-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-gray-500">{index + 1}.</span><span>{longitudeText}</span><span>{latitudeText}</span></div>;
+                            return <div key={`normalized-${index}`} className="grid grid-cols-[2rem_1fr_1fr] gap-2 items-center"><span className="text-fg-muted">{index + 1}.</span><span>{longitudeText}</span><span>{latitudeText}</span></div>;
                           });
                         })()}
                       </div>
@@ -2494,15 +2490,15 @@ export function MapEditor() {
 
           {/* Help Card */}
           {!selectedMpaData && !recordModalOpen && (
-            <Card className="border-blue-200 bg-blue-50">
+            <Card className="border-info-line bg-info-bg">
               <CardContent className="pt-6">
                 <div className="flex items-start gap-3">
-                  <AlertCircle className="w-5 h-5 text-blue-600 mt-0.5" />
+                  <AlertCircle className="w-5 h-5 text-info mt-0.5" />
                   <div>
-                    <h4 className="font-semibold text-blue-900">
+                    <h4 className="font-semibold text-info">
                       How to use
                     </h4>
-                    <ul className="text-sm text-blue-800 mt-2 space-y-1 list-disc list-inside">
+                    <ul className="text-sm text-info mt-2 space-y-1 list-disc list-inside">
                       <li>Click on any MPA to view details</li>
                       <li>Choose Add MPA to open the structured record form</li>
                       <li>Enter boundary points in the coordinate table</li>
@@ -2531,19 +2527,19 @@ export function MapEditor() {
                     key={mpa.id}
                     className={`rounded-lg border transition-colors ${
                       selectedMpa === mpa.id
-                        ? "border-sky-500 bg-sky-950/70"
-                        : "border-slate-700 bg-slate-900"
+                        ? "border-brand bg-selected"
+                        : "border-line bg-surface"
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => setSelectedMpa(mpa.id)}
-                      className={`w-full min-w-0 rounded-lg p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-                        selectedMpa === mpa.id ? "hover:bg-sky-900/70" : "hover:bg-slate-800"
+                      className={`w-full min-w-0 rounded-lg p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                        selectedMpa === mpa.id ? "hover:bg-selected" : "hover:bg-hover"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 break-words text-sm font-medium text-slate-100">
+                        <div className="min-w-0 break-words text-sm font-medium text-fg">
                           {mpa.name}
                         </div>
                         {mpa.status !== "active" && (
@@ -2557,7 +2553,7 @@ export function MapEditor() {
                           </Badge>
                         )}
                       </div>
-                      <div className="mt-1 break-words text-xs text-slate-400">
+                      <div className="mt-1 break-words text-xs text-fg-muted">
                         {Number.isFinite(mpa.area) ? `${formatArea(mpa.area)} ha` : "Calculated area unavailable"} • {mpa.barangay}
                       </div>
                     </button>
@@ -2567,7 +2563,7 @@ export function MapEditor() {
                         <div className="px-3 pb-3">
                           <Button
                             size="sm"
-                            variant="outline"
+                            variant="secondary"
                             className="w-full text-xs"
                             onClick={() => handleSendDraftFromList(mpa)}
                           >
@@ -2626,7 +2622,7 @@ export function MapEditor() {
             />
           </div>
           <DialogFooter className="flex-col gap-2 sm:flex-row">
-            <Button type="button" variant="outline" onClick={() => setVerificationTarget(null)}>Cancel</Button>
+            <Button type="button" variant="secondary" onClick={() => setVerificationTarget(null)}>Cancel</Button>
             <Button type="button" onClick={handleVerifyBoundaryVersion}>Verify Boundary</Button>
           </DialogFooter>
         </DialogContent>
@@ -2663,7 +2659,7 @@ export function MapEditor() {
           {lifecycleDialogAction === "delete" && selectedMpaData && (() => {
             const check = getMpaDeletionCheck(selectedMpaData.id);
             return (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <div className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning">
                 <p className="font-semibold">Permanent deletion is unavailable.</p>
                 <p className="mt-2">The backend approval workflow does not support deletion. No local record will be changed.</p>
                 {check.dependencies.length > 0 && (
@@ -2689,7 +2685,7 @@ export function MapEditor() {
             </div>
           )}
           <DialogFooter className="flex-col gap-2 sm:flex-row">
-            <Button type="button" variant="outline" onClick={() => {
+            <Button type="button" variant="secondary" onClick={() => {
               setLifecycleDialogAction(null);
               setLifecycleReason("");
             }}>Cancel</Button>

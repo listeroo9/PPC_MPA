@@ -306,7 +306,6 @@ test("Public projection retains classification metadata", () => {
 test("map surfaces use the central mapping instead of local palettes", () => {
   const simple = readFileSync(new URL("../components/SimpleMapView.tsx", import.meta.url), "utf8");
   const legacy = readFileSync(new URL("../components/MapView.tsx", import.meta.url), "utf8");
-  const publicPage = readFileSync(new URL("../pages/PublicMapViewerPage.tsx", import.meta.url), "utf8");
   assert.match(simple, /getMpaClassificationColor\(mpa\.type\)/);
   assert.match(simple, /getMpaClassificationLegendEntries\(\)/);
   assert.match(simple, /layer\.setStyle\(getMpaComponentPolygonStyle\(/);
@@ -315,8 +314,7 @@ test("map surfaces use the central mapping instead of local palettes", () => {
   // Hover/selection no longer bring a layer to the front ad hoc (that left parents above children).
   assert.doesNotMatch(simple, /if \(selectedPart \|\| hoveredPart\) layer\.bringToFront\(\)/);
   assert.match(legacy, /getMpaClassificationColor\(mpa\.type\)/);
-  assert.match(publicPage, /getMpaClassificationStyle\(type\)\.color/);
-  for (const source of [simple, legacy, publicPage]) {
+  for (const source of [simple, legacy]) {
     assert.doesNotMatch(source, /case ["']core["']/);
     assert.doesNotMatch(source, /#0ea5e9|#14b8a6/);
   }

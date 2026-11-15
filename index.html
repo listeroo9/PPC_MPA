@@ -6,6 +6,8 @@
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       <title>MPA</title>
       <style>html, body { height: 100%; margin: 0; } #root { height: 100%; }</style>
+      <!-- Pre-paint theme: applies the saved preference before the first paint so a Light user never sees a flash of Dark. It only ever reads `mpa-theme` and sets data-theme. -->
+      <script>try{var t=localStorage.getItem('mpa-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
     </head>
 
     <body>

@@ -212,7 +212,7 @@ function RuleList({
     <section aria-labelledby={headingId} className="space-y-4">
       <div className="flex items-center justify-between gap-3 border-b border-line pb-2">
         <h3 id={headingId} className="text-base font-semibold text-fg">{label}</h3>
-        {allowStructureChanges && <Button ref={addButtonRef} type="button" variant="outline" size="sm" aria-label={`Add ${rowNoun.toLowerCase()}`} onClick={addRow}>
+        {allowStructureChanges && <Button ref={addButtonRef} type="button" variant="secondary" size="sm" aria-label={`Add ${rowNoun.toLowerCase()}`} onClick={addRow}>
           <Plus className="mr-1 size-4" /> Add
         </Button>}
       </div>
@@ -274,7 +274,7 @@ function RuleList({
                 </>
               )}
               {hasIcons && (
-                <Button type="button" variant="outline" className="h-10 justify-start self-end pointer-coarse:h-11" aria-label={`${rowNoun} ${index + 1} icon`} onClick={() => onChooseIcon(group, row.id)}>
+                <Button type="button" variant="secondary" className="h-10 justify-start self-end pointer-coarse:h-11" aria-label={`${rowNoun} ${index + 1} icon`} onClick={() => onChooseIcon(group, row.id)}>
                   <ImagePlus className="mr-2 size-4" /> {row.iconKey ? `Change icon (${row.iconKey})` : "Choose icon"}
                 </Button>
               )}
@@ -487,7 +487,7 @@ function SubjectAreaSection({
               <div className="flex flex-wrap items-center gap-2 text-sm text-danger" role="alert">
                 <span>Unable to load existing MPAs.</span>
                 {onRetryMpaLoad && (
-                  <Button type="button" variant="outline" size="sm" onClick={onRetryMpaLoad}>
+                  <Button type="button" variant="secondary" size="sm" onClick={onRetryMpaLoad}>
                     Retry loading MPAs
                   </Button>
                 )}
@@ -901,7 +901,7 @@ export function OrdinanceRecordEditor({
               </div>
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="outline" onClick={requestClose}>{mode === "view" ? "Close" : "Cancel"}</Button>
+              <Button type="button" variant="secondary" onClick={requestClose}>{mode === "view" ? "Close" : "Cancel"}</Button>
               {mode === "view"
                 ? <>
                   {onRequestCorrect && <Button type="button" onClick={onRequestCorrect}>Edit / Correct</Button>}

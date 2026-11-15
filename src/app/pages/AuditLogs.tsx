@@ -142,7 +142,7 @@ export default function AuditLogs() {
             <option value="admin">Admin</option>
             <option value="staff">Staff</option>
           </select>
-          <Button type="button" variant="outline" aria-expanded={showFilters} aria-controls="audit-more-filters" onClick={() => setShowFilters(!showFilters)}>
+          <Button type="button" variant="secondary" aria-expanded={showFilters} aria-controls="audit-more-filters" onClick={() => setShowFilters(!showFilters)}>
             <ChevronDown className={showFilters ? 'rotate-180' : ''} aria-hidden="true" />
             More Filters
           </Button>

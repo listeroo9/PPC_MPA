@@ -118,11 +118,11 @@ function NotificationRow({ notification, onMarkRead, onOpen }: {
         {canOpen ? (
           <RowActions
             subject={subject}
-            primary={<Button size="sm" variant="outline" onClick={() => onOpen(notification)}><ExternalLink aria-hidden="true" /> Open</Button>}
+            primary={<Button size="sm" variant="secondary" onClick={() => onOpen(notification)}><ExternalLink aria-hidden="true" /> Open</Button>}
             items={unread ? [markRead] : []}
           />
         ) : unread ? (
-          <Button size="sm" variant="outline" onClick={() => onMarkRead(notification)}>Mark read</Button>
+          <Button size="sm" variant="secondary" onClick={() => onMarkRead(notification)}>Mark read</Button>
         ) : null}
       </div>
     </li>
@@ -223,8 +223,8 @@ export default function StaffNotifications() {
         description="In-app updates for approval, MEAT, and field incident workflows."
         actions={(
           <>
-            {user.role === 'admin' && <Button variant="outline" onClick={() => navigate('/dashboard/admin-approvals')}>Review approvals</Button>}
-            <Button variant="outline" onClick={() => { void loadNotifications(); void refreshNotifications(); }} disabled={notificationLoading}>
+            {user.role === 'admin' && <Button variant="secondary" onClick={() => navigate('/dashboard/admin-approvals')}>Review approvals</Button>}
+            <Button variant="secondary" onClick={() => { void loadNotifications(); void refreshNotifications(); }} disabled={notificationLoading}>
               <RefreshCw className={notificationLoading ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden="true" />Refresh
             </Button>
             <Badge variant="info">{unreadCount} unread</Badge>
@@ -236,7 +236,7 @@ export default function StaffNotifications() {
         <InlineAlert tone="danger" role="alert" motion="enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>Notifications could not be loaded or updated: {notificationError}</p>
-            <Button size="sm" variant="outline" onClick={() => void refreshNotifications()}>Retry</Button>
+            <Button size="sm" variant="secondary" onClick={() => void refreshNotifications()}>Retry</Button>
           </div>
         </InlineAlert>
       )}
@@ -244,14 +244,14 @@ export default function StaffNotifications() {
       <FilterBar resultCount={list.data === null && list.error === null ? undefined : `${notificationCount} notification${notificationCount === 1 ? '' : 's'}`}>
         <div role="group" aria-label="Filter notifications" className="flex flex-wrap gap-2">
           {FILTERS.map(([filter, label]) => (
-            <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'outline'} aria-pressed={notificationFilter === filter} onClick={() => { setNotificationFilter(filter); }}>
+            <Button key={filter} size="sm" variant={notificationFilter === filter ? 'default' : 'secondary'} aria-pressed={notificationFilter === filter} onClick={() => { setNotificationFilter(filter); }}>
               {label}
             </Button>
           ))}
         </div>
         {unreadCount > 0 && (
           // acknowledged at once: the button shows its pending state and cannot be pressed twice while the request and the refetch run
-          <Button variant="outline" size="sm" className="sm:ml-auto" loading={markingAllRead} onClick={async () => {
+          <Button variant="secondary" size="sm" className="sm:ml-auto" loading={markingAllRead} onClick={async () => {
             setMarkingAllRead(true);
             try { await markNotificationsRead(); await loadNotifications(); } finally { setMarkingAllRead(false); }
           }}>
@@ -303,13 +303,13 @@ export default function StaffNotifications() {
         <Section
           title="Request tracking"
           description="Your request list is scoped by the backend to your authenticated account."
-          action={<Button type="button" size="sm" variant="outline" onClick={() => void refreshRequests()} disabled={requestsLoading}>Refresh requests</Button>}
+          action={<Button type="button" size="sm" variant="secondary" onClick={() => void refreshRequests()} disabled={requestsLoading}>Refresh requests</Button>}
         >
           {requestsError && (
             <InlineAlert tone="danger" role="alert" motion="enter" className="mb-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p>Requests could not be loaded: {requestsError}</p>
-                <Button size="sm" variant="outline" onClick={() => void refreshRequests()}>Retry</Button>
+                <Button size="sm" variant="secondary" onClick={() => void refreshRequests()}>Retry</Button>
               </div>
             </InlineAlert>
           )}

@@ -478,14 +478,14 @@ export function Login() {
             <div className="grid gap-3 sm:grid-cols-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 className="h-11"
                 onClick={() => void handleResend()}
                 disabled={authLoading || isSubmitting || expiresInSeconds === 0 || resendInSeconds > 0}
               >
                 {isResending ? "Sending new code..." : resendInSeconds > 0 ? `Resend code in ${resendInSeconds}s` : "Resend code"}
               </Button>
-              <Button type="button" variant="outline" className="h-11" onClick={returnToCredentials} disabled={isSubmitting}>
+              <Button type="button" variant="secondary" className="h-11" onClick={returnToCredentials} disabled={isSubmitting}>
                 Back to login
               </Button>
             </div>

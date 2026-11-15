@@ -383,7 +383,7 @@ test("header stays uncrowded at tablet and landscape-phone widths: nothing clipp
         const sorted = [...boxes].sort((a, b) => a.left - b.left);
         for (let i = 1; i < sorted.length; i += 1) assert.ok(sorted[i].left >= sorted[i - 1].right - 1, `${width} ${path}: "${sorted[i - 1].label}" overlaps "${sorted[i].label}"`);
         // Priority: the title/breadcrumb keeps room (it is what truncates first, never the controls).
-        const titleBox = await page.locator("header").locator(path.includes("abc") ? 'nav[aria-label="Breadcrumb"]' : "p").first().boundingBox();
+        const titleBox = await page.locator("header").locator(path.includes("abc") ? 'nav[aria-label="Breadcrumb"]' : 'p:not([data-testid="header-system-name"])').first().boundingBox();
         if (path.includes("abc") || width < 1024) assert.ok(titleBox && titleBox.width >= (width <= 400 ? 40 : 100), `${width} ${path}: title/breadcrumb has room (${titleBox?.width})`);
         else assert.equal(titleBox, null, `${width}: the page's own <h1> is the title on desktop`);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0, true, `${width}: no horizontal overflow`);

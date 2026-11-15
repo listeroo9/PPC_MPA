@@ -257,10 +257,10 @@ export function BackendBoundaryDraftDialog({
           {error && <InlineAlert tone="danger" role="alert" motion="enter">{error}</InlineAlert>}
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving || submitting || applying}>
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={saving || submitting || applying}>
             Close
           </Button>
-          <Button type="button" variant="outline" onClick={() => void handleSave()} disabled={saving || submitting || applying || !geometry.trim()}>
+          <Button type="button" variant="secondary" onClick={() => void handleSave()} disabled={saving || submitting || applying || !geometry.trim()}>
             {saving ? "Saving…" : "Save Draft"}
           </Button>
           {canApply ? (
