@@ -12,6 +12,7 @@
     "ui:screenshots": "node scripts/ui-screenshots.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/dancing-script": "5.3.0",
     "@fontsource-variable/source-sans-3": "5.3.1",
     "@fontsource-variable/source-serif-4": "5.3.1",
     "@radix-ui/react-accordion": "1.2.3",

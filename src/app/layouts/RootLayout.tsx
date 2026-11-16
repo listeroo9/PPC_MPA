@@ -361,7 +361,7 @@ export function RootLayout() {
         </div>
       </div>
       {/* The one-time Welcome: a layer above the (inert) shell, not a modal; the shell above keeps mounting and loading underneath. Toasts sit above it. */}
-      {welcomeActive && user && <WelcomeOverlay name={user.name} role={user.role === "admin" ? "Admin" : "Staff"} onDone={finishWelcome} />}
+      {welcomeActive && user && <WelcomeOverlay name={user.name} role={user.role === "admin" ? "Admin" : "Staff"} systemName={systemSettings.systemInformation.name} onDone={finishWelcome} />}
     </TooltipProvider>
   );
 }

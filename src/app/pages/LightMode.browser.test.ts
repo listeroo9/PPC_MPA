@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { scanAccessibility } from "../test-utils/axe.ts";
 import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
@@ -97,13 +98,15 @@ test("theme control: Dark -> Light -> Dark, persisted, named, pressed state, and
     await page.locator("[data-route-content]").evaluate((element) => element.setAttribute("data-marker", "same-surface"));
     await toggle.click();
     await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light");
+    await page.waitForFunction(() => !document.querySelector("[data-theme-veil]"));
     assert.equal(await toggle.getAttribute("aria-label"), "Switch to dark theme");
     assert.equal(await toggle.getAttribute("aria-pressed"), "true");
     assert.equal(await page.evaluate(() => localStorage.getItem("mpa-theme")), "light", "persisted (a preference, nothing sensitive)");
     assert.equal(await page.getByLabel("Email Address").inputValue(), "keep.me@example.test", "the form is not reset");
     assert.equal(await page.evaluate(() => (window as unknown as { __instance: number }).__instance), 7, "no reload");
     assert.equal(await page.locator("[data-route-content]").getAttribute("data-marker"), "same-surface", "the page surface was not remounted");
-    assert.equal(await page.evaluate(() => document.getAnimations().length), 0, "no route motion or transition is started by a theme switch");
+    // (the toggle's own hover colour may fade in once the veil releases the pointer: that is the control, not the theme)
+    assert.equal(await page.evaluate(() => document.getAnimations().filter((animation) => !(animation.effect as KeyframeEffect).target?.closest("[data-testid=theme-toggle]")).length), 0, "no route motion or transition is started by a theme switch");
     assert.equal(new URL(page.url()).pathname, "/login");
     assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid), "theme-toggle", "focus stays on the control");
     // persistence across a reload, then back to dark
@@ -112,6 +115,7 @@ test("theme control: Dark -> Light -> Dark, persisted, named, pressed state, and
     assert.equal(await attr(page), "light");
     await page.getByTestId("theme-toggle").click();
     await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
+    await page.waitForFunction(() => !document.querySelector("[data-theme-veil]"));
     assert.equal(await page.evaluate(() => localStorage.getItem("mpa-theme")), "dark");
 
     // an open dialog stays open and keeps its focus when the theme changes (cross-tab storage event: the control is inert behind a modal)
@@ -137,7 +141,8 @@ test("authenticated shell in Light: the toggle does not change the route, scroll
     const before = await page.evaluate(() => ({ path: location.pathname, scroll: document.querySelector("#app-main")!.scrollTop, surfaces: document.querySelectorAll("[data-route-content]").length, welcome: document.querySelectorAll("[data-welcome]").length }));
     await page.getByTestId("theme-toggle").click();
     await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light");
-    const after = await page.evaluate(() => ({ path: location.pathname, scroll: document.querySelector("#app-main")!.scrollTop, surfaces: document.querySelectorAll("[data-route-content]").length, welcome: document.querySelectorAll("[data-welcome]").length, animations: document.getAnimations().length }));
+    await page.waitForFunction(() => !document.querySelector("[data-theme-veil]"));
+    const after = await page.evaluate(() => ({ path: location.pathname, scroll: document.querySelector("#app-main")!.scrollTop, surfaces: document.querySelectorAll("[data-route-content]").length, welcome: document.querySelectorAll("[data-welcome]").length, animations: document.getAnimations().filter((animation) => !(animation.effect as KeyframeEffect).target?.closest("[data-testid=theme-toggle]")).length }));
     assert.deepEqual({ ...after, animations: 0 }, { ...before, animations: 0 });
     assert.equal(after.animations, 0, "no animation starts");
     // themed: light canvas, white cards/table, dark text; the status badges are text + icon, not colour alone
@@ -322,13 +327,13 @@ test("Light sweep: every screen is axe-clean and fits at 1366, 768, 390 and 360,
   });
 });
 
-test("Landing hero is a dark CONTEXT: every surface, text, border and blur inside it is identical in Light and Dark (the theme only changes what is below)", { timeout: 240_000 }, async () => {
+test("Landing hero is a dark CONTEXT: every surface, text, border and blur inside it is identical in Light and Dark, except the two theme-responsive hero surfaces (the Restricted Access card and the Researcher Portal button)", { timeout: 240_000 }, async () => {
   await withServer(async ({ browser, base }) => {
     const snapshot = async (theme: "dark" | "light", options: Options) => {
       const { context, page } = await open(browser, base, "/", { ...options, theme });
       await page.locator("section[data-theme=dark]").first().waitFor();
       await page.waitForFunction(() => document.getAnimations().length === 0);
-      const nodes = await page.locator("section[data-theme=dark]").first().evaluate((hero) => [...hero.querySelectorAll<HTMLElement>("*")].map((element) => {
+      const nodes = await page.locator("section[data-theme=dark]").first().evaluate((hero) => [...hero.querySelectorAll<HTMLElement>("*")].filter((element) => !element.matches("[data-hero-surface], [data-hero-cta]")).map((element) => {
         const style = getComputedStyle(element);
         return [element.tagName, element.textContent?.trim().slice(0, 24) ?? "", style.backgroundColor, style.color, style.borderTopColor, style.backdropFilter, style.boxShadow, style.outlineColor].join("|");
       }));
@@ -341,6 +346,73 @@ test("Landing hero is a dark CONTEXT: every surface, text, border and blur insid
       const light = await snapshot("light", options);
       assert.ok(dark.length > 15, "the hero has its content");
       assert.deepEqual(light, dark, `the hero looks the same in both themes (${JSON.stringify(options)})`);
+    }
+  });
+});
+
+test("hero surfaces answer the theme subtly: Restricted Access card and Researcher Portal button differ between Light and Dark, stay dark and readable, the primary CTA and the 8px control language are unchanged", { timeout: 240_000 }, async () => {
+  await withServer(async ({ browser, base }) => {
+    const measure = async (theme: "dark" | "light", options: Options) => {
+      const { context, page } = await open(browser, base, "/", { ...options, theme });
+      await page.locator("section[data-theme=dark]").first().waitFor();
+      await page.waitForFunction(() => document.getAnimations().length === 0);
+      const card = await css(page, "[data-hero-surface=card]", "background-color", "border-top-color", "color", "border-top-left-radius", "backdrop-filter");
+      const cardHead = await css(page, "[data-hero-surface=card] h2", "color");
+      const cardNote = await css(page, "[data-hero-surface=card] p:last-of-type", "color");
+      const secondary = await css(page, "[data-hero-cta=secondary]", "background-color", "border-top-color", "color", "border-top-left-radius", "background-image", "border-top-left-radius", "box-shadow");
+      const primary = await css(page, "section[data-theme=dark] a[href='/view-map']", "background-color", "color", "background-image", "border-top-left-radius");
+      const login = await css(page, "[data-hero-surface=card] button", "background-color", "color", "background-image");
+      const focus = await page.evaluate(async () => {
+        const link = document.querySelector<HTMLElement>("[data-hero-cta=secondary]")!;
+        link.focus();
+        const style = getComputedStyle(link);
+        return { outline: style.outlineColor, width: style.outlineWidth, boxShadow: style.boxShadow };
+      });
+      await context.close();
+      return { card, cardHead, cardNote, secondary, primary, login, focus };
+    };
+    for (const options of [{ width: 1366 }, { width: 390, touch: true }] as Options[]) {
+      const dark = await measure("dark", options);
+      const light = await measure("light", options);
+      const label = JSON.stringify(options);
+      // the card: different in the two themes, dark in both, never a light card
+      assert.notEqual(light.card["background-color"], dark.card["background-color"], `${label}: the card surface follows the theme`);
+      assert.notEqual(light.card["border-top-color"], dark.card["border-top-color"], `${label}: the card border follows the theme`);
+      assert.ok(luminance(light.card["background-color"]) > luminance(dark.card["background-color"]), `${label}: Light is the lighter, cooler glass`);
+      assert.ok(luminance(light.card["background-color"]) < 0.12, `${label}: still a dark card in Light (${light.card["background-color"]})`);
+      assert.ok(luminance(light.card["border-top-color"]) > luminance(dark.card["border-top-color"]), `${label}: the Light border is brighter`);
+      assert.ok(luminance(light.card["background-color"]) - luminance(dark.card["background-color"]) < 0.08, `${label}: the difference stays subtle`);
+      // readable text on the card (solid-equivalent: the tests run with the translucent fill over a dark scene, so check against the solid fallback colours below too)
+      for (const [theme, solid] of [["dark", "rgb(10, 27, 43)"], ["light", "rgb(25, 71, 100)"]] as const) {
+        const m = theme === "dark" ? dark : light;
+        assert.ok(ratio(m.cardHead.color, solid) >= 4.5, `${label} ${theme}: heading on the card`);
+        assert.ok(ratio(m.cardNote.color, solid) >= 4.5, `${label} ${theme}: body on the card (${ratio(m.cardNote.color, solid).toFixed(2)})`);
+      }
+      assert.equal(light.card["border-top-left-radius"], dark.card["border-top-left-radius"], "same radius");
+      // the Researcher Portal button: differs, subordinate, same shape
+      assert.notEqual(light.secondary["background-color"], dark.secondary["background-color"], `${label}: the secondary CTA follows the theme`);
+      assert.ok(luminance(light.secondary["background-color"]) > luminance(dark.secondary["background-color"]), `${label}: Light is the brighter marine glass`);
+      assert.ok(luminance(light.secondary["border-top-color"]) > luminance(dark.secondary["border-top-color"]), `${label}: clearer border in Light`);
+      assert.ok(luminance(light.secondary["background-color"]) < luminance(light.primary["background-color"]), `${label}: still subordinate to Explore the Map`);
+      assert.equal(light.secondary["border-top-left-radius"], "8px", "8px radius (Option B)");
+      assert.equal(light.secondary["background-image"], "none", "no gradient");
+      for (const m of [dark, light]) {
+        assert.ok(ratio(m.secondary.color, m.secondary["background-color"]) >= 4.5, `${label}: secondary label contrast (${ratio(m.secondary.color, m.secondary["background-color"]).toFixed(2)})`);
+        assert.notEqual(m.focus.outline, "rgba(0, 0, 0, 0)", `${label}: the secondary CTA keeps a visible focus ring`);
+      }
+      // the primary stays exactly the same in both themes
+      assert.deepEqual(light.primary, dark.primary, `${label}: Explore the Map is unchanged`);
+      assert.deepEqual(light.login, dark.login, `${label}: the Log in CTA is unchanged`);
+    }
+    // reduced transparency: the opaque solid fallback of each theme, no blur
+    for (const theme of ["dark", "light"] as const) {
+      const { context, page } = await open(browser, base, "/", { theme, reducedTransparency: true });
+      await page.locator("section[data-theme=dark]").first().waitFor();
+      const card = await css(page, "[data-hero-surface=card]", "background-color", "backdrop-filter");
+      assert.equal(card["backdrop-filter"], "none");
+      assert.equal(card["background-color"], theme === "dark" ? "rgb(10, 27, 43)" : "rgb(25, 71, 100)", `${theme}: opaque fallback`);
+      assert.deepEqual(await axeIds(page, { include: "section[data-theme=dark]" }), [], `${theme}: axe on the hero`);
+      await context.close();
     }
   });
 });

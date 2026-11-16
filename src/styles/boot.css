@@ -1,0 +1,86 @@
+/*
+ * Startup scene (components/StartupScene): the public Landing welcome and the authenticated Welcome share this one four-second choreography.
+ * Every time comes from the --motion-boot-* tokens in theme.css; there are no literal durations here.
+ *
+ *    0-1s   .boot-scene      the dark marine background fades in; the logo, the identity and the quote are all still invisible
+ *    1-2s   .boot-logo       the logo fades in (with a 3% settle)
+ *    2-3s   .boot-identity   the system identity fades in (a 6px rise); .boot-quote follows it a moment later; both are done by 3s
+ *    3-4s   .boot-scene      the WHOLE scene (background, logo, identity, quote) fades out together, revealing the page underneath
+ *
+ * Every animation is LINEAR on purpose (see veil.css): an ease-out or S curve squeezes a fade into ~45% of its duration (measured: a 1s fade was
+ * visible for 450ms, the 600ms identity rise for 266ms); linear shows ~80% of the change in the time given.
+ * The root owns the first and last phase (two animations, the second delayed to 3s); the children own their own entrances. Opacity and a tiny
+ * transform only: no bounce, no zoom, no glow, no blur. An early dismissal swaps the root animation for `boot-dismiss`, which fades out from the
+ * opacity the scene had at that moment (--boot-from), so nothing pops. Reduced motion shows the finished scene statically (no animation at all).
+ */
+@keyframes boot-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes boot-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes boot-dismiss {
+  from { opacity: var(--boot-from, 1); }
+  to { opacity: 0; }
+}
+
+@keyframes boot-logo {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes boot-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.boot-scene {
+  animation:
+    boot-in var(--motion-boot-bg) var(--motion-ease-linear) both,
+    boot-out var(--motion-boot-exit) var(--motion-ease-linear) var(--motion-boot-exit-at) forwards;
+}
+
+.boot-scene[data-boot-phase="dismissed"] {
+  animation: boot-dismiss var(--motion-boot-dismiss) var(--motion-ease-linear) forwards;
+}
+
+.boot-logo { animation: boot-logo var(--motion-boot-logo) var(--motion-ease-linear) var(--motion-boot-logo-at) backwards; }
+.boot-identity { animation: boot-rise var(--motion-boot-name) var(--motion-ease-linear) var(--motion-boot-name-at) backwards; }
+.boot-quote { animation: boot-rise var(--motion-boot-quote) var(--motion-ease-linear) var(--motion-boot-quote-at) backwards; }
+
+/*
+ * Page lock for the PUBLIC scene only (the authenticated document does not scroll): the Landing page behind the layer must not scroll or show its
+ * own scrollbar next to a full-screen layer, and the layout must not move when that happens. `scrollbar-gutter: stable` keeps the content width
+ * exactly what it is with the scrollbar, so locking and unlocking never shift anything. States (set by StartupScene):
+ *   "on"   the background is entering: scrolling is locked; the gutter eases from the page colour to the scene's colour on the layer's own clock;
+ *   "tint" the background is in and the gutter is the scene's colour;
+ *   "fade" the exit fade has begun: scrolling is allowed again (the scrollbar returns into the reserved gutter) and the gutter eases back.
+ */
+html { background-color: var(--bg-canvas); } /* what the viewport already shows (propagated from body); explicit so the gutter can transition FROM it */
+html[data-boot-lock] { scrollbar-gutter: stable; }
+html[data-boot-lock="on"],
+html[data-boot-lock="tint"] {
+  overflow: hidden;
+  /* NOT scrollbar-color: setting it makes Chromium drop the project's 12px ::-webkit-scrollbar styling, so the reserved gutter would become the native
+     15px and the page would shift by 3px. The gutter shows the page background (below), which is what is tinted. */
+}
+html[data-boot-lock="on"],
+html[data-boot-lock="tint"] {
+  background-color: var(--veil-dark-bg);
+  transition: background-color var(--motion-boot-bg) var(--motion-ease-linear); /* the same clock as the layer's own fade-in */
+}
+html[data-boot-lock="fade"] { transition: background-color var(--motion-boot-exit) var(--motion-ease-linear); }
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-scene,
+  .boot-scene[data-boot-phase="dismissed"],
+  .boot-logo,
+  .boot-identity,
+  .boot-quote { animation: none; }
+  html[data-boot-lock="tint"],
+  html[data-boot-lock="fade"] { transition: none; }
+}

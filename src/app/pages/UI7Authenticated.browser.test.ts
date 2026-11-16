@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 
 import { scanAccessibility } from "../test-utils/axe.ts";

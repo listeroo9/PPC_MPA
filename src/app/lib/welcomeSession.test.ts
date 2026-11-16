@@ -46,8 +46,12 @@ test("the flag is session-scoped by construction: never localStorage, and the We
   assert.match(layout, /shell\.setAttribute\("inert", ""\)/, "the shell is inert while it is up");
   const login = readFileSync(new URL("../pages/Login.tsx", import.meta.url), "utf8");
   assert.equal(/Welcome back/.test(login), false, "the old toast is gone: the Welcome replaces it");
-  const overlay = readFileSync(new URL("../components/WelcomeOverlay.tsx", import.meta.url), "utf8");
-  assert.equal(/@radix-ui|DialogContent|<Dialog/.test(overlay), false, "not a Radix dialog: no second focus trap");
+  // the authenticated Welcome is a thin wrapper over the shared startup scene, which owns the keyboard and the choreography
+  const wrapper = readFileSync(new URL("../components/WelcomeOverlay.tsx", import.meta.url), "utf8");
+  assert.match(wrapper, /<StartupScene[\s\S]*variant="authenticated"/, "the authenticated Welcome IS the shared startup scene (no second overlay)");
+  assert.equal(/quote=/.test(wrapper), false, "the public quote is never part of the authenticated Welcome");
+  const overlay = readFileSync(new URL("../components/StartupScene.tsx", import.meta.url), "utf8");
+  assert.equal(/@radix-ui|DialogContent|<Dialog/.test(wrapper + overlay), false, "not a Radix dialog: no second focus trap");
   // only click, Enter, Space and Escape dismiss; Tab is held, everything else is ignored
   assert.match(overlay, /event\.key === "Enter" \|\| event\.key === " " \|\| event\.key === "Escape"/);
   assert.equal(/event\.key\s*(===|!==)\s*"(Tab|ArrowRight|ArrowLeft|ArrowUp|ArrowDown|a)"/.test(overlay.replace('event.key === "Tab"', "")), false, "no other key is wired to dismiss");

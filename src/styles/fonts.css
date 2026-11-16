@@ -5,3 +5,7 @@
 /* Editorial display serif (Source Serif 4, variable weight): Landing headings and pull quotes ONLY, via --font-display / the font-display utility.
    Body, UI, forms and navigation stay Source Sans 3. Self-hosted, subsets are fetched only when a page uses them. */
 @import '@fontsource-variable/source-serif-4/wght.css';
+
+/* Script face for the public welcome quote ONLY ("For Better Marine"): Brush Script MT first where the visitor already has it (proprietary: referenced, never bundled),
+   then Dancing Script (SIL Open Font License, self-hosted, fetched only when the welcome renders it), then the generic cursive. */
+@import '@fontsource-variable/dancing-script/wght.css';

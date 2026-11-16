@@ -132,8 +132,25 @@
   --motion-reveal: 240ms; /* loaded data replacing a loading state (fade only) */
   --motion-page: 380ms; /* the NEW page opening (page transitions only; never used by controls) */
   --motion-page-exit: 180ms; /* the CURRENT page closing before the router swaps it */
-  --motion-welcome-enter: 320ms; /* the one-time authenticated Welcome fading in (calm, slow-in) */
-  --motion-welcome-exit: 270ms; /* ...and fading out to reveal the dashboard */
+  /* Startup scene (components/StartupScene): the public Landing welcome and the authenticated Welcome share ONE four-second choreography, in four
+     one-second phases: [0-1s] the dark marine background enters (nothing else is visible), [1-2s] the logo fades in, [2-3s] the system identity (and the
+     public quote) fades in, [3-4s] the whole scene fades out together. Everything below is derived from these: nothing else defines the timeline. */
+  --motion-boot-bg: 1000ms; /* phase 1: the background entering */
+  --motion-boot-logo-at: 1000ms; /* phase 2 starts: the logo */
+  --motion-boot-logo: 1000ms;
+  --motion-boot-name-at: 2000ms; /* phase 3 starts: the system identity */
+  --motion-boot-name: 600ms;
+  --motion-boot-quote-at: 2400ms; /* ...followed by the quote; both are finished by 3000ms */
+  --motion-boot-quote: 600ms;
+  --motion-boot-exit-at: 3000ms; /* phase 4 starts: everything fades out together */
+  --motion-boot-exit: 1000ms;
+  --motion-boot-dismiss: 240ms; /* an early dismissal fades out from wherever the scene is */
+  --motion-veil-in: 500ms; /* phase A (0-500ms): the theme-change veil fading in; the new theme is applied behind it once it is opaque */
+  --motion-veil-icon-delay: 500ms; /* phase B starts when the veil is opaque */
+  --motion-veil-icon: 1000ms; /* phase B (500-1500ms): the sun/moon turning into each other, with the labels and the layer colour on the same clock */
+  --motion-veil-label: 1000ms; /* ...the Dark mode / Light mode labels passing each other */
+  --motion-veil-out: 500ms; /* phase C (1500-2000ms): the veil fading away to reveal the new theme */
+  --motion-veil-hold: 1500ms; /* when the veil starts leaving (2,000ms in all) */
   --motion-scroll: 360ms; /* a below-the-fold section revealing once (scroll reveal) */
   --motion-shake: 300ms; /* the auth card shaking once after a rejected sign-in attempt */
   --motion-layer-open: 380ms; /* a surface dropping in from the control above it (the MEAT assessment) */
@@ -145,6 +162,7 @@
   --motion-ease-out: cubic-bezier(0.2, 0, 0, 1); /* entering */
   --motion-ease-in: cubic-bezier(0.4, 0, 1, 1); /* leaving */
   --motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1); /* colour / state change */
+  --motion-ease-linear: linear; /* the startup scene and the theme veil: an S or ease-out curve squeezes a 1s fade into ~450ms of visible change; linear shows ~800ms of it */
   --font-ui: 'Source Sans 3 Variable', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   --font-editorial: 'Source Serif 4 Variable', 'Iowan Old Style', Georgia, 'Times New Roman', serif; /* public Landing headings and pull quotes only */
   --font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
@@ -210,6 +228,15 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* The theme-change veil (components/ds/ThemeVeil) shows BOTH themes' colours at once, so these are theme-independent constants that equal each
+   theme's real canvas and primary text (asserted in designTokens.test.ts). */
+:root {
+  --veil-dark-bg: #071521;
+  --veil-dark-fg: #e8f1f4;
+  --veil-light-bg: #e4eff5;
+  --veil-light-fg: #14232d;
 }
 
 /*
@@ -414,6 +441,7 @@
   --color-disabled: var(--disabled-fg);
   --font-sans: var(--font-ui);
   --font-display: var(--font-editorial);
+  --font-script: 'Brush Script MT', 'Brush Script Std', 'Dancing Script Variable', cursive; /* the public welcome quote only; Brush Script MT is used only where already installed, never shipped */
   --font-mono: var(--font-code);
   --shadow-raised: var(--shadow-1);
   --shadow-popover: var(--shadow-2);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 
 import { scanAccessibility } from "../test-utils/axe.ts";
@@ -88,7 +89,7 @@ test("reveal once: only below-the-fold sections start hidden, each reveals as it
     await page.goto(`${base}/src/app/test-utils/p0-harness.html?s=reveal`);
     await page.waitForFunction(() => document.documentElement.getAttribute("data-ready") === "reveal");
     assert.equal(await stateOf(page, "s1"), "pending", "a new page visit starts fresh: nothing is remembered");
-    assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0, "nothing is persisted");
+    assert.equal(await page.evaluate(() => [...Object.keys(sessionStorage), ...Object.keys(localStorage)].filter((key) => key !== "mpa_public_welcome_seen").length), 0, "nothing is persisted (the public welcome's own once-per-tab flag is the one deliberate exception)");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0, "no horizontal overflow");
     // hidden is not removed: assistive technology still sees the heading
     assert.equal(await page.getByRole("heading", { name: "One" }).count(), 1, "pending content stays in the accessibility tree");

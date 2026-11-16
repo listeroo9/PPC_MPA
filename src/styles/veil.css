@@ -1,0 +1,60 @@
+/* Theme-change veil (components/ds/ThemeVeil). Kept apart from motion.css, which holds ROUTE motion and is guarded against any rotation.
+   Every animation here is LINEAR on purpose: an ease or S curve squeezes the visible change of a fade into the middle ~45% of its duration (measured in
+   real playback: a 1s crossfade was perceptible for 451ms), so the 2,000ms sequence would look like ~1.2s. Linear shows ~80% of the change in the time given. */
+
+/* The theme-change veil (components/ds/ThemeVeil): a short full-screen layer shown only when someone explicitly switches theme. It fades in, the
+   new theme is applied behind it once it is opaque, the sun and moon turn into each other (clockwise going to Light, counter-clockwise going to
+   Dark), the two labels pass each other (Dark -> Light: the old one leaves RIGHT, the new one arrives from the LEFT; mirrored for Light -> Dark)
+   while the layer's colour moves to the destination theme, then it fades away (2,000ms in all: 500 in, 1,000 transformation, 500 out). The direction comes from two custom
+   properties: --veil-spin (+90deg / -90deg) and --veil-dir (+1 / -1). Decorative: aria-hidden, never focusable. */
+@keyframes theme-veil-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes theme-veil-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes theme-veil-tone {
+  from { background-color: var(--veil-from-bg); color: var(--veil-from-fg); }
+  to { background-color: var(--veil-to-bg); color: var(--veil-to-fg); }
+}
+
+@keyframes theme-veil-icon-out {
+  from { opacity: 1; transform: rotate(0deg) scale(1); }
+  to { opacity: 0; transform: rotate(var(--veil-spin)) scale(0.88); }
+}
+
+@keyframes theme-veil-icon-in {
+  from { opacity: 0; transform: rotate(calc(var(--veil-spin) * -1)) scale(0.88); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes theme-veil-label-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(calc(var(--veil-dir) * 3rem)); }
+}
+
+@keyframes theme-veil-label-in {
+  from { opacity: 0; transform: translateX(calc(var(--veil-dir) * -3rem)); }
+  to { opacity: 1; transform: none; }
+}
+
+.theme-veil {
+  background-color: var(--veil-from-bg);
+  color: var(--veil-from-fg);
+  animation:
+    theme-veil-in var(--motion-veil-in) var(--motion-ease-linear) both,
+    theme-veil-tone var(--motion-veil-icon) var(--motion-ease-linear) var(--motion-veil-in) forwards,
+    theme-veil-out var(--motion-veil-out) var(--motion-ease-linear) var(--motion-veil-hold) forwards;
+}
+
+.theme-veil[data-from="dark"] { --veil-from-bg: var(--veil-dark-bg); --veil-from-fg: var(--veil-dark-fg); --veil-to-bg: var(--veil-light-bg); --veil-to-fg: var(--veil-light-fg); --veil-spin: 90deg; --veil-dir: 1; }
+.theme-veil[data-from="light"] { --veil-from-bg: var(--veil-light-bg); --veil-from-fg: var(--veil-light-fg); --veil-to-bg: var(--veil-dark-bg); --veil-to-fg: var(--veil-dark-fg); --veil-spin: -90deg; --veil-dir: -1; }
+
+.theme-veil-icon-out { animation: theme-veil-icon-out var(--motion-veil-icon) var(--motion-ease-linear) var(--motion-veil-icon-delay) both; }
+.theme-veil-icon-in { animation: theme-veil-icon-in var(--motion-veil-icon) var(--motion-ease-linear) var(--motion-veil-icon-delay) both; }
+.theme-veil-label-out { animation: theme-veil-label-out var(--motion-veil-label) var(--motion-ease-linear) var(--motion-veil-in) both; }
+.theme-veil-label-in { animation: theme-veil-label-in var(--motion-veil-label) var(--motion-ease-linear) var(--motion-veil-in) both; }

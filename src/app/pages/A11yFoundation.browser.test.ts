@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { fixedFindings, newFindings, scanAccessibility } from "../test-utils/axe.ts";
 

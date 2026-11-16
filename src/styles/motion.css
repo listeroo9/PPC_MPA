@@ -162,30 +162,6 @@
 
 html[data-reveal-all] .motion-reveal[data-reveal] { opacity: 1; transform: none; transition: none; }
 
-/* The one-time authenticated Welcome (components/WelcomeOverlay): the layer fades in while its content settles up 8px, holds, then fades out
-   to reveal the dashboard that has been loading underneath. Opacity + a small translate only; no bounce, no scale. */
-@keyframes motion-welcome-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes motion-welcome-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-
-@utility motion-welcome-in {
-  animation: motion-fade-in var(--motion-welcome-enter) var(--motion-ease-out) backwards;
-}
-
-@utility motion-welcome-rise {
-  animation: motion-welcome-rise var(--motion-welcome-enter) var(--motion-ease-out) backwards;
-}
-
-@utility motion-welcome-out {
-  animation: motion-welcome-out var(--motion-welcome-exit) var(--motion-ease-in) forwards;
-}
-
 /* Inline stages and paged lists (components/ds/StageSwitch, PagedRegion): ONE region changes content, the page around it does not. The outgoing
    content leaves first (inert), then the next arrives. Opacity + a small translate only, NO scale. Travel comes from the direction attributes:
    `data-stage-direction` (forward/back: a hair of vertical settle) and `data-paged-direction` (next/previous: horizontal, the book grammar --
@@ -241,9 +217,6 @@ html[data-reveal-all] .motion-reveal[data-reveal] { opacity: 1; transform: none;
   .motion-stage-enter,
   .motion-stage-exit,
   .motion-layer-dialog,
-  .motion-welcome-in,
-  .motion-welcome-rise,
-  .motion-welcome-out,
   [data-route-direction] [data-page-chrome],
   [data-exit-direction] [data-page-chrome],
   [data-route-content].motion-page-exit,

@@ -1,15 +1,18 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { FlaskConical, LogIn, Map } from 'lucide-react';
 
+import { authTokenStore } from '../api/tokenStore';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { HeroMedia } from '../components/public/HeroMedia';
 import { PublicHeader } from '../components/public/PublicHeader';
+import { PublicWelcome } from '../components/public/PublicWelcome';
 import { AboutSection } from '../components/landing/AboutSection';
 import { usePublicShapes } from '../components/landing/art';
 import { MapMoment, ProtectedWaters } from '../components/landing/ProtectedWaters';
 import { EffectivenessSection, ResearchersSection, SiteFooter, StartBand } from '../components/landing/ProgramSections';
+import { claimPublicWelcome, releasePublicWelcome } from '../lib/publicWelcome';
 import { goToSection } from '../lib/sectionAnchor';
 import { usePublicSystemSettings } from '../lib/systemSettings';
 
@@ -29,13 +32,31 @@ export default function Landing() {
     if (isAuthenticated) navigate('/dashboard', { replace: true });
   }, [isAuthenticated, navigate]);
 
+  // The one-time public welcome: decided once, the first time the Landing mounts in this tab (lib/publicWelcome.ts). The page renders and loads
+  // underneath it; the page is inert while it is up, and focus goes to the start of the page when it leaves.
+  const [welcome, setWelcome] = useState(() => claimPublicWelcome({ hash, signedIn: isAuthenticated || authTokenStore.getRefreshToken() !== null }));
+  const page = useRef<HTMLDivElement>(null);
+  const welcomeWasUp = useRef(welcome);
+  useLayoutEffect(() => {
+    if (welcome) {
+      page.current?.setAttribute('inert', '');
+    } else {
+      page.current?.removeAttribute('inert');
+      // focus can only land once the page is no longer inert: the logical start of the public page
+      if (welcomeWasUp.current) document.getElementById('home')?.focus({ preventScroll: true });
+    }
+    welcomeWasUp.current = welcome;
+  }, [welcome]);
+  const finishWelcome = useCallback(() => { releasePublicWelcome(); setWelcome(false); }, []);
+
   // Arriving from another public page by "/#about" (the router put the hash in the URL before this page mounted).
   useLayoutEffect(() => {
     if (hash === '#about') goToSection('about', { instant: true });
   }, [hash]);
 
   return (
-    <div className="min-h-dvh bg-canvas text-fg">
+    <>
+    <div ref={page} className="min-h-dvh bg-canvas text-fg">
       <a href="#home" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-fg">Skip to main content</a>
       <PublicHeader systemName={settings.systemInformation.name} current="home" about="page" signedIn={isAuthenticated} links={[]} showAccount={false} />
 
@@ -59,13 +80,13 @@ export default function Landing() {
                 <Button asChild size="lg" className="h-12 px-6 text-base">
                   <Link to="/view-map"><Map aria-hidden="true" />Explore the map</Link>
                 </Button>
-                <Button asChild size="lg" variant="secondary" className="h-12 px-6 text-base">
+                <Button asChild size="lg" variant="secondary" data-hero-cta="secondary" className="h-12 px-6 text-base">
                   <Link to="/researchers"><FlaskConical aria-hidden="true" />Researcher Portal</Link>
                 </Button>
               </div>
             </div>
 
-            <aside aria-labelledby="restricted-title" className="glass-strong w-full max-w-md rounded-lg p-6 lg:ml-auto">
+            <aside aria-labelledby="restricted-title" data-hero-surface="card" className="glass-strong w-full max-w-md rounded-lg p-6 lg:ml-auto">
               <p className="text-sm font-medium text-fg-secondary">Restricted access</p>
               <h2 id="restricted-title" className="mt-2 text-xl font-semibold text-fg">Admin &amp; Staff login</h2>
               <p className="mt-2 text-sm text-fg-secondary">Authorized management tools for the MPA management office.</p>
@@ -85,5 +106,7 @@ export default function Landing() {
       </main>
       <SiteFooter settings={settings.systemInformation} />
     </div>
+    {welcome && <PublicWelcome name={settings.systemInformation.name} onDone={finishWelcome} />}
+    </>
   );
 }

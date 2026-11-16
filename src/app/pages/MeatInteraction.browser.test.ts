@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 
 import { MEAT_ITEMS } from "../lib/meatAssessment.ts";

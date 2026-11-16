@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
 import { strFromU8, unzipSync } from "fflate";
 import { createServer, loadEnv, type ViteDevServer } from "vite";
 
