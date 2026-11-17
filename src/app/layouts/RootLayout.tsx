@@ -155,7 +155,7 @@ export function RootLayout() {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div ref={shellRef} className="mpa-shell relative flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] text-fg">
+      <div ref={shellRef} className="mpa-shell relative flex h-dvh min-h-0 flex-col overflow-hidden pl-[var(--safe-left)] pr-[var(--safe-right)] text-fg">
         <a
           href="#app-main"
           onClick={(event) => { event.preventDefault(); focusPageStart(); }}
@@ -324,7 +324,7 @@ export function RootLayout() {
             {!sidebarCollapsed && <p data-shell-divider="" data-shell-label="" className="border-t px-4 py-3 text-xs">Metrics use saved records.</p>}
           </div>
 
-          <main id="app-main" ref={mainRef} data-scroll-root="" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas focus:outline-none">
+          <main id="app-main" ref={mainRef} data-scroll-root="" tabIndex={-1} className="shell-main relative min-h-0 min-w-0 flex-1 overflow-y-auto focus:outline-none">
             <RouteStage className="min-h-full">
             <PageContainer fullBleed={meta.fullBleed}>
               {isLoadingMpas && (

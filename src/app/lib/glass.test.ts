@@ -86,3 +86,34 @@ test("guardrails: blur lives only in glass.css, and glass is never put on dense 
     assert.equal(/glass-/.test(read(new URL(`../${dense}`, import.meta.url))), false, `${dense} stays solid`);
   }
 });
+
+test("depth surfaces over the marine wallpaper (app chrome and [data-glass-depth]): own blur and fill budgets, an opaque fallback, and never a fourth .glass-* class", () => {
+  const blur = (name: string) => Number(new RegExp(String.raw`--glass-${name}-blur:\s*(\d+)px`).exec(css)![1]);
+  assert.ok(blur("shell") >= 4 && blur("shell") <= 8, `shell chrome blur ${blur("shell")}px`);
+  assert.ok(blur("depth") >= 4 && blur("depth") <= 6, `depth blur ${blur("depth")}px`);
+  for (const name of ["shell", "depth"]) {
+    assert.match(css, new RegExp(String.raw`--glass-${name}-solid:\s*#[0-9a-fA-F]{6}`), `${name} has an opaque fallback colour`);
+    const lite = Number(/rgba\(\d+, \d+, \d+, ([\d.]+)\)/.exec(new RegExp(String.raw`--glass-${name}-lite:\s*(rgba\([^)]*\))`).exec(css)![1])![1]);
+    assert.ok(lite >= 0.94, `${name}: the phone/touch fill is ${lite} (>= 94% opaque)`);
+    // a readability floor: translucent enough to show the waves, never a transparent text panel (text contrast is asserted from rendered pixels in Wallpaper.browser.test)
+    for (const block of [css.slice(0, css.indexOf(':root[data-theme="light"]')), css.slice(css.indexOf(':root[data-theme="light"]'))]) {
+      const fill = Number(/rgba\(\d+, \d+, \d+, ([\d.]+)\)/.exec(new RegExp(String.raw`--glass-${name}-fill:\s*(rgba\([^)]*\))`).exec(block)![1])![1]);
+      assert.ok(fill >= 0.45 && fill <= 0.8, `${name} fill ${fill} is translucent but never a transparent text panel`);
+    }
+  }
+  assert.deepEqual([...css.matchAll(/^\s*\.(glass-[a-z]+) \{/gm)].map((m) => m[1]), ["glass-soft", "glass-strong", "glass-overlay"], "still exactly three .glass-* variants");
+  // the depth hook is used by exactly the page-header band and the metric strip; dense data, forms and navigation stay solid
+  const used: string[] = [];
+  const walk = (dir: URL) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const child = new URL(entry.name + (entry.isDirectory() ? "/" : ""), dir);
+      if (entry.isDirectory()) { if (entry.name !== "node_modules") walk(child); }
+      else if (/\.tsx$/.test(entry.name) && !/\.test\./.test(entry.name) && /data-glass-depth/.test(read(child))) used.push(child.pathname.split("/src/app/")[1] ?? child.pathname);
+    }
+  };
+  walk(new URL("../", import.meta.url));
+  assert.deepEqual(used.sort(), ["components/ds/PageHeader.tsx", "components/ds/Stat.tsx"]);
+  for (const dense of ["components/ds/DataTable.tsx", "components/ui/input.tsx", "components/ui/select.tsx", "components/ui/textarea.tsx", "components/ui/dialog.tsx", "components/ui/sheet.tsx", "layouts/shell/SidebarNav.tsx"]) {
+    assert.equal(/data-glass-depth/.test(read(new URL(`../${dense}`, import.meta.url))), false, `${dense} is not a depth surface`);
+  }
+});

@@ -162,7 +162,8 @@ test("marine sidebar: one decorative selection surface placed from real geometry
       const surface = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('[data-shell="app-sidebar"]')!); return { image: s.backgroundImage, border: s.borderRightColor, filter: s.backdropFilter }; });
       assert.match(surface.image, /linear-gradient/, `${theme}: a marine gradient`);
       assert.match(surface.image, /rgba\(/, `${theme}: translucent stops when transparency is allowed`);
-      assert.equal(surface.filter, "none", "no blur on the persistent sidebar (nothing scrolls beneath it)");
+      // the sidebar is glass over the marine wallpaper (restrained blur, within the glass caps); under reduced transparency it is the opaque gradient (tested below)
+      assert.match(surface.filter, /^blur\((?:[4-8])px\)$/, `${theme}: restrained blur over the wallpaper (${surface.filter})`);
 
       // brand: the logo is decorative beside the visible system name
       const logo = page.locator('[data-shell="app-sidebar"] [data-shell-brand] img');

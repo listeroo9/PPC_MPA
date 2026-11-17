@@ -146,8 +146,10 @@ test("authenticated shell in Light: the toggle does not change the route, scroll
     assert.deepEqual({ ...after, animations: 0 }, { ...before, animations: 0 });
     assert.equal(after.animations, 0, "no animation starts");
     // themed: light canvas, white cards/table, dark text; the status badges are text + icon, not colour alone
-    assert.equal((await css(page, "main#app-main", "background-color"))["background-color"], "rgb(228, 239, 245)");
-    assert.ok(ratio((await css(page, "table", "color")).color, (await css(page, "main#app-main", "background-color"))["background-color"]) >= 4.5, "table text on the light canvas");
+    // the canvas colour lives on <html> (the marine wallpaper sits between it and the page); in Light the page wash is transparent because the wallpaper is blended in colour mode
+    assert.equal((await css(page, "html", "background-color"))["background-color"], "rgb(228, 239, 245)");
+    assert.equal((await css(page, "main#app-main", "background-color"))["background-color"], "rgba(228, 239, 245, 0)", "Light needs no wash over the wallpaper: it keeps the canvas's luminance");
+    assert.ok(ratio((await css(page, "table", "color")).color, (await css(page, "html", "background-color"))["background-color"]) >= 4.5, "table text on the light canvas");
     assert.ok((await page.locator("[data-slot=badge]").filter({ hasText: "Success" }).first().locator("svg").count()) >= 1, "the status badge carries an icon as well as colour");
     assert.ok((await page.locator("[data-slot=badge]").filter({ hasText: "Failed" }).first().locator("svg").count()) >= 1, "and so does the failed badge");
     assert.deepEqual(await axeIds(page), [], "axe on the Light authenticated table screen");
@@ -237,7 +239,8 @@ test("Landing in Light keeps the marine identity: a dark ocean hero, light secti
     assert.ok(luminance(hero["background-color"]) < 0.05, `the hero is dark ocean in Light too (${hero["background-color"]})`);
     assert.ok(luminance(hero.color) > 0.6, "with light text");
     assert.ok(luminance((await css(page, "aside.glass-strong", "background-color"))["background-color"]) < 0.1, "the Restricted Access card follows the hero (dark glass)");
-    assert.ok(luminance((await css(page, "body", "background-color"))["background-color"]) > 0.8, "the page below the hero is light");
+    // <body> is transparent now (the shell wallpaper sits at z-index -1, behind it): the light canvas the page sits on is <html>'s
+    assert.ok(luminance((await css(page, "html", "background-color"))["background-color"]) > 0.8, "the page below the hero is light");
     // glass below the hero: the researcher callout is white glass with the same restrained blur
     await page.locator("section[aria-labelledby=researchers-title]").scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);

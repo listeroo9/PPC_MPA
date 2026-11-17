@@ -1,0 +1,88 @@
+/*
+ * Marine wave wallpaper: the foundation of EVERY route (mounted once in App.tsx). Layering, back to front:
+ *
+ *   1. body        the flat canvas colour (the instant fallback: nothing here can ever flash, an unloaded image just leaves the canvas)
+ *   2. wallpaper   .shell-wallpaper: ONE fixed layer under the whole shell holding BOTH themes' images (components/ShellWallpaper sets each image once it
+ *                  has decoded); the active theme's layer is visible, the other is at opacity 0 and ready, so a theme switch is a pure CSS state change:
+ *                  no request, no decode, no remount, no JS. ::after is --wallpaper-tint, the "chrome" tint.
+ *   3. page wash   .shell-main: --wallpaper-main-wash over the PAGE area only. Text that sits directly on the wallpaper must keep AA contrast against
+ *                  the worst pixel of the ribbon. DARK has headroom (a near-black canvas) so its page area is washed to the AA limit (numbers in theme.css);
+ *                  LIGHT has none and a dark ribbon, so it is blended in COLOUR mode (hue + saturation of the art, luminance of the canvas): contrast
+ *                  stays the flat canvas's, no wash needed. Both are asserted from rendered pixels in Wallpaper.browser.test.
+ *                  The header and sidebar carry no bare text, so they show the waves through their own glass.
+ *   4. glass       the header and sidebar ([data-shell]), page-header bands and metric strips ([data-glass-depth]): glass.css.
+ *   5. content     opaque tables, forms, dialogs, sheets and map panels as before.
+ *
+ * Forced colours and print show the plain flat canvas (no wallpaper, no wash); reduced transparency keeps the wallpaper and makes the surfaces solid. No blur is declared here (glass.css only), and the
+ * wallpaper is never an ancestor of a map (it is a sibling under the shell), so Leaflet is untouched.
+ */
+.shell-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.shell-wallpaper__layer {
+  position: absolute;
+  inset: 0;
+  background-image: var(--wallpaper-image, none);
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: 50% 50%;
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--motion-ease-linear);
+}
+
+/* LIGHT: a soft, pale coastal blue. The art's aqua/mint ribbons are the cause of the over-saturated look, so they are (1) blended in COLOUR mode over the canvas colour (hue and
+   saturation from the art, luminance from the canvas: contrast stays the flat canvas's) and (2) given their wave SHADING by a second, soft-light copy of the same picture on top
+   (it only nudges lightness a little, so the canvas stays pale enough for AA), then (3) hue-rotated from aqua toward blue and desaturated. One picture, referenced twice. */
+.shell-wallpaper__layer[data-wallpaper="light"] {
+  background-image: var(--wallpaper-image, none), var(--wallpaper-image, none);
+  background-color: var(--bg-canvas);
+  background-blend-mode: soft-light, color;
+  filter: hue-rotate(20deg) saturate(0.6);
+}
+
+/* DARK: the art is CLIPPED at --wallpaper-clip (darken = per-channel minimum), so the brightest pixel of the whole picture can never exceed that colour. That is a hard
+   guarantee for text contrast (the tests compute the brightest possible backdrop from these tokens) and it is why the ribbons can be this visible: the wash no longer has to
+   be sized for the single brightest pixel in the file, so ordinary ribbons now reach the contrast limit instead of sitting far below it. */
+.shell-wallpaper__layer[data-wallpaper="dark"] {
+  background-color: var(--wallpaper-clip);
+  background-blend-mode: darken;
+}
+
+/* the chrome tint, over whichever image is showing */
+.shell-wallpaper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--wallpaper-tint);
+}
+
+/* the theme picks the layer; a layer only shows once its image has decoded (data-ready), so there is never an unloaded-image frame */
+:root:not([data-theme="light"]) .shell-wallpaper__layer[data-wallpaper="dark"][data-ready],
+:root[data-theme="light"] .shell-wallpaper__layer[data-wallpaper="light"][data-ready] {
+  opacity: 1;
+}
+
+/* the page area (the authenticated shell's <main>, and the page wrapper of every public / auth / researcher route): washed so bare text keeps its contrast */
+.shell-main,
+.page-wash {
+  background-color: var(--wallpaper-main-wash);
+}
+
+/* portrait phones: the 16:9 artwork is cropped to a centre slice; keep the diagonal ribbon in it */
+@media (max-aspect-ratio: 1/1) {
+  .shell-wallpaper__layer { background-position: 56% 50%; }
+}
+
+/* Forced colours and print show the plain flat canvas. Reduced transparency does NOT hide the wallpaper: it is an opaque picture, not a translucency effect
+   (Windows "Transparency effects: off" reports it, so hiding it there made the whole feature invisible on a default-configured machine). What reduced
+   transparency asks for is solid, un-blurred SURFACES, and glass.css already gives the header, sidebar, bands and strips exactly that; the waves stay
+   visible in the open page area under the same wash, so bare-text contrast is unchanged. */
+@media (forced-colors: active), print {
+  .shell-wallpaper { display: none; }
+  .shell-main, .page-wash { background-color: var(--bg-canvas); }
+}

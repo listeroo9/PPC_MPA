@@ -34,7 +34,7 @@ export function AuthShell({ systemName, children, width = "md", showHome = true,
   showHome?: boolean;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)] text-fg">
+    <div className="page-wash flex min-h-dvh flex-col pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)] text-fg">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <Link to="/" className="flex min-h-9 min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11">
           <img src={logo} alt="" className="size-9 shrink-0 object-contain" />

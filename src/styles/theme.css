@@ -110,6 +110,17 @@
   --shell-side-top-a: rgba(8, 27, 41, 0.94);
   --shell-side-mid-a: rgba(11, 39, 56, 0.92);
   --shell-side-bot-a: rgba(16, 56, 74, 0.94);
+  /* the sidebar when it is glass over the wallpaper (the -a stops above stay for the drawer and the touch / no-blur fallback) */
+  --shell-side-top-g: rgba(8, 27, 41, 0.72);
+  --shell-side-mid-g: rgba(11, 39, 56, 0.68);
+  --shell-side-bot-g: rgba(16, 56, 74, 0.72);
+  /* Marine wallpaper (wallpaper.css, every route). The picture is clipped at --wallpaper-clip (darken blend), then washed:
+       --wallpaper-tint      over the whole picture: the chrome (header, sidebar) shows the waves through its own glass;
+       --wallpaper-main-wash over the page area only (.shell-main / .page-wash): together they put 50% canvas over the clipped picture, so the brightest possible
+       backdrop is (1-0.5) x clip + 0.5 x canvas = 0.054 luminance, which is 4.55:1 for --text-muted (the dimmest text token). wallpaper.test.ts recomputes this. */
+  --wallpaper-clip: #4e777c;
+  --wallpaper-tint: rgba(7, 21, 33, 0.2);
+  --wallpaper-main-wash: rgba(7, 21, 33, 0.375);
   --shell-side-edge: rgba(150, 205, 222, 0.2); /* the cool border */
   --shell-side-sheen: rgba(190, 232, 245, 0.12); /* the inner highlight edge */
   --shell-side-label: #9fb8c6; /* group labels / footer on the gradient */
@@ -325,6 +336,16 @@
   --shell-side-top-a: rgba(220, 239, 247, 0.9);
   --shell-side-mid-a: rgba(201, 226, 239, 0.88);
   --shell-side-bot-a: rgba(184, 212, 231, 0.9);
+  --shell-side-top-g: rgba(220, 239, 247, 0.6);
+  --shell-side-mid-g: rgba(201, 226, 239, 0.56);
+  --shell-side-bot-g: rgba(184, 212, 231, 0.6);
+  /* Light has almost no contrast headroom (--text-muted is only 5.07:1 on the flat canvas) and its ribbon is DARK, so washing it toward the canvas
+     would need ~93% canvas (0.90 left muted text at 4.28:1) and erase the waves. Instead the Light wallpaper is blended with `background-blend-mode:
+     color` over the canvas (wallpaper.css): the waves keep their teal/blue hue and saturation but take the canvas's own luminance, so every text token
+     keeps exactly its flat-canvas contrast and no tint or wash is needed (both are transparent). */
+  --wallpaper-clip: #e4eff5; /* Light does not clip its picture (it is a colour + soft-light blend over the canvas); the token exists only so every Dark colour has a Light value */
+  --wallpaper-tint: rgba(228, 239, 245, 0);
+  --wallpaper-main-wash: rgba(228, 239, 245, 0);
   --shell-side-edge: rgba(26, 70, 98, 0.22);
   --shell-side-sheen: rgba(255, 255, 255, 0.7);
   --shell-side-label: #2a4658;
@@ -454,8 +475,10 @@
   }
 
   body {
-    @apply bg-background text-foreground;
-    background: var(--bg-canvas);
+    @apply text-foreground;
+    /* The canvas colour lives on <html> (boot.css), so the body is transparent: an opaque body would paint over anything at z-index -1 (the marine
+       wallpaper behind the authenticated shell). Everything else looks exactly as before: html and body were the same colour. */
+    background: transparent;
     font-family: var(--font-ui);
     letter-spacing: 0;
   }

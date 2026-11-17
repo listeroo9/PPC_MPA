@@ -2,6 +2,7 @@ import { RouterProvider } from 'react-router';
 import { ThemeProvider } from './lib/theme';
 import { router } from './routes';
 import { DocumentTitle } from './components/DocumentTitle';
+import { ShellWallpaper } from './components/ShellWallpaper';
 import { Toaster } from './components/ui/sonner';
 import { AuthProvider } from './contexts/AuthContext';
 import { MpaProvider } from './contexts/MpaContext';
@@ -20,6 +21,8 @@ export default function App() {
           <OrdinanceProvider>
             <ApprovalProvider>
               <EcosystemProvider>
+                {/* the marine wallpaper is the foundation of EVERY route (fixed, z-index -1, outside the router): see styles/wallpaper.css */}
+                <ShellWallpaper />
                 <DocumentTitle router={router} />
                 <RouterProvider router={router} />
                 <Toaster />

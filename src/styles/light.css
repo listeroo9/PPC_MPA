@@ -7,13 +7,21 @@
  *    fill, fallbacks and reduced-transparency rules), the solid surface they always were in Dark.
  *  - the app header and sidebar have no content scrolling beneath them, so they take the translucent FILL without the blur (nothing to blur, no GPU layer).
  */
-:root:not([data-theme="light"]) [data-shell]:not([data-shell="app-sidebar"]) { background-color: var(--bg-surface); }
+:root:not([data-theme="light"]) [data-shell]:not([data-shell="app-sidebar"]):not([data-shell="app-header"]) { background-color: var(--bg-surface); } /* (the app header and sidebar are glass over the wallpaper in BOTH themes: glass.css) */
 :root:not([data-theme="light"]) [data-shell="canvas"] { background-color: var(--bg-canvas); }
 :root:not([data-theme="light"]) [data-glass-light] { background-color: var(--bg-surface); }
 
-:root[data-theme="light"] header[data-shell] { border-width: 0 0 1px 0; }
-:root[data-theme="light"] [data-shell="app-sidebar"] { border-width: 0 1px 0 0; }
+header[data-shell] { border-width: 0 0 1px 0; }
+[data-shell="app-sidebar"] { border-width: 0 1px 0 0; }
 :root[data-theme="light"] [data-glass-light] { box-shadow: var(--shadow-card); }
+
+/* The sidebar's three surfaces, built from the active theme's stops (defined once on <html>, where each theme's -g / -a / opaque stops resolve). glass.css picks one per
+   situation through --shell-surface-image; the gradients live here, not in theme.css or glass.css, which are guarded against gradients. */
+:root {
+  --shell-side-glass-image: linear-gradient(176deg, var(--shell-side-top-g) 0%, var(--shell-side-mid-g) 48%, var(--shell-side-bot-g) 100%); /* glass over the wallpaper (blur supported) */
+  --shell-side-near-image: linear-gradient(176deg, var(--shell-side-top-a) 0%, var(--shell-side-mid-a) 48%, var(--shell-side-bot-a) 100%); /* near-opaque: touch / no blur */
+  --shell-side-solid-image: linear-gradient(176deg, var(--shell-side-top) 0%, var(--shell-side-mid) 48%, var(--shell-side-bot) 100%); /* opaque: reduced transparency */
+}
 
 /*
  * Marine shell (both themes): the authenticated sidebar and the mobile drawer. ONE translucent gradient, ONE cool border, ONE inner highlight edge and
@@ -21,8 +29,10 @@
  * forced colours the same gradient is built from the opaque stops. The tokens (--shell-side-*, --nav-*) live in theme.css.
  */
 .shell-marine {
-  background-color: var(--shell-side-mid);
-  background-image: linear-gradient(176deg, var(--shell-side-top-a) 0%, var(--shell-side-mid-a) 48%, var(--shell-side-bot-a) 100%);
+  /* The drawer keeps the near-opaque marine surface. The desktop sidebar ([data-shell="app-sidebar"]) gets glass over the wallpaper where the browser can blur,
+     the near-opaque surface on touch / phones, and the opaque one under reduced transparency: glass.css sets --shell-surface-* for it (blur is declared there only). */
+  background-color: var(--shell-surface-color, var(--shell-side-mid));
+  background-image: var(--shell-surface-image, linear-gradient(176deg, var(--shell-side-top-a) 0%, var(--shell-side-mid-a) 48%, var(--shell-side-bot-a) 100%));
   border-color: var(--shell-side-edge);
   box-shadow: inset -1px 0 0 var(--shell-side-sheen), var(--shell-side-shadow);
   color: var(--text-primary);
@@ -33,6 +43,7 @@
 @media (forced-colors: active) {
   .shell-marine { background: Canvas; box-shadow: none; }
 }
+
 .shell-marine :is([data-shell-divider]) { border-color: var(--shell-side-edge); }
 .shell-marine [data-shell-label] { color: var(--shell-side-label); }
 

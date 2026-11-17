@@ -42,7 +42,7 @@ export default function ResearcherPortalShell({
     // min-h-dvh (not 100vh): on phones 100vh is the height with the browser toolbars hidden, which pushes the footer
     // below the visible area. The side safe-area padding is 0 in normal browsers; it keeps content clear of a
     // landscape notch if the page ever opts in to viewport-fit=cover. Header and footer bleed back out to the edges.
-    <div className="flex min-h-dvh flex-col bg-canvas pl-[var(--safe-left)] pr-[var(--safe-right)] text-fg">
+    <div className="page-wash flex min-h-dvh flex-col pl-[var(--safe-left)] pr-[var(--safe-right)] text-fg">
       <a
         href="#researcher-main"
         className="sr-only z-50 rounded-md bg-overlay px-4 py-2 text-sm text-fg focus:not-sr-only focus:fixed focus:left-[max(1rem,var(--safe-left))] focus:top-[max(1rem,var(--safe-top))]"

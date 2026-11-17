@@ -29,6 +29,17 @@
   --glass-overlay-blur: 4px;
   --glass-overlay-solid: #163449; /* = --bg-overlay */
   --glass-overlay-lite: rgba(22, 52, 73, 0.97);
+  /* Depth surfaces over the marine wallpaper (authenticated shell). Not a fourth `.glass-*` variant: two attribute hooks with their own values, because
+     the chrome and a metric strip need different fills. [data-shell="app-header" | "app-sidebar"] = the chrome; [data-glass-depth] = a page-header band or
+     a metric strip. Lower fill than soft so the waves read through; text contrast is asserted against the worst wallpaper pixel (Wallpaper.browser.test). */
+  --glass-shell-fill: rgba(13, 32, 48, 0.62);
+  --glass-shell-blur: 6px;
+  --glass-shell-solid: #0d2030;
+  --glass-shell-lite: rgba(13, 32, 48, 0.94);
+  --glass-depth-fill: rgba(13, 32, 48, 0.6);
+  --glass-depth-blur: 5px;
+  --glass-depth-solid: #0d2030;
+  --glass-depth-lite: rgba(13, 32, 48, 0.94);
   --glass-border: var(--border-subtle);
 }
 
@@ -44,6 +55,12 @@
   --glass-overlay-fill: rgba(251, 253, 254, 0.94);
   --glass-overlay-solid: #fbfdfe;
   --glass-overlay-lite: rgba(251, 253, 254, 0.97);
+  --glass-shell-fill: rgba(246, 251, 253, 0.52);
+  --glass-shell-solid: #f8fbfd;
+  --glass-shell-lite: rgba(248, 252, 254, 0.94);
+  --glass-depth-fill: rgba(248, 252, 254, 0.5);
+  --glass-depth-solid: #f8fbfd;
+  --glass-depth-lite: rgba(248, 252, 254, 0.94);
 }
 
 @layer components {
@@ -53,9 +70,11 @@
   [data-shell], [data-glass-light] { --glass-fill: var(--glass-soft-fill); --glass-blur: var(--glass-soft-blur); --glass-solid: var(--glass-soft-solid); --glass-lite: var(--glass-soft-lite); }
   [data-glass-light="strong"] { --glass-fill: var(--glass-strong-fill); --glass-blur: var(--glass-strong-blur); --glass-solid: var(--glass-strong-solid); --glass-lite: var(--glass-strong-lite); }
   .glass-overlay { --glass-fill: var(--glass-overlay-fill); --glass-blur: var(--glass-overlay-blur); --glass-solid: var(--glass-overlay-solid); --glass-lite: var(--glass-overlay-lite); }
+  [data-shell="app-header"], [data-shell="app-sidebar"] { --glass-fill: var(--glass-shell-fill); --glass-blur: var(--glass-shell-blur); --glass-solid: var(--glass-shell-solid); --glass-lite: var(--glass-shell-lite); }
+  [data-glass-depth] { --glass-fill: var(--glass-depth-fill); --glass-blur: var(--glass-depth-blur); --glass-solid: var(--glass-depth-solid); --glass-lite: var(--glass-depth-lite); }
 
   /* 1. the fallback: a solid surface with a hairline border */
-  :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
+  :is(.glass-soft, .glass-strong, .glass-overlay, [data-shell="app-header"], [data-shell="app-sidebar"], [data-glass-depth], :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
     background-color: var(--glass-solid);
     border-width: 1px;
     border-style: solid;
@@ -64,35 +83,34 @@
 
   /* 2. translucency and blur only where the browser can blur */
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
+    :is(.glass-soft, .glass-strong, .glass-overlay, [data-shell="app-header"], [data-shell="app-sidebar"], [data-glass-depth], :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
       background-color: var(--glass-fill);
       -webkit-backdrop-filter: blur(var(--glass-blur));
       backdrop-filter: blur(var(--glass-blur));
     }
+    /* the sidebar's own surface (light.css `.shell-marine` reads these two): glass over the wallpaper wherever blur is supported */
+    [data-shell="app-sidebar"] { --shell-surface-color: transparent; --shell-surface-image: var(--shell-side-glass-image); }
     /* phones and touch: no blur, a nearly opaque fill */
     @media (pointer: coarse), (max-width: 639px) {
-      :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
+      :is(.glass-soft, .glass-strong, .glass-overlay, [data-shell="app-header"], [data-shell="app-sidebar"], [data-glass-depth], :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
         background-color: var(--glass-lite);
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
       }
+      [data-shell="app-sidebar"] { --shell-surface-color: var(--shell-side-mid); --shell-surface-image: var(--shell-side-near-image); }
     }
   }
 
   /* 3. opt-outs that always win: reduced transparency, forced colours, a map inside the surface */
   @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-    :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
+    :is(.glass-soft, .glass-strong, .glass-overlay, [data-shell="app-header"], [data-shell="app-sidebar"], [data-glass-depth], :root[data-theme="light"] :is([data-shell], [data-glass-light])) {
       background-color: var(--glass-solid);
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
+    [data-shell="app-sidebar"] { --shell-surface-color: var(--shell-side-mid); --shell-surface-image: var(--shell-side-solid-image); }
   }
-  /* the app header and sidebar have no scrolling content beneath them: translucent fill, no blur, no GPU layer */
-  :root[data-theme="light"] :is([data-shell="app-header"], [data-shell="app-sidebar"]) {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  :is(.glass-soft, .glass-strong, .glass-overlay, :root[data-theme="light"] :is([data-shell], [data-glass-light])):has(.leaflet-container) {
+  :is(.glass-soft, .glass-strong, .glass-overlay, [data-shell="app-header"], [data-shell="app-sidebar"], [data-glass-depth], :root[data-theme="light"] :is([data-shell], [data-glass-light])):has(.leaflet-container) {
     background-color: var(--glass-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

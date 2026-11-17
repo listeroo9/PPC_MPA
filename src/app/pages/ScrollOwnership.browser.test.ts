@@ -105,7 +105,7 @@ test("audit logs with many rows: the per-row sr-only text no longer makes the pa
 test("the shell is the containing block for absolute content (the root cause), and intentional internal scrollers are still declared", () => {
   const layout = readFileSync(new URL("../layouts/RootLayout.tsx", import.meta.url), "utf8");
   assert.match(layout, /className="mpa-shell relative flex h-dvh/, "the shell is positioned: its overflow-hidden clips absolutely positioned children (sr-only text) instead of letting them extend the document");
-  assert.match(layout, /<main id="app-main"[^>]*className="relative [^"]*overflow-y-auto/, "main is the positioned scroll container, so such children scroll with it");
+  assert.match(layout, /<main id="app-main"[^>]*className="(?:shell-main )?relative [^"]*overflow-y-auto/, "main is the positioned scroll container, so such children scroll with it");
   assert.match(readFileSync(new URL("./ManagementEffectiveness.tsx", import.meta.url), "utf8"), /TabsContent value="results" className="min-h-0 flex-1 overflow-y-auto/, "MEAT keeps its internal scroll");
   assert.match(readFileSync(new URL("../components/ui/dialog.tsx", import.meta.url), "utf8"), /overflow-y-auto/, "dialogs keep their internal scroll");
 });

@@ -722,7 +722,7 @@ export default function PublicMapViewer() {
   ) : undefined;
 
   return (
-    <div className="min-h-dvh bg-canvas text-fg">
+    <div className="page-wash min-h-dvh text-fg">
       <PublicHeader
         systemName={settings.systemInformation.name}
         current="map"

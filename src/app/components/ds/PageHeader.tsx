@@ -41,9 +41,13 @@ export function PageHeader({ title, breadcrumbs = [], as: Title = "h1", descript
       {description && <p className={cn("text-fg-secondary", size === "page" ? "max-w-3xl text-[0.9375rem]" : "text-sm")}>{description}</p>}
     </div>
   );
-  if (!actions) return <div className={cn("min-w-0", className)}>{heading}</div>;
+  // The in-page heading is a glass band over the marine wallpaper (glass.css [data-glass-depth]): it extends 12-16px beyond the content edges so the
+  // text stays aligned with the content below, and its padding is cancelled by a negative margin so the band adds NO height (a page that fit its viewport must still fit). The shell bar (`size="bar"`) is not a band.
+  const band = size === "page" ? "-mx-3 -my-2.5 rounded-lg px-3 py-2.5 sm:-mx-4 sm:px-4" : undefined;
+  const depth = size === "page" ? { "data-glass-depth": "" } : {};
+  if (!actions) return <div {...depth} className={cn("min-w-0", band, className)}>{heading}</div>;
   return (
-    <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3", className)}>
+    <div {...depth} className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3", band, className)}>
       {heading}
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </div>
