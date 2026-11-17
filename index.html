@@ -3,11 +3,18 @@
   <html lang="en" data-theme="dark">
     <head>
       <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+      <meta name="theme-color" content="#071521" />
+      <meta name="mobile-web-app-capable" content="yes" />
+      <meta name="apple-mobile-web-app-capable" content="yes" />
+      <meta name="apple-mobile-web-app-title" content="PPC MPA" />
+      <link rel="manifest" href="/manifest.webmanifest" />
+      <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+      <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
       <title>MPA</title>
       <style>html, body { height: 100%; margin: 0; } #root { height: 100%; }</style>
       <!-- Pre-paint theme: applies the saved preference before the first paint so a Light user never sees a flash of Dark. It only ever reads `mpa-theme` and sets data-theme. -->
-      <script>try{var t=localStorage.getItem('mpa-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+      <script>try{var t=localStorage.getItem('mpa-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(t==='light'){var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content','#e4eff5')}}catch(e){}</script>
     </head>
 
     <body>

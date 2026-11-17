@@ -11,6 +11,7 @@ import { InlineAlert } from "../components/ds/InlineAlert";
 import { PageContainer } from "../components/ds/PageContainer";
 import { PageHeader } from "../components/ds/PageHeader";
 import { RouteFallback } from "../components/ds/RouteFallback";
+import { ChunkErrorBoundary } from "../components/ChunkErrorBoundary";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -351,9 +352,11 @@ export function RootLayout() {
                   Pages with a Leaflet map (fullBleed) use the opacity-only category so no transform ever wraps the map.
                   The drawer skips the closing phase (its sheet already closes) via skipNextExit. */}
               <RouteTransition motion={meta.fullBleed ? "fade" : "enter"}>
-                <Suspense fallback={<RouteFallback />}>
-                  <Outlet />
-                </Suspense>
+                <ChunkErrorBoundary resetKey={location.pathname}>
+                  <Suspense fallback={<RouteFallback />}>
+                    <Outlet />
+                  </Suspense>
+                </ChunkErrorBoundary>
               </RouteTransition>
             </PageContainer>
             </RouteStage>

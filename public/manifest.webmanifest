@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Puerto Princesa Marine Protected Area Dynamic Management and Spatial Information System",
+  "short_name": "PPC MPA",
+  "description": "Marine Protected Area records, spatial boundaries, ordinances, ecosystems, management effectiveness and incident management for Puerto Princesa City.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#071521",
+  "theme_color": "#071521",
+  "categories": ["government", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

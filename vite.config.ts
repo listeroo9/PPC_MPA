@@ -2,6 +2,8 @@ import { defineConfig } from 'vite'
 import path from 'path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { pwaBuild } from './scripts/vitePwaBuild'
+import { apiBaseUrlGuard } from './scripts/apiBaseUrlGuard'
 
 
 function figmaAssetResolver() {
@@ -23,6 +25,10 @@ export default defineConfig({
     // Tailwind is not being actively used – do not remove them
     react(),
     tailwindcss(),
+    // Production builds only: refuse to build without an API base URL (or with an http one for a public deployment); see scripts/apiBaseUrlGuard.ts
+    apiBaseUrlGuard(),
+    // Production builds only: build identifier, generated sw.js / version.json, exact cache allowlist (see scripts/vitePwaBuild.ts)
+    pwaBuild({ root: __dirname }),
   ],
   resolve: {
     alias: {

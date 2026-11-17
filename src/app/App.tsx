@@ -4,6 +4,7 @@ import { router } from './routes';
 import { DocumentTitle } from './components/DocumentTitle';
 import { ShellWallpaper } from './components/ShellWallpaper';
 import { Toaster } from './components/ui/sonner';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { AuthProvider } from './contexts/AuthContext';
 import { MpaProvider } from './contexts/MpaContext';
 import { SpatialProvider } from './contexts/SpatialContext';
@@ -26,6 +27,7 @@ export default function App() {
                 <DocumentTitle router={router} />
                 <RouterProvider router={router} />
                 <Toaster />
+                <PwaUpdatePrompt />
               </EcosystemProvider>
             </ApprovalProvider>
           </OrdinanceProvider>

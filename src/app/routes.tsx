@@ -28,6 +28,7 @@ import StaffNotifications from "./pages/StaffNotifications";
 import NotFound from "./pages/NotFound";
 import { RequiredPasswordChange } from "./pages/RequiredPasswordChange";
 import { RouteFallback } from "./components/ds/RouteFallback";
+import { ChunkErrorBoundary } from "./components/ChunkErrorBoundary";
 
 // Route-level code splitting for the heaviest screens (map editor, public map, reports, dashboard charts). The
 // shell wraps the dashboard <Outlet/> in <Suspense>; the public map, which has no shell, is wrapped here.
@@ -49,7 +50,7 @@ export const router = installPageTransition(createBrowserRouter([
       },
       {
         path: "/view-map",
-        element: <Suspense fallback={<RouteFallback />}><PublicMapViewer /></Suspense>,
+        element: <ChunkErrorBoundary><Suspense fallback={<RouteFallback />}><PublicMapViewer /></Suspense></ChunkErrorBoundary>,
         handle: { pageMotion: "fade", depth: 1 },
       },
       {

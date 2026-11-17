@@ -19,6 +19,12 @@ const read = (): Theme => {
   try { return window.localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark"; } catch { return "dark"; }
 };
 
+/** The browser/OS chrome colour of the installed app follows the active theme's canvas token (read from the computed style, never duplicated here). */
+function syncThemeColor() {
+  const canvas = window.getComputedStyle(document.documentElement).getPropertyValue("--bg-canvas").trim();
+  if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
+}
+
 /**
  * Swap the tokens. By default no colour transition or animation runs while they change (a one-task guard style zeroes every duration, so everything
  * changes in one frame). The animated switch passes `guard: false`: the guard is GLOBAL, and while the veil is playing it would put every veil
@@ -46,6 +52,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const commit = useCallback((next: Theme, guard: boolean) => {
     try { window.localStorage.setItem(THEME_KEY, next); } catch { /* private mode: the choice still applies for this visit */ }
     apply(next, { guard });
+    syncThemeColor();
     setThemeState(next);
   }, []);
   const setTheme = useCallback((next: Theme) => commit(next, true), [commit]);
@@ -70,6 +77,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       if (event.key !== THEME_KEY) return;
       const next = event.newValue === "light" ? "light" : "dark";
       apply(next);
+      syncThemeColor();
       setThemeState(next);
     };
     window.addEventListener("storage", onStorage);

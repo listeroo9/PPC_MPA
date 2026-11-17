@@ -9,6 +9,7 @@
     "dev:lan": "vite --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test:meat-scoring": "node --test --experimental-strip-types --experimental-specifier-resolution=node src/app/lib/meatAssessment.scoring.test.ts",
+    "test:pwa": "node --test --experimental-strip-types src/app/lib/pwaBuild.test.ts src/app/lib/swPolicy.test.ts src/app/lib/serviceWorker.test.ts src/app/lib/pwaManifest.test.ts src/app/lib/apiBaseUrlGuard.test.ts src/app/pages/Pwa.update.browser.test.ts",
     "ui:screenshots": "node scripts/ui-screenshots.mjs"
   },
   "dependencies": {
