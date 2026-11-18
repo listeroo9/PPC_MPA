@@ -28,15 +28,16 @@ from .errors import (
     UnsupportedApprovalOperation,
     workflow_error,
 )
+from .proposals import (
+    LEGACY_TARGET_ONLY_OPERATIONS,
+    describe_request,
+    get_proposal_operation,
+    json_safe,
+    normalize_submitted_payload,
+)
 from .snapshots import boundary_snapshot, component_snapshot, mpa_snapshot
 
-_SUPPORTED = {
-    ("mpa_boundary", "update"),
-    ("mpa", "archive"),
-    ("mpa", "reactivate"),
-    ("mpa_component", "retire"),
-    ("mpa_component", "reactivate"),
-}
+_SUPPORTED = LEGACY_TARGET_ONLY_OPERATIONS
 
 
 def _user_for_submission(requester):
@@ -48,8 +49,15 @@ def _user_for_submission(requester):
             "An active Admin or Staff requester is required.",
         )
     try:
-        current = User.objects.select_for_update().select_related("role").get(
-            pk=requester_id
+        # FOR NO KEY UPDATE OF users: still serializes against status, role and
+        # password changes or deletion of this account, but does not block the
+        # foreign-key checks of concurrent notification inserts (which would
+        # deadlock with the create-proposal advisory locks) and no longer locks
+        # the shared roles row.
+        current = (
+            User.objects.select_for_update(no_key=True, of=("self",))
+            .select_related("role")
+            .get(pk=requester_id)
         )
     except User.DoesNotExist as exc:
         raise workflow_error(
@@ -283,10 +291,31 @@ def submit_approval_request(
     target_mpa_id=None,
     target_spatial_component_id=None,
     target_boundary_version_id=None,
+    target_ordinance_id=None,
     reason=None,
 ):
+    operation = get_proposal_operation(request_type, action)
+    if operation is not None:
+        return _submit_proposal(
+            operation,
+            requester=requester,
+            proposed_payload=proposed_payload,
+            targets={
+                "mpa_id": target_mpa_id,
+                "spatial_component_id": target_spatial_component_id,
+                "boundary_version_id": target_boundary_version_id,
+                "ordinance_id": target_ordinance_id,
+            },
+            reason=reason,
+        )
     proposed_payload = {} if proposed_payload is None else proposed_payload
     _validate_payload(request_type, action, proposed_payload)
+    if target_ordinance_id is not None:
+        raise workflow_error(
+            ApprovalRequestConflict,
+            "approval_target_mismatch",
+            "This approval workflow does not accept an ordinance target.",
+        )
     normalized_reason = reason.strip() if isinstance(reason, str) else None
     if action in {"archive", "retire"} and not normalized_reason:
         raise workflow_error(
@@ -358,6 +387,99 @@ def submit_approval_request(
                 mpa_id=mpa_id,
                 spatial_component_id=component_id,
                 boundary_version_id=boundary_id,
+                created_at=now,
+            )
+            return request
+    except IntegrityError as exc:
+        raise workflow_error(
+            ApprovalRequestConflict,
+            "duplicate_pending_request",
+            "A pending request already exists or a typed target violated an integrity rule.",
+        ) from exc
+
+
+_ENTITY_TARGET_BY_TYPE = {
+    "mpa": "mpa_id",
+    "mpa_component": "spatial_component_id",
+    "mpa_boundary": "boundary_version_id",
+    "ordinance": "ordinance_id",
+}
+
+
+def _submit_proposal(operation, *, requester, proposed_payload, targets, reason):
+    """Store a validated proposal without changing any domain record."""
+    payload = normalize_submitted_payload(proposed_payload)
+    validated = operation.validate_payload(payload)
+    normalized_reason = reason.strip() if isinstance(reason, str) else None
+    if operation.reason_required and not normalized_reason:
+        raise workflow_error(
+            ApprovalRequestConflict,
+            "action_reason_required",
+            "A non-empty reason is required for this proposal.",
+        )
+    request_type = operation.request_type
+    action = operation.action
+    try:
+        with transaction.atomic():
+            current_requester = _user_for_submission(requester)
+            target = operation.resolve_target(**targets, payload=validated)
+            base = operation.base_snapshot(target, payload=validated)
+            previous = json_safe(base) if base is not None else None
+            if operation.find_duplicate is not None:
+                duplicate = operation.find_duplicate(target=target, payload=validated)
+            else:
+                duplicate = ApprovalRequest.objects.filter(
+                    status="pending",
+                    request_type=request_type,
+                    action=action,
+                    target_mpa_id=target.mpa_id,
+                    target_spatial_component_id=target.spatial_component_id,
+                    target_boundary_version_id=target.boundary_version_id,
+                    target_ordinance_id=target.ordinance_id,
+                ).exists()
+            if duplicate:
+                raise workflow_error(
+                    ApprovalRequestConflict,
+                    "duplicate_pending_request",
+                    "A pending request already exists for this target and action.",
+                )
+            if operation.preflight is not None:
+                operation.preflight(
+                    target=target, payload=validated, requester=current_requester
+                )
+            now = timezone.now()
+            request = ApprovalRequest.objects.create(
+                approval_request_id=uuid.uuid4(),
+                request_type=request_type,
+                action=action,
+                requester=current_requester,
+                status="pending",
+                target_entity_type=request_type,
+                target_entity_id=getattr(target, _ENTITY_TARGET_BY_TYPE[request_type]),
+                reason=normalized_reason,
+                proposed_payload=payload,
+                previous_snapshot=previous,
+                submitted_at=now,
+                created_at=now,
+                updated_at=now,
+                target_mpa_id=target.mpa_id,
+                target_spatial_component_id=target.spatial_component_id,
+                target_boundary_version_id=target.boundary_version_id,
+                target_ordinance_id=target.ordinance_id,
+            )
+            label = target.label or describe_request(request, operation)
+            notify_active_admins(
+                event_key="approval_submitted",
+                entity_id=request.approval_request_id,
+                title="Approval request submitted",
+                message=(
+                    f"A {request_type.replace('_', ' ')} {action} proposal for "
+                    f"{label} is ready for review."
+                ),
+                request_id=request.approval_request_id,
+                mpa_id=target.mpa_id,
+                spatial_component_id=target.spatial_component_id,
+                boundary_version_id=target.boundary_version_id,
                 created_at=now,
             )
             return request

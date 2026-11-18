@@ -64,7 +64,9 @@ test("the forms still submit the same shapes: no new fields, no draft concept ad
   assert.match(manual, /onSaveDraft\(mpa\)/);
   assert.match(manual, /onSubmitForApproval\(mpa\)/);
   assert.match(manual, /onSaveMpa\(/);
-  assert.match(ordinance, /onSave\(ordinanceWithRules\(form, rules\), correctionReason\.trim\(\), effectiveDate, relationshipNote\.trim\(\)\)/);
+  // Phase 2B: a correction may cite a verified source document (one added optional argument); B8d adds one more optional argument,
+  // the affected MPA ids, sent only for a Staff amend/replace/repeal proposal (undefined otherwise).
+  assert.match(ordinance, /onSave\(ordinanceWithRules\(form, rules\), correctionReason\.trim\(\), effectiveDate, relationshipNote\.trim\(\), sourceDocumentId \|\| undefined, legalProposal \? scopeIds : undefined\)/);
   assert.doesNotMatch(ordinance, /Save Draft/);
   assert.doesNotMatch(ordinance + manual + meat, /viewport-fit/);
 });

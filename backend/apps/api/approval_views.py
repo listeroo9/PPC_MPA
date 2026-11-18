@@ -14,6 +14,7 @@ from apps.domain.services.approvals import (
     submit_approval_request,
 )
 from apps.domain.services.boundary_versions import (
+    BoundaryDraftPermissionError,
     BoundaryVersionConflict,
     submit_boundary_draft,
 )
@@ -166,6 +167,7 @@ class ApprovalListCreateView(GenericAPIView):
                 target_mpa_id=data.get("target_mpa_id"),
                 target_spatial_component_id=data.get("target_spatial_component_id"),
                 target_boundary_version_id=data.get("target_boundary_version_id"),
+                target_ordinance_id=data.get("target_ordinance_id"),
                 reason=data.get("reason"),
             )
         except DomainValidationError as exc:
@@ -183,6 +185,10 @@ class BoundaryDraftSubmissionView(APIView):
                 boundary_version_id=boundary_version_id,
                 requester=request.user,
             )
+        except BoundaryDraftPermissionError as exc:
+            raise PermissionDenied(
+                {"code": exc.domain_code, "detail": str(exc)}
+            ) from exc
         except BoundaryVersionConflict as exc:
             error = APIException(
                 {"code": "boundary_submission_conflict", "detail": str(exc)}
@@ -207,7 +213,12 @@ class ApprovalDetailView(APIView):
         instance = get_object_or_404(queryset, pk=request_id)
         return Response(
             ApprovalRequestSerializer(
-                instance, context={"include_geometry": True}
+                instance,
+                context={
+                    "include_geometry": True,
+                    # Staff only ever reach their own requests, and never the internal storage details of a snapshot.
+                    "redact_internal": request.user.role_code != "admin",
+                },
             ).data
         )
 

@@ -66,7 +66,9 @@ authority.
 - Component/boundary lifecycle transitions, verification requirements,
   hierarchy cycles, parent/child MPA consistency, ordinance context, exact
   component rule scope, and relevant ordinance relationships are validated
-  without persisting changes. Staff may submit a draft boundary as pending;
+  without persisting changes. Only a draft's creator or an Admin may edit or
+  submit it (a draft with no recorded creator is Admin-only); Staff may submit
+  their own draft boundary as pending;
   an Admin can directly publish a draft or publish an approved pending
   revision. Only an Admin can reject or historicalize a boundary version, or
   record final boundary verification. Associated ordinances linked by a legal
@@ -102,8 +104,222 @@ proposed boundary version, which becomes rejected; current boundary versions
 are preserved. The API explicitly rejects unsupported operations and
 arbitrary proposed-payload changes.
 
+Phase 2B adds a proposal framework (`services/approvals/proposals.py`) for
+requests that carry a change payload. An operation registered for one
+`(request_type, action)` pair validates the payload at submission and again at
+approval, stores a base snapshot as `previous_snapshot`, refuses approval with
+`stale_proposal` (409) when the live record no longer matches it, and applies
+the change through existing domain commands with the Admin as actor. Audit
+rows written while it applies are linked to the request and record the
+requester. Rejection only finalizes the request and keeps the payload. The
+target-only workflows above cannot be registered.
+
+Registered operations (`services/approvals/mpa_operations.py`, registered once
+per process from `DomainConfig.ready()`):
+
+- `mpa/update` - MPA metadata, validated with `MpaUpdateSerializer`, applied
+  with `update_mpa`; refused for archived/deleted MPAs.
+- `mpa_component/create` - component metadata, validated with
+  `SpatialComponentCreateSerializer`, applied with `create_spatial_component`;
+  sets `result_spatial_component_id`. Geometry is added afterwards as a
+  boundary draft. A second pending create with the same trimmed,
+  case-insensitive name and parent in the same MPA is refused.
+- `mpa_component/update` - component metadata or parent, validated with
+  `SpatialComponentUpdateSerializer`, applied with `update_spatial_component`.
+  A parent change re-checks same-MPA, cycles and active parent, and, when both
+  have a current boundary, that the component lies within the new parent.
+  The same containment check (`validate_parent_change_containment`) runs in
+  `update_spatial_component`, so Admin direct edits follow the same rule.
+
+Targets and hierarchy are re-checked at approval, and approval clears the
+public MPA cache. Other payload actions remain unsupported.
+
+Public visibility impact (`services/approvals/visibility.py`): the publication
+rule is unchanged, so approving a new top-level component, moving an unbounded
+component to top level, or reactivating an unbounded top-level component hides
+the MPA from the public map until that component has a published boundary. For
+`mpa_component/create`, `mpa_component/update` and `mpa_component/reactivate`
+approvals, the decision transaction compares public visibility before and after
+applying the change. If a currently public MPA would disappear, the decision
+must carry `public_visibility_acknowledgement: {"mpa_id": "<that MPA>"}`;
+otherwise it is refused with `unacknowledged_public_visibility_conflict` (409)
+and rolled back. An acknowledgement sent when there is no impact, or on any
+other request type, is refused with
+`public_visibility_acknowledgement_unexpected`. An acknowledged impact is
+recorded in the decision audit metadata (`public_visibility`).
+
+Declared legal area: an `mpa/update` proposal that changes `declared_area_ha`
+must include `declared_area_source` with a non-empty `justification` and a
+`source_ordinance_id` and/or a `source_reference`. A source ordinance must
+exist, be lifecycle-active, legally operative (`active` or `amended`) and be
+linked to the MPA; this is checked at submission and again at approval.
+Approval records the justification and source as `provenance` in the decision
+audit metadata; a written reference stays marked `unverified`. The payload,
+including the source, stays on the approval request after approval or
+rejection.
+
+Ordinance proposals (`services/approvals/ordinance_operations.py`):
+
+- `ordinance/create` - validated with `OrdinanceAggregateWriteSerializer`,
+  applied with `create_ordinance`; no target is allowed and approval fills
+  `result_ordinance_id`.
+- `ordinance/update` - a correction, validated with
+  `OrdinanceCorrectionSerializer` (reason plus verified source document or
+  source reference) and applied with `correct_ordinance`; requires
+  `target_ordinance_id` of a lifecycle-active ordinance.
+
+Because most ordinance rules live inside those commands, submission dry-runs
+the real command in a savepoint that is always rolled back (`preflight`), and
+approval applies it for real, so pending proposals never leave rows in
+ordinance tables. A correction's base snapshot covers every column of the
+ordinance, its dates, MPA links, sections, rules, relationships (either
+direction) and source documents. A create's base snapshot covers the linked
+MPAs' state, their primary links, rule components and active same-number
+ordinances. Ordinance numbers follow the manual-entry convention: reusing an
+active ordinance's number with the same issuing body and title is refused as
+the same instrument; any other reuse needs `"confirm_distinct_instrument":
+true` in the proposal. The public MPA cache holds no ordinance data and
+research responses are not server-cached, so these approvals invalidate no
+cache.
+
+New MPA proposals (`services/approvals/mpa_create_operation.py`): `mpa/create`
+takes the manual MPA entry payload, validated with
+`ManualMpaEntryCreateSerializer`, has no target, and on approval runs the
+atomic `create_manual_mpa_entry` with the Admin as actor, filling
+`result_mpa_id`. The approved snapshot records the created or reused
+ordinance, component IDs, boundary drafts and ecosystem record IDs.
+`apply_immediately` is refused, so proposed geometry always becomes `draft`
+boundary versions (never current or verified), attributed to the requester
+so they can submit them through the boundary approval workflow; Admins can
+still edit or apply them explicitly. Ecosystem records stay `unreviewed`
+baseline records. Submission dry-runs the command (no rows are left), and
+approval re-runs it. MPA identity: same normalized name with a barangay,
+municipality and province that all match an existing (or pending proposed) MPA
+is a duplicate; same name with a compatible but incomplete location needs
+`"confirm_distinct_mpa": true` against existing records and is a duplicate of
+a pending proposal; same name in a different location is allowed. An advisory
+lock serializes concurrent proposals for the same name; `ordinance/create`
+uses the same lock (`proposals.advisory_xact_lock`) keyed on the normalized
+number and issuing body. Approved drafts get an explicit
+`boundary_draft_owner_assigned` audit row (Admin actor, Staff requester,
+final owner). Requester and reviewer rows are locked `FOR NO KEY UPDATE OF
+users`: still exclusive against account status/role changes, but compatible
+with the foreign-key checks of concurrent admin-notification inserts, which
+would otherwise deadlock with the advisory lock.
+
+Later UI-coordinated work (not enforced yet):
+- B5 Admin review (done): `AdminApprovals.tsx` shows an advisory impact
+  preview, sends the acknowledgement only after the server's 409 names the MPA
+  and the reviewer confirms it, and never reuses a confirmation for another
+  request. Approval list/detail responses include `target_ordinance_number`
+  and `proposal_label` (create proposals' label from their payload).
+- B6 Admin direct edits (done): `POST mpas/<id>/components/` and
+  `PATCH components/<id>/` run through
+  `visibility.apply_with_public_visibility_check` and accept an optional
+  `public_visibility_acknowledgement` (409 without it when a public MPA would
+  disappear; the acknowledged impact is audited as
+  `public_visibility_impact_acknowledged`). `PATCH mpas/<id>/` that changes
+  `declared_area_ha` requires `declared_area_source` (same rule as proposals);
+  `update_mpa` audits it as `declared_area_provenance`. The Admin UI resolves
+  both through `useSafeguardPrompts` (explicit confirmation, then retry).
+- MPA identity on the Admin path (B6 stabilization): `POST manual-mpa-entries/`
+  runs `check_new_mpa_identity` (the same lock and rule as Staff `mpa/create`)
+  inside its transaction, and accepts `confirm_distinct_mpa`. A full-identity
+  duplicate is 409 `mpa_duplicate_conflict`; a possible duplicate is 400
+  `mpa_identity_confirmation_required` until confirmed.
+- Live end-to-end check (opt-in, `RUN_DATABASE_TESTS=true RUN_LIVE_E2E=true`):
+  `apps.api.test_live_browser_e2e` starts a Django live server on the isolated
+  test database and drives real Staff and Admin browser sessions through the
+  proposal workflow (`src/app/test-utils/phase2bLiveE2e.ts`). It commits data,
+  so it is not part of the default suite.
+- Known limitation: the Admin record editor still saves through several
+  independent requests (MPA details, then component creates/updates, then
+  boundary drafts). The UI saves the MPA details first, logs each completed
+  write and reports exactly what was saved if the sequence stops, but a single
+  transactional backend operation would be needed to make it all-or-nothing.
+- B6 Staff UI: the Map Editor management view (opened from the selected MPA's
+  "Records & components") offers Staff metadata, component and lifecycle
+  proposals and boundary drafts they own; the manual-entry form submits
+  `mpa/create`; the Ordinances page offers "Propose Ordinance" and "Propose
+  correction" (no amend/replace/repeal/delete). Boundary history exposes
+  `created_by_id`; `GET ordinances/<id>/source-documents/` lists source
+  documents (no storage keys) so corrections can cite a verified document.
+
 This is not a general write API and does not provide all frontend workflows.
 MPA/component create or general update, ordinance and rule changes, delete
 operations, public/researcher endpoints, and direct domain CRUD remain out of
 scope. Phase 10C-4 selectors and purpose-specific serializers under
 `apps.domain.selectors` and the read API remain read-only.
+
+
+## Ordinance legal effect (B8a)
+
+Four facts about an ordinance are kept separate and never merged into one status:
+
+1. **Recorded legal status** (`ordinances.legal_status`): the stored value, returned unchanged by every API, including the
+   Researcher API. Nothing maintains it from relationships; it is only written at creation (`active`).
+2. **Legal effect** (derived, additive `legal_effect` on the Ordinances list and detail): the effect of recorded
+   amend/replace/repeal relationships acting on the ordinance, as of a date. `selectors.legal.ordinance_legal_effects`
+   reuses the resolver's vocabulary, `relationship_effective_date` and effect-bearing/terminal types. States: `no_effect`
+   (no effective event is recorded; it does not assert the ordinance is in force), `amended`, `replaced`, `repealed`,
+   `ambiguous` (conflicting terminal relationships or an effect cycle). Future-dated relationships are `scheduled`
+   (`scheduled_incoming_count`, `next_transition_date`) and change nothing until their effective date. A relationship with
+   no date at all is treated as already effective, exactly as the resolver does. `recorded_status_consistent` says whether
+   the stored value agrees (`null` when ambiguous).
+3. **MPA standing** (`legal_resolution` and the additive `mpa_legal_standing` on the detail): the existing
+   `resolve_legal_state` result per linked MPA, scoped to ordinances linked to that MPA. The same ordinance can therefore
+   have different standing in different MPAs. An ordinance with no MPA link has an effect but no standing.
+4. **Administrative lifecycle** (`lifecycle_status`, active or retired): unrelated to legal status.
+
+`GET /ordinances/?legal_effect=` (`no_effect|amended|replaced|repealed|ambiguous|scheduled`) and `?as_of=YYYY-MM-DD` are new
+and explicit; `?legal_status=` still filters the recorded value. `?as_of=` is also accepted by the detail endpoint.
+
+**Time.** Derived values depend on the current date and are computed per request, so a future-dated event becomes effective
+with no database write. Operational responses are not cached. The public MPA payload (`public:mpas:v1`) carries no
+ordinance or legal-status data, so its event-based invalidation is unaffected. Clients that hold a response across midnight
+should treat `as_of` as its validity date and may refetch at `next_transition_date`.
+
+**Declared-area source.** `approvals.mpa_operations._check_source_ordinance` additionally refuses a source ordinance that an
+effective replacement or repeal, among that MPA's own linked ordinances, has superseded (the stored status alone did not
+catch this). Future-dated events do not block. Fail safe: an ambiguous outcome (conflicting replacements/repeals, or a
+relationship cycle) among that MPA's own ordinances is refused too, because legal evidence must not rest on an ordinance
+whose standing cannot be determined. Relationships among ordinances not linked to the MPA do not count.
+
+**Scope of the effect.** The effect is a fact about recorded relationships, not a universal status. On the list,
+`legal_effect.mpa_scope` says whether the relationships behind an amended/replaced/repealed effect are effective in
+`all_linked_mpas`, `some_linked_mpas`, `no_linked_mpa` (the acting ordinance shares no MPA with it) or `unlinked` (the
+ordinance has no MPA), using the resolver's scoping (both ordinances linked to the MPA). It costs one extra query per page
+and is omitted (`null`) on the detail, which carries each MPA's resolver standing in `mpa_legal_standing` instead. Query
+counts do not grow with the number of ordinances or relationships (`test_legal_effect_api`).
+
+
+## Ordinance legal lifecycle proposals (B8b)
+
+`ordinance/amend`, `ordinance/replace` and `ordinance/repeal` (`approvals/ordinance_legal_layer_operations.py`, registered
+from `DomainConfig.ready`) let Staff propose a legal-layer change. The proposal carries the NEW legal instrument (the
+`OrdinanceLegalLayerWriteSerializer` payload) and targets the ordinance being affected (`target_ordinance_id`). Approval
+applies `amend_ordinance` / `replace_ordinance` / `repeal_ordinance` unchanged (new ordinance + amends/replaces/repeals
+relationship, `result_ordinance_id` = the new ordinance). They are separate from `ordinance/update` (a correction) and from
+administrative retirement.
+
+* **SQL (migration 015):** adds the `approval_action` labels `amend`, `replace`, `repeal` (committed first, then used by
+  the constraints; PostgreSQL 12+) and two validated constraints: the legal actions are ordinance-only and require
+  `target_ordinance_id`, and an approved one requires `result_ordinance_id`. Existing actions and rows are untouched.
+* **Evidence:** a meaningful written citation (`metadata.source_reference`, at least 6 characters including a letter) is
+  required. It is recorded on the relationship, which stays `verification_status = "unreviewed"` with no source document;
+  the operation accepts no verification input, so approval never verifies a citation or document.
+* **Dates:** all three proposals require an explicit `effective_date` (the Admin direct amendment command still accepts an undated one); no effective date may precede the target's own
+  effectivity/enactment date. Future dates are allowed and stay scheduled (B8a) until they take effect.
+* **Consistency (submission and again at approval):** target active; same ordinance-number rule as `ordinance/create`
+  (`confirm_distinct_instrument`); the new instrument must share an MPA with a target that has MPA links; the command's own
+  rules (self-reference, shared MPAs, duplicate, cycle, a target that already has a scheduled or effective replacement or
+  repeal); and the outcome may not make any affected MPA's resolver state, or the target's own effect, newly ambiguous
+  today or on the effective date (`legal_outcome_ambiguous`). Ambiguity that already existed is not blamed on the proposal.
+* **Stale proposals:** the base snapshot holds the target's aggregate, the connected amend/replace/repeal graph with the
+  dates it depends on, and the new instrument's dependencies.
+* **Duplicates and concurrency:** advisory locks per target and per new-instrument identity (shared with
+  `ordinance/create`). A second pending proposal for the same target and operation, a second pending replacement or repeal
+  of the same target, or any pending proposal for the same new instrument (including `ordinance/create`) is refused.
+* **Not changed:** `ordinances.legal_status`, which stays a recorded value. Legal effect and MPA standing remain derived
+  (B8a). No cache holds legal data (public MPA payload has none; research is not server-cached), so approval invalidates
+  nothing.

@@ -303,7 +303,22 @@ export async function getMpa(id: string, signal?: AbortSignal): Promise<BackendM
   return dto;
 }
 
-function mapMpaMetadataInput(
+/** Justification and legal source required when `declared_area_ha` changes (Admin edits and Staff proposals). */
+export interface DeclaredAreaSourceInput {
+  justification: string;
+  sourceOrdinanceId?: string | null;
+  sourceReference?: string | null;
+}
+
+export function declaredAreaSourcePayload(source: DeclaredAreaSourceInput): Record<string, unknown> {
+  return {
+    justification: source.justification.trim(),
+    ...(source.sourceOrdinanceId ? { source_ordinance_id: source.sourceOrdinanceId } : {}),
+    ...(source.sourceReference?.trim() ? { source_reference: source.sourceReference.trim() } : {}),
+  };
+}
+
+export function mapMpaMetadataInput(
   input: MpaMetadataInput,
   includeOmittedFields: boolean,
 ): Record<string, unknown> {
@@ -342,13 +357,17 @@ export async function createMpa(input: MpaMetadataInput): Promise<BackendMpaDto>
 export async function updateMpa(
   id: string,
   input: MpaMetadataInput,
+  options: { declaredAreaSource?: DeclaredAreaSourceInput } = {},
 ): Promise<BackendMpaDto> {
   if (!id.trim()) {
     throw new ApiError("An MPA ID is required.", { code: "INVALID_MPA_ID" });
   }
   const dto = await api.patch<unknown>(
     `/mpas/${encodeURIComponent(id)}/`,
-    mapMpaMetadataInput(input, false),
+    {
+      ...mapMpaMetadataInput(input, false),
+      ...(options.declaredAreaSource ? { declared_area_source: declaredAreaSourcePayload(options.declaredAreaSource) } : {}),
+    },
   );
   assertBackendMpaDto(dto);
   mapBackendMpa(dto);

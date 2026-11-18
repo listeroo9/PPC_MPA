@@ -106,8 +106,9 @@ function backendLegalRecordStatus(
   if (resolution.currentOrdinanceId === ordinance.id) {
     return resolution.state === "amended" ? "Current governing ordinance; amendment context" : "Current governing ordinance";
   }
-  if (ordinance.legalStatus === "repealed") return "Repealed — legal";
-  if (ordinance.legalStatus === "replaced") return "Replaced — legal";
+  // Only the RECORDED status is known here; it is not derived from relationships (see the Ordinances page for the legal effect).
+  if (ordinance.legalStatus === "repealed") return "Recorded as repealed";
+  if (ordinance.legalStatus === "replaced") return "Recorded as replaced";
   return "Associated historical/legal record";
 }
 
@@ -221,7 +222,7 @@ export function Reports() {
         ? describeBackendLegalResolution(legal.resolution, legal.ordinances)
         : resolutionErrors[mpa.id] ? "Backend legal data unavailable" : "Backend legal data loading",
       linkedHistory: legal?.ordinances.map((ordinance) =>
-        `Ordinance No. ${ordinance.number} — ${ordinance.title} (${ordinance.legalStatus}; ${ordinance.lifecycleStatus})`,
+        `Ordinance No. ${ordinance.number} — ${ordinance.title} (recorded status: ${ordinance.legalStatus}; lifecycle: ${ordinance.lifecycleStatus})`,
       ).join("; ") || (legal ? "No linked ordinance" : "Not yet available"),
     };
   });
@@ -287,7 +288,7 @@ export function Reports() {
     } else if (reportType === "ecosystem") {
       downloadCsv("ecosystem-report.csv", ["MPA", "Ecosystem", "Record kind", "Area value", "Area unit", "Observation date", "Status", "Source reference", "Notes"], ecosystemRows);
     } else if (reportType === "ordinance") {
-      downloadCsv("ordinance-report.csv", ["MPA", "Ordinance", "Title", "Legal status", "Administrative lifecycle", "Backend resolver status"], ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number, ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]));
+      downloadCsv("ordinance-report.csv", ["MPA", "Ordinance", "Title", "Recorded legal status", "Administrative lifecycle", "Backend resolver status"], ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number, ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]));
     } else {
       downloadCsv("mpa-management-report.csv", ["MPA", "Lifecycle status", "Location / Area Covered", "Type", "Calculated area ha", "Declared area ha", "Boundary components", "Latest reviewed effectiveness", "Resolved legal basis", "Linked legal history", "Spatial provenance"], mpaRows.map((row) => [row.name, row.status, row.barangay, row.type, row.currentArea ?? "Not available", row.declaredArea ?? "Not recorded", row.componentLabel, row.assessment, row.legalBasis, row.linkedHistory, row.provenance]));
     }
@@ -351,7 +352,7 @@ export function Reports() {
       }
       if (reportType === "ordinance" || reportType === "comprehensive") {
         doc.setFont("helvetica", "bold"); doc.text("Ordinance summary", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Ordinance", "Title", "Legal status", "Administrative lifecycle", "Backend resolver"], ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number || "Unnumbered", ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]));
+        y = addPdfTable(doc, y, ["MPA", "Ordinance", "Title", "Recorded legal status", "Administrative lifecycle", "Backend resolver"], ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number || "Unnumbered", ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]));
       }
       const pageCount = doc.getNumberOfPages();
       for (let page = 1; page <= pageCount; page += 1) { doc.setPage(page); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(100, 116, 139); doc.text(`${systemSettings.systemInformation.name} • Page ${page} of ${pageCount}`, 42, 810); }

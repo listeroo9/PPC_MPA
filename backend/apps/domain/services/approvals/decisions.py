@@ -15,7 +15,15 @@ from .errors import (
     workflow_error,
 )
 from .handlers import apply_approval, reject_boundary_request, reject_non_boundary_request
+from .proposals import approve_proposal, get_proposal_operation, reject_proposal
 from .records import record_decision_side_effects
+from .visibility import (
+    LEGACY_VISIBILITY_CHECKED,
+    evaluate_public_visibility_impact,
+    mpa_is_publicly_visible,
+    refuse_unexpected_acknowledgement,
+    validate_acknowledgement_shape,
+)
 
 
 def _reviewer_for_update(reviewer):
@@ -27,8 +35,15 @@ def _reviewer_for_update(reviewer):
             "A valid active Admin reviewer is required.",
         )
     try:
-        current = User.objects.select_for_update().select_related("role").get(
-            pk=reviewer_id
+        # FOR NO KEY UPDATE OF users: still serializes against status, role and
+        # password changes or deletion of this account, but does not block the
+        # foreign-key checks of concurrent notification inserts (which would
+        # deadlock with the create-proposal advisory locks) and no longer locks
+        # the shared roles row.
+        current = (
+            User.objects.select_for_update(no_key=True, of=("self",))
+            .select_related("role")
+            .get(pk=reviewer_id)
         )
     except User.DoesNotExist as exc:
         raise workflow_error(
@@ -73,7 +88,9 @@ def approve_request(
     decision_note=None,
     verification_note=None,
     source_checked=None,
+    public_visibility_acknowledgement=None,
 ):
+    validate_acknowledgement_shape(public_visibility_acknowledgement)
     if request_id is None:
         raise workflow_error(
             ApprovalRequestNotFound,
@@ -100,21 +117,54 @@ def approve_request(
         with transaction.atomic():
             current_reviewer = _reviewer_for_update(reviewer)
             request = _locked_pending_request(request_id)
-            if request.request_type != "mpa_boundary" and (
+            operation = get_proposal_operation(request.request_type, request.action)
+            accepts_verification = (
+                operation.accepts_verification
+                if operation is not None
+                else request.request_type == "mpa_boundary"
+            )
+            if not accepts_verification and (
                 verification_note is not None or source_checked is not None
             ):
                 raise workflow_error(
                     ApprovalRequestConflict,
                     "approval_payload_unsupported",
-                    "Verification metadata is only valid for a boundary request.",
+                    "Verification metadata is only valid for a request that verifies a boundary.",
                 )
-            applied = apply_approval(
-                request,
-                current_reviewer,
-                "approved",
-                verification_note=verification_note,
-                source_checked=source_checked,
+            checks_visibility = (
+                operation.checks_public_visibility
+                if operation is not None
+                else (request.request_type, request.action) in LEGACY_VISIBILITY_CHECKED
             )
+            if checks_visibility:
+                # Read before the change; re-evaluated after it in this transaction.
+                was_visible = mpa_is_publicly_visible(request.target_mpa_id)
+            else:
+                refuse_unexpected_acknowledgement(public_visibility_acknowledgement)
+            if operation is not None:
+                applied = approve_proposal(
+                    request,
+                    current_reviewer,
+                    operation,
+                    verification_note=verification_note,
+                    source_checked=source_checked,
+                )
+            else:
+                applied = apply_approval(
+                    request,
+                    current_reviewer,
+                    "approved",
+                    verification_note=verification_note,
+                    source_checked=source_checked,
+                )
+            if checks_visibility:
+                impact = evaluate_public_visibility_impact(
+                    mpa_id=request.target_mpa_id,
+                    was_visible=was_visible,
+                    acknowledgement=public_visibility_acknowledgement,
+                )
+                if impact is not None:
+                    applied.context["public_visibility"] = impact
             now = timezone.now()
             request.status = "approved"
             request.reviewer = current_reviewer
@@ -151,7 +201,10 @@ def approve_request(
                 context=applied.context,
                 reason=decision_note,
             )
-            if request.request_type in {"mpa", "mpa_component", "mpa_boundary"}:
+            if operation is not None:
+                for cache_key in operation.public_cache_keys:
+                    invalidate_public_cache_on_commit(cache_key)
+            elif request.request_type in {"mpa", "mpa_component", "mpa_boundary"}:
                 invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
             return request
     except IntegrityError as exc:
@@ -175,7 +228,12 @@ def reject_request(request_id, reviewer, reason):
             current_reviewer = _reviewer_for_update(reviewer)
             request = _locked_pending_request(request_id)
             request.rejection_reason = normalized_reason
-            if request.request_type == "mpa_boundary":
+            operation = get_proposal_operation(request.request_type, request.action)
+            if operation is not None:
+                # Rejection only finalizes the request; the payload and base
+                # snapshot stay as history and no domain record is touched.
+                applied = reject_proposal(request, operation)
+            elif request.request_type == "mpa_boundary":
                 applied = reject_boundary_request(request, current_reviewer)
             else:
                 applied = reject_non_boundary_request(request)

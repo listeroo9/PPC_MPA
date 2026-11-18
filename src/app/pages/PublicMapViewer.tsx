@@ -499,7 +499,7 @@ export function PublicMpaDetails({
                   <div><span className="text-xs text-fg-muted">Ordinance Title</span><p className="mt-0.5 font-medium text-fg">{manualDetails?.title || publicOrdinance?.title || "Not recorded"}</p></div>
                   <div><span className="text-xs text-fg-muted">Issuing Body</span><p className="mt-0.5 text-fg-secondary">{manualDetails?.issuingBody || publicOrdinance?.issuingBody || "Not recorded"}</p></div>
                   <div><span className="text-xs text-fg-muted">Approval Date</span><p className="mt-0.5 text-fg-secondary">{manualDetails?.dateApproved || publicOrdinance?.date || "Not recorded"}</p></div>
-                  <div><span className="text-xs text-fg-muted">Legal Status</span><p className="mt-0.5 capitalize text-fg-secondary">{manualDetails?.legalStatus || publicOrdinance?.status || "Not recorded"}</p></div>
+                  <div><span className="text-xs text-fg-muted">Recorded Legal Status</span><p className="mt-0.5 capitalize text-fg-secondary">{manualDetails?.legalStatus || publicOrdinance?.status || "Not recorded"}</p></div>
                   {manualDetails?.relatedLegalBasis && <div><span className="text-xs text-fg-muted">Related Legal Reference</span><p className="mt-0.5 text-fg-secondary">{manualDetails.relatedLegalBasis}</p></div>}
                 </div>
               </div>

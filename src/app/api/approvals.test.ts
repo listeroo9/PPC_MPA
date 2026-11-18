@@ -198,3 +198,45 @@ test("approve and reject use backend decision endpoints and surface stale confli
   assert.ok(urls[0].endsWith("/approvals/request-1/approve/"));
   assert.ok(urls[1].endsWith("/approvals/request-1/reject/"));
 });
+
+test("a pending ordinance legal lifecycle request (amend, replace, repeal) does not make the approvals list fail validation", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => response({
+    count: 3, next: null, previous: null,
+    results: ["amend", "replace", "repeal"].map((action, index) => requestDto({
+      approval_request_id: `legal-${index}`, request_type: "ordinance", action, target_ordinance_id: "ord-1",
+      target_mpa_id: null, target_spatial_component_id: null, target_boundary_version_id: null, target_boundary: null,
+    })),
+  });
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const result = await listApprovalRequests();
+  assert.deepEqual(result.results.map((item) => item.action), ["amend", "replace", "repeal"]);
+  assert.equal(result.results[0].targetOrdinanceId, "ord-1");
+});
+
+test("legal lifecycle proposals go to /approvals/ with the target ordinance, and a missing target is refused before any request", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const sent: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+  globalThis.fetch = async (input, init) => {
+    sent.push({ url: new URL(String(input)).pathname, method: String(init?.method ?? "GET"), body: JSON.parse(String(init?.body ?? "{}")) });
+    return response(requestDto({ approval_request_id: "legal-1", request_type: "ordinance", action: "replace", target_ordinance_id: "ord-1" }), 201);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const payload = { metadata: { ordinance_number: "N-1", title: "New", issuing_body: "Council", source_reference: "Ord. 12-2024" }, effective_date: "2024-01-01" };
+  for (const action of ["amend", "replace", "repeal"] as const) {
+    await submitApprovalRequest({ request_type: "ordinance", action, target_ordinance_id: "ord-1", proposed_payload: payload });
+  }
+  assert.deepEqual(sent.map((item) => [item.method, item.url, item.body.action, item.body.target_ordinance_id]), [
+    ["POST", "/api/v1/approvals/", "amend", "ord-1"],
+    ["POST", "/api/v1/approvals/", "replace", "ord-1"],
+    ["POST", "/api/v1/approvals/", "repeal", "ord-1"],
+  ]);
+  const before = sent.length;
+  await assert.rejects(
+    () => submitApprovalRequest({ request_type: "ordinance", action: "repeal", target_ordinance_id: "", proposed_payload: payload }),
+    (error: unknown) => error instanceof ApiError && error.code === "INVALID_APPROVAL_TARGET",
+  );
+  assert.equal(sent.length, before, "nothing is sent without a target");
+});

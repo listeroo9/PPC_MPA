@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Q
 from django.conf import settings
 from django.http import Http404
@@ -9,9 +10,21 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.domain.models import (
+    Mpa,
     MpaSpatialComponent,
     Ordinance,
     OrdinanceMpa,
+    SourceDocument,
+)
+from apps.domain.services.approvals.errors import ApprovalWorkflowError
+from apps.domain.services.approvals.mpa_operations import (
+    direct_edit_declared_area_provenance,
+)
+from apps.domain.services.approvals.mpa_create_operation import (
+    check_new_mpa_identity,
+)
+from apps.domain.services.approvals.visibility import (
+    apply_with_public_visibility_check,
 )
 from apps.domain.models.enums import (
     MpaStatus,
@@ -38,6 +51,7 @@ from apps.domain.services.spatial_components import (
 )
 from apps.domain.services.boundary_versions import (
     BoundaryApplicationPermissionError,
+    BoundaryDraftPermissionError,
     BoundaryVersionConflict,
     apply_boundary_as_admin,
     create_boundary_draft,
@@ -143,9 +157,17 @@ class ComponentListFilters(serializers.Serializer):
 
 
 class OrdinanceListFilters(serializers.Serializer):
+    # Filters the RECORDED (stored) status, exactly as before.
     legal_status = serializers.ChoiceField(
         required=False, choices=OrdinanceLegalStatus.choices
     )
+    # Filters the DERIVED effect of recorded amend/replace/repeal relationships as of ``as_of`` (default today).
+    # ``scheduled`` selects ordinances with a future-dated incoming event, whatever their current effect.
+    legal_effect = serializers.ChoiceField(
+        required=False,
+        choices=tuple((value, value) for value in (*legal.LEGAL_EFFECT_STATES, "scheduled")),
+    )
+    as_of = serializers.DateField(required=False)
     lifecycle_status = serializers.ChoiceField(
         required=False, choices=OrdinanceLifecycleStatus.choices
     )
@@ -206,6 +228,26 @@ def _component_command_validation_error(exc):
         "issues": issues,
     })
     error.status_code = 400
+    raise error from exc
+
+
+def _split_request_field(data, field):
+    """Separate a proposal-safeguard field from a strict serializer payload."""
+    payload = dict(data.items()) if hasattr(data, "items") else data
+    if not isinstance(payload, dict):
+        return payload, None
+    payload = dict(payload)
+    return payload, payload.pop(field, None)
+
+
+def _safeguard_error(exc):
+    """Same body shape as approval decisions: {code, detail, issues}."""
+    issues = [
+        {"code": issue.code, "detail": issue.message, "context": issue.details}
+        for issue in exc.result.errors
+    ]
+    error = APIException({"code": exc.domain_code, "detail": str(exc), "issues": issues})
+    error.status_code = 409 if any(issue["code"].endswith("conflict") for issue in issues) else 400
     raise error from exc
 
 
@@ -309,20 +351,29 @@ class ManualMpaEntryCreateView(APIView):
     permission_classes = [IsAdmin]
 
     def post(self, request):
-        serializer = ManualMpaEntryCreateSerializer(data=request.data)
+        # The distinct-MPA confirmation is a safeguard flag, not entry data (same as Staff proposals).
+        data, confirm_distinct = _split_request_field(request.data, "confirm_distinct_mpa")
+        if confirm_distinct is not None and not isinstance(confirm_distinct, bool):
+            raise ValidationError({"confirm_distinct_mpa": "Must be true or false."})
+        serializer = ManualMpaEntryCreateSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
         try:
-            result = create_manual_mpa_entry(
-                actor=request.user,
-                mpa_values=values["mpa"],
-                ordinance_values=values["ordinance"],
-                adoption_date=values.get("adoption_date"),
-                approval_date=values.get("approval_date"),
-                components=values["components"],
-                ecosystems=values.get("ecosystems", []),
-                rules=values.get("rules", []),
-            )
+            with transaction.atomic():
+                # Same MPA identity rule as Staff mpa/create proposals.
+                check_new_mpa_identity(values["mpa"], confirmed=bool(confirm_distinct))
+                result = create_manual_mpa_entry(
+                    actor=request.user,
+                    mpa_values=values["mpa"],
+                    ordinance_values=values["ordinance"],
+                    adoption_date=values.get("adoption_date"),
+                    approval_date=values.get("approval_date"),
+                    components=values["components"],
+                    ecosystems=values.get("ecosystems", []),
+                    rules=values.get("rules", []),
+                )
+        except ApprovalWorkflowError as exc:
+            _safeguard_error(exc)
         except DomainValidationError as exc:
             _mpa_command_validation_error(exc)
         except (OrdinanceCommandConflict, ComponentMetadataConflict, BoundaryVersionConflict, EcosystemRecordConflict) as exc:
@@ -358,14 +409,30 @@ class MpaDetailView(APIView):
         return Response(MpaDetailSerializer(instance, context=context).data)
 
     def patch(self, request, mpa_id):
-        serializer = MpaUpdateSerializer(data=request.data)
+        data, area_source = _split_request_field(request.data, "declared_area_source")
+        serializer = MpaUpdateSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         try:
-            updated = update_mpa(
-                mpa_id=mpa_id,
-                actor=request.user,
-                **serializer.validated_data,
-            )
+            with transaction.atomic():
+                current = Mpa.objects.select_for_update().filter(
+                    pk=mpa_id, deleted_at__isnull=True
+                ).first()
+                provenance = None
+                if current is not None and "declared_area_ha" in serializer.validated_data:
+                    # Same legal-source rule as Staff proposals (Phase 2B).
+                    provenance = direct_edit_declared_area_provenance(
+                        area_source,
+                        mpa=current,
+                        new_value=serializer.validated_data["declared_area_ha"],
+                    )
+                updated = update_mpa(
+                    mpa_id=mpa_id,
+                    actor=request.user,
+                    provenance=provenance,
+                    **serializer.validated_data,
+                )
+        except ApprovalWorkflowError as exc:
+            _safeguard_error(exc)
         except ArchivedMpaMetadataConflict as exc:
             error = APIException({
                 "code": "mpa_archived_metadata_conflict",
@@ -499,14 +566,24 @@ class MpaComponentListView(PaginatedOperationalListView):
         )
 
     def post(self, request, mpa_id):
-        serializer = SpatialComponentCreateSerializer(data=request.data)
+        data, acknowledgement = _split_request_field(
+            request.data, "public_visibility_acknowledgement"
+        )
+        serializer = SpatialComponentCreateSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         try:
-            created = create_spatial_component(
+            created, _ = apply_with_public_visibility_check(
                 mpa_id=mpa_id,
+                acknowledgement=acknowledgement,
                 actor=request.user,
-                **serializer.validated_data,
+                apply=lambda: create_spatial_component(
+                    mpa_id=mpa_id,
+                    actor=request.user,
+                    **serializer.validated_data,
+                ),
             )
+        except ApprovalWorkflowError as exc:
+            _safeguard_error(exc)
         except ComponentMetadataConflict as exc:
             error = APIException({
                 "code": "component_metadata_conflict",
@@ -537,14 +614,29 @@ class ComponentDetailView(APIView):
         return Response(ComponentDetailSerializer(instance).data)
 
     def patch(self, request, component_id):
-        serializer = SpatialComponentUpdateSerializer(data=request.data)
+        data, acknowledgement = _split_request_field(
+            request.data, "public_visibility_acknowledgement"
+        )
+        serializer = SpatialComponentUpdateSerializer(data=data)
         serializer.is_valid(raise_exception=True)
+        mpa_id = (
+            MpaSpatialComponent.objects.filter(pk=component_id)
+            .values_list("mpa_id", flat=True)
+            .first()
+        )
         try:
-            updated = update_spatial_component(
-                component_id=component_id,
+            updated, _ = apply_with_public_visibility_check(
+                mpa_id=mpa_id,
+                acknowledgement=acknowledgement,
                 actor=request.user,
-                **serializer.validated_data,
+                apply=lambda: update_spatial_component(
+                    component_id=component_id,
+                    actor=request.user,
+                    **serializer.validated_data,
+                ),
             )
+        except ApprovalWorkflowError as exc:
+            _safeguard_error(exc)
         except ComponentMetadataConflict as exc:
             error = APIException({
                 "code": "component_metadata_conflict",
@@ -647,6 +739,10 @@ class BoundaryDetailView(APIView):
                 fields_present=set(serializer.validated_data),
                 **serializer.validated_data,
             )
+        except BoundaryDraftPermissionError as exc:
+            raise PermissionDenied(
+                {"code": exc.domain_code, "detail": str(exc)}
+            ) from exc
         except BoundaryVersionConflict as exc:
             error = APIException({"code": "boundary_draft_conflict", "detail": str(exc)})
             error.status_code = 409
@@ -713,7 +809,33 @@ class OrdinanceListView(PaginatedOperationalListView):
             )
         if "mpa_id" in filters:
             queryset = queryset.filter(mpa_links__mpa_id=filters["mpa_id"])
-        return self.respond_with_page(request, queryset, OrdinanceListSerializer)
+        as_of = filters.get("as_of")
+        effects = None
+        if "legal_effect" in filters:
+            # Derived, so it is computed in Python from the same relationship rules and applied by id.
+            wanted = filters["legal_effect"]
+            effects = legal.legal_effects_for_ordinances(
+                list(queryset.values_list("ordinance_id", flat=True)), as_of=as_of, include_mpa_scope=True
+            )
+            matching = [
+                key for key, effect in effects.items()
+                if (effect["scheduled_incoming_count"] > 0 if wanted == "scheduled" else effect["state"] == wanted)
+            ]
+            queryset = queryset.filter(ordinance_id__in=matching)
+        page = list(self.paginate_queryset(queryset))
+        page_keys = {str(item.ordinance_id) for item in page}
+        page_effects = {key: value for key, value in (effects or {}).items() if key in page_keys} or (
+            legal.legal_effects_for_ordinances(
+                [item.ordinance_id for item in page], as_of=as_of,
+                known={str(item.ordinance_id): item for item in page}, include_mpa_scope=True,
+            )
+        )
+        context = self.get_serializer_context()
+        context["legal_effects"] = page_effects
+        context["legal_as_of"] = as_of
+        return self.get_paginated_response(
+            OrdinanceListSerializer(page, many=True, context=context).data
+        )
 
 
 class OrdinanceDetailView(APIView):
@@ -747,7 +869,10 @@ class OrdinanceDetailView(APIView):
         return Response(
             OrdinanceDetailSerializer(
                 instance,
-                context={"legal_resolution": resolution},
+                context={
+                    "legal_resolution": resolution,
+                    "legal_as_of": _legal_resolution_as_of(request),
+                },
             ).data
         )
 
@@ -1077,6 +1202,35 @@ class OrdinanceRelationshipDetailView(APIView):
             },
             status=410,
         )
+
+
+class OrdinanceSourceDocumentListView(APIView):
+    """Read-only list of an ordinance's source documents (no storage keys).
+
+    Lets Admin and Staff cite a verified source document in a correction.
+    """
+
+    permission_classes = [IsAdminOrStaff]
+
+    def get(self, request, ordinance_id):
+        if not Ordinance.objects.filter(pk=ordinance_id, deleted_at__isnull=True).exists():
+            raise Http404
+        documents = SourceDocument.objects.filter(ordinance_id=ordinance_id).order_by(
+            "uploaded_at", "source_document_id"
+        )
+        return Response({
+            "results": [
+                {
+                    "source_document_id": str(document.source_document_id),
+                    "file_name": document.file_name,
+                    "document_type": document.document_type,
+                    "verification_status": document.verification_status,
+                    "page_count": document.page_count,
+                    "uploaded_at": document.uploaded_at.isoformat() if document.uploaded_at else None,
+                }
+                for document in documents
+            ]
+        })
 
 
 class OrdinanceRetirementView(APIView):

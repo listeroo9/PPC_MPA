@@ -14,6 +14,7 @@ import { StatusBadge } from "./ds/StatusBadge";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
+import { UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
 
 interface BackendBoundaryDraftDialogProps {
   open: boolean;
@@ -61,6 +62,8 @@ export function BackendBoundaryDraftDialog({
   const [submitting, setSubmitting] = useState(false);
   const [applying, setApplying] = useState(false);
   const [dirty, setDirty] = useState(false);
+
+  const hasNoPolygon = Boolean(draft) && draft!.geometry.polygons.length === 0;
 
   const sourceOrdinanceOptions = useMemo(() => {
     if (!draft?.sourceOrdinanceId || ordinances.some((item) => item.id === draft.sourceOrdinanceId)) {
@@ -247,6 +250,14 @@ export function BackendBoundaryDraftDialog({
               <p className="text-xs text-muted-foreground">This is declared metadata, not GIS-calculated area.</p>
             </div>
           </div>
+          {draft && hasNoPolygon && (
+            <div className="space-y-2">
+              <UnresolvedSpatialSource source={draft.coordinateSource} hasGeometry={false} />
+              <p id="boundary-source-only-note" className="text-xs text-warning" role="note">
+                This draft has no polygon. {canApply ? "Apply Boundary" : "Submit for Approval"} becomes available only after a valid GeoJSON Polygon or MultiPolygon is entered and saved. The preserved source above is never converted automatically.
+              </p>
+            </div>
+          )}
           {draft && <p className="text-xs text-muted-foreground">Draft ID: {draft.id}</p>}
           {dirty && draft && <p className="text-xs text-warning" role="status">Save changes before submitting for approval.</p>}
           {canApply && applyBlockedReason && (
@@ -273,7 +284,12 @@ export function BackendBoundaryDraftDialog({
               {applying ? "Applying…" : "Apply Boundary"}
             </Button>
           ) : (
-            <Button type="button" onClick={() => void handleSubmit()} disabled={!draft || dirty || saving || submitting || applying}>
+            <Button
+              type="button"
+              onClick={() => void handleSubmit()}
+              disabled={!draft || dirty || hasNoPolygon || saving || submitting || applying}
+              aria-describedby={hasNoPolygon ? "boundary-source-only-note" : undefined}
+            >
               {submitting ? "Submitting…" : "Submit for Approval"}
             </Button>
           )}

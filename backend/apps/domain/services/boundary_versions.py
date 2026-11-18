@@ -20,7 +20,7 @@ from apps.domain.models import (
     User,
 )
 from apps.domain.services.approvals import submit_approval_request
-from apps.domain.services.errors import DomainValidationError
+from apps.domain.services.errors import DomainValidationError, ValidationResult
 from apps.domain.services.lifecycle import validate_boundary_transition
 from apps.domain.services.spatial import (
     validate_boundary_geometry,
@@ -35,6 +35,45 @@ class BoundaryVersionConflict(Exception):
 
 class BoundaryApplicationPermissionError(Exception):
     pass
+
+
+class BoundaryDraftPermissionError(DomainValidationError):
+    domain_code = "boundary_draft_permission_denied"
+
+
+def _ensure_draft_editor(version, actor):
+    """Allow only the draft's creator or an active Admin to edit or submit it.
+
+    A draft without a recorded creator (legacy rows, or a creator whose
+    account was removed) is Admin-only. The actor's role and status are read
+    from the database under lock rather than trusted from the request.
+    """
+    actor_id = getattr(actor, "pk", None)
+    current = None
+    if actor_id is not None:
+        current = (
+            User.objects.select_for_update(of=("self",))
+            .select_related("role")
+            .filter(pk=actor_id)
+            .first()
+        )
+    if current is not None and current.status == "active":
+        role_code = current.role.role_code
+        if role_code == "admin":
+            return
+        if (
+            role_code == "staff"
+            and version.created_by_id is not None
+            and version.created_by_id == current.pk
+        ):
+            return
+    result = ValidationResult()
+    result.add_error(
+        "boundary_draft_permission_denied",
+        "Only the draft's creator or an Admin may edit or submit this boundary draft.",
+        boundary_version_id=str(version.boundary_version_id),
+    )
+    raise BoundaryDraftPermissionError(result)
 
 
 def _geometry_from_geojson(value):
@@ -213,6 +252,7 @@ def update_boundary_draft(
             )
             if version is None:
                 return None
+            _ensure_draft_editor(version, actor)
             if version.status != "draft":
                 raise BoundaryVersionConflict(
                     "Only an editable draft boundary version can be updated."
@@ -297,6 +337,7 @@ def submit_boundary_draft(*, boundary_version_id, requester):
             )
             if version is None:
                 return None, None
+            _ensure_draft_editor(version, requester)
             if version.status != "draft":
                 raise BoundaryVersionConflict(
                     "Only an editable draft boundary version can be submitted."

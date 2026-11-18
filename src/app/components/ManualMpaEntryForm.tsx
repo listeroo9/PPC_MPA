@@ -41,7 +41,8 @@ import { validateBoundaryVersions } from "../lib/mpaBoundaryVersions";
 import { ManualBoundaryComponentCard } from "./ManualBoundaryComponentCard";
 import { formatArea } from "../lib/formatArea";
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
-import { listOrdinances, type OrdinanceSummary } from "../api/ordinances.ts";
+import { listOrdinances, type LegalResolutionState, type OrdinanceSummary } from "../api/ordinances.ts";
+import { mpaStandingLabel } from "../lib/ordinanceLegalEffect.ts";
 import "../../styles/manual-mpa-modal.css";
 
 type ActivityRow = { id: string; name: string; description: string; iconKey?: string; iconName?: string; iconUrl?: string };
@@ -79,6 +80,11 @@ interface ManualMpaEntryFormProps {
   open?: boolean;
   existingMpa?: MPA;
   onRequestEdit?: () => void;
+  /** Staff: open the existing MPA metadata proposal workflow from the read-only record. Never edits the record here. */
+  onRequestProposal?: () => void;
+  proposalDisabledReason?: string;
+  /** This MPA's derived legal standing (from the legal resolver), shown beside the recorded status in Section B. */
+  legalStandingState?: LegalResolutionState;
   editDisabled?: boolean;
   onCancelEdit?: () => void;
   isStaff: boolean;
@@ -228,6 +234,9 @@ export function ManualMpaEntryForm({
   mode = "create",
   existingMpa,
   onRequestEdit,
+  onRequestProposal,
+  proposalDisabledReason,
+  legalStandingState,
   open = true,
   editDisabled = false,
   onCancelEdit,
@@ -247,6 +256,11 @@ export function ManualMpaEntryForm({
   onCancel,
 }: ManualMpaEntryFormProps) {
   const isViewMode = mode === "view";
+  // Section B shows the linked Ordinance. Only the Add flow registers or links one; the record save never changes it.
+  const legalBasisReadOnly = mode !== "create";
+  // Ecosystem coverage and the ordinance rules (activities, restrictions, penalties) are created with a new record but are not persisted by the record save, so they are read-only when an existing record is edited.
+  const recordedDataReadOnly = mode !== "create";
+  const recordedDataNote = mode === "edit";
   const [form, setForm] = useState<ManualMpaFormState>(() => formStateFromMpa(existingMpa, mode));
   const [boundaryComponents, setBoundaryComponents] = useState<ManualBoundaryComponentDraft[]>(() =>
     existingMpa ? hydrateManualBoundaryComponentDrafts(existingMpa) : [createManualBoundaryComponentDraft(0)],
@@ -667,15 +681,15 @@ export function ManualMpaEntryForm({
   const removeButtonClass = "text-danger hover:bg-danger-bg hover:text-danger";
 
   const renderActivityRows = (rows: ActivityRow[], setter: React.Dispatch<React.SetStateAction<ActivityRow[]>>, prefix: string, category: OrdinanceIconCategory, kind: "permitted" | "prohibited") => {
-    if (rows.length === 0) return isViewMode ? <p className="text-sm text-fg-secondary">No activities recorded.</p> : null;
+    if (rows.length === 0) return recordedDataReadOnly ? <p className="text-sm text-fg-secondary">No activities recorded.</p> : null;
     return <div className="space-y-3">
       {rows.map((row, index) => (
         <div key={row.id} role="group" aria-label={`${prefix} ${index + 1}`} className="space-y-3 rounded-lg border border-line bg-surface-raised/40 p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-semibold text-fg">{prefix} {index + 1}</p>
-            {!isViewMode && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove ${prefix.toLowerCase()} ${index + 1}`} onClick={() => { setter((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove(`add-${kind}-activity`); }}><X className="mr-1 size-4" />Remove</Button>}
+            {!recordedDataReadOnly && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove ${prefix.toLowerCase()} ${index + 1}`} onClick={() => { setter((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove(`add-${kind}-activity`); }}><X className="mr-1 size-4" />Remove</Button>}
           </div>
-          {isViewMode ? (
+          {recordedDataReadOnly ? (
             <div className="grid gap-2 sm:grid-cols-2 text-sm text-fg">
               {row.name && <p>{row.name}</p>}
               {row.description && <p>{row.description}</p>}
@@ -844,14 +858,15 @@ export function ManualMpaEntryForm({
     "aria-invalid": requiredError(id) ? true : undefined,
     "aria-describedby": requiredError(id) ? `${id}-error` : undefined,
   });
-  const fieldRow = (id: string, label: string, control: React.ReactNode, required: boolean | "none" = false, className = "", value?: React.ReactNode) => {
+  const fieldRow = (id: string, label: string, control: React.ReactNode, required: boolean | "none" = false, className = "", value?: React.ReactNode, readOnlyDisplay = false) => {
     const error = requiredError(id);
+    const showValue = isViewMode || readOnlyDisplay;
     return (
       <div className={`grid min-w-0 content-start gap-1.5 ${className}`}>
-        {isViewMode
+        {showValue
           ? <span className="text-sm font-medium text-fg-secondary">{label}</span>
           : <Label htmlFor={id} className="text-sm font-medium text-fg">{label}{required === "none" ? null : required ? <span aria-hidden="true" className="ml-0.5 text-danger">*</span> : <span className="ml-1 font-normal text-fg-muted">(optional)</span>}</Label>}
-        {isViewMode ? readOnlyValue(value) : control}
+        {showValue ? readOnlyValue(value) : control}
         {error && <p id={`${id}-error`} className="text-sm text-danger">{error}</p>}
       </div>
     );
@@ -894,9 +909,15 @@ export function ManualMpaEntryForm({
             <div className="min-w-0">
               <DialogTitle className="text-lg font-semibold leading-snug text-fg">Marine Protected Area Record{mode === "edit" ? " — Edit" : ""}</DialogTitle>
               <DialogDescription className="mt-1 text-sm text-fg-secondary">{mode === "edit" ? "Edit the complete MPA record and its spatial components." : mode === "view" ? "Manual encoded entry · Read-only" : "Manual encoded entry"}</DialogDescription>
+              {isViewMode && onRequestProposal && (
+                <p className="mt-1 text-sm text-fg-secondary" data-testid="staff-proposal-hint">This record is official. Use Propose change to send a metadata change to an Admin for review; nothing changes until it is approved.</p>
+              )}
             </div>
             {isViewMode && onRequestEdit && (
               <Button type="button" disabled={editDisabled} className="shrink-0" onClick={onRequestEdit}>Edit</Button>
+            )}
+            {isViewMode && !onRequestEdit && onRequestProposal && (
+              <Button type="button" disabled={Boolean(proposalDisabledReason)} title={proposalDisabledReason} className="shrink-0" onClick={onRequestProposal}>Propose change</Button>
             )}
           </div>
         </DialogHeader>
@@ -921,15 +942,26 @@ export function ManualMpaEntryForm({
 
         <section aria-labelledby="legal-basis">
           <h3 id="legal-basis" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>B. LEGAL BASIS</h3>
+          {legalBasisReadOnly && (
+            <InlineAlert tone="info" className="mb-3 py-2" data-testid="legal-basis-note">
+              Linked Ordinance information. To change an Ordinance, its legal status or its sources, use the Ordinances module; it is not edited from the MPA record.
+            </InlineAlert>
+          )}
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-            {fieldRow("ordinance-number", "Ordinance Number", <Input id="ordinance-number" {...requiredProps("ordinance-number")} required={mode === "create"} className={inputClass} value={form.ordinanceNumber} onChange={(event) => updateForm("ordinanceNumber", event.target.value)} placeholder="Ordinance identifier" />, mode === "create", "", form.ordinanceNumber || "Not recorded")}
-            {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" {...requiredProps("ordinance-title")} required={mode === "create"} className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, mode === "create", "", form.ordinanceTitle || "Not recorded")}
-            {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" {...requiredProps("issuing-body")} required={mode === "create"} className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, mode === "create", "", form.issuingBody || "Not recorded")}
-            {fieldRow("legal-status", "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, "none", "", form.legalStatus)}
-            {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", form.adoptionDate || "Not recorded")}
-            {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", form.approvalDate || "Not recorded")}
-            {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Optional citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded")}
+            {fieldRow("ordinance-number", "Ordinance Number", <Input id="ordinance-number" {...requiredProps("ordinance-number")} required={mode === "create"} className={inputClass} value={form.ordinanceNumber} onChange={(event) => updateForm("ordinanceNumber", event.target.value)} placeholder="Ordinance identifier" />, mode === "create", "", form.ordinanceNumber || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" {...requiredProps("ordinance-title")} required={mode === "create"} className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, mode === "create", "", form.ordinanceTitle || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" {...requiredProps("issuing-body")} required={mode === "create"} className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, mode === "create", "", form.issuingBody || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("legal-status", legalBasisReadOnly ? "Recorded Legal Status" : "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, "none", "", form.legalStatus, legalBasisReadOnly)}
+            {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", form.adoptionDate || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", form.approvalDate || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Optional citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded", legalBasisReadOnly)}
           </div>
+          {legalBasisReadOnly && (
+            <p className="mt-3 text-xs text-fg-secondary" data-testid="legal-standing-note">
+              The recorded status is the value stored on the ordinance. Legal standing for this MPA is worked out from the recorded amendment, replacement and repeal relationships:{" "}
+              <span className="font-medium text-fg">{legalStandingState ? mpaStandingLabel(legalStandingState) : "not available"}</span>.
+            </p>
+          )}
           {mode === "create" && ordinanceLookupError && (
             <InlineAlert tone="warning" role="alert" className="mt-3 py-2">{ordinanceLookupError}</InlineAlert>
           )}
@@ -1020,6 +1052,7 @@ export function ManualMpaEntryForm({
                 onRequestRemove={requestRemoveBoundaryComponent}
                 onEditDraft={onEditBoundaryDraft}
                 onSubmitDraft={onSubmitBoundaryDraft}
+                currentUserId={actorId}
                 onApplyDraft={onApplyBoundaryDraft}
               />;
             })}
@@ -1062,6 +1095,7 @@ export function ManualMpaEntryForm({
           </div>
           <div className="border-b border-line py-3">
             <Label className="text-sm font-semibold text-fg">MPA-wide Ecosystem Summary</Label>
+            {recordedDataNote && <p className="mt-1 text-sm text-fg-secondary" data-testid="recorded-ecosystem-note">Read-only here. Update ecosystem records in the Ecosystem Inventory.</p>}
             <div className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-3">
               {([
                 ["Mangrove", "mangrove"],
@@ -1069,7 +1103,7 @@ export function ManualMpaEntryForm({
                 ["Coral reef", "coralReef"],
               ] as const).map(([label, key]) => {
                 const checked = form.ecosystemsProtected.includes(label);
-                if (isViewMode) {
+                if (recordedDataReadOnly) {
                   if (!checked) return null;
                   const amount = form[key];
                   return (
@@ -1093,7 +1127,7 @@ export function ManualMpaEntryForm({
                 );
               })}
             </div>
-            {isViewMode && form.ecosystemsProtected.length === 0 && <p className="text-sm text-fg-secondary">No ecosystem coverage recorded.</p>}
+            {recordedDataReadOnly && form.ecosystemsProtected.length === 0 && <p className="text-sm text-fg-secondary">No ecosystem coverage recorded.</p>}
           </div>
         </section>
 
@@ -1102,8 +1136,9 @@ export function ManualMpaEntryForm({
             <div>
               <h3 id="permitted-activities" className={sectionHeadingClass}>E. PERMITTED / ALLOWED ACTIVITIES</h3>
               <p className="mt-1 text-sm text-fg-secondary">Record summarized activities and conditions with a short ordinance reference.</p>
+              {recordedDataNote && <p className="mt-1 text-sm text-fg-secondary" data-testid="recorded-rules-note">Read-only here. These are rules of the linked Ordinance; change them in the Ordinances module.</p>}
             </div>
-            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-permitted-activity" onClick={() => setPermittedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Activity</Button>}
+            {!recordedDataReadOnly && <Button type="button" variant="secondary" className="shrink-0" id="add-permitted-activity" onClick={() => setPermittedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Activity</Button>}
           </div>
           {renderActivityRows(permittedActivities, setPermittedActivities, "Permitted activity", "allowed", "permitted")}
         </section>
@@ -1113,8 +1148,9 @@ export function ManualMpaEntryForm({
             <div>
               <h3 id="prohibited-activities" className={sectionHeadingClass}>F. PROHIBITED ACTIVITIES</h3>
               <p className="mt-1 text-sm text-fg-secondary">Summarize prohibited activities; the source ordinance remains authoritative.</p>
+              {recordedDataNote && <p className="mt-1 text-sm text-fg-secondary" data-testid="recorded-rules-note">Read-only here. These are rules of the linked Ordinance; change them in the Ordinances module.</p>}
             </div>
-            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-prohibited-activity" onClick={() => setProhibitedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Prohibited Activity</Button>}
+            {!recordedDataReadOnly && <Button type="button" variant="secondary" className="shrink-0" id="add-prohibited-activity" onClick={() => setProhibitedActivities((rows) => [...rows, createActivityRow()])}><Plus className="mr-2 size-4" />Add Prohibited Activity</Button>}
           </div>
           {renderActivityRows(prohibitedActivities, setProhibitedActivities, "Prohibited activity", "prohibited", "prohibited")}
         </section>
@@ -1124,18 +1160,19 @@ export function ManualMpaEntryForm({
             <div>
               <h3 id="restrictions-conditions" className={sectionHeadingClass}>G. RESTRICTIONS / CONDITIONS</h3>
               <p className="mt-1 text-sm text-fg-secondary">Use for ordinance rules that are neither a simple permission nor prohibition.</p>
+              {recordedDataNote && <p className="mt-1 text-sm text-fg-secondary" data-testid="recorded-rules-note">Read-only here. These are rules of the linked Ordinance; change them in the Ordinances module.</p>}
             </div>
-            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-restriction" onClick={() => setRestrictions((rows) => [...rows, createRestrictionRow()])}><Plus className="mr-2 size-4" />Add Restriction</Button>}
+            {!recordedDataReadOnly && <Button type="button" variant="secondary" className="shrink-0" id="add-restriction" onClick={() => setRestrictions((rows) => [...rows, createRestrictionRow()])}><Plus className="mr-2 size-4" />Add Restriction</Button>}
           </div>
           <div className="space-y-3">
-            {restrictions.length === 0 && isViewMode && <p className="text-sm text-fg-secondary">No restrictions recorded.</p>}
+            {restrictions.length === 0 && recordedDataReadOnly && <p className="text-sm text-fg-secondary">No restrictions recorded.</p>}
             {restrictions.map((row, index) => (
               <div key={row.id} role="group" aria-label={`Restriction ${index + 1}`} className="space-y-3 rounded-lg border border-line bg-surface-raised/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-fg">Restriction {index + 1}</p>
-                  {!isViewMode && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove restriction ${index + 1}`} onClick={() => { setRestrictions((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove("add-restriction"); }}><X className="mr-1 size-4" />Remove</Button>}
+                  {!recordedDataReadOnly && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove restriction ${index + 1}`} onClick={() => { setRestrictions((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove("add-restriction"); }}><X className="mr-1 size-4" />Remove</Button>}
                 </div>
-                {isViewMode ? <div className="grid gap-2 sm:grid-cols-2 text-sm text-fg">{row.restriction && <p>{row.restriction}</p>}{row.description && <p>{row.description}</p>}</div> : <>
+                {recordedDataReadOnly ? <div className="grid gap-2 sm:grid-cols-2 text-sm text-fg">{row.restriction && <p>{row.restriction}</p>}{row.description && <p>{row.description}</p>}</div> : <>
                   <Input aria-label={`Restriction ${index + 1}`} placeholder="Restriction / condition" className={inputClass} value={row.restriction} onChange={(event) => updateRestrictionRow(row.id, "restriction", event.target.value)} />
                   <Input aria-label={`Restriction ${index + 1} description`} placeholder="Description" className={inputClass} value={row.description} onChange={(event) => updateRestrictionRow(row.id, "description", event.target.value)} />
                 </>}
@@ -1149,18 +1186,19 @@ export function ManualMpaEntryForm({
             <div>
               <h3 id="penalties-fines" className={sectionHeadingClass}>H. PENALTIES / FINES</h3>
               <p className="mt-1 text-sm text-fg-secondary">Amount is optional; use the description for imprisonment or other consequences.</p>
+              {recordedDataNote && <p className="mt-1 text-sm text-fg-secondary" data-testid="recorded-rules-note">Read-only here. These are rules of the linked Ordinance; change them in the Ordinances module.</p>}
             </div>
-            {!isViewMode && <Button type="button" variant="secondary" className="shrink-0" id="add-penalty" onClick={() => setPenalties((rows) => [...rows, createPenaltyRow()])}><Plus className="mr-2 size-4" />Add Penalty</Button>}
+            {!recordedDataReadOnly && <Button type="button" variant="secondary" className="shrink-0" id="add-penalty" onClick={() => setPenalties((rows) => [...rows, createPenaltyRow()])}><Plus className="mr-2 size-4" />Add Penalty</Button>}
           </div>
           <div className="space-y-3">
-            {penalties.length === 0 && isViewMode && <p className="text-sm text-fg-secondary">No penalties recorded.</p>}
+            {penalties.length === 0 && recordedDataReadOnly && <p className="text-sm text-fg-secondary">No penalties recorded.</p>}
             {penalties.map((row, index) => (
               <div key={row.id} role="group" aria-label={`Penalty ${index + 1}`} className="space-y-3 rounded-lg border border-line bg-surface-raised/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-fg">Penalty {index + 1}</p>
-                  {!isViewMode && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove penalty ${index + 1}`} onClick={() => { setPenalties((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove("add-penalty"); }}><X className="mr-1 size-4" />Remove</Button>}
+                  {!recordedDataReadOnly && <Button type="button" variant="ghost" size="sm" className={removeButtonClass} aria-label={`Remove penalty ${index + 1}`} onClick={() => { setPenalties((current) => current.filter((item) => item.id !== row.id)); focusAfterRemove("add-penalty"); }}><X className="mr-1 size-4" />Remove</Button>}
                 </div>
-                {isViewMode ? <div className="space-y-1 text-sm text-fg">
+                {recordedDataReadOnly ? <div className="space-y-1 text-sm text-fg">
                     {(row.offense || row.amount) && <p>{row.offense}{row.offense && row.amount ? " · " : ""}{row.amount ? `Amount: ${row.amount}` : ""}</p>}
                     {row.description && <p>{row.description}</p>}
                 </div> : <>
@@ -1191,7 +1229,7 @@ export function ManualMpaEntryForm({
             <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">
               <Button type="button" variant="secondary" className="sm:min-w-24" onClick={mode === "edit" && onCancelEdit ? onCancelEdit : requestMainModalClose}>Cancel</Button>
               {isStaff ? <>
-                <Button type="button" variant="secondary" disabled={!canSave} onClick={() => handleSubmit("draft")}><Save className="mr-2 size-4" />Save Draft</Button>
+                {/* No server-side drafts exist: a Staff entry is submitted as an mpa/create proposal for Admin review. */}
                 <Button type="button" disabled={!canSave} onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
               </> : <Button type="button" className="sm:min-w-32" disabled={!canSave} onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
             </div>

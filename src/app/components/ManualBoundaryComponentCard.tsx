@@ -1,3 +1,4 @@
+import { UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
 import { memo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { preferredBoundaryVersionForDisplay, type ManualBoundaryComponentDraft, type ManualBoundaryComponentEvaluation } from "../lib/manualMpaSpatial";
@@ -37,6 +38,8 @@ interface ManualBoundaryComponentCardProps {
   onRequestRemove: (componentId: string) => void;
   onEditDraft?: (componentId: string, versionId: string) => void;
   onSubmitDraft?: (componentId: string, versionId: string) => void;
+  /** Current user: Staff may edit/submit only drafts they created; Admins may act on any draft. */
+  currentUserId?: string;
   onApplyDraft?: (componentId: string, versionId: string) => void;
 }
 
@@ -79,6 +82,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   onRequestRemove,
   onEditDraft,
   onSubmitDraft,
+  currentUserId,
   onApplyDraft,
 }: ManualBoundaryComponentCardProps) {
   const { coordinateFormat, coordinateRows, projectedSettings, rawCoordinateText } = component;
@@ -197,6 +201,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
                       : `${pointIndex + 1}. ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`}
             </p>
           )) : <p className="text-sm text-fg-secondary">No recorded boundary coordinates.</p>}
+          {coordinates.length === 0 && <UnresolvedSpatialSource source={source} hasGeometry={false} />}
         </section>
         <p className="text-xs text-fg-secondary">
           Current Authoritative Boundary: {currentBoundary
@@ -221,7 +226,14 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
             ? `${formatArea(recordedBoundary.declaredAreaHa)} ha`
             : `${formatArea(Number(component.declaredAreaHa))} ha`}</p>
         )}
-        {recordedBoundary?.status === "draft" && recordedBoundary.id && (
+        {recordedBoundary?.status === "draft" && recordedBoundary.id && !isAdmin
+          && !(recordedBoundary.createdBy && recordedBoundary.createdBy === currentUserId) && (
+          <p className="text-xs text-fg-secondary" role="status">
+            Boundary draft by another user. Only its author or an Admin can edit or submit it.
+          </p>
+        )}
+        {recordedBoundary?.status === "draft" && recordedBoundary.id
+          && (isAdmin || (Boolean(recordedBoundary.createdBy) && recordedBoundary.createdBy === currentUserId)) && (
           <div className="flex flex-wrap gap-2">
             {onEditDraft && (
               <Button type="button" size="sm" variant="secondary" onClick={() => onEditDraft(component.id, recordedBoundary.id)}>

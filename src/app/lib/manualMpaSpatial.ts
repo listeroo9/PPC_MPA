@@ -1,3 +1,4 @@
+import { sourceOnlyCoordinateSource } from "./spatialSourceDisplay.ts";
 import type { MPA, MpaSpatialComponent } from "../data/mockData";
 import {
   calculateMpaSpatialExtentAreaHa,
@@ -212,7 +213,8 @@ function coordinateRowsFromComponent(
 
 export function hydrateManualBoundaryComponentDrafts(mpa: MPA): ManualBoundaryComponentDraft[] {
   return getMpaSpatialComponents(mpa).map((component) => {
-    const source = component.coordinateSource || component.compatibility?.inheritedCoordinateSource;
+    // A backend component keeps its source on a boundary version. A source-only draft (no polygon) is restored as written, never as decimal degrees.
+    const source = component.coordinateSource || component.compatibility?.inheritedCoordinateSource || sourceOnlyCoordinateSource(component);
     const sourceType = source?.coordinateSourceType;
     const hasSourcePoints = Boolean(source?.points.length);
     const coordinateFormat: ManualCoordinateFormat = sourceType === "textual-boundary" && source?.rawCoordinateText

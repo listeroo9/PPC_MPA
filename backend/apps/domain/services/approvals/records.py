@@ -22,12 +22,18 @@ def record_decision_side_effects(
         "approval_request_id": str(request.approval_request_id),
         "request_type": request.request_type,
         "requested_action": request.action,
+        "requester_id": str(request.requester_id),
+        "reviewer_id": str(reviewer.pk),
         "target": context["target"],
         "result": context.get("result"),
         "previous_snapshot": previous_snapshot,
         "approved_snapshot": approved_snapshot,
         "reason": reason,
     }
+    # Present only for decisions that carried them (Phase 2B).
+    for key in ("public_visibility", "provenance"):
+        if context.get(key) is not None:
+            metadata[key] = context[key]
     AuditLog.objects.create(
         audit_log_id=uuid.uuid4(),
         actor_user=reviewer,

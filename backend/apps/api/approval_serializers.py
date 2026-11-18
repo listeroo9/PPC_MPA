@@ -13,8 +13,24 @@ class ApprovalSubmissionSerializer(serializers.Serializer):
     target_mpa_id = serializers.UUIDField(required=False)
     target_spatial_component_id = serializers.UUIDField(required=False)
     target_boundary_version_id = serializers.UUIDField(required=False)
+    target_ordinance_id = serializers.UUIDField(required=False)
     proposed_payload = serializers.JSONField(required=False, default=dict)
     reason = serializers.CharField(required=False, allow_blank=True, max_length=4000)
+
+    def to_internal_value(self, data):
+        if hasattr(data, "keys"):
+            unknown = set(data.keys()) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError(
+                    {"unknown_fields": sorted(unknown)}
+                )
+        return super().to_internal_value(data)
+
+
+class PublicVisibilityAcknowledgementSerializer(serializers.Serializer):
+    """Names the MPA the Admin accepts will leave the public map."""
+
+    mpa_id = serializers.UUIDField()
 
     def to_internal_value(self, data):
         if hasattr(data, "keys"):
@@ -34,6 +50,9 @@ class ApprovalDecisionSerializer(serializers.Serializer):
         required=False, allow_blank=True, max_length=4000
     )
     source_checked = serializers.BooleanField(required=False)
+    public_visibility_acknowledgement = PublicVisibilityAcknowledgementSerializer(
+        required=False
+    )
 
     def to_internal_value(self, data):
         if hasattr(data, "keys"):
@@ -64,6 +83,35 @@ class ApprovalRejectionSerializer(serializers.Serializer):
         return super().to_internal_value(data)
 
 
+# What a requester (Staff) may see of a stored snapshot. Source-document rows keep only descriptive fields: the storage key, checksum and
+# uploader are internal and are never returned to a Staff member, whatever the snapshot recorded.
+STAFF_SOURCE_DOCUMENT_FIELDS = frozenset({
+    "source_document_id", "ordinance_id", "file_name", "document_type", "page_count", "verification_status",
+})
+INTERNAL_SNAPSHOT_KEYS = frozenset({"storage_key", "checksum", "uploaded_by", "uploaded_by_id"})
+
+
+def redact_snapshot_for_requester(value):
+    """Return a copy of a stored snapshot without internal storage details (used for non-Admin viewers)."""
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            if key in INTERNAL_SNAPSHOT_KEYS:
+                continue
+            if key == "source_documents" and isinstance(item, list):
+                result[key] = [
+                    {k: v for k, v in row.items() if k in STAFF_SOURCE_DOCUMENT_FIELDS}
+                    if isinstance(row, dict) else row
+                    for row in item
+                ]
+            else:
+                result[key] = redact_snapshot_for_requester(item)
+        return result
+    if isinstance(value, list):
+        return [redact_snapshot_for_requester(item) for item in value]
+    return value
+
+
 class ApprovalRequestSerializer(serializers.Serializer):
     approval_request_id = serializers.UUIDField()
     request_type = serializers.CharField()
@@ -80,6 +128,8 @@ class ApprovalRequestSerializer(serializers.Serializer):
     target_boundary_version_id = serializers.UUIDField(allow_null=True)
     target_boundary = serializers.SerializerMethodField()
     target_ordinance_id = serializers.UUIDField(allow_null=True)
+    target_ordinance_number = serializers.SerializerMethodField()
+    proposal_label = serializers.SerializerMethodField()
     result_mpa_id = serializers.UUIDField(allow_null=True)
     result_spatial_component_id = serializers.UUIDField(allow_null=True)
     result_boundary_version_id = serializers.UUIDField(allow_null=True)
@@ -95,6 +145,22 @@ class ApprovalRequestSerializer(serializers.Serializer):
 
     def get_reviewer_name(self, instance):
         return instance.reviewer.display_name if instance.reviewer else None
+
+    def get_target_ordinance_number(self, instance):
+        ordinance = getattr(instance, "target_ordinance", None)
+        return ordinance.ordinance_number if ordinance else None
+
+    def get_proposal_label(self, instance):
+        # Create proposals have no target to name; their operations label them
+        # from the stored payload (no extra queries).
+        from apps.domain.services.approvals.proposals import get_proposal_operation
+
+        operation = get_proposal_operation(
+            getattr(instance, "request_type", None), getattr(instance, "action", None)
+        )
+        if operation is None or operation.describe is None:
+            return None
+        return operation.describe(instance)
 
     def get_target_mpa_name(self, instance):
         if instance.target_mpa:
@@ -144,6 +210,14 @@ class ApprovalRequestSerializer(serializers.Serializer):
                 else None
             )
         return result
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if self.context.get("redact_internal"):
+            for key in ("previous_snapshot", "approved_snapshot"):
+                if key in data:
+                    data[key] = redact_snapshot_for_requester(data[key])
+        return data
 
     def get_fields(self):
         fields = super().get_fields()

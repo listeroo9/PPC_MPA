@@ -69,10 +69,12 @@ function rulesFromMpa(mpa: MPA) {
     })));
 }
 
-export async function createManualMpaEntry(
+/** The manual MPA entry payload; also the proposed_payload of a Staff `mpa/create` proposal (never with apply_immediately). */
+export function buildManualMpaEntryPayload(
   mpa: MPA,
   applyImmediatelyComponentIds: readonly string[] = [],
-): Promise<ManualMpaEntryResult> {
+  options: { confirmDistinctMpa?: boolean } = {},
+): Record<string, unknown> {
   const details = mpa.ordinanceDetails;
   if (!details?.ordinanceNumber || !details.title || !details.issuingBody) {
     throw new ApiError("Ordinance number, title, and issuing body are required.", {
@@ -130,7 +132,18 @@ export async function createManualMpaEntry(
         area_unit: "hectares",
       })),
     rules: rulesFromMpa(mpa),
+    // Only after the user confirmed a possible duplicate MPA (the server named it); never sent otherwise.
+    ...(options.confirmDistinctMpa ? { confirm_distinct_mpa: true } : {}),
   };
+  return payload;
+}
+
+export async function createManualMpaEntry(
+  mpa: MPA,
+  applyImmediatelyComponentIds: readonly string[] = [],
+  options: { confirmDistinctMpa?: boolean } = {},
+): Promise<ManualMpaEntryResult> {
+  const payload = buildManualMpaEntryPayload(mpa, applyImmediatelyComponentIds, options);
   const response = await api.post<unknown>("/manual-mpa-entries/", payload);
   assertManualMpaEntryResult(response);
   return {

@@ -1,0 +1,188 @@
+{
+  "mpaCreate": {
+    "mpa": {
+      "name": "B6 Flow New Sanctuary",
+      "short_name": null,
+      "mpa_type": "marine sanctuary",
+      "sitio": "Sitio Uno",
+      "barangay": "Tagburos",
+      "municipality": "Puerto Princesa City",
+      "province": "Palawan",
+      "location_description": "Sitio Uno, Puerto Princesa City, Palawan",
+      "declared_area_ha": 400
+    },
+    "ordinance": {
+      "ordinance_number": "B6-345",
+      "title": "B6 Flow Sanctuary Ordinance",
+      "issuing_body": "City Council",
+      "source_reference": "Ordinance B6-345",
+      "confirm_distinct_instrument": false
+    },
+    "adoption_date": "2026-01-05",
+    "approval_date": null,
+    "components": [
+      {
+        "client_key": "main",
+        "parent_client_key": null,
+        "name": "B6 Main Sanctuary",
+        "component_type": "sanctuary",
+        "display_order": 0,
+        "declared_area_ha": null,
+        "geometry": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [
+                  118,
+                  9
+                ],
+                [
+                  118.02,
+                  9
+                ],
+                [
+                  118.02,
+                  9.02
+                ],
+                [
+                  118,
+                  9.02
+                ],
+                [
+                  118,
+                  9
+                ]
+              ]
+            ]
+          ]
+        },
+        "coordinate_source": null,
+        "apply_immediately": false
+      },
+      {
+        "client_key": "reef",
+        "parent_client_key": "main",
+        "name": "B6 Reef Zone",
+        "component_type": "reef",
+        "display_order": 1,
+        "declared_area_ha": null,
+        "geometry": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [
+              [
+                [
+                  118.005,
+                  9.005
+                ],
+                [
+                  118.01,
+                  9.005
+                ],
+                [
+                  118.01,
+                  9.01
+                ],
+                [
+                  118.005,
+                  9.01
+                ],
+                [
+                  118.005,
+                  9.005
+                ]
+              ]
+            ]
+          ]
+        },
+        "coordinate_source": null,
+        "apply_immediately": false
+      }
+    ],
+    "ecosystems": [
+      {
+        "ecosystem_type": "coral-reef",
+        "area_value": 20,
+        "area_unit": "hectares"
+      }
+    ],
+    "rules": [
+      {
+        "rule_type": "permitted",
+        "rule_label": "Subsistence fishing",
+        "description": "As provided by law.",
+        "scope_type": "entire_mpa",
+        "icon_key": null
+      }
+    ]
+  },
+  "mpaUpdate": {
+    "declared_area_ha": 12.5,
+    "location_description": "North cove",
+    "declared_area_source": {
+      "justification": "Survey revision",
+      "source_reference": "Field survey report 2026, p. 4"
+    }
+  },
+  "componentCreate": {
+    "name": "B6 Inner Buffer",
+    "component_type": "buffer",
+    "parent_component_id": "{{PARENT_ID}}",
+    "display_order": 3
+  },
+  "componentUpdate": {
+    "name": "B6 Parent Reserve (Revised)"
+  },
+  "ordinanceCreate": {
+    "metadata": {
+      "ordinance_number": "B6-200",
+      "title": "B6 Reef Protection Act",
+      "issuing_body": "City Council",
+      "summary": null,
+      "date_enacted": null,
+      "effectivity_date": null,
+      "source_reference": "Gazette B6-200"
+    },
+    "date_roles": [
+      {
+        "date_role": "adoption",
+        "date_value": "2026-02-01"
+      }
+    ],
+    "mpa_associations": [
+      {
+        "mpa_id": "{{SECOND_MPA_ID}}",
+        "relationship_scope": "primary",
+        "is_primary": true
+      }
+    ],
+    "rules": [
+      {
+        "rule_type": "prohibited",
+        "rule_label": "No anchoring",
+        "description": "Anchoring is prohibited.",
+        "scope_type": "entire_mpa",
+        "scope": null,
+        "spatial_component_id": null,
+        "icon_key": null,
+        "penalty_amount": null,
+        "penalty_currency": null
+      }
+    ]
+  },
+  "ordinanceCorrection": {
+    "correction_reason": "Title typo in the encoded record.",
+    "source_reference": "",
+    "source_document_id": "{{DOC_ID}}",
+    "metadata": {
+      "title": "B6 Flow Ordinance (Corrected)"
+    },
+    "rules": [
+      {
+        "rule_id": "{{RULE_ID}}",
+        "description": "Allowed from 6am to 6pm."
+      }
+    ]
+  }
+}

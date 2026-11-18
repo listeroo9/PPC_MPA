@@ -87,6 +87,10 @@ def _context(request, *, result=None, label, mpa_id=None,
     }
 
 
+# Public name for proposal operations that build their own decision context.
+approval_context = _context
+
+
 def approve_boundary_request(
     request,
     reviewer,

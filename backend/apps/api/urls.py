@@ -33,6 +33,7 @@ from .views import (
     OrdinanceRuleListView,
     OrdinanceSectionDetailView,
     OrdinanceSectionListView,
+    OrdinanceSourceDocumentListView,
 )
 from .approval_views import (
     ApprovalDecisionView,
@@ -309,6 +310,11 @@ urlpatterns = [
         "ordinances/<uuid:ordinance_id>/rules/",
         OrdinanceRuleListView.as_view(),
         name="operational-ordinance-rules",
+    ),
+    path(
+        "ordinances/<uuid:ordinance_id>/source-documents/",
+        OrdinanceSourceDocumentListView.as_view(),
+        name="operational-ordinance-source-documents",
     ),
     path(
         "ordinances/<uuid:ordinance_id>/retire/",

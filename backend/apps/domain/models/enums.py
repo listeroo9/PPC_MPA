@@ -165,6 +165,10 @@ class ApprovalAction(models.TextChoices):
     ARCHIVE = "archive", "Archive"
     RETIRE = "retire", "Retire"
     REACTIVATE = "reactivate", "Reactivate"
+    # Ordinance legal lifecycle (B8b): each creates a new legal instrument plus a relationship to the target.
+    AMEND = "amend", "Amend"
+    REPLACE = "replace", "Replace"
+    REPEAL = "repeal", "Repeal"
 
 
 class ApprovalStatus(models.TextChoices):

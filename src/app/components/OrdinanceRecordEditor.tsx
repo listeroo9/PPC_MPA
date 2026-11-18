@@ -3,7 +3,24 @@ import { DialogPresence } from "./ds/DialogPresence";
 import { ImagePlus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import type { UserRole } from "../contexts/AuthContext";
-import type { OrdinanceRelationship as OrdinanceApiRelationship } from "../api/ordinances.ts";
+import type {
+  MpaLegalStanding,
+  OrdinanceLegalEffect,
+  OrdinanceLifecycleStatus,
+  OrdinanceRelationship as OrdinanceApiRelationship,
+  OrdinanceSourceDocument,
+} from "../api/ordinances.ts";
+import { OrdinanceLegalStandingPanel } from "./OrdinanceLegalStandingPanel";
+import {
+  CITATION_UNVERIFIED_NOTE,
+  citationProblem,
+  effectiveDateProblem,
+  isLegalLifecycleAction,
+  legalProposalBanner,
+  legalProposalTitle,
+  legalScopeProblem,
+  type LegalScopeMpa,
+} from "../lib/ordinanceLegalLifecycle.ts";
 import type {
   MPA,
   Ordinance,
@@ -294,11 +311,14 @@ function OrdinanceInformationSection({
   mode,
   onChange,
   legalStatus,
+  legalProposal = false,
 }: {
   ordinance: Ordinance;
   mode: OrdinanceEditorMode;
   onChange?: (changes: Partial<Ordinance>) => void;
   legalStatus?: OrdinanceStatus;
+  /** Staff proposing an amendment, replacement or repeal: the reference is a written citation, required and unverified. */
+  legalProposal?: boolean;
 }) {
   const readOnly = mode === "view";
   const inputClass = "h-10 pointer-coarse:h-11";
@@ -314,11 +334,16 @@ function OrdinanceInformationSection({
   const requiredLabels = ["Ordinance Number", "Ordinance Title"];
   const sourceReference = (
     <div className="space-y-1.5">
-      <Label htmlFor="ordinance-related-legal-reference" className={labelClass}>Source / Legal Reference</Label>
+      <Label htmlFor="ordinance-related-legal-reference" className={labelClass}>
+        {legalProposal ? "Written legal citation" : "Source / Legal Reference"}
+        {legalProposal && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}
+        {legalProposal && <Badge variant="warning" className="ml-2 align-middle">Unverified</Badge>}
+      </Label>
       {readOnly
         ? <p className={readonlyValueClass}>{ordinance.sourceReference || "Not recorded"}</p>
-        : <Input id="ordinance-related-legal-reference" className={inputClass} value={ordinance.sourceReference || ""} onChange={(event) => onChange?.({ sourceReference: event.target.value })} />}
-      {mode === "correct" && <p className="text-sm text-fg-muted">A verified source reference is required to save a correction.</p>}
+        : <Input id="ordinance-related-legal-reference" className={inputClass} value={ordinance.sourceReference || ""} aria-describedby={legalProposal ? "ordinance-citation-note" : undefined} onChange={(event) => onChange?.({ sourceReference: event.target.value })} />}
+      {legalProposal && <p id="ordinance-citation-note" className="text-sm text-fg-muted" data-testid="citation-unverified-note">{CITATION_UNVERIFIED_NOTE}</p>}
+      {mode === "correct" && <p className="text-sm text-fg-muted">A correction needs a source: this reference, or a verified source document chosen below.</p>}
     </div>
   );
   const field = (label: string, value: string | null | undefined) => (
@@ -366,8 +391,9 @@ function OrdinanceInformationSection({
         )}
         {readOnly && legalStatus && (
           <div className="space-y-1.5">
-            <Label className={labelClass}>Legal Status</Label>
+            <Label className={labelClass}>Recorded Legal Status</Label>
             <p className={readonlyValueClass}><Badge variant={legalStatus === "active" || legalStatus === "amended" ? "default" : "destructive"}>{statusLabel[legalStatus]}</Badge></p>
+            <p className="text-xs text-fg-muted">As stored on the ordinance. Its legal effect is worked out from amendment, replacement and repeal relationships, shown under Legal standing.</p>
           </div>
         )}
       </div>
@@ -386,6 +412,7 @@ function SubjectAreaSection({
   targetOrdinance,
   relationships,
   onMpaChange,
+  legalProposal = false,
 }: {
   mode: OrdinanceEditorMode;
   ordinance: Ordinance;
@@ -397,6 +424,8 @@ function SubjectAreaSection({
   targetOrdinance?: Ordinance;
   relationships: OrdinanceApiRelationship[];
   onMpaChange?: (mpaId: string | undefined) => void;
+  /** Staff legal proposal: the affected MPAs are chosen explicitly in their own section, so the single locked MPA control is not shown. */
+  legalProposal?: boolean;
 }) {
   const readOnly = mode === "view";
   const labelClass = readOnly ? "font-medium text-fg" : "font-medium text-fg-secondary";
@@ -444,7 +473,7 @@ function SubjectAreaSection({
       <h3 id="ordinance-editor-subject" className={readOnly ? "border-b border-line pb-3 text-sm font-bold uppercase tracking-wide text-fg" : "border-b border-line pb-2 text-base font-semibold text-fg"}>B. Subject / Area Covered</h3>
       <div className="space-y-3">
         <p><span className={labelClass}>Legal Action / Purpose:</span> <span className={valueClass}>{mode === "view" ? relationshipAction : modeAction[mode]}</span></p>
-        {!readOnly && (
+        {!readOnly && !legalProposal && (
           <div className="max-w-xl space-y-1.5">
             <Label htmlFor="ordinance-editor-related-mpa" className={labelClass}>Related MPA (optional)</Label>
             <Select
@@ -507,7 +536,7 @@ function SubjectAreaSection({
               </p>
             ))}
             {mode === "correct" && <p className="text-sm text-fg-muted">Changing the linked MPA changes this Ordinance’s legal applicability and requires the correction reason and verified source above.</p>}
-            {["amend", "replace", "repeal"].includes(mode) && <p className="text-sm text-fg-muted">The prior Ordinance’s primary MPA association is inherited and locked for this legal-layer operation.</p>}
+            {["amend", "replace", "repeal"].includes(mode) && !legalProposal && <p className="text-sm text-fg-muted">The prior Ordinance’s primary MPA association is inherited and locked for this legal-layer operation.</p>}
           </div>
         )}
         {["amend", "replace", "repeal"].includes(mode) && targetOrdinance && (
@@ -562,11 +591,17 @@ export function OrdinanceRecordEditor({
   boundaryMpa,
   linkedMpaName,
   resolutionState,
+  legalEffect,
+  mpaLegalStanding,
+  lifecycleStatus,
+  legalScope = [],
   onRequestCorrect,
   onCancelEdit,
   onRequestDelete,
   onClose,
   onSave,
+  proposal = false,
+  sourceDocuments = [],
 }: {
   open: boolean;
   ordinance: Ordinance | null;
@@ -589,28 +624,43 @@ export function OrdinanceRecordEditor({
   boundaryMpa?: MPA;
   linkedMpaName?: string;
   resolutionState?: string;
+  /** Derived legal effect, each linked MPA's standing and the administrative lifecycle, shown as separate facts in view mode. */
+  legalEffect?: OrdinanceLegalEffect;
+  mpaLegalStanding?: MpaLegalStanding[];
+  lifecycleStatus?: OrdinanceLifecycleStatus;
   onRequestCorrect?: () => void;
   onCancelEdit?: () => void;
   onRequestDelete?: () => void;
   onClose: () => void;
-  onSave: (ordinance: Ordinance, correctionReason: string, effectiveDate: string, relationshipNote: string) => void;
+  /** Staff amend/replace/repeal proposal: the MPAs the target is linked to; the sixth `onSave` argument is the ticked subset. */
+  legalScope?: LegalScopeMpa[];
+  onSave: (ordinance: Ordinance, correctionReason: string, effectiveDate: string, relationshipNote: string, sourceDocumentId?: string, scopeMpaIds?: string[]) => void;
+  /** Staff: saving submits an approval proposal; nothing is official until an Admin approves it. */
+  proposal?: boolean;
+  /** This ordinance's source documents (correction mode); only verified ones can be cited. */
+  sourceDocuments?: OrdinanceSourceDocument[];
 }) {
   const [form, setForm] = useState<Ordinance | null>(null);
   const [rules, setRules] = useState<OrdinanceRulesDraft | null>(null);
   const [correctionReason, setCorrectionReason] = useState("");
+  const [sourceDocumentId, setSourceDocumentId] = useState("");
   const [effectiveDate, setEffectiveDate] = useState("");
   const [relationshipNote, setRelationshipNote] = useState("");
+  const [scopeIds, setScopeIds] = useState<string[]>([]);
   const [baseline, setBaseline] = useState("");
   const [discardOpen, setDiscardOpen] = useState(false);
   const [iconTarget, setIconTarget] = useState<{ group: "permittedActivities" | "prohibitedActivities"; rowId: string } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const saveErrorRef = useRef<HTMLDivElement>(null);
   const nestedPortalDismissRef = useRef(false);
+  /** Where focus was when the discard confirmation opened, so Keep Editing returns there instead of dropping focus to the page behind. */
+  const discardOpenerRef = useRef<HTMLElement | null>(null);
+  const discardingRef = useRef(false);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const iconUrls = useIconUrls(open);
   const snapshot = useMemo(
-    () => JSON.stringify({ form, rules, correctionReason, effectiveDate, relationshipNote }),
-    [form, rules, correctionReason, effectiveDate, relationshipNote],
+    () => JSON.stringify({ form, rules, correctionReason, effectiveDate, relationshipNote, scopeIds }),
+    [form, rules, correctionReason, effectiveDate, relationshipNote, scopeIds],
   );
   const isDirty = Boolean(baseline && snapshot !== baseline);
 
@@ -650,21 +700,30 @@ export function OrdinanceRecordEditor({
     const initialRules = ordinanceRulesDraft(viewingOrCorrecting && ordinance ? ordinance : initial);
     setRules(initialRules);
     setCorrectionReason("");
+    setSourceDocumentId("");
     setEffectiveDate(initial.effectivity || "");
     setRelationshipNote("");
+    // Every MPA the target is linked to starts ticked and visible; nothing is added or dropped without the person seeing it.
+    const initialScope = legalScope.map((link) => link.id);
+    setScopeIds(initialScope);
     setBaseline(JSON.stringify({
       form: initial,
       rules: initialRules,
       correctionReason: "",
       effectiveDate: initial.effectivity || "",
       relationshipNote: "",
+      scopeIds: initialScope,
     }));
     setDiscardOpen(false);
-  }, [open, ordinance, mode, targetOrdinance]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ordinance, mode, targetOrdinance, legalScope.map((link) => link.id).join(",")]);
 
   const requestClose = () => {
     if (iconTarget || document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length > 1) return;
     if (isDirty) {
+      const active = document.activeElement;
+      discardOpenerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      discardingRef.current = false;
       setDiscardOpen(true);
       return;
     }
@@ -672,6 +731,7 @@ export function OrdinanceRecordEditor({
     else onClose();
   };
   const discardChanges = () => {
+    discardingRef.current = true;
     setDiscardOpen(false);
     if (mode === "correct" && onCancelEdit) onCancelEdit();
     else onClose();
@@ -685,7 +745,8 @@ export function OrdinanceRecordEditor({
     };
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || discardOpen) return;
+      // Radix's own Escape handler listens in the same capture phase; whichever runs first handles the event and the other must not repeat it.
+      if (event.key !== "Escape" || discardOpen || event.defaultPrevented) return;
       if (hasOpenNestedModalPortal()) {
         deferParentDismissForEvent();
         return;
@@ -731,6 +792,8 @@ export function OrdinanceRecordEditor({
   };
 
   const handleDialogEscape = (event: KeyboardEvent) => {
+    // Already handled by the document-level Escape listener above: closing twice would run the exit hand-off twice and reopen the dialog mid-exit.
+    if (event.defaultPrevented) return;
     if (
       nestedPortalDismissRef.current
       || hasOpenNestedModalPortal()
@@ -750,6 +813,7 @@ export function OrdinanceRecordEditor({
   const selectedMpaForRules = mpas.find((mpa) => mpa.id === form.mpaId);
   /** Validation failures stay on screen in the footer (announced once); a toast would also cover the sticky footer on phones. */
   const fail = (message: string) => setSaveError(message);
+  const legalProposal = proposal && isLegalLifecycleAction(mode);
   const save = () => {
     if (mode === "view") return;
     if (!form.number.trim() || !form.title.trim()) {
@@ -794,15 +858,25 @@ export function OrdinanceRecordEditor({
       fail("Each rule needs a label and description before it can be saved.");
       return;
     }
-    if (mode === "correct" && (!correctionReason.trim() || !form.sourceReference?.trim())) {
-      fail("A correction reason and verified source reference are required.");
+    if (mode === "correct" && (!correctionReason.trim() || (!form.sourceReference?.trim() && !sourceDocumentId))) {
+      fail("A correction reason and a source (reference or verified source document) are required.");
       return;
     }
     if (["amend", "replace", "repeal"].includes(mode) && !targetOrdinance) {
       fail("Select an existing Ordinance as the legal-operation target.");
       return;
     }
-    onSave(ordinanceWithRules(form, rules), correctionReason.trim(), effectiveDate, relationshipNote.trim());
+    if (legalProposal) {
+      // Early feedback only: the backend re-checks the citation and the date at submission and again at approval.
+      const problem = legalScopeProblem(legalScope, scopeIds)
+        ?? citationProblem(form.sourceReference)
+        ?? effectiveDateProblem(effectiveDate, targetOrdinance?.effectivity || targetOrdinance?.dateEnacted || null);
+      if (problem) {
+        fail(problem);
+        return;
+      }
+    }
+    onSave(ordinanceWithRules(form, rules), correctionReason.trim(), effectiveDate, relationshipNote.trim(), sourceDocumentId || undefined, legalProposal ? scopeIds : undefined);
   };
   return (
     <>
@@ -818,9 +892,10 @@ export function OrdinanceRecordEditor({
           <DialogHeader className="text-left">
             <DialogTitle className="text-lg font-semibold leading-snug text-fg">
               {mode === "view" ? "Ordinance details"
-                : mode === "create" ? "Register Ordinance"
-                  : mode === "correct" ? "Correct Ordinance record"
-                    : `${mode[0].toUpperCase()}${mode.slice(1)} Ordinance`}
+                : mode === "create" ? proposal ? "Propose new Ordinance" : "Register Ordinance"
+                  : mode === "correct" ? proposal ? "Propose Ordinance correction" : "Correct Ordinance record"
+                    : proposal && isLegalLifecycleAction(mode) ? legalProposalTitle(mode)
+                      : `${mode[0].toUpperCase()}${mode.slice(1)} Ordinance`}
             </DialogTitle>
             <DialogDescription className="text-sm text-fg-secondary">
               {mode === "view" ? "Registered Ordinance information, the area covered, and linked MPA boundary."
@@ -828,16 +903,20 @@ export function OrdinanceRecordEditor({
                   : ["amend", "replace", "repeal"].includes(mode)
                     ? `Create a new legal instrument linked to ${targetOrdinance?.number || "the selected prior Ordinance"}.`
                     : "Encode an existing ordinance and its legal, geographic, and management information."}
+              {proposal && mode !== "view" && " This is submitted to an Admin as a pending proposal; it is not official until approved."}
             </DialogDescription>
           </DialogHeader>
           {mode === "view" ? (
-            <DialogBody className="p-0 sm:p-0">
+            <DialogBody className="p-0 sm:p-0" tabIndex={0} role="region" aria-label="Ordinance record details">
               <OrdinanceRecordDetails
                 ordinance={form}
                 linkedMpa={linkedMpa}
                 boundaryMpa={boundaryMpa}
                 linkedMpaName={linkedMpaName}
                 resolutionState={resolutionState}
+                legalEffect={legalEffect}
+                mpaLegalStanding={mpaLegalStanding}
+                lifecycleStatus={lifecycleStatus}
                 ordinances={ordinances}
                 relationships={relationships}
                 legalRelationships={legalRelationships}
@@ -851,8 +930,14 @@ export function OrdinanceRecordEditor({
             </DialogBody>
           ) : (
           <DialogBody className="manual-mpa-modal manual-mpa-dark space-y-8 px-4 sm:px-8">
-            <OrdinanceInformationSection ordinance={form} mode={mode} onChange={updateInformation} />
+            {legalProposal && targetOrdinance && isLegalLifecycleAction(mode) && (
+              <div role="note" data-testid="legal-proposal-banner" className="rounded-lg border border-info-line bg-info-bg p-3 text-fg">
+                {legalProposalBanner(mode, { number: targetOrdinance.number, title: targetOrdinance.title })}
+              </div>
+            )}
+            <OrdinanceInformationSection ordinance={form} mode={mode} onChange={updateInformation} legalProposal={legalProposal} />
             <SubjectAreaSection
+              legalProposal={legalProposal}
               mode={mode}
               ordinance={form}
               mpas={mpas}
@@ -864,13 +949,43 @@ export function OrdinanceRecordEditor({
               relationships={legalRelationships}
               onMpaChange={(mpaId) => updateInformation({ mpaId })}
             />
+            {legalProposal && (
+              <fieldset aria-labelledby="ordinance-editor-scope-heading" data-testid="legal-scope" className="space-y-3">
+                <legend id="ordinance-editor-scope-heading" className="border-b border-line pb-2 text-base font-semibold text-fg">Affected MPAs</legend>
+                {legalScope.length === 0 ? (
+                  <p className="text-sm text-fg-secondary" data-testid="legal-scope-empty">This ordinance is not linked to any MPA, so the new instrument is proposed without an MPA link and the change applies to no MPA's legal standing.</p>
+                ) : (
+                  <>
+                    <p className="text-sm text-fg-muted">The new instrument is linked to the MPAs you tick, and the legal change takes effect only in those MPAs. An MPA you leave unticked keeps its current legal standing. At least one is required.</p>
+                    <ul className="space-y-2">
+                      {legalScope.map((link) => {
+                        const id = `legal-scope-${link.id}`;
+                        return (
+                          <li key={link.id} className="flex items-start gap-2">
+                            <input
+                              id={id}
+                              type="checkbox"
+                              className="mt-1 size-4 shrink-0"
+                              checked={scopeIds.includes(link.id)}
+                              onChange={(event) => setScopeIds((current) => event.target.checked ? [...current.filter((value) => value !== link.id), link.id] : current.filter((value) => value !== link.id))}
+                            />
+                            <label htmlFor={id} className="text-sm text-fg">{link.name}<span className="text-fg-secondary"> · {link.relationshipScope}{link.isPrimary ? " · primary" : ""}</span></label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                )}
+              </fieldset>
+            )}
             {["amend", "replace", "repeal"].includes(mode) && (
               <section aria-labelledby="ordinance-editor-relationship" className="space-y-4">
                 <h3 id="ordinance-editor-relationship" className="border-b border-line pb-2 text-base font-semibold text-fg">Legal relationship</h3>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="ordinance-relationship-effective-date" className="text-fg-secondary">Legal relationship effective date</Label>
-                    <Input id="ordinance-relationship-effective-date" type="date" className="h-10 pointer-coarse:h-11 [color-scheme:dark]" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} />
+                    <Label htmlFor="ordinance-relationship-effective-date" className="text-fg-secondary">Legal relationship effective date{legalProposal && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
+                    <Input id="ordinance-relationship-effective-date" type="date" className="h-10 pointer-coarse:h-11 [color-scheme:dark]" value={effectiveDate} aria-describedby={legalProposal ? "ordinance-effective-date-note" : undefined} onChange={(event) => setEffectiveDate(event.target.value)} />
+                    {legalProposal && <p id="ordinance-effective-date-note" className="text-sm text-fg-muted">Required. A future date keeps the event scheduled until it takes effect.</p>}
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="ordinance-relationship-note" className="text-fg-secondary">Relationship note (optional)</Label>
@@ -885,6 +1000,24 @@ export function OrdinanceRecordEditor({
                 <div className="space-y-1.5">
                   <Label htmlFor="ordinance-correction-reason" className="text-fg-secondary">Reason for correction (required)</Label>
                   <Textarea id="ordinance-correction-reason" rows={2} required value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ordinance-correction-source-document" className="text-fg-secondary">Verified source document (optional)</Label>
+                  <select
+                    id="ordinance-correction-source-document"
+                    value={sourceDocumentId}
+                    onChange={(event) => setSourceDocumentId(event.target.value)}
+                    aria-describedby="ordinance-correction-source-document-hint"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+                  >
+                    <option value="">No source document</option>
+                    {sourceDocuments.filter((document) => document.verificationStatus === "verified").map((document) => (
+                      <option key={document.id} value={document.id}>{document.fileName}{document.documentType ? ` (${document.documentType})` : ""}</option>
+                    ))}
+                  </select>
+                  <p id="ordinance-correction-source-document-hint" className="text-sm text-fg-muted">
+                    Only verified documents of this Ordinance can be cited; otherwise use the source reference above.
+                  </p>
                 </div>
               </section>
             )}
@@ -904,18 +1037,29 @@ export function OrdinanceRecordEditor({
               <Button type="button" variant="secondary" onClick={requestClose}>{mode === "view" ? "Close" : "Cancel"}</Button>
               {mode === "view"
                 ? <>
-                  {onRequestCorrect && <Button type="button" onClick={onRequestCorrect}>Edit / Correct</Button>}
+                  {onRequestCorrect && <Button type="button" onClick={onRequestCorrect}>{proposal ? "Propose correction" : "Edit / Correct"}</Button>}
                   {role === "admin" && onRequestDelete && (
                     <Button type="button" variant="destructive" ref={deleteButtonRef} onClick={onRequestDelete}>Delete Ordinance</Button>
                   )}
                 </>
-                : <Button type="button" disabled={saving} onClick={save}>{saving ? "Saving…" : mode === "create" ? "Register Ordinance" : mode === "correct" ? "Save Correction" : `${mode[0].toUpperCase()}${mode.slice(1)} Ordinance`}</Button>}
+                : <Button type="button" disabled={saving} onClick={save}>{saving ? "Saving…" : proposal ? "Submit proposal" : mode === "create" ? "Register Ordinance" : mode === "correct" ? "Save Correction" : `${mode[0].toUpperCase()}${mode.slice(1)} Ordinance`}</Button>}
             </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
       <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
-        <AlertDialogContent>
+        {/* Must stack above the editor (z-2000); at the default z-50 the confirmation opened invisibly behind it and left the page locked. */}
+        <AlertDialogContent
+          overlayClassName="!z-[2400] bg-scrim"
+          className="manual-mpa-dark !z-[2410]"
+          onCloseAutoFocus={(event) => {
+            const opener = discardOpenerRef.current;
+            discardOpenerRef.current = null;
+            if (discardingRef.current || !opener?.isConnected) return;
+            event.preventDefault();
+            opener.focus();
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
             <AlertDialogDescription>Your ordinance edits have not been saved.</AlertDialogDescription>
@@ -948,6 +1092,9 @@ export function OrdinanceRecordDetails({
   boundaryMpa = linkedMpa,
   linkedMpaName = linkedMpa?.name,
   resolutionState,
+  legalEffect,
+  mpaLegalStanding,
+  lifecycleStatus,
   ordinances,
   relationships,
   legalRelationships = [],
@@ -963,6 +1110,9 @@ export function OrdinanceRecordDetails({
   boundaryMpa?: MPA;
   linkedMpaName?: string;
   resolutionState?: string;
+  legalEffect?: OrdinanceLegalEffect;
+  mpaLegalStanding?: MpaLegalStanding[];
+  lifecycleStatus?: OrdinanceLifecycleStatus;
   ordinances: Ordinance[];
   relationships: OrdinanceRelationship[];
   legalRelationships?: OrdinanceApiRelationship[];
@@ -1037,7 +1187,15 @@ export function OrdinanceRecordDetails({
         mode={mode}
         legalStatus={status}
       />
-      {resolutionState && <p className="rounded-md border border-line bg-surface-raised p-4"><span className="font-medium text-fg">Effective resolution:</span> <span className="capitalize text-fg-secondary">{resolutionState}</span></p>}
+      {legalEffect || mpaLegalStanding
+        ? <OrdinanceLegalStandingPanel
+          recordedStatus={status}
+          lifecycleStatus={lifecycleStatus}
+          legalEffect={legalEffect}
+          mpaLegalStanding={mpaLegalStanding}
+          ordinanceNumber={ordinance.number}
+        />
+        : resolutionState && <p className="rounded-md border border-line bg-surface-raised p-4"><span className="font-medium text-fg">Effective resolution (primary MPA):</span> <span className="capitalize text-fg-secondary">{resolutionState}</span></p>}
       <SubjectAreaSection mode={mode} ordinance={ordinance} mpas={linkedMpa ? [linkedMpa] : []} selectedMpa={linkedMpa} targetOrdinance={targetOrdinance} relationships={legalRelationships} />
       {showLegalHistory && <section className="rounded-md border border-line bg-surface-raised p-4">
         <h3 className="border-b border-line pb-3 text-sm font-bold uppercase tracking-wide text-fg">F. Legal Relationship / Ordinance History</h3>

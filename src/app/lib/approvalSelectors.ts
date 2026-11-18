@@ -1,4 +1,5 @@
 import type {
+  ApprovalAction,
   ApprovalRequestSummary,
   ApprovalRequestType,
   ApprovalStatus,
@@ -6,15 +7,38 @@ import type {
 
 export type ApprovalRequestTypeFilter = ApprovalRequestType | "all" | "other";
 
+/**
+ * Request type/action pairs the backend can decide (target-only workflows and Phase 2B proposals). The backend stays the authority;
+ * this only decides which controls the Admin UI offers.
+ */
+export const DECIDABLE_APPROVAL_OPERATIONS: ReadonlyArray<readonly [ApprovalRequestType, ApprovalAction]> = [
+  ["mpa_boundary", "update"],
+  ["mpa", "archive"],
+  ["mpa", "reactivate"],
+  ["mpa", "create"],
+  ["mpa", "update"],
+  ["mpa_component", "retire"],
+  ["mpa_component", "reactivate"],
+  ["mpa_component", "create"],
+  ["mpa_component", "update"],
+  ["ordinance", "create"],
+  ["ordinance", "update"],
+  // B8c: Staff-proposed legal lifecycle operations (the backend creates the new instrument and the relationship, unverified).
+  ["ordinance", "amend"],
+  ["ordinance", "replace"],
+  ["ordinance", "repeal"],
+];
+
+export function isDecidableApprovalOperation(requestType: ApprovalRequestType, action: ApprovalAction): boolean {
+  return DECIDABLE_APPROVAL_OPERATIONS.some(([type, candidate]) => type === requestType && candidate === action);
+}
+
 export function canDecideApprovalRequest(
   request: Pick<ApprovalRequestSummary, "requestType" | "action" | "status">,
   isAdmin: boolean,
 ): boolean {
   if (!isAdmin || request.status !== "pending") return false;
-  if (request.requestType === "mpa_boundary") return request.action === "update";
-  if (request.requestType === "mpa") return ["archive", "reactivate"].includes(request.action);
-  if (request.requestType === "mpa_component") return ["retire", "reactivate"].includes(request.action);
-  return false;
+  return isDecidableApprovalOperation(request.requestType, request.action);
 }
 
 export function getPendingApprovalRequests(
@@ -56,7 +80,9 @@ export function filterApprovalRequests(
         ? request.targetComponentName ? `${request.targetComponentName} boundary update` : "Boundary update"
         : request.requestType === "mpa_component"
           ? request.targetComponentName || "MPA component"
-          : request.targetMpaName || request.targetOrdinanceId || "Unsupported ordinance request",
+          : request.targetMpaName || request.targetOrdinanceNumber || request.targetOrdinanceId || "Ordinance",
+      request.proposalLabel,
+      request.targetOrdinanceNumber,
       request.targetMpaName,
       request.targetComponentName,
       request.requesterName,

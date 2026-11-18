@@ -426,6 +426,8 @@ class ManualMpaEntryIntegrationTests(TestCase):
 
         one_date_payload = valid_payload(approval_date=None)
         one_date_payload["ordinance"]["ordinance_number"] = f"adoption-only-{uuid.uuid4()}"
+        # A second MPA with the same name and location is now refused as a duplicate (shared identity rule).
+        one_date_payload["mpa"]["name"] = f"Adoption Only MPA {uuid.uuid4()}"
         one_date_response = self.client.post(
             "/api/v1/manual-mpa-entries/",
             one_date_payload,
@@ -533,3 +535,46 @@ class ManualMpaEntryIntegrationTests(TestCase):
             "Sanctuary A": 40,
             "Sanctuary B": 60,
         })
+
+
+class FishSanctuaryComponentTypeTests(SimpleTestCase):
+    def test_fish_sanctuary_is_distinct_and_marine_sanctuary_preserved(self):
+        from apps.domain.services.spatial_components import (
+            SUPPORTED_COMPONENT_TYPES,
+            _validate_component_metadata,
+        )
+
+        self.assertIn("fish-sanctuary", SUPPORTED_COMPONENT_TYPES)
+        self.assertIn("sanctuary", SUPPORTED_COMPONENT_TYPES)
+        for value in ("fish-sanctuary", "sanctuary"):
+            result = _validate_component_metadata(
+                {"name": "Sabang Reef", "component_type": value, "display_order": 0}
+            )
+            self.assertTrue(result.valid, (value, result.errors))
+        rejected = _validate_component_metadata(
+            {"name": "Sabang Reef", "component_type": "fish_sanctuary", "display_order": 0}
+        )
+        self.assertFalse(rejected.valid)
+
+    def test_serializer_keeps_fish_sanctuary_with_source_only_boundary(self):
+        payload = valid_payload()
+        payload["components"] = [
+            {
+                "client_key": "sabang",
+                "name": "Sabang Reef",
+                "component_type": "fish-sanctuary",
+                "display_order": 0,
+                "geometry": None,
+                "coordinate_source": {
+                    "coordinateSourceType": "textual-boundary",
+                    "crsVerification": "unresolved",
+                    "verification": "unresolved",
+                    "points": [],
+                },
+            }
+        ]
+        serializer = ManualMpaEntryCreateSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        component = serializer.validated_data["components"][0]
+        self.assertEqual(component["component_type"], "fish-sanctuary")
+        self.assertIsNone(component.get("geometry"))

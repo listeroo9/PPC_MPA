@@ -4,6 +4,17 @@ import { ApiError } from "./errors.ts";
 export type OrdinanceLegalStatus = "active" | "amended" | "replaced" | "repealed";
 export type OrdinanceLifecycleStatus = "active" | "retired";
 export type OrdinanceRelationshipType = "amends" | "replaces" | "repeals" | "references";
+/**
+ * Derived legal effect of recorded amend/replace/repeal relationships as of a date. `no_effect` means no effective event is
+ * recorded; it does not assert the ordinance is in force. This is separate from the RECORDED legal status and from each MPA's
+ * standing (`legalResolution`), and from the administrative lifecycle status.
+ */
+export type OrdinanceLegalEffectState = "no_effect" | "amended" | "replaced" | "repealed" | "ambiguous";
+export type OrdinanceLegalEffectFilter = OrdinanceLegalEffectState | "scheduled";
+/** Where the relationships behind an amended/replaced/repealed effect are effective, relative to the ordinance's own linked MPAs. */
+export type OrdinanceEffectMpaScope = "all_linked_mpas" | "some_linked_mpas" | "no_linked_mpa" | "unlinked";
+const EFFECT_MPA_SCOPES: OrdinanceEffectMpaScope[] = ["all_linked_mpas", "some_linked_mpas", "no_linked_mpa", "unlinked"];
+const LEGAL_EFFECT_STATES: OrdinanceLegalEffectState[] = ["no_effect", "amended", "replaced", "repealed", "ambiguous"];
 export type OrdinanceRuleType =
   | "permitted"
   | "prohibited"
@@ -14,6 +25,42 @@ export type OrdinanceRuleType =
   | "governance"
   | "other";
 
+export interface OrdinanceLegalEffectItemDto {
+  relationship_id: string | null;
+  relationship_type: OrdinanceRelationshipType;
+  direction: "incoming" | "outgoing";
+  status: "effective" | "scheduled";
+  effective_date: string | null;
+  other_ordinance: { ordinance_id: string; ordinance_number: string; title: string };
+}
+
+export interface OrdinanceLegalEffectDto {
+  state: OrdinanceLegalEffectState;
+  as_of: string;
+  ambiguity_reason: string | null;
+  scheduled_incoming_count: number;
+  next_transition_date: string | null;
+  recorded_status: string | null;
+  recorded_status_consistent: boolean | null;
+  /** List only; null when the state has no effect or the server did not compute it. */
+  mpa_scope?: OrdinanceEffectMpaScope | null;
+  linked_mpa_count?: number | null;
+  /** Detail only. */
+  effects?: OrdinanceLegalEffectItemDto[];
+}
+
+export interface MpaLegalStandingDto {
+  mpa_id: string;
+  mpa_name: string;
+  relationship_scope: string;
+  is_primary: boolean;
+  state: LegalResolutionState;
+  is_current_ordinance: boolean;
+  current_ordinance: { ordinance_id: string; ordinance_number: string; title: string } | null;
+  ambiguity_reason: string | null;
+  scheduled_count: number;
+}
+
 export interface OrdinanceSummaryDto {
   ordinance_id: string;
   ordinance_number: string;
@@ -23,6 +70,8 @@ export interface OrdinanceSummaryDto {
   lifecycle_status: OrdinanceLifecycleStatus;
   date_enacted: string | null;
   effectivity_date: string | null;
+  /** Additive; absent from older responses. */
+  legal_effect?: OrdinanceLegalEffectDto | null;
 }
 
 export interface OrdinanceMpaReferenceDto {
@@ -64,6 +113,7 @@ export interface OrdinanceDetailDto extends OrdinanceSummaryDto {
     outgoing: number;
   };
   legal_resolution: Record<string, LegalResolutionDto>;
+  mpa_legal_standing?: MpaLegalStandingDto[];
 }
 
 export interface OrdinanceRelationshipDto {
@@ -106,15 +156,58 @@ export interface OrdinanceRuleDto {
   } | null;
 }
 
+export interface OrdinanceLegalEffectItem {
+  relationshipId: string | null;
+  type: OrdinanceRelationshipType;
+  direction: "incoming" | "outgoing";
+  status: "effective" | "scheduled";
+  effectiveDate: string | null;
+  otherOrdinance: { id: string; number: string; title: string };
+}
+
+export interface OrdinanceLegalEffect {
+  state: OrdinanceLegalEffectState;
+  asOf: string;
+  ambiguityReason: string | null;
+  scheduledIncomingCount: number;
+  nextTransitionDate: string | null;
+  recordedStatus: string | null;
+  /** True when the recorded status agrees with the derived effect, false when it differs, null when it cannot be compared. */
+  recordedStatusConsistent: boolean | null;
+  /**
+   * Where the relationships behind this effect are effective: in all, some or none of the ordinance's linked MPAs, or "unlinked"
+   * when it has no MPA. The effect is a fact about recorded relationships, never a universal status; MPA standing is the resolver's.
+   */
+  mpaScope: OrdinanceEffectMpaScope | null;
+  linkedMpaCount: number | null;
+  /** Detail only. */
+  effects: OrdinanceLegalEffectItem[];
+}
+
+export interface MpaLegalStanding {
+  mpaId: string;
+  mpaName: string;
+  relationshipScope: string;
+  isPrimary: boolean;
+  state: LegalResolutionState;
+  isCurrentOrdinance: boolean;
+  currentOrdinance: { id: string; number: string; title: string } | null;
+  ambiguityReason: string | null;
+  scheduledCount: number;
+}
+
 export interface OrdinanceSummary {
   id: string;
   number: string;
   title: string;
   issuingBody: string;
+  /** RECORDED status as stored on the ordinance. Not maintained from relationships; see `legalEffect`. */
   legalStatus: OrdinanceLegalStatus;
   lifecycleStatus: OrdinanceLifecycleStatus;
   dateEnacted: string | null;
   effectivityDate: string | null;
+  /** Derived effect of amendments, replacements and repeals. Undefined when the server did not send it. */
+  legalEffect?: OrdinanceLegalEffect;
 }
 
 export interface OrdinanceMpaReference {
@@ -154,6 +247,8 @@ export interface OrdinanceDetail extends OrdinanceSummary {
     outgoing: number;
   };
   legalResolution: Record<string, LegalResolution>;
+  /** Each linked MPA's standing with the context to read it (empty without MPA links). */
+  mpaLegalStanding: MpaLegalStanding[];
 }
 
 export interface OrdinanceRelationship {
@@ -248,6 +343,8 @@ export interface OrdinanceAggregateInput {
 export interface OrdinanceCorrectionInput {
   correctionReason: string;
   sourceReference: string;
+  /** A verified source document of this ordinance (alternative or addition to the written reference). */
+  sourceDocumentId?: string | null;
   metadata?: Partial<OrdinanceWriteInput>;
   rules?: Array<{
     ruleId: string;
@@ -297,7 +394,11 @@ export interface OrdinanceSection {
 }
 
 export interface OrdinanceListFilters {
+  /** Filters the RECORDED status. */
   legal_status?: OrdinanceLegalStatus;
+  /** Filters the DERIVED effect (as of today, or `as_of`). `scheduled` selects ordinances with a future-dated event. */
+  legal_effect?: OrdinanceLegalEffectFilter;
+  as_of?: string;
   lifecycle_status?: OrdinanceLifecycleStatus;
   search?: string;
   mpa_id?: string;
@@ -367,9 +468,51 @@ function assertOrdinanceSummary(value: unknown): asserts value is OrdinanceSumma
     || !LIFECYCLE_STATUSES.includes(value.lifecycle_status as OrdinanceLifecycleStatus)
     || !isNullableString(value.date_enacted)
     || !isNullableString(value.effectivity_date)
+    || ("legal_effect" in value && value.legal_effect !== null && !isLegalEffect(value.legal_effect))
   ) {
     throw invalidResponse("The server returned an invalid ordinance.", "INVALID_ORDINANCE");
   }
+}
+
+function isLegalEffect(value: unknown): value is OrdinanceLegalEffectDto {
+  return isRecord(value)
+    && typeof value.state === "string"
+    && LEGAL_EFFECT_STATES.includes(value.state as OrdinanceLegalEffectState)
+    && typeof value.as_of === "string"
+    && isNullableString(value.ambiguity_reason)
+    && typeof value.scheduled_incoming_count === "number"
+    && isNullableString(value.next_transition_date)
+    && isNullableString(value.recorded_status)
+    && (value.recorded_status_consistent === null || typeof value.recorded_status_consistent === "boolean")
+    && (!("mpa_scope" in value) || value.mpa_scope === null || EFFECT_MPA_SCOPES.includes(value.mpa_scope as OrdinanceEffectMpaScope))
+    && (!("linked_mpa_count" in value) || value.linked_mpa_count === null || typeof value.linked_mpa_count === "number")
+    && (!("effects" in value) || (Array.isArray(value.effects) && value.effects.every((item) =>
+      isRecord(item)
+      && isNullableString(item.relationship_id)
+      && typeof item.relationship_type === "string"
+      && (item.direction === "incoming" || item.direction === "outgoing")
+      && (item.status === "effective" || item.status === "scheduled")
+      && isNullableString(item.effective_date)
+      && isRecord(item.other_ordinance)
+      && typeof item.other_ordinance.ordinance_id === "string"
+      && typeof item.other_ordinance.ordinance_number === "string"
+      && typeof item.other_ordinance.title === "string")));
+}
+
+function isMpaLegalStanding(value: unknown): value is MpaLegalStandingDto {
+  return isRecord(value)
+    && typeof value.mpa_id === "string"
+    && typeof value.mpa_name === "string"
+    && typeof value.relationship_scope === "string"
+    && typeof value.is_primary === "boolean"
+    && typeof value.state === "string"
+    && typeof value.is_current_ordinance === "boolean"
+    && (value.current_ordinance === null || (isRecord(value.current_ordinance)
+      && typeof value.current_ordinance.ordinance_id === "string"
+      && typeof value.current_ordinance.ordinance_number === "string"
+      && typeof value.current_ordinance.title === "string"))
+    && isNullableString(value.ambiguity_reason)
+    && typeof value.scheduled_count === "number";
 }
 
 function assertOrdinanceDetail(value: unknown): asserts value is OrdinanceDetailDto {
@@ -403,6 +546,7 @@ function assertOrdinanceDetail(value: unknown): asserts value is OrdinanceDetail
     || typeof value.relationship_summary.outgoing !== "number"
     || !Number.isInteger(value.relationship_summary.outgoing)
     || !isRecord(value.legal_resolution)
+    || ("mpa_legal_standing" in value && (!Array.isArray(value.mpa_legal_standing) || !value.mpa_legal_standing.every(isMpaLegalStanding)))
   ) {
     throw invalidResponse("The server returned invalid ordinance details.", "INVALID_ORDINANCE_DETAIL");
   }
@@ -500,6 +644,33 @@ export function mapOrdinanceSummary(dto: OrdinanceSummaryDto): OrdinanceSummary 
     lifecycleStatus: dto.lifecycle_status,
     dateEnacted: dto.date_enacted,
     effectivityDate: dto.effectivity_date,
+    ...(dto.legal_effect ? { legalEffect: mapLegalEffect(dto.legal_effect) } : {}),
+  };
+}
+
+function mapLegalEffect(dto: OrdinanceLegalEffectDto): OrdinanceLegalEffect {
+  return {
+    state: dto.state,
+    asOf: dto.as_of,
+    ambiguityReason: dto.ambiguity_reason,
+    scheduledIncomingCount: dto.scheduled_incoming_count,
+    nextTransitionDate: dto.next_transition_date,
+    recordedStatus: dto.recorded_status,
+    recordedStatusConsistent: dto.recorded_status_consistent,
+    mpaScope: dto.mpa_scope ?? null,
+    linkedMpaCount: dto.linked_mpa_count ?? null,
+    effects: (dto.effects ?? []).map((item) => ({
+      relationshipId: item.relationship_id,
+      type: item.relationship_type,
+      direction: item.direction,
+      status: item.status,
+      effectiveDate: item.effective_date,
+      otherOrdinance: {
+        id: item.other_ordinance.ordinance_id,
+        number: item.other_ordinance.ordinance_number,
+        title: item.other_ordinance.title,
+      },
+    })),
   };
 }
 
@@ -531,6 +702,19 @@ export function mapOrdinanceDetail(dto: OrdinanceDetailDto): OrdinanceDetail {
     legalResolution: Object.fromEntries(
       Object.entries(dto.legal_resolution).map(([mpaId, resolution]) => [mpaId, mapResolution(resolution)]),
     ),
+    mpaLegalStanding: (dto.mpa_legal_standing ?? []).map((row) => ({
+      mpaId: row.mpa_id,
+      mpaName: row.mpa_name,
+      relationshipScope: row.relationship_scope,
+      isPrimary: row.is_primary,
+      state: row.state,
+      isCurrentOrdinance: row.is_current_ordinance,
+      currentOrdinance: row.current_ordinance
+        ? { id: row.current_ordinance.ordinance_id, number: row.current_ordinance.ordinance_number, title: row.current_ordinance.title }
+        : null,
+      ambiguityReason: row.ambiguity_reason,
+      scheduledCount: row.scheduled_count,
+    })),
   };
 }
 
@@ -651,7 +835,7 @@ export async function listOrdinances(
   return { count: response.count, results: response.results.map(mapOrdinanceSummary) };
 }
 
-function aggregatePayload(input: OrdinanceAggregateInput): Record<string, unknown> {
+export function aggregatePayload(input: OrdinanceAggregateInput): Record<string, unknown> {
   return {
     metadata: {
       ordinance_number: input.metadata.number,
@@ -718,9 +902,47 @@ export async function correctOrdinance(
   input: OrdinanceCorrectionInput,
 ): Promise<OrdinanceDetail> {
   if (!ordinanceId.trim()) throw invalidResponse("An ordinance ID is required.", "INVALID_ORDINANCE_ID");
-  const response = await api.patch<unknown>(`/ordinances/${encodeURIComponent(ordinanceId)}/corrections/`, {
+  const response = await api.patch<unknown>(`/ordinances/${encodeURIComponent(ordinanceId)}/corrections/`, correctionPayload(input));
+  assertOrdinanceDetail(response);
+  if (response.ordinance_id !== ordinanceId) {
+    throw invalidResponse("The server returned a different ordinance.", "INVALID_ORDINANCE");
+  }
+  return mapOrdinanceDetail(response);
+}
+
+export interface OrdinanceSourceDocument {
+  id: string;
+  fileName: string;
+  documentType: string | null;
+  verificationStatus: string;
+}
+
+export async function listOrdinanceSourceDocuments(ordinanceId: string, signal?: AbortSignal): Promise<OrdinanceSourceDocument[]> {
+  if (!ordinanceId.trim()) throw invalidResponse("An ordinance ID is required.", "INVALID_ORDINANCE_ID");
+  const response = await api.get<unknown>(`/ordinances/${encodeURIComponent(ordinanceId)}/source-documents/`, { signal });
+  if (!isRecord(response) || !Array.isArray(response.results)) {
+    throw invalidResponse("The server returned invalid source documents.", "INVALID_SOURCE_DOCUMENTS");
+  }
+  return response.results.map((row: unknown) => {
+    if (!isRecord(row) || typeof row.source_document_id !== "string" || typeof row.file_name !== "string"
+      || typeof row.verification_status !== "string" || !isNullableString(row.document_type)) {
+      throw invalidResponse("The server returned an invalid source document.", "INVALID_SOURCE_DOCUMENTS");
+    }
+    return {
+      id: row.source_document_id,
+      fileName: row.file_name,
+      documentType: (row.document_type as string | null) ?? null,
+      verificationStatus: row.verification_status,
+    };
+  });
+}
+
+/** The correction payload; also the proposed_payload of a Staff `ordinance/update` proposal. */
+export function correctionPayload(input: OrdinanceCorrectionInput): Record<string, unknown> {
+  return {
     correction_reason: input.correctionReason,
     source_reference: input.sourceReference,
+    ...(input.sourceDocumentId ? { source_document_id: input.sourceDocumentId } : {}),
     ...(input.metadata ? {
       metadata: {
         ...(input.metadata.number !== undefined ? { ordinance_number: input.metadata.number } : {}),
@@ -754,12 +976,7 @@ export async function correctOrdinance(
         ...("isPrimary" in association ? { is_primary: association.isPrimary } : {}),
       })),
     } : {}),
-  });
-  assertOrdinanceDetail(response);
-  if (response.ordinance_id !== ordinanceId) {
-    throw invalidResponse("The server returned a different ordinance.", "INVALID_ORDINANCE");
-  }
-  return mapOrdinanceDetail(response);
+  };
 }
 
 export async function getOrdinance(id: string, signal?: AbortSignal): Promise<OrdinanceDetail> {

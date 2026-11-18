@@ -16,10 +16,15 @@ interface MpaMetadataDialogProps {
   existingMpa: MPA | null;
   onOpenChange: (open: boolean) => void;
   onSave: (input: MpaMetadataInput) => Promise<void>;
+  /** Staff: the changes become an approval proposal instead of an official edit. */
+  proposal?: boolean;
 }
 
 interface FormState {
   name: string;
+  shortName: string;
+  municipality: string;
+  province: string;
   mpaType: string;
   sitio: string;
   barangay: string;
@@ -27,11 +32,15 @@ interface FormState {
   dateEstablished: string;
   publicDescription: string;
   publicHistory: string;
+  declaredAreaHa: string;
 }
 
 function initialValues(mpa: MPA | null): FormState {
   return {
     name: mpa?.name ?? "",
+    shortName: mpa?.shortName ?? "",
+    municipality: mpa?.municipality ?? "",
+    province: mpa?.province ?? "",
     mpaType: mpa?.type ?? SUPPORTED_MPA_TYPES[0],
     sitio: mpa?.sitio ?? "",
     barangay: mpa?.barangay ?? "",
@@ -39,6 +48,7 @@ function initialValues(mpa: MPA | null): FormState {
     dateEstablished: mpa?.dateEstablished ?? "",
     publicDescription: mpa?.publicDescription ?? "",
     publicHistory: mpa?.publicHistory ?? "",
+    declaredAreaHa: mpa?.declaredAreaHa === undefined || mpa?.declaredAreaHa === null ? "" : String(mpa.declaredAreaHa),
   };
 }
 
@@ -47,6 +57,7 @@ export function MpaMetadataDialog({
   existingMpa,
   onOpenChange,
   onSave,
+  proposal = false,
 }: MpaMetadataDialogProps) {
   const [form, setForm] = useState<FormState>(() => initialValues(existingMpa));
   const [saving, setSaving] = useState(false);
@@ -74,6 +85,11 @@ export function MpaMetadataDialog({
       setError("Select an MPA type.");
       return;
     }
+    const declaredArea = form.declaredAreaHa.trim();
+    if (declaredArea && (!Number.isFinite(Number(declaredArea)) || Number(declaredArea) < 0)) {
+      setError("Declared legal area must be a non-negative number of hectares.");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -81,12 +97,16 @@ export function MpaMetadataDialog({
       await onSave({
         name: form.name.trim(),
         mpaType: form.mpaType,
+        shortName: form.shortName.trim() || null,
+        municipality: form.municipality.trim() || null,
+        province: form.province.trim() || null,
         sitio: form.sitio.trim() || null,
         barangay: form.barangay.trim() || null,
         locationDescription: form.locationDescription.trim() || null,
         dateEstablished: form.dateEstablished || null,
         publicDescription: form.publicDescription.trim() || null,
         publicHistory: form.publicHistory.trim() || null,
+        declaredAreaHa: declaredArea ? Number(declaredArea) : null,
       });
     } catch (saveError) {
       const message = getApiErrorMessage(saveError);
@@ -104,9 +124,11 @@ export function MpaMetadataDialog({
     }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{existingMpa ? "Edit MPA metadata" : "Create MPA record"}</DialogTitle>
+          <DialogTitle>{proposal ? "Propose MPA metadata change" : existingMpa ? "Edit MPA metadata" : "Create MPA record"}</DialogTitle>
           <DialogDescription>
-            Save core MPA metadata to the management service. Spatial boundaries, components, ecosystems, and ordinance records are not changed here.
+            {proposal
+              ? "Your changes are submitted to an Admin for review and are not official until approved. Spatial boundaries, components, ecosystems, and ordinance records are not changed here."
+              : "Save core MPA metadata to the management service. Spatial boundaries, components, ecosystems, and ordinance records are not changed here."}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
@@ -119,6 +141,16 @@ export function MpaMetadataDialog({
                 maxLength={255}
                 value={form.name}
                 onChange={(event) => update("name", event.target.value)}
+                disabled={saving}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mpa-metadata-short-name">Short name</Label>
+              <Input
+                id="mpa-metadata-short-name"
+                maxLength={255}
+                value={form.shortName}
+                onChange={(event) => update("shortName", event.target.value)}
                 disabled={saving}
               />
             </div>
@@ -154,6 +186,26 @@ export function MpaMetadataDialog({
               />
             </div>
             <div className="space-y-2">
+              <Label htmlFor="mpa-metadata-municipality">Municipality / City</Label>
+              <Input
+                id="mpa-metadata-municipality"
+                maxLength={255}
+                value={form.municipality}
+                onChange={(event) => update("municipality", event.target.value)}
+                disabled={saving}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mpa-metadata-province">Province</Label>
+              <Input
+                id="mpa-metadata-province"
+                maxLength={255}
+                value={form.province}
+                onChange={(event) => update("province", event.target.value)}
+                disabled={saving}
+              />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="mpa-metadata-date">Date established</Label>
               <Input
                 id="mpa-metadata-date"
@@ -162,6 +214,20 @@ export function MpaMetadataDialog({
                 onChange={(event) => update("dateEstablished", event.target.value)}
                 disabled={saving}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mpa-metadata-declared-area">Declared legal area (ha)</Label>
+              <Input
+                id="mpa-metadata-declared-area"
+                inputMode="decimal"
+                value={form.declaredAreaHa}
+                onChange={(event) => update("declaredAreaHa", event.target.value)}
+                disabled={saving}
+                aria-describedby="mpa-metadata-declared-area-hint"
+              />
+              <p id="mpa-metadata-declared-area-hint" className="text-xs text-muted-foreground">
+                The legal area from the ordinance. Changing it requires a justification and a legal source.
+              </p>
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="mpa-metadata-sitio">Sitio</Label>
@@ -206,7 +272,7 @@ export function MpaMetadataDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={saving || !form.name.trim() || !form.mpaType.trim()}>
-              {saving ? "Saving…" : existingMpa ? "Save metadata" : "Create MPA"}
+              {saving ? "Saving…" : proposal ? "Submit proposal" : existingMpa ? "Save metadata" : "Create MPA"}
             </Button>
           </DialogFooter>
         </form>

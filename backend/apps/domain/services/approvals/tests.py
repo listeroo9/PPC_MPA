@@ -886,11 +886,13 @@ class ApprovalWorkflowTests(TransactionTestCase):
         self.assertIsNone(component.retirement_reason)
 
     def test_unsupported_request_combinations_fail_explicitly(self):
+        # ordinance/create became a registered proposal in Phase 2B B3;
+        # ordinance/delete remains unsupported.
         with self.assertRaises(UnsupportedApprovalOperation):
             submit_approval_request(
                 requester=User.objects.get(pk=self.staff_id),
                 request_type="ordinance",
-                action="create",
+                action="delete",
                 proposed_payload={"title": "not implemented"},
             )
 

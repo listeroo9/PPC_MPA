@@ -57,6 +57,33 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
   assert.match(metadataSource, /sitio: mpa\?\.sitio/);
   assert.match(metadataSource, /sitio: form\.sitio\.trim\(\) \|\| null/);
   assert.match(sectionB, /Ordinance Number/);
+  // Section B shows the linked Ordinance: only the Add flow can edit it; view and edit show it read-only, with the note.
+  assert.match(formSource, /const legalBasisReadOnly = mode !== "create"/);
+  assert.match(sectionB, /legalBasisReadOnly && \(/);
+  // B8a: the stored value is labelled "Recorded" outside Add, and this MPA's derived standing is shown beside it.
+  assert.match(sectionB, /legalBasisReadOnly \? "Recorded Legal Status" : "Legal Status"/);
+  assert.match(sectionB, /data-testid="legal-standing-note"[\s\S]*mpaStandingLabel\(legalStandingState\)/);
+  assert.match(sectionB, /use the Ordinances module/);
+  for (const id of ["ordinance-number", "ordinance-title", "issuing-body", "legal-status", "adoption-date", "approval-date", "related-legal-basis"]) {
+    assert.match(sectionB, new RegExp(`fieldRow\\("${id}",[^\\n]*legalBasisReadOnly\\)\\}`), `${id} is read-only outside Add`);
+  }
+  assert.match(formSource, /isViewMode && !onRequestEdit && onRequestProposal[\s\S]*?Propose change/);
+  // Ecosystem coverage and the ordinance rules are created with a new record but not persisted by the record save:
+  // read-only when viewing or editing, editable only when creating, each with a pointer to the supported module.
+  assert.match(formSource, /const recordedDataReadOnly = mode !== "create"/);
+  assert.match(formSource, /const recordedDataNote = mode === "edit"/);
+  const rulesStart = formSource.indexOf('<Label className="text-sm font-semibold text-fg">MPA-wide Ecosystem Summary</Label>');
+  const rulesEnd = formSource.indexOf("</section>", formSource.indexOf('<section aria-labelledby="penalties-fines">'));
+  const recordedSections = formSource.slice(rulesStart, rulesEnd);
+  assert.doesNotMatch(recordedSections, /isViewMode/, "sections D (ecosystems) to H use the recorded-data flag");
+  for (const id of ["add-permitted-activity", "add-prohibited-activity", "add-restriction", "add-penalty"]) {
+    assert.match(recordedSections, new RegExp(`!recordedDataReadOnly && <Button[^>]*id="${id}"`), `${id} is offered only when creating`);
+  }
+  assert.equal((recordedSections.match(/data-testid="recorded-rules-note"/g) ?? []).length, 4);
+  assert.match(recordedSections, /Ecosystem Inventory/);
+  assert.match(recordedSections, /Ordinances module/);
+  // Declared area is persisted by the record save, so it stays an editable control outside view mode.
+  assert.match(formSource, /: fieldRow\("declared-area", "Declared Total MPA Area \(hectares\)", <Input id="declared-area"/);
   assert.match(sectionB, /Ordinance Title/);
   assert.match(sectionB, /Issuing Body/);
   assert.match(sectionB, /Existing Ordinance records use this number/);
@@ -81,6 +108,9 @@ test("manual MPA entry requires component identity and backend-supported role wi
   assert.equal(spatialComponentTypeLabel("reserve"), "Reserve");
   assert.equal(spatialComponentTypeLabel("sanctuary"), "Marine Sanctuary");
   assert.equal(spatialComponentTypeLabel("buffer"), "Buffer Zone");
+  assert.equal(spatialComponentTypeLabel("fish-sanctuary"), "Fish Sanctuary");
+  assert.notEqual(spatialComponentTypeLabel("fish-sanctuary"), spatialComponentTypeLabel("sanctuary"));
+  assert.match(componentTypesSource, /"sanctuary",\s*"fish-sanctuary"/);
 });
 
 test("manual MPA section D is MPA-wide and keeps ecosystem coverage summary", () => {

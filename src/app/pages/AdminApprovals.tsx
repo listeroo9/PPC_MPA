@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { CheckCircle2, Clock, RefreshCw, XCircle } from "lucide-react";
-import L from "leaflet";
-import type { MultiPolygon } from "geojson";
-import "leaflet/dist/leaflet.css";
 import { toast } from "sonner";
 import { ApiError } from "../api/errors.ts";
-import type { ApprovalRequestDetail, ApprovalRequestSummary, ApprovalRequestType, ApprovalStatus } from "../api/approvals.ts";
+import type { ApprovalRequestDetail, ApprovalStatus } from "../api/approvals.ts";
+import { displayDate, isProposal, RequestDetail } from "../components/approvals/RequestDetail";
 import { EmptyState } from "../components/ds/EmptyState";
 import { Field, describedBy } from "../components/ds/Field";
 import { FilterBar } from "../components/ds/FilterBar";
@@ -18,6 +16,7 @@ import { Stat, StatStrip } from "../components/ds/Stat";
 import { StatusBadge } from "../components/ds/StatusBadge";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Checkbox } from "../components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Skeleton } from "../components/ui/skeleton";
@@ -29,215 +28,52 @@ import {
   canDecideApprovalRequest,
   filterApprovalRequests,
   getPendingApprovalCountByType,
-  getPendingApprovalRequests,
   type ApprovalRequestTypeFilter,
 } from "../lib/approvalSelectors.ts";
+import {
+  actionLabel,
+  classifyDecisionError,
+  operationLabel,
+  requestReasonFor,
+  requestTitle,
+  type DecisionProblem,
+} from "../lib/approvalReview.ts";
 
 type RequestFilter = ApprovalRequestTypeFilter;
 type StatusFilter = ApprovalStatus;
 
-const requestTypeLabels: Record<ApprovalRequestType, string> = {
-  mpa_boundary: "MPA boundary update",
-  mpa: "MPA lifecycle",
-  mpa_component: "MPA component lifecycle",
-  ordinance: "Ordinance request (unsupported)",
-};
+/** Target-only lifecycle requests may be decided from the row menu; proposals and boundaries need the detail review first. */
+const QUICK_DECISION_ACTIONS = new Set(["archive", "reactivate", "retire"]);
+const STALE_REJECTION_REASON = "The official record changed after this proposal was submitted. Please submit a new proposal based on the current record.";
 
-function requestTitle(request: ApprovalRequestSummary): string {
-  if (request.requestType === "mpa_boundary") {
-    return request.targetComponentName
-      ? `${request.targetComponentName} boundary update`
-      : "Boundary update";
-  }
-  if (request.requestType === "mpa_component") return request.targetComponentName || "MPA component";
-  if (request.requestType === "mpa") return request.targetMpaName || "MPA";
-  return request.targetMpaName || request.targetOrdinanceId || "Unsupported ordinance request";
+function approvalDescription(request: ApprovalRequestDetail | null): string {
+  if (!request) return "The backend transaction will apply the supported domain change.";
+  const key = `${request.requestType}:${request.action}`;
+  if (key === "mpa:create") return "The backend re-validates the proposal and creates the MPA, its ordinance link, components and unverified baseline ecosystems in one transaction. Proposed geometry is saved as unpublished boundary drafts; publishing needs a separate boundary approval.";
+  if (key === "ordinance:create" || key === "ordinance:update") return "The backend re-validates the proposal against the current ordinance record and applies it in one transaction. An outdated proposal is refused, never applied over newer data.";
+  if (key === "ordinance:amend" || key === "ordinance:replace" || key === "ordinance:repeal") return "The backend re-validates the proposal and, in one transaction, creates the new ordinance and the legal relationship as proposed. It does not change any recorded legal status and does not verify the written citation, any document, or the relationship. An outdated or ambiguous proposal is refused, never applied.";
+  if (isProposal(request)) return "The backend re-validates the proposal against the current record and applies it in one transaction. An outdated proposal is refused, never applied over newer data.";
+  return "The backend transaction will apply the supported domain change.";
 }
 
-function requestTypeLabel(type: ApprovalRequestType): string {
-  return requestTypeLabels[type];
-}
-
-function displayDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-function hasProposedFields(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length > 0;
-}
-
-function snapshotFields(value: unknown): Array<[string, string]> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-  return Object.entries(value as Record<string, unknown>)
-    .filter(([key, field]) => key !== "geometry" && (field === null || ["string", "number", "boolean"].includes(typeof field)))
-    .map(([key, field]) => [
-      key.replace(/_/g, " "),
-      field === null ? "Not recorded" : String(field),
-    ]);
-}
-
-function isMultiPolygon(value: unknown): value is MultiPolygon {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const geometry = value as { type?: unknown; coordinates?: unknown };
-  if (geometry.type !== "MultiPolygon" || !Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) {
-    return false;
-  }
-  return geometry.coordinates.every((polygon) =>
-    Array.isArray(polygon) && polygon.length > 0 && polygon.every((ring) =>
-      Array.isArray(ring) && ring.length >= 4 && ring.every((position) =>
-        Array.isArray(position)
-        && position.length >= 2
-        && typeof position[0] === "number"
-        && Number.isFinite(position[0])
-        && position[0] >= -180
-        && position[0] <= 180
-        && typeof position[1] === "number"
-        && Number.isFinite(position[1])
-        && position[1] >= -90
-        && position[1] <= 90,
-      ),
-    ),
-  );
-}
-
-function BoundaryApprovalPreview({ geometry, status }: { geometry: unknown; status: string }) {
-  const mapElement = useRef<HTMLDivElement>(null);
-  const [mapError, setMapError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!mapElement.current) return;
-    if (!isMultiPolygon(geometry)) {
-      setMapError("The submitted boundary geometry is missing or cannot be previewed.");
-      return;
-    }
-
-    const map = L.map(mapElement.current, {
-      attributionControl: false,
-      zoomControl: false,
-      dragging: false,
-      scrollWheelZoom: false,
-      doubleClickZoom: false,
-      boxZoom: false,
-      keyboard: false,
-    });
-    // Leaflet writes colours into SVG attributes, where var() does not resolve, so read the semantic token's value.
-    const proposed = getComputedStyle(document.documentElement).getPropertyValue("--warning").trim() || "currentColor";
-    const layer = L.geoJSON(geometry, {
-      style: { color: proposed, fillColor: proposed, fillOpacity: 0.25, weight: 3, dashArray: "7 5" },
-    }).addTo(map);
-    const bounds = layer.getBounds();
-    if (!bounds.isValid()) {
-      map.remove();
-      setMapError("The submitted boundary has no renderable polygon coordinates.");
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      map.invalidateSize();
-      map.fitBounds(bounds.pad(0.15));
-    });
-    setMapError(null);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      map.remove();
-    };
-  }, [geometry]);
-
+function DecisionProblemAlert({ problem, onRejectOutdated }: { problem: DecisionProblem; onRejectOutdated: () => void }) {
+  const issues = problem.kind === "revalidation" || problem.kind === "invalid" ? problem.issues : [];
   return (
-    <section className="space-y-2 sm:col-span-2" aria-label="Submitted boundary map preview">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-semibold text-fg">Submitted Boundary</h4>
-        <Badge variant="neutral">Status: {boundaryStatusLabel(status)}</Badge>
-        <span className="text-xs text-fg-muted">Read-only review preview</span>
-      </div>
-      {mapError
-        ? <InlineAlert tone="warning" role="alert"><p>{mapError}</p></InlineAlert>
-        : <div ref={mapElement} className="h-56 w-full rounded-md border border-line bg-surface-raised" />}
-    </section>
+    <InlineAlert tone="danger" role="alert" motion="enter">
+      <p className="font-semibold">{problem.kind === "stale" ? "This proposal is outdated" : problem.kind === "revalidation" ? "This proposal no longer passes validation" : "Approval was not applied"}</p>
+      <p>{problem.message}</p>
+      {problem.kind === "stale" && problem.changedFields.length > 0 && (
+        <p className="text-sm">Changed since submission: {problem.changedFields.map((field) => field.replace(/_/g, " ")).join(", ")}.</p>
+      )}
+      {issues.length > 0 && <ul className="mt-1 list-disc pl-5 text-sm">{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
+      {(problem.kind === "stale" || problem.kind === "revalidation") && (
+        <Button type="button" size="sm" variant="secondary" className="mt-2" onClick={onRejectOutdated}>Reject as outdated</Button>
+      )}
+    </InlineAlert>
   );
 }
 
-function coordinateSourceLabel(value: unknown): string {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return "Not recorded";
-  const source = value as Record<string, unknown>;
-  return [
-    typeof source.coordinateSourceType === "string" ? source.coordinateSourceType : null,
-    typeof source.epsgCode === "string" ? `EPSG:${source.epsgCode}` : null,
-    typeof source.datum === "string" ? source.datum : null,
-    typeof source.verification === "string" ? `${source.verification} source verification` : null,
-  ].filter(Boolean).join(" · ") || "Not recorded";
-}
-
-function DetailItem({ label, children }: { label: string; children: ReactNode }) {
-  return <p><span className="text-fg-muted">{label}:</span> {children}</p>;
-}
-
-function RequestDetail({ request }: { request: ApprovalRequestDetail }) {
-  const previous = snapshotFields(request.previousSnapshot);
-  const approved = snapshotFields(request.approvedSnapshot);
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="neutral">{requestTypeLabel(request.requestType)}</Badge>
-        <StatusBadge status={request.status} />
-        <Badge variant="neutral">{request.action}</Badge>
-      </div>
-      <div>
-        <h3 className="font-semibold text-fg">{requestTitle(request)}</h3>
-        <p className="text-sm text-fg-secondary">Submitted by {request.requesterName} · {displayDate(request.submittedAt)}</p>
-        <p className="break-all text-xs text-fg-muted">Request ID: {request.id}</p>
-      </div>
-      <div className="grid gap-3 text-sm sm:grid-cols-2">
-        <DetailItem label="MPA">{request.targetMpaName || "Unavailable"}{request.targetMpaId ? ` (${request.targetMpaId})` : ""}</DetailItem>
-        {request.targetSpatialComponentId && <DetailItem label="Component">{request.targetComponentName || "Unavailable"} ({request.targetSpatialComponentId})</DetailItem>}
-        {request.targetBoundaryVersionId && <DetailItem label="Boundary version">{request.targetBoundaryVersionId}</DetailItem>}
-        {request.targetBoundary && <>
-          <DetailItem label="Boundary lifecycle">{boundaryStatusLabel(request.targetBoundary.status)}</DetailItem>
-          <DetailItem label="Verification">{verificationStatusLabel(request.targetBoundary.verificationStatus)}</DetailItem>
-          <DetailItem label="Declared area">{request.targetBoundary.declaredAreaHa ? `${request.targetBoundary.declaredAreaHa} ha` : "Not recorded"}</DetailItem>
-          <DetailItem label="Calculated recorded boundary area">{request.targetBoundary.calculatedAreaHa == null ? "Not available" : `${request.targetBoundary.calculatedAreaHa.toLocaleString(undefined, { maximumFractionDigits: 3 })} ha`}</DetailItem>
-          <DetailItem label="Coordinate source">{coordinateSourceLabel(request.targetBoundary.coordinateSource)}</DetailItem>
-          {request.targetBoundary.effectiveDate && <DetailItem label="Effective date">{request.targetBoundary.effectiveDate}</DetailItem>}
-          {request.targetBoundary.geometry && <BoundaryApprovalPreview geometry={request.targetBoundary.geometry} status={request.targetBoundary.status} />}
-        </>}
-        {request.reviewerName && <DetailItem label="Reviewer">{request.reviewerName}</DetailItem>}
-        {request.reviewedAt && <DetailItem label="Reviewed">{displayDate(request.reviewedAt)}</DetailItem>}
-      </div>
-      <div className="rounded-md border border-line bg-surface-raised p-3 text-sm">
-        <p className="font-medium text-fg">Request reason</p>
-        <p className="mt-1 whitespace-pre-wrap text-fg-secondary">{request.reason || "No reason was provided."}</p>
-      </div>
-      {request.requestType === "mpa_boundary" && hasProposedFields(request.proposedPayload) && (
-        <InlineAlert tone="warning"><p>The backend returned additional proposed fields that are not part of the supported boundary approval contract.</p></InlineAlert>
-      )}
-      {previous.length > 0 && <Snapshot title="Previous backend snapshot" fields={previous} />}
-      {approved.length > 0 && <Snapshot title="Approved backend snapshot" fields={approved} />}
-      {request.status === "rejected" && request.rejectionReason && (
-        <InlineAlert tone="danger">
-          <p className="font-semibold">Rejection reason</p>
-          <p className="whitespace-pre-wrap">{request.rejectionReason}</p>
-        </InlineAlert>
-      )}
-      {request.decisionNote && request.status !== "rejected" && (
-        <p className="rounded-md bg-surface-raised p-3 text-sm text-fg-secondary">Decision note: {request.decisionNote}</p>
-      )}
-    </div>
-  );
-}
-
-function Snapshot({ title, fields }: { title: string; fields: Array<[string, string]> }) {
-  return (
-    <div className="rounded-md border border-line p-3">
-      <h4 className="text-sm font-semibold text-fg">{title}</h4>
-      <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
-        {fields.map(([name, value]) => (
-          <div key={name}><dt className="capitalize text-fg-muted">{name}</dt><dd className="break-words font-medium text-fg">{value}</dd></div>
-        ))}
-      </dl>
-    </div>
-  );
-}
+interface VisibilityPrompt { requestId: string; mpaId: string; mpaName: string | null; message: string }
 
 export default function AdminApprovals() {
   const { isAdmin } = useAuth();
@@ -263,11 +99,17 @@ export default function AdminApprovals() {
   const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | null>(null);
   const [decisionText, setDecisionText] = useState("");
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [decisionProblem, setDecisionProblem] = useState<DecisionProblem | null>(null);
+  const [visibilityPrompt, setVisibilityPrompt] = useState<VisibilityPrompt | null>(null);
+  const [visibilityConfirmed, setVisibilityConfirmed] = useState(false);
+  // A row-menu decision opens only the decision dialog: opening the detail dialog in the same tick would leave both modals hidden from
+  // assistive technology (each hides the other).
+  const [quickDecision, setQuickDecision] = useState(false);
 
-  const pendingRequests = useMemo(() => getPendingApprovalRequests(requests), [requests]);
   const pendingBoundaryCount = getPendingApprovalCountByType(requests, "mpa_boundary");
   const pendingMpaCount = getPendingApprovalCountByType(requests, "mpa");
   const pendingComponentCount = getPendingApprovalCountByType(requests, "mpa_component");
+  const pendingOrdinanceCount = getPendingApprovalCountByType(requests, "ordinance");
   const reveal = useLoadReveal(listLoading);
   const visibleRequests = useMemo(() => {
     return filterApprovalRequests(requests, statusFilter, typeFilter, search);
@@ -276,8 +118,13 @@ export default function AdminApprovals() {
   const selectedRequest = detail?.id === selectedId ? detail : null;
   const decisionBusy = Boolean(decidingRequestId);
   const filtersActive = typeFilter !== "all" || statusFilter !== "pending" || search.trim() !== "";
+  const activePrompt = visibilityPrompt && visibilityPrompt.requestId === selectedId ? visibilityPrompt : null;
 
   useEffect(() => {
+    // A confirmation is tied to one request and one server response; never carry it to another request.
+    setVisibilityPrompt(null);
+    setVisibilityConfirmed(false);
+    setDecisionProblem(null);
     if (!selectedId) return;
     const controller = new AbortController();
     clearDetail();
@@ -306,7 +153,58 @@ export default function AdminApprovals() {
   const openDecision = (decision: "approve" | "reject") => {
     setDecisionText("");
     setDecisionError(null);
+    setDecisionProblem(null);
     setDecisionDialog(decision);
+  };
+
+  const closeRequest = () => {
+    setQuickDecision(false);
+    setSelectedId(null);
+    setDecisionDialog(null);
+    setDecisionText("");
+    clearDetail();
+  };
+
+  const cancelDecision = () => {
+    if (quickDecision) closeRequest();
+    else setDecisionDialog(null);
+  };
+
+  const rejectAsOutdated = () => {
+    setDecisionProblem(null);
+    setDecisionError(null);
+    setVisibilityPrompt(null);
+    setVisibilityConfirmed(false);
+    setDecisionText(STALE_REJECTION_REASON);
+    setDecisionDialog("reject");
+  };
+
+  const handleDecisionError = (error: unknown) => {
+    const problem = classifyDecisionError(error);
+    if (problem.kind === "visibility" && selectedId) {
+      // The server found that approval would remove this MPA from the public map. Ask for an explicit confirmation of that MPA.
+      setVisibilityPrompt({ requestId: selectedId, mpaId: problem.mpaId, mpaName: problem.mpaName, message: problem.message });
+      setVisibilityConfirmed(false);
+      setDecisionProblem(null);
+      setDecisionError(null);
+      return;
+    }
+    if (problem.kind === "acknowledgementUnexpected") {
+      setVisibilityPrompt(null);
+      setVisibilityConfirmed(false);
+    }
+    if (problem.kind === "finalized" || problem.kind === "notFound") {
+      toast.error(problem.message);
+      closeRequest();
+      return;
+    }
+    if (problem.kind === "forbidden" || problem.kind === "other") {
+      setDecisionError(problem.message);
+      toast.error(problem.message);
+      return;
+    }
+    setDecisionProblem(problem);
+    if (selectedId) void refreshRequest(selectedId).catch(() => undefined);
   };
 
   const confirmDecision = async () => {
@@ -315,7 +213,12 @@ export default function AdminApprovals() {
       setDecisionError("A rejection reason is required.");
       return;
     }
+    if (decisionDialog === "approve" && activePrompt && !visibilityConfirmed) {
+      setDecisionError(`Confirm that ${activePrompt.mpaName || "this MPA"} will be removed from the public map, or cancel.`);
+      return;
+    }
     setDecisionError(null);
+    setDecisionProblem(null);
     try {
       if (decisionDialog === "approve") {
         const boundary = selectedRequest?.requestType === "mpa_boundary";
@@ -323,35 +226,24 @@ export default function AdminApprovals() {
           ...(decisionText.trim() ? { decision_note: decisionText.trim() } : {}),
           ...(boundary && decisionText.trim() ? { verification_note: decisionText.trim() } : {}),
           ...(boundary ? { source_checked: true } : {}),
+          // Only after the Admin confirmed the exact MPA named by the server for this request.
+          ...(activePrompt && visibilityConfirmed ? { public_visibility_acknowledgement: { mpa_id: activePrompt.mpaId } } : {}),
         });
         toast.success("Approval recorded by the backend.");
       } else {
         await rejectRequest(selectedId, decisionText);
         toast.success("Rejection recorded by the backend.");
       }
-      setDecisionDialog(null);
-      setSelectedId(null);
-      setDecisionText("");
-      clearDetail();
+      setVisibilityPrompt(null);
+      setVisibilityConfirmed(false);
+      closeRequest();
     } catch (error) {
-      const message = error instanceof ApiError && error.status === 403
-        ? "The backend denied this decision. Your current Admin permission may have changed."
-        : error instanceof ApiError && error.status === 409
-          ? "This request was already changed by another reviewer. The queue has been refreshed."
-          : error instanceof ApiError && error.status === 404
-            ? "This request no longer exists. The queue has been refreshed."
-            : error instanceof Error ? error.message : "The backend could not process this decision.";
-      // A failed decision stays visible in the dialog (not toast-only); the toast also covers the case where the request closed.
-      setDecisionError(message);
-      toast.error(message);
-      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
-        setSelectedId(null);
-        clearDetail();
-      }
+      handleDecisionError(error);
     }
   };
 
   const figure = (value: number) => (listError ? "Unavailable" : listLoading ? "…" : value);
+  const approveLabel = selectedRequest?.requestType === "mpa_boundary" ? "Approve Boundary" : "Approve";
 
   return (
     <div className="space-y-6">
@@ -378,18 +270,13 @@ export default function AdminApprovals() {
       <StatStrip label="Pending requests by type">
         <Stat label="Total pending" value={figure(pendingCount)} tone="warning" />
         <Stat label="Boundary updates" value={figure(pendingBoundaryCount)} />
-        <Stat label="MPA lifecycle" value={figure(pendingMpaCount)} />
-        <Stat label="Component lifecycle" value={figure(pendingComponentCount)} />
+        <Stat label="MPA records" value={figure(pendingMpaCount)} />
+        <Stat label="Components" value={figure(pendingComponentCount)} />
+        <Stat label="Ordinances" value={figure(pendingOrdinanceCount)} />
       </StatStrip>
 
-      {pendingRequests.some((request) => request.requestType === "ordinance") && (
-        <InlineAlert tone="warning" role="status">
-          <p>The backend returned legacy ordinance approval requests, but ordinance approvals are not supported by the current transaction workflow. They remain visible and cannot be decided here.</p>
-        </InlineAlert>
-      )}
-
       <FilterBar
-        search={{ label: "Search approval requests", placeholder: "Search request, MPA, component, or requester", value: search, onChange: setSearch }}
+        search={{ label: "Search approval requests", placeholder: "Search request, MPA, component, ordinance, or requester", value: search, onChange: setSearch }}
         resetVisible={filtersActive}
         onReset={() => { setSearch(""); setTypeFilter("all"); setStatusFilter("pending"); }}
       >
@@ -397,10 +284,10 @@ export default function AdminApprovals() {
           <SelectTrigger aria-label="Filter by request type" className="w-full sm:w-56"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All request types</SelectItem>
-            <SelectItem value="mpa_boundary">MPA boundary updates</SelectItem>
-            <SelectItem value="mpa">MPA lifecycle</SelectItem>
-            <SelectItem value="mpa_component">Component lifecycle</SelectItem>
-            <SelectItem value="other">Other / unsupported</SelectItem>
+            <SelectItem value="mpa_boundary">Boundary updates</SelectItem>
+            <SelectItem value="mpa">MPA records</SelectItem>
+            <SelectItem value="mpa_component">Spatial components</SelectItem>
+            <SelectItem value="ordinance">Ordinances</SelectItem>
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
@@ -434,28 +321,28 @@ export default function AdminApprovals() {
           {visibleRequests.map((request) => {
             const canDecide = canDecideApprovalRequest(request, isAdmin);
             const isUnsupported = request.status === "pending" && !canDecideApprovalRequest(request, true);
-            const decidable = canDecide && request.requestType !== "mpa_boundary";
+            const quickAllowed = canDecide && QUICK_DECISION_ACTIONS.has(request.action);
             return (
               <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-medium text-fg">{requestTitle(request)}</h3>
+                    <h3 className="break-words font-medium text-fg">{requestTitle(request)}</h3>
                     <StatusBadge status={request.status} />
-                    <Badge variant="neutral">{requestTypeLabel(request.requestType)}</Badge>
-                    <Badge variant="neutral">{request.action}</Badge>
+                    <Badge variant="neutral">{operationLabel(request.requestType, request.action)}</Badge>
                     {isUnsupported && <Badge variant="danger">Unsupported action</Badge>}
                   </div>
                   <p className="text-sm text-fg-secondary">By {request.requesterName} · {displayDate(request.submittedAt)}</p>
                   {request.reason && <p className="max-w-3xl truncate text-sm text-fg-muted">{request.reason}</p>}
                   {canDecide && request.requestType === "mpa_boundary" && <p className="text-sm text-fg-muted">Review the submitted map before deciding</p>}
+                  {canDecide && isProposal(request) && <p className="text-sm text-fg-muted">Review the proposed changes before deciding</p>}
                   {request.status === "pending" && isUnsupported && <p className="text-sm text-warning">Not supported</p>}
                 </div>
                 <RowActions
                   subject={requestTitle(request)}
-                  primary={<Button type="button" size="sm" variant="secondary" onClick={() => setSelectedId(request.id)}>Review details</Button>}
-                  items={decidable ? [
-                    { label: "Approve", icon: CheckCircle2, onSelect: () => { setSelectedId(request.id); openDecision("approve"); } },
-                    { label: "Reject", icon: XCircle, onSelect: () => { setSelectedId(request.id); openDecision("reject"); } },
+                  primary={<Button type="button" size="sm" variant="secondary" onClick={() => { setQuickDecision(false); setSelectedId(request.id); }}>Review details</Button>}
+                  items={quickAllowed ? [
+                    { label: "Approve", icon: CheckCircle2, onSelect: () => { setQuickDecision(true); setSelectedId(request.id); openDecision("approve"); } },
+                    { label: "Reject", icon: XCircle, onSelect: () => { setQuickDecision(true); setSelectedId(request.id); openDecision("reject"); } },
                   ] : []}
                 />
               </li>
@@ -464,15 +351,16 @@ export default function AdminApprovals() {
         </ul>
       </Section>
 
-      <Dialog open={selectedId !== null} onOpenChange={(open) => {
+      <Dialog open={selectedId !== null && !quickDecision} onOpenChange={(open) => {
         if (!open) { setSelectedId(null); clearDetail(); }
       }}>
         <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>Backend approval request</DialogTitle>
-            <DialogDescription>Request snapshots and boundary details are loaded from the backend.</DialogDescription>
+            <DialogDescription>Request snapshots and proposed changes are loaded from the backend.</DialogDescription>
           </DialogHeader>
-          <DialogBody>
+          {/* The review content can be long and has no focusable controls, so the scrolling body itself is a labelled keyboard stop. */}
+          <DialogBody tabIndex={0} role="region" aria-label="Request details">
             {detailLoading && (
               <div role="status" aria-label="Loading request details" className="space-y-3">
                 <Skeleton className="h-5 w-1/2" /><Skeleton className="h-4 w-2/3" /><Skeleton className="h-24 w-full" />
@@ -480,31 +368,45 @@ export default function AdminApprovals() {
             )}
             {detailError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Request details unavailable: {detailError}</p></InlineAlert>}
             {selectedRequest && <RequestDetail request={selectedRequest} />}
-            {selectedSummary?.status === "pending" && selectedSummary.requestType === "ordinance" && (
-              <InlineAlert tone="warning"><p>Ordinance approval is not supported. This legacy request cannot be approved or rejected in this workflow.</p></InlineAlert>
-            )}
           </DialogBody>
           {selectedSummary && canDecideApprovalRequest(selectedSummary, isAdmin) && selectedRequest && (
             <DialogFooter className="gap-2">
               {/* Reject only OPENS the decision dialog (a required reason, Cancel, and a red confirm), so it is an attention-level secondary action; the red button is the confirmation. */}
               <Button type="button" variant="secondary" onClick={() => openDecision("reject")} disabled={decisionBusy || Boolean(decisionDialog)}><XCircle aria-hidden="true" />Reject</Button>
               <Button type="button" onClick={() => openDecision("approve")} disabled={decisionBusy || Boolean(decisionDialog)}>
-                {selectedSummary.requestType === "mpa_boundary" ? "Approve Boundary" : "Approve"}
+                {approveLabel}
               </Button>
             </DialogFooter>
           )}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={decisionDialog !== null} onOpenChange={(open) => !open && !decisionBusy && setDecisionDialog(null)}>
+      <Dialog open={decisionDialog !== null} onOpenChange={(open) => { if (!open && !decisionBusy) cancelDecision(); }}>
         <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>{decisionDialog === "approve"
               ? selectedRequest?.requestType === "mpa_boundary" ? "Approve Boundary" : "Approve request"
               : "Reject request"}</DialogTitle>
-            <DialogDescription>{decisionDialog === "approve" ? "The backend transaction will apply the supported domain change." : "A rejection reason is required and will be stored by the backend."}</DialogDescription>
+            <DialogDescription>{decisionDialog === "approve" ? approvalDescription(selectedRequest) : "A rejection reason is required and will be stored by the backend. The official record is not changed."}</DialogDescription>
           </DialogHeader>
           <DialogBody>
+            {decisionDialog === "approve" && activePrompt && (
+              <InlineAlert tone="warning" role="alert" motion="enter">
+                <p className="font-semibold">Public map impact: {activePrompt.mpaName || "this MPA"}</p>
+                <p>{activePrompt.message}</p>
+                <div className="mt-2 flex items-start gap-2">
+                  <Checkbox
+                    id="approval-visibility-confirm"
+                    checked={visibilityConfirmed}
+                    onCheckedChange={(checked) => { setVisibilityConfirmed(checked === true); if (decisionError) setDecisionError(null); }}
+                    className="mt-0.5"
+                  />
+                  <label htmlFor="approval-visibility-confirm" className="text-sm text-fg">
+                    I understand that approving removes {activePrompt.mpaName || "this MPA"} from the public map until the affected component has a published boundary.
+                  </label>
+                </div>
+              </InlineAlert>
+            )}
             <Field
               id="approval-decision-note"
               label={decisionDialog === "reject" ? "Rejection reason" : selectedRequest?.requestType === "mpa_boundary" ? "Verification note (optional)" : "Decision note (optional)"}
@@ -520,15 +422,27 @@ export default function AdminApprovals() {
                 aria-describedby={describedBy("approval-decision-note", { hint: selectedRequest?.requestType === "mpa_boundary" && decisionDialog === "approve" })}
               />
             </Field>
+            {decisionProblem && <DecisionProblemAlert problem={decisionProblem} onRejectOutdated={rejectAsOutdated} />}
             {decisionError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{decisionError}</p></InlineAlert>}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setDecisionDialog(null)} disabled={decisionBusy}>Cancel</Button>
-            <Button type="button" variant={decisionDialog === "reject" ? "destructive" : "default"} loading={decisionBusy} onClick={() => void confirmDecision()} disabled={decisionBusy || (decisionDialog === "reject" && !decisionText.trim())}>
+            <Button type="button" variant="secondary" onClick={cancelDecision} disabled={decisionBusy}>Cancel</Button>
+            <Button
+              type="button"
+              variant={decisionDialog === "reject" ? "destructive" : "default"}
+              loading={decisionBusy}
+              onClick={() => void confirmDecision()}
+              disabled={decisionBusy
+                || (decisionDialog === "reject" && !decisionText.trim())
+                || (decisionDialog === "approve" && Boolean(activePrompt) && !visibilityConfirmed)
+                || (decisionDialog === "approve" && (decisionProblem?.kind === "stale" || decisionProblem?.kind === "revalidation"))}
+            >
               {decisionBusy
                 ? "Saving…"
                 : decisionDialog === "approve"
-                  ? selectedRequest?.requestType === "mpa_boundary" ? "Confirm boundary approval" : "Confirm approval"
+                  ? selectedRequest?.requestType === "mpa_boundary"
+                    ? "Confirm boundary approval"
+                    : activePrompt ? "Confirm approval and public map change" : "Confirm approval"
                   : "Confirm rejection"}
             </Button>
           </DialogFooter>

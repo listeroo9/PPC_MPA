@@ -9,12 +9,15 @@ import type { MPA, MpaSpatialComponent } from "../data/mockData";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
+import { hasDisplayableSpatialSource, UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
 
 interface BackendSpatialDetailsProps {
   mpa: MPA;
   selectedComponentId?: string | null;
   onComponentSelect?: (componentId: string) => void;
   onEditDraft?: (boundaryVersionId: string) => void;
+  /** Whether the current user may edit/submit a draft created by this user (author or Admin). Defaults to allowed. */
+  canEditDraft?: (createdById: string | null | undefined) => boolean;
   showAdminMapBoundaryStatus?: boolean;
   className?: string;
 }
@@ -50,6 +53,7 @@ export function BackendSpatialDetails({
   selectedComponentId,
   onComponentSelect,
   onEditDraft,
+  canEditDraft = () => true,
   showAdminMapBoundaryStatus = false,
   className,
 }: BackendSpatialDetailsProps) {
@@ -93,6 +97,24 @@ export function BackendSpatialDetails({
   }, [getBoundaryHistory, getComponentDetail, selectedComponentId]);
 
   useEffect(() => () => versionRequestRef.current?.abort(), []);
+
+  // A component without a current boundary may still carry a source-only draft (the original text of an ordinance that gave no
+  // coordinates). Load its history once so that preserved source is visible without first selecting the component.
+  useEffect(() => {
+    components.forEach((component) => {
+      if (
+        component.status !== "active"
+        || component.id === selectedComponentId
+        || currentBoundaries[component.id]
+        || boundaryLoading[component.id]
+        || boundaryErrors[component.id]
+        || boundaryHistory[component.id] !== undefined
+        || historyLoading[component.id]
+        || historyErrors[component.id]
+      ) return;
+      void getBoundaryHistory(component.id).catch(() => undefined);
+    });
+  }, [boundaryErrors, boundaryHistory, boundaryLoading, components, currentBoundaries, getBoundaryHistory, historyErrors, historyLoading, selectedComponentId]);
 
   const childrenByParent = useMemo(() => {
     const result = new Map<string, MpaSpatialComponent[]>();
@@ -162,6 +184,10 @@ export function BackendSpatialDetails({
                 <p className="text-danger" role="alert">Current boundary unavailable: {boundaryErrors[component.id]}</p>
               )}
               {noCurrent && <p>No current boundary available</p>}
+              {noCurrent && !selected && (() => {
+                const draft = (boundaryHistory[component.id] ?? []).find((version) => version.status === "draft" && hasDisplayableSpatialSource(version.coordinate_source));
+                return draft ? <UnresolvedSpatialSource source={draft.coordinate_source} hasGeometry={false} /> : null;
+              })()}
               {parentBlocked && <p className="text-warning" role="note">Parent-first: {parentBlocked}</p>}
               {noCurrent && children.length > 0 && (
                 <p className="text-warning" role="note">Child boundaries can only be applied after this parent has a Current boundary.</p>
@@ -321,6 +347,7 @@ export function BackendSpatialDetails({
                       {version.effective_date && <p>Effective: {version.effective_date}</p>}
                       {version.declared_area_ha !== null && <p>Declared legal area: {version.declared_area_ha} ha</p>}
                       <p>{sourceCheckLabel(version.source_checked)}</p>
+                      <UnresolvedSpatialSource source={version.coordinate_source} hasGeometry={version.status === "current"} />
                       {version.source_ordinance && (
                         <p>Source ordinance: {version.source_ordinance.ordinance_number} — {version.source_ordinance.title}</p>
                       )}
@@ -338,7 +365,10 @@ export function BackendSpatialDetails({
                         >
                           View version details
                         </Button>
-                        {version.status === "draft" && onEditDraft && (
+                        {version.status === "draft" && onEditDraft && !canEditDraft(version.created_by_id) && (
+                          <span className="py-1 text-xs text-fg-secondary">Draft by another user: only its author or an Admin can submit it.</span>
+                        )}
+                        {version.status === "draft" && onEditDraft && canEditDraft(version.created_by_id) && (
                           <Button
                             type="button"
                             size="sm"
@@ -367,6 +397,10 @@ export function BackendSpatialDetails({
                     {selectedVersion.effectiveDate && <p>Effective: {selectedVersion.effectiveDate}</p>}
                     {selectedVersion.declaredAreaHa !== undefined && <p>Declared legal area: {selectedVersion.declaredAreaHa} ha</p>}
                     <p>{sourceCheckLabel(selectedVersion.sourceChecked)}</p>
+                    <UnresolvedSpatialSource
+                      source={selectedVersion.coordinateSource}
+                      hasGeometry={selectedVersion.geometry.polygons.length > 0}
+                    />
                     {selectedVersion.sourceOrdinance && (
                       <p>Source ordinance: {selectedVersion.sourceOrdinance.number} — {selectedVersion.sourceOrdinance.title}</p>
                     )}

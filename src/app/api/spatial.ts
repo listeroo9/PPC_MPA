@@ -67,6 +67,8 @@ export interface BoundaryHistoryDto {
   reviewed_at: string | null;
   verification_note: string | null;
   source_checked: boolean | null;
+  /** Draft owner (present from Phase 2B). */
+  created_by_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -193,6 +195,7 @@ function assertBoundaryHistoryDto(value: unknown): asserts value is BoundaryHist
     || !isNullableBoolean(value.source_checked)
     || typeof value.created_at !== "string"
     || typeof value.updated_at !== "string"
+    || ("created_by_id" in value && !isNullableString(value.created_by_id))
   ) {
     throw invalidResponse("The server returned an invalid boundary version.", "INVALID_BOUNDARY_VERSION");
   }
@@ -405,6 +408,7 @@ export function mapBoundaryDetail(dto: BoundaryDetailDto): MpaBoundaryVersion {
     verificationReviewedByName: dto.reviewer_name ?? undefined,
     verificationReviewedAt: dto.reviewed_at ?? undefined,
     verificationNote: dto.verification_note ?? undefined,
+    ...(dto.created_by_id ? { createdBy: dto.created_by_id } : {}),
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
   };
@@ -424,7 +428,7 @@ export async function listMpaComponents(
   return components;
 }
 
-function mapSpatialComponentInput(
+export function mapSpatialComponentInput(
   input: SpatialComponentCreateInput | SpatialComponentUpdateInput,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
@@ -442,16 +446,28 @@ function mapSpatialComponentInput(
   return payload;
 }
 
+/** Admin direct component edits that remove a public MPA from the public map need the server-named MPA acknowledged. */
+export interface ComponentWriteOptions {
+  publicVisibilityAcknowledgement?: { mpaId: string };
+}
+
+function acknowledgementPayload(options: ComponentWriteOptions): Record<string, unknown> {
+  return options.publicVisibilityAcknowledgement
+    ? { public_visibility_acknowledgement: { mpa_id: options.publicVisibilityAcknowledgement.mpaId } }
+    : {};
+}
+
 export async function createComponent(
   mpaId: string,
   input: SpatialComponentCreateInput,
+  options: ComponentWriteOptions = {},
 ): Promise<SpatialComponentDetailDto> {
   if (!mpaId.trim()) {
     throw invalidResponse("An MPA ID is required to create a component.", "INVALID_MPA_ID");
   }
   const dto = await api.post<unknown>(
     `/mpas/${encodeURIComponent(mpaId)}/components/`,
-    mapSpatialComponentInput(input),
+    { ...mapSpatialComponentInput(input), ...acknowledgementPayload(options) },
   );
   assertComponentDetailDto(dto);
   if (dto.mpa_id !== mpaId) {
@@ -463,13 +479,14 @@ export async function createComponent(
 export async function updateComponent(
   componentId: string,
   input: SpatialComponentUpdateInput,
+  options: ComponentWriteOptions = {},
 ): Promise<SpatialComponentDetailDto> {
   if (!componentId.trim()) {
     throw invalidResponse("A component ID is required.", "INVALID_COMPONENT_ID");
   }
   const dto = await api.patch<unknown>(
     `/components/${encodeURIComponent(componentId)}/`,
-    mapSpatialComponentInput(input),
+    { ...mapSpatialComponentInput(input), ...acknowledgementPayload(options) },
   );
   assertComponentDetailDto(dto);
   if (dto.component_id !== componentId) {

@@ -7,13 +7,26 @@ from apps.core.public_cache import (
     PUBLIC_MPA_CACHE_KEY,
     invalidate_public_cache_on_commit,
 )
-from apps.domain.models import AuditLog, Mpa, MpaSpatialComponent, Ordinance, OrdinanceMpa
-from apps.domain.services.errors import LifecycleValidationError, ValidationResult
+from apps.domain.models import (
+    AuditLog,
+    Mpa,
+    MpaComponentBoundaryVersion,
+    MpaSpatialComponent,
+    Ordinance,
+    OrdinanceMpa,
+)
+from apps.domain.services.errors import (
+    LifecycleValidationError,
+    SpatialValidationError,
+    ValidationResult,
+)
 from apps.domain.services.lifecycle import validate_component_parent_assignment
+from apps.domain.services.spatial import validate_child_containment
 
 SUPPORTED_COMPONENT_TYPES = frozenset({
     "reserve",
     "sanctuary",
+    "fish-sanctuary",
     "zone",
     "reef",
     "island",
@@ -111,6 +124,53 @@ def _validate_parent(*, component_id, parent_component_id, mpa_id):
         mpa_id=mpa_id,
     )
     result.raise_if_invalid(LifecycleValidationError)
+
+
+def _same_id(left, right):
+    if left is None or right is None:
+        return left is None and right is None
+    return str(left) == str(right)
+
+
+def validate_parent_change_containment(component, new_parent_id) -> ValidationResult:
+    """Check a re-parented component against its new parent's boundary.
+
+    Applies only when both the component and the new parent have a current
+    boundary; otherwise the boundary workflows enforce containment when the
+    missing geometry is published. The current-version rows are locked so a
+    concurrent boundary promotion cannot slip between check and commit.
+    Geometry and boundary versions are only read, never changed.
+    """
+    result = ValidationResult()
+    if new_parent_id is None:
+        return result
+    rows = list(
+        MpaComponentBoundaryVersion.objects.select_for_update()
+        .filter(
+            spatial_component_id__in=(component.spatial_component_id, new_parent_id),
+            status="current",
+        )
+        .order_by("spatial_component_id", "boundary_version_id")
+    )
+    child_geometry = next(
+        (
+            row.geometry
+            for row in rows
+            if _same_id(row.spatial_component_id, component.spatial_component_id)
+        ),
+        None,
+    )
+    parent_geometry = next(
+        (row.geometry for row in rows if _same_id(row.spatial_component_id, new_parent_id)),
+        None,
+    )
+    if child_geometry is None or parent_geometry is None:
+        return result
+    containment = validate_child_containment(child_geometry, parent_geometry)
+    result.errors.extend(containment.errors)
+    result.warnings.extend(containment.warnings)
+    result.metrics.update(containment.metrics)
+    return result
 
 
 def _record_component_audit(*, actor, mpa, component, action, values):
@@ -260,6 +320,10 @@ def update_spatial_component(*, component_id, actor, **values):
             parent_component_id=values["parent_component_id"],
             mpa_id=component.mpa_id,
         )
+        if not _same_id(values["parent_component_id"], component.parent_component_id):
+            validate_parent_change_containment(
+                component, values["parent_component_id"]
+            ).raise_if_invalid(SpatialValidationError)
 
     for field, value in values.items():
         if field in WRITABLE_COMPONENT_FIELDS:

@@ -241,6 +241,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
             reviewed_at: null,
             verification_note: null,
             source_checked: null,
+            created_by_id: "map-editor-page-test-admin",
             created_at: "2025-02-01T00:00:00Z",
             updated_at: "2025-02-01T00:00:00Z",
           }],
@@ -310,6 +311,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
           reviewed_at: null,
           verification_note: null,
           source_checked: null,
+          created_by_id: "map-editor-page-test-admin",
           created_at: "2025-02-01T00:00:00Z",
           updated_at: "2025-02-01T00:00:00Z",
           geometry: {
@@ -336,6 +338,7 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
           reviewed_at: null,
           verification_note: null,
           source_checked: null,
+          created_by_id: "map-editor-page-test-admin",
           created_at: "2025-02-01T00:00:00Z",
           updated_at: "2025-02-01T00:00:00Z",
           coordinate_source: {
@@ -635,22 +638,33 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.equal(await page.getByRole("textbox", { name: "MPA Name / Complete Name" }).inputValue(), "Test Marine Sanctuary");
     assert.equal(await page.getByRole("textbox", { name: "Sitio" }).inputValue(), "Sitio North");
     assert.equal(await page.getByRole("textbox", { name: "Location / Area Covered" }).inputValue(), "Barangay 1");
-    assert.equal(await page.getByRole("textbox", { name: "Source / Legal Reference (optional)" }).inputValue(), "Ordinance 7");
-    assert.equal(await page.getByRole("textbox", { name: "Ordinance Number" }).inputValue(), "Ordinance 7");
+    // Section B is linked Ordinance data: shown in Edit, but never an editable control (the record save cannot change it).
+    assert.equal(await page.getByRole("textbox", { name: /Source \/ Legal Reference/ }).count(), 0);
+    assert.equal(await page.getByRole("textbox", { name: "Ordinance Number" }).count(), 0);
+    assert.equal(await page.getByRole("combobox", { name: /Legal Status/ }).count(), 0);
+    assert.match(await page.getByTestId("legal-basis-note").innerText(), /Ordinances module/);
+    await page.getByText("Ordinance 7", { exact: true }).first().waitFor();
     assert.equal(await page.getByRole("textbox", { name: "Point 1 longitude" }).inputValue(), "118.7");
     assert.equal(await page.getByRole("textbox", { name: "Point 1 latitude" }).inputValue(), "9.7");
-    assert.equal(await page.getByRole("spinbutton", { name: "Mangrove hectares" }).inputValue(), "12.3");
-    assert.equal(await page.getByRole("textbox", { name: "Prohibited activity 1 name" }).inputValue(), "");
-    assert.equal(await page.getByRole("textbox", { name: "Prohibited activity 1 description" }).inputValue(), "Anchoring is prohibited.");
-    assert.equal(await page.getByRole("textbox", { name: "Prohibited activity 2 name" }).inputValue(), "");
-    assert.equal(await page.getByRole("textbox", { name: "Prohibited activity 2 description" }).inputValue(), "Fishing within fish sanctuaries is prohibited.");
-    assert.equal(await page.getByRole("textbox", { name: "Permitted activity 1 name" }).inputValue(), "");
-    assert.equal(await page.getByRole("textbox", { name: "Permitted activity 1 description" }).inputValue(), "Swimming is permitted.");
-    assert.equal(await page.getByRole("textbox", { name: "Restriction 1", exact: true }).inputValue(), "");
-    assert.equal(await page.getByRole("textbox", { name: "Restriction 1 description" }).inputValue(), "Boats must keep within marked channels.");
-    assert.equal(await page.getByRole("textbox", { name: "Penalty 1 offense" }).inputValue(), "");
-    assert.equal(await page.getByRole("textbox", { name: "Penalty 1 description" }).inputValue(), "Violations are subject to the applicable fine.");
-    assert.ok(await page.getByRole("button", { name: /No Anchoring/ }).isVisible());
+    // Ecosystem coverage and the ordinance rules are recorded data the record save cannot persist: shown, never editable, with a pointer.
+    assert.equal(await page.getByRole("spinbutton", { name: /^(Mangrove|Seagrass|Coral reef) hectares$/ }).count(), 0);
+    assert.ok(await page.getByRole("spinbutton", { name: /Declared Total MPA Area/ }).isEditable(), "the declared area is persisted by the record save and stays editable");
+    assert.equal(await page.getByRole("checkbox", { name: "Mangrove" }).count(), 0);
+    await page.getByTestId("recorded-ecosystem-note").waitFor();
+    assert.match(await page.getByTestId("recorded-ecosystem-note").innerText(), /Ecosystem Inventory/);
+    assert.equal(await page.getByTestId("recorded-rules-note").count(), 4);
+    assert.match(await page.getByTestId("recorded-rules-note").first().innerText(), /Ordinances module/);
+    for (const name of [/Prohibited activity \d/, /Permitted activity \d/, /Restriction \d/, /Penalty \d/]) {
+      assert.equal(await page.getByRole("textbox", { name }).count(), 0, `${name} is not editable in Edit`);
+    }
+    for (const id of ["add-permitted-activity", "add-prohibited-activity", "add-restriction", "add-penalty"]) {
+      assert.equal(await page.locator(`#${id}`).count(), 0, `${id} is not offered in Edit`);
+    }
+    for (const text of ["Anchoring is prohibited.", "Fishing within fish sanctuaries is prohibited.", "Swimming is permitted.", "Boats must keep within marked channels.", "Violations are subject to the applicable fine."]) {
+      await page.getByText(text, { exact: true }).first().waitFor();
+    }
+    await page.getByText("Mangrove", { exact: true }).first().waitFor();
+    await page.getByText("12.300 ha", { exact: true }).first().waitFor();
 
     await page.getByRole("textbox", { name: "Location / Area Covered" }).fill("Honda Bay, Barangay 1");
     await page.getByRole("button", { name: "Save Changes", exact: true }).click();
@@ -694,17 +708,10 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
 
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
-    await page.getByRole("textbox", { name: "Prohibited activity 1 name" }).fill("Anchoring");
-    await page.getByRole("textbox", { name: "Prohibited activity 2 name" }).fill("Fishing");
-    await page.getByRole("textbox", { name: "Permitted activity 1 name" }).fill("Swimming");
-    await page.getByRole("textbox", { name: "Restriction 1", exact: true }).fill("Boat passage");
-    await page.getByRole("textbox", { name: "Penalty 1 offense" }).fill("Rule violation");
-    await page.getByRole("textbox", { name: "Prohibited activity 1 description" }).fill("Changed only in the unsupported editor.");
-    await page.getByRole("button", { name: "Save Changes" }).click();
-    // UI-5: the failure is persistent inline in the dialog footer (the toast remains as secondary feedback).
-    const unsupportedEditError = page.getByTestId("mpa-submit-error");
-    await unsupportedEditError.waitFor();
-    assert.equal(await unsupportedEditError.innerText(), "No changes were saved. Legal rules, ecosystem records, and boundary edits must use their supported backend workflows.");
+    // Rules and ecosystem coverage are no longer editable here, so the "unsupported edit" save failure cannot be provoked from the form.
+    assert.equal(await page.getByRole("textbox", { name: /^(Prohibited|Permitted) activity \d|^Restriction \d|^Penalty \d/ }).count(), 0);
+    assert.equal(await page.getByTestId("recorded-rules-note").count(), 4);
+    assert.equal(await page.getByTestId("mpa-submit-error").count(), 0);
 
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();

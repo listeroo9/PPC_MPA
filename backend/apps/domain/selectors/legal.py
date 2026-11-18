@@ -462,3 +462,201 @@ def primary_ordinance_status_for_mpas(mpa_ids, as_of: date | None = None):
             },
         }
     return result
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Per-ordinance legal EFFECT (B8a). A read-only projection of recorded amend/replace/repeal relationships as of a date.
+# It reuses the resolver's vocabulary, effective-date rule (``relationship_effective_date``) and cycle idea; it does NOT
+# decide which ordinance governs an MPA (that remains ``resolve_legal_state``) and never reads or writes the stored
+# ``legal_status`` except to report whether the recorded value agrees.
+# ---------------------------------------------------------------------------------------------------------------------
+
+LEGAL_EFFECT_STATES = ("no_effect", "amended", "replaced", "repealed", "ambiguous")
+_RECORDED_FOR_EFFECT = {"amended": "amended", "replaced": "replaced", "repealed": "repealed"}
+
+
+def _nodes_on_effect_cycle(relations):
+    adjacency = defaultdict(set)
+    for relation in relations:
+        adjacency[_identifier(relation, "source_ordinance_id")].add(
+            _identifier(relation, "target_ordinance_id")
+        )
+    on_cycle = set()
+    for start in list(adjacency):
+        seen, stack = set(), list(adjacency[start])
+        while stack:
+            node = stack.pop()
+            if node == start:
+                on_cycle.add(start)
+                break
+            if node in seen:
+                continue
+            seen.add(node)
+            stack.extend(adjacency.get(node, ()))
+    return on_cycle
+
+
+def _recorded_status_consistent(recorded, state):
+    if state == "ambiguous" or recorded is None:
+        return None
+    return recorded == _RECORDED_FOR_EFFECT.get(state, "active")
+
+
+def ordinance_legal_effects(ordinances, relationships, as_of: date | None = None, mpa_links=None) -> dict:
+    """Project each ordinance's recorded legal effect (keyed by ordinance id string) as of a date, without mutating records.
+
+    ``state`` is one of LEGAL_EFFECT_STATES. ``no_effect`` means no effective amendment, replacement or repeal is recorded;
+    it does not assert that the ordinance is in force. Relationships dated after ``as_of`` are reported as scheduled and do
+    not change the state until their effective date.
+
+    ``mpa_links`` (ordinance id string -> set of MPA id strings) adds ``mpa_scope``: whether the relationships that produce an
+    amended/replaced/repealed effect are effective in all, some or none of the ordinance's linked MPAs. A relationship is
+    effective for an MPA only when both of its ordinances are linked to that MPA, the same scoping the MPA resolver uses, so
+    the effect is a fact about recorded relationships and NOT a universal status of the ordinance.
+    """
+    resolution_date = as_of or timezone.localdate()
+    records_by_id = {
+        _identifier(record, "ordinance_id"): record
+        for record in ordinances
+        if _identifier(record, "ordinance_id") is not None
+    }
+    effective, scheduled = [], []
+    for relation in relationships:
+        if _value(relation, "relationship_type") not in _EFFECT_BEARING_TYPES:
+            continue
+        source_id = _identifier(relation, "source_ordinance_id")
+        target_id = _identifier(relation, "target_ordinance_id")
+        if source_id not in records_by_id or target_id not in records_by_id:
+            continue
+        effective_date = relationship_effective_date(relation, records_by_id[source_id])
+        if effective_date is not None and effective_date > resolution_date:
+            scheduled.append((relation, effective_date))
+        else:
+            effective.append((relation, effective_date))
+
+    on_cycle = _nodes_on_effect_cycle([relation for relation, _ in effective])
+    result = {}
+    for record_id, record in records_by_id.items():
+        incoming = [item for item in effective if _identifier(item[0], "target_ordinance_id") == record_id]
+        terminal = [item for item in incoming if _value(item[0], "relationship_type") in _TERMINAL_TYPES]
+        ambiguity_reason = None
+        if record_id in on_cycle:
+            state, ambiguity_reason = "ambiguous", "effect_relationship_cycle"
+        elif len(terminal) > 1:
+            state, ambiguity_reason = "ambiguous", "conflicting_terminal_relationships"
+        elif terminal:
+            state = "replaced" if _value(terminal[0][0], "relationship_type") == "replaces" else "repealed"
+        elif any(_value(item[0], "relationship_type") == "amends" for item in incoming):
+            state = "amended"
+        else:
+            state = "no_effect"
+
+        effects = []
+        for status, items in (("effective", effective), ("scheduled", scheduled)):
+            for relation, effective_date in items:
+                source_id = _identifier(relation, "source_ordinance_id")
+                target_id = _identifier(relation, "target_ordinance_id")
+                if record_id not in (source_id, target_id):
+                    continue
+                direction = "incoming" if target_id == record_id else "outgoing"
+                other = records_by_id[source_id if direction == "incoming" else target_id]
+                effects.append({
+                    "relationship_id": _identifier(relation, "relationship_id"),
+                    "relationship_type": _value(relation, "relationship_type"),
+                    "direction": direction,
+                    "status": status,
+                    "effective_date": effective_date.isoformat() if effective_date else None,
+                    "other_ordinance": {
+                        "ordinance_id": _identifier(other, "ordinance_id"),
+                        "ordinance_number": _value(other, "ordinance_number"),
+                        "title": _value(other, "title"),
+                    },
+                })
+        effects.sort(key=lambda item: (item["effective_date"] or "", item["relationship_type"], item["direction"], item["relationship_id"] or ""))
+        scheduled_incoming = sorted(
+            effective_date.isoformat()
+            for relation, effective_date in scheduled
+            if _identifier(relation, "target_ordinance_id") == record_id
+        )
+        recorded = _value(record, "legal_status")
+        mpa_scope, linked_count = None, None
+        if mpa_links is not None:
+            own = set(mpa_links.get(record_id, ()))
+            linked_count = len(own)
+            if state in ("amended", "replaced", "repealed"):
+                acting = [
+                    item for item in incoming
+                    if (_value(item[0], "relationship_type") in _TERMINAL_TYPES if state != "amended"
+                        else _value(item[0], "relationship_type") == "amends")
+                ]
+                covered = set()
+                for relation, _ in acting:
+                    covered |= own & set(mpa_links.get(_identifier(relation, "source_ordinance_id"), ()))
+                if not own:
+                    mpa_scope = "unlinked"
+                elif covered == own:
+                    mpa_scope = "all_linked_mpas"
+                elif not covered:
+                    mpa_scope = "no_linked_mpa"
+                else:
+                    mpa_scope = "some_linked_mpas"
+        result[record_id] = {
+            "state": state,
+            "as_of": resolution_date.isoformat(),
+            "ambiguity_reason": ambiguity_reason,
+            "effects": effects,
+            "scheduled_incoming_count": len(scheduled_incoming),
+            "next_transition_date": scheduled_incoming[0] if scheduled_incoming else None,
+            "recorded_status": recorded,
+            "recorded_status_consistent": _recorded_status_consistent(recorded, state),
+            "mpa_scope": mpa_scope,
+            "linked_mpa_count": linked_count,
+        }
+    return result
+
+
+def legal_effects_for_ordinances(
+    ordinance_ids, as_of: date | None = None, *, mpa_id=None, known=None, include_mpa_scope=False
+) -> dict:
+    """Legal effects for the requested ordinances, from every recorded effect-bearing relationship.
+
+    With ``mpa_id`` the graph is restricted to ordinances linked to that MPA (the same scoping the MPA resolver uses), so
+    the result answers "what is this ordinance's effect for this MPA". Without it the relationships are taken at face value.
+    ``known`` (id string -> Ordinance already loaded by the caller) avoids re-reading those rows.
+    ``include_mpa_scope`` adds ``mpa_scope`` (one extra query, however many ordinances) for list presentation.
+    """
+    requested = [str(value) for value in ordinance_ids]
+    if not requested:
+        return {}
+    relations = list(
+        OrdinanceRelationship.objects.filter(
+            relationship_type__in=_EFFECT_BEARING_TYPES,
+            source_ordinance__deleted_at__isnull=True,
+            target_ordinance__deleted_at__isnull=True,
+        ).select_related("source_ordinance", "target_ordinance")
+    )
+    records = {}
+    for relation in relations:
+        records[str(relation.source_ordinance_id)] = relation.source_ordinance
+        records[str(relation.target_ordinance_id)] = relation.target_ordinance
+    known = {str(key): value for key, value in (known or {}).items()}
+    missing = [key for key in requested if key not in known]
+    for key in requested:
+        if key in known:
+            records[key] = known[key]
+    if missing:
+        for record in Ordinance.objects.filter(pk__in=missing, deleted_at__isnull=True):
+            records[str(record.ordinance_id)] = record
+    if mpa_id is not None:
+        linked = {
+            str(value)
+            for value in OrdinanceMpa.objects.filter(mpa_id=mpa_id).values_list("ordinance_id", flat=True)
+        }
+        records = {key: value for key, value in records.items() if key in linked}
+    mpa_links = None
+    if include_mpa_scope and mpa_id is None:
+        mpa_links = defaultdict(set)
+        for ordinance_id, linked_mpa_id in OrdinanceMpa.objects.filter(ordinance_id__in=list(records)).values_list("ordinance_id", "mpa_id"):
+            mpa_links[str(ordinance_id)].add(str(linked_mpa_id))
+    effects = ordinance_legal_effects(records.values(), relations, as_of=as_of, mpa_links=mpa_links)
+    return {key: effects[key] for key in requested if key in effects}

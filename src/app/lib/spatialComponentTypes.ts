@@ -1,6 +1,7 @@
 export const SUPPORTED_SPATIAL_COMPONENT_TYPES = [
   "reserve",
   "sanctuary",
+  "fish-sanctuary",
   "zone",
   "reef",
   "island",
@@ -10,6 +11,7 @@ export const SUPPORTED_SPATIAL_COMPONENT_TYPES = [
 const SPATIAL_COMPONENT_TYPE_LABELS: Record<typeof SUPPORTED_SPATIAL_COMPONENT_TYPES[number], string> = {
   reserve: "Reserve",
   sanctuary: "Marine Sanctuary",
+  "fish-sanctuary": "Fish Sanctuary",
   zone: "Zone",
   reef: "Reef",
   island: "Island",

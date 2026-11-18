@@ -21,6 +21,8 @@ interface SpatialComponentMetadataDialogProps {
   componentDetail?: SpatialComponentDetailDto | null;
   onOpenChange: (open: boolean) => void;
   onSave: (input: SpatialComponentCreateInput | SpatialComponentUpdateInput) => Promise<void>;
+  /** Staff: the change becomes an approval proposal instead of an official edit. */
+  proposal?: boolean;
 }
 
 interface FormState {
@@ -56,6 +58,7 @@ export function SpatialComponentMetadataDialog({
   componentDetail,
   onOpenChange,
   onSave,
+  proposal = false,
 }: SpatialComponentMetadataDialogProps) {
   const [form, setForm] = useState<FormState>(() => formValues(component, componentDetail));
   const [saving, setSaving] = useState(false);
@@ -180,9 +183,12 @@ export function SpatialComponentMetadataDialog({
     }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{component ? "Edit component metadata" : "Add spatial component"}</DialogTitle>
+          <DialogTitle>{proposal
+            ? component ? "Propose component change" : "Propose new component"
+            : component ? "Edit component metadata" : "Add spatial component"}</DialogTitle>
           <DialogDescription>
             {mpa.name} · metadata and hierarchy only. No boundary geometry is created or changed.
+            {proposal && " Submitted to an Admin for review; nothing changes until it is approved."}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
@@ -289,7 +295,7 @@ export function SpatialComponentMetadataDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={saving || !form.name.trim()}>
-              {saving ? "Saving…" : component ? "Save component" : "Create component"}
+              {saving ? "Saving…" : proposal ? "Submit proposal" : component ? "Save component" : "Create component"}
             </Button>
           </DialogFooter>
         </form>

@@ -81,7 +81,7 @@ def _validate_metadata(values, *, current_mpa=None):
     return result
 
 
-def _record_mpa_audit(*, actor, mpa, action, changed_fields):
+def _record_mpa_audit(*, actor, mpa, action, changed_fields, provenance=None):
     AuditLog.objects.create(
         audit_log_id=uuid.uuid4(),
         actor_user=actor,
@@ -93,7 +93,10 @@ def _record_mpa_audit(*, actor, mpa, action, changed_fields):
         module="MPA System",
         target_label=mpa.name,
         details=f"{action.replace('_', ' ').capitalize()} for {mpa.name}.",
-        metadata={"changed_fields": sorted(changed_fields)},
+        metadata={
+            "changed_fields": sorted(changed_fields),
+            **({"declared_area_provenance": provenance} if provenance else {}),
+        },
         created_at=timezone.now(),
     )
 
@@ -137,7 +140,7 @@ def create_mpa(*, actor, **values):
 
 
 @transaction.atomic
-def update_mpa(*, mpa_id, actor, **values):
+def update_mpa(*, mpa_id, actor, provenance=None, **values):
     if not values:
         result = ValidationResult()
         result.add_error("mpa_update_empty", "Provide at least one metadata field to update.")
@@ -165,6 +168,7 @@ def update_mpa(*, mpa_id, actor, **values):
         mpa=mpa,
         action="mpa_metadata_updated",
         changed_fields=values,
+        provenance=provenance,
     )
     invalidate_public_cache_on_commit(PUBLIC_MPA_CACHE_KEY)
     return mpa

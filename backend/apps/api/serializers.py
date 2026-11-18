@@ -297,6 +297,8 @@ class BoundaryHistorySerializer(serializers.Serializer):
     reviewed_at = serializers.DateTimeField(source="verified_at", allow_null=True)
     verification_note = serializers.CharField(allow_null=True)
     source_checked = serializers.BooleanField(allow_null=True)
+    # Draft owner: only this user (or an Admin) may edit or submit a draft.
+    created_by_id = serializers.UUIDField(allow_null=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
 
@@ -365,15 +367,41 @@ class BoundaryDraftUpdateSerializer(BoundaryDraftCreateSerializer):
         return attrs
 
 
+def _ordinance_legal_effect(serializer, instance):
+    """The ordinance's derived legal effect (computed per request, never stored); see selectors.legal.ordinance_legal_effects."""
+    from apps.domain.selectors import legal as legal_selectors
+
+    key = str(instance.ordinance_id)
+    effects = serializer.context.get("legal_effects")
+    effect = effects.get(key) if effects is not None else None
+    if effect is None:
+        effect = legal_selectors.legal_effects_for_ordinances(
+            [instance.ordinance_id], as_of=serializer.context.get("legal_as_of"), known={key: instance}
+        ).get(key)
+    return effect
+
+
 class OrdinanceListSerializer(serializers.Serializer):
     ordinance_id = serializers.UUIDField()
     ordinance_number = serializers.CharField()
     title = serializers.CharField()
     issuing_body = serializers.CharField()
+    # RECORDED values, returned as stored. They are not maintained from legal relationships; see ``legal_effect`` for the
+    # derived effect of amendments, replacements and repeals, and ``legal_resolution`` (detail) for each MPA's standing.
     legal_status = serializers.CharField()
     lifecycle_status = serializers.CharField()
     date_enacted = serializers.DateField(allow_null=True)
     effectivity_date = serializers.DateField(allow_null=True)
+    legal_effect = serializers.SerializerMethodField()
+
+    def get_legal_effect(self, instance):
+        effect = _ordinance_legal_effect(self, instance)
+        if effect is None:
+            return None
+        return {key: effect[key] for key in (
+            "state", "as_of", "ambiguity_reason", "scheduled_incoming_count", "next_transition_date",
+            "recorded_status", "recorded_status_consistent", "mpa_scope", "linked_mpa_count",
+        )}
 
 
 class OrdinanceAggregateMetadataSerializer(StrictMetadataSerializer):
@@ -1091,6 +1119,58 @@ class OrdinanceDetailSerializer(OrdinanceListSerializer):
     date_roles = serializers.SerializerMethodField()
     relationship_summary = serializers.SerializerMethodField()
     legal_resolution = serializers.SerializerMethodField()
+    mpa_legal_standing = serializers.SerializerMethodField()
+
+    def get_legal_effect(self, instance):
+        # Detail adds the individual relationships behind the effect.
+        return _ordinance_legal_effect(self, instance)
+
+    def get_mpa_legal_standing(self, instance):
+        """Each linked MPA's standing (from the existing resolver output) with the context needed to read it."""
+        from apps.domain.models import Ordinance
+
+        resolution = self.context.get("legal_resolution") or {}
+        links = getattr(instance, "api_mpa_links", [])
+        current_ids = {
+            str(item["current_ordinance_id"])
+            for item in resolution.values()
+            if item.get("current_ordinance_id") is not None
+            and str(item["current_ordinance_id"]) != str(instance.ordinance_id)
+        }
+        current = {
+            str(row.ordinance_id): {
+                "ordinance_id": str(row.ordinance_id),
+                "ordinance_number": row.ordinance_number,
+                "title": row.title,
+            }
+            for row in Ordinance.objects.filter(pk__in=current_ids)
+        } if current_ids else {}
+        rows = []
+        for link in links:
+            item = resolution.get(str(link.mpa_id))
+            if item is None:
+                continue
+            current_id = item.get("current_ordinance_id")
+            rows.append({
+                "mpa_id": str(link.mpa_id),
+                "mpa_name": link.mpa.name,
+                "relationship_scope": link.relationship_scope,
+                "is_primary": link.is_primary,
+                "state": item["state"],
+                "is_current_ordinance": current_id is not None and str(current_id) == str(instance.ordinance_id),
+                "current_ordinance": (
+                    {
+                        "ordinance_id": str(instance.ordinance_id),
+                        "ordinance_number": instance.ordinance_number,
+                        "title": instance.title,
+                    }
+                    if current_id is not None and str(current_id) == str(instance.ordinance_id)
+                    else current.get(str(current_id)) if current_id is not None else None
+                ),
+                "ambiguity_reason": item.get("ambiguity_reason"),
+                "scheduled_count": len(item.get("scheduled_relationships") or []),
+            })
+        return rows
 
     def get_linked_mpas(self, instance):
         links = getattr(instance, "api_mpa_links", [])

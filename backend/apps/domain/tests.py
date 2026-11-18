@@ -203,7 +203,7 @@ class DomainModelMappingTests(SimpleTestCase):
         )
         self.assertEqual(
             set(ApprovalAction.values),
-            {"create", "update", "delete", "archive", "retire", "reactivate"},
+            {"create", "update", "delete", "archive", "retire", "reactivate", "amend", "replace", "repeal"},
         )
         self.assertEqual(set(ApprovalStatus.values), {"pending", "approved", "rejected"})
         self.assertIn("current", BoundaryVersionStatus.values)

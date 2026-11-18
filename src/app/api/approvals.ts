@@ -2,7 +2,9 @@ import { api, apiBaseUrl } from "./client.ts";
 import { ApiError } from "./errors.ts";
 
 export type ApprovalRequestType = "mpa_boundary" | "mpa" | "mpa_component" | "ordinance";
-export type ApprovalAction = "create" | "update" | "delete" | "archive" | "retire" | "reactivate";
+// "amend" | "replace" | "repeal" are the ordinance legal lifecycle proposals (B8b, backend only so far). They are listed so that a
+// pending request of that kind never makes a whole approvals list fail validation; no screen offers or decides them yet.
+export type ApprovalAction = "create" | "update" | "delete" | "archive" | "retire" | "reactivate" | "amend" | "replace" | "repeal";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
 
 export interface ApprovalBoundary {
@@ -31,6 +33,10 @@ export interface ApprovalRequestSummary {
   targetBoundaryVersionId: string | null;
   targetBoundary: ApprovalBoundary | null;
   targetOrdinanceId: string | null;
+  /** Present when the backend supplies it (Phase 2B). */
+  targetOrdinanceNumber?: string | null;
+  /** Backend label for create proposals, which have no target to name. */
+  proposalLabel?: string | null;
   resultMpaId: string | null;
   resultSpatialComponentId: string | null;
   resultBoundaryVersionId: string | null;
@@ -82,12 +88,28 @@ export type ApprovalSubmission =
     target_spatial_component_id: string;
     target_mpa_id?: string;
     reason?: string;
-  };
+  }
+  | ProposalSubmission;
+
+type ProposalPayload = Record<string, unknown>;
+
+/** Phase 2B proposals: the change travels in `proposed_payload` and is applied only when an Admin approves it. */
+export type ProposalSubmission =
+  | { request_type: "mpa"; action: "create"; proposed_payload: ProposalPayload; reason?: string }
+  | { request_type: "mpa"; action: "update"; target_mpa_id: string; proposed_payload: ProposalPayload; reason?: string }
+  | { request_type: "mpa_component"; action: "create"; target_mpa_id: string; proposed_payload: ProposalPayload; reason?: string }
+  | { request_type: "mpa_component"; action: "update"; target_spatial_component_id: string; target_mpa_id?: string; proposed_payload: ProposalPayload; reason?: string }
+  | { request_type: "ordinance"; action: "create"; proposed_payload: ProposalPayload; reason?: string }
+  | { request_type: "ordinance"; action: "update"; target_ordinance_id: string; proposed_payload: ProposalPayload; reason?: string }
+  // B8b/B8c: the proposed payload is the NEW legal instrument; the target is the ordinance being amended, replaced or repealed.
+  | { request_type: "ordinance"; action: "amend" | "replace" | "repeal"; target_ordinance_id: string; proposed_payload: ProposalPayload; reason?: string };
 
 export interface ApprovalDecision {
   decision_note?: string;
   verification_note?: string;
   source_checked?: boolean;
+  /** Sent only after the Admin explicitly confirms the MPA the server named. */
+  public_visibility_acknowledgement?: { mpa_id: string };
 }
 
 export interface ApprovalPage<T> {
@@ -98,7 +120,7 @@ export interface ApprovalPage<T> {
 }
 
 const REQUEST_TYPES: ApprovalRequestType[] = ["mpa_boundary", "mpa", "mpa_component", "ordinance"];
-const ACTIONS: ApprovalAction[] = ["create", "update", "delete", "archive", "retire", "reactivate"];
+const ACTIONS: ApprovalAction[] = ["create", "update", "delete", "archive", "retire", "reactivate", "amend", "replace", "repeal"];
 const STATUSES: ApprovalStatus[] = ["pending", "approved", "rejected"];
 
 function invalidResponse(message: string, code: string): ApiError {
@@ -167,6 +189,8 @@ function assertApprovalSummary(value: unknown): asserts value is ApprovalRequest
     || !nullableString(value.decision_note)
     || typeof value.submitted_at !== "string"
     || !nullableString(value.reviewed_at)
+    || ("target_ordinance_number" in value && !nullableString(value.target_ordinance_number))
+    || ("proposal_label" in value && !nullableString(value.proposal_label))
   ) {
     throw invalidResponse("The server returned an invalid approval request.", "INVALID_APPROVAL_REQUEST");
   }
@@ -197,6 +221,8 @@ interface ApprovalRequestSummaryDto {
     geometry?: unknown;
   } | null;
   target_ordinance_id: string | null;
+  target_ordinance_number?: string | null;
+  proposal_label?: string | null;
   result_mpa_id: string | null;
   result_spatial_component_id: string | null;
   result_boundary_version_id: string | null;
@@ -238,6 +264,8 @@ function mapSummary(dto: unknown): ApprovalRequestSummary {
       ...("geometry" in dto.target_boundary ? { geometry: dto.target_boundary.geometry } : {}),
     } : null,
     targetOrdinanceId: dto.target_ordinance_id,
+    ...("target_ordinance_number" in dto ? { targetOrdinanceNumber: dto.target_ordinance_number ?? null } : {}),
+    ...("proposal_label" in dto ? { proposalLabel: dto.proposal_label ?? null } : {}),
     resultMpaId: dto.result_mpa_id,
     resultSpatialComponentId: dto.result_spatial_component_id,
     resultBoundaryVersionId: dto.result_boundary_version_id,
@@ -344,6 +372,18 @@ export async function getApprovalRequest(id: string, signal?: AbortSignal): Prom
 }
 
 function assertSupportedSubmission(submission: ApprovalSubmission): void {
+  if ("proposed_payload" in submission) {
+    const payload = submission.proposed_payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || Object.keys(payload).length === 0) {
+      throw invalidResponse("A proposal needs the proposed changes.", "INVALID_APPROVAL_PAYLOAD");
+    }
+    const missingTarget = (submission.action === "update" && submission.request_type === "mpa" && !submission.target_mpa_id)
+      || (submission.request_type === "mpa_component" && submission.action === "create" && !submission.target_mpa_id)
+      || (submission.request_type === "mpa_component" && submission.action === "update" && !submission.target_spatial_component_id)
+      || (submission.request_type === "ordinance" && submission.action !== "create" && !submission.target_ordinance_id);
+    if (missingTarget) throw invalidResponse("This proposal is missing its target record.", "INVALID_APPROVAL_TARGET");
+    return;
+  }
   if (submission.request_type === "mpa_boundary" && submission.action === "update") {
     if (!submission.target_mpa_id || !submission.target_spatial_component_id || !submission.target_boundary_version_id) {
       throw invalidResponse("A boundary approval requires backend MPA, component, and pending boundary-version IDs.", "INVALID_APPROVAL_TARGET");

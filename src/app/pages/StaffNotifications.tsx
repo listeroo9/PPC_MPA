@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { actionLabel, operationLabel, requestTitle } from '../lib/approvalReview.ts';
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { LoadingState } from "../components/ds/LoadingState";
 import { Bell, CheckCircle2, CheckCheck, Clock, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
@@ -24,20 +25,19 @@ import { ListPagination } from '../components/ListPagination.tsx';
 import { PagedRegion } from '../components/ds/PagedRegion';
 import { pagerProps, usePagedList, usePagedView } from '../lib/usePagedList';
 import { getPendingApprovalRequests } from '../lib/approvalSelectors.ts';
+import { StaffRequestDetailDialog } from '../components/approvals/StaffRequestDetailDialog';
+import { approvalNotificationTarget } from '../lib/notificationNavigation.ts';
 
 function formatDate(value: string) {
   return new Date(value).toLocaleString();
 }
 
 function requestSubject(request: ApprovalRequestSummary) {
-  return request.targetComponentName || request.targetMpaName || request.targetOrdinanceId || request.id;
+  return requestTitle(request);
 }
 
 function requestType(request: ApprovalRequestSummary) {
-  if (request.requestType === 'mpa_boundary') return 'MPA boundary update';
-  if (request.requestType === 'mpa_component') return 'MPA component lifecycle';
-  if (request.requestType === 'mpa') return 'MPA lifecycle';
-  return 'Unsupported ordinance approval';
+  return operationLabel(request.requestType, request.action);
 }
 
 function notificationDestination(notification: Notification, role: string) {
@@ -45,6 +45,7 @@ function notificationDestination(notification: Notification, role: string) {
     return '/dashboard/admin-approvals';
   }
   if (notification.type.startsWith('approval_')) {
+    // Decision notifications are opened through approvalNotificationTarget (the request's details open in a modal over this page).
     return '/dashboard/notifications';
   }
   if (notification.type === 'research_access_request_submitted' && role === 'admin') {
@@ -130,9 +131,9 @@ function NotificationRow({ notification, onMarkRead, onOpen }: {
 }
 
 /** A Staff member's own approval request, with the decision (or "awaiting review") spelled out in text. */
-function RequestRow({ request }: { request: ApprovalRequestSummary }) {
+function RequestRow({ request, onViewDetails }: { request: ApprovalRequestSummary; onViewDetails: (request: ApprovalRequestSummary) => void }) {
   return (
-    <li className="space-y-2 px-4 py-4 sm:px-5">
+    <li id={`request-${request.id}`} className="space-y-2 px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -143,11 +144,14 @@ function RequestRow({ request }: { request: ApprovalRequestSummary }) {
         </div>
         <StatusBadge status={request.status} />
       </div>
-      <p className="text-sm text-fg-secondary">Action: <span className="font-medium capitalize text-fg">{request.action}</span></p>
+      <div>
+        <Button type="button" size="sm" variant="secondary" aria-label={`View details of ${requestSubject(request)}`} onClick={() => onViewDetails(request)}>View details</Button>
+      </div>
+      <p className="text-sm text-fg-secondary">Action: <span className="font-medium text-fg">{actionLabel(request.action)}</span></p>
       {request.targetMpaName && <p className="text-sm text-fg-secondary">MPA: {request.targetMpaName}</p>}
       {request.targetBoundaryVersionId && <p className="break-all text-xs text-fg-muted">Boundary version: {request.targetBoundaryVersionId}</p>}
       {request.reason && <p className="whitespace-pre-wrap text-sm text-fg-secondary">Reason: {request.reason}</p>}
-      {request.status === 'pending' && <InlineAlert tone="warning"><p>Awaiting Administrator review.</p></InlineAlert>}
+      {request.status === 'pending' && <InlineAlert tone="warning"><p>Awaiting Administrator review. Proposed changes are not official until approved.</p></InlineAlert>}
       {request.status === 'approved' && (
         <InlineAlert tone="success">
           <p>Approved by {request.reviewerName || 'Administrator'} on {request.reviewedAt ? formatDate(request.reviewedAt) : 'an unknown date'}.</p>
@@ -177,6 +181,8 @@ export default function StaffNotifications() {
   const navigate = useNavigate();
   const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>('all');
   const [markingAllRead, setMarkingAllRead] = useState(false);
+  const [openNotice, setOpenNotice] = useState<string | null>(null);
+  const [detailRequestId, setDetailRequestId] = useState<string | null>(null);
   const notificationPageSize = 25;
   // Server pagination stays. Notifications change on their own (they are polled elsewhere) and reading one changes the next response, so this
   // list is CONSERVATIVE: no cache reuse (`ttlMs: 0`), no prefetch. It keeps the rows on screen while the next page loads, joins identical
@@ -241,6 +247,12 @@ export default function StaffNotifications() {
         </InlineAlert>
       )}
 
+      {openNotice && (
+        <InlineAlert tone="warning" role="status" motion="enter">
+          <p>{openNotice}</p>
+        </InlineAlert>
+      )}
+
       <FilterBar resultCount={list.data === null && list.error === null ? undefined : `${notificationCount} notification${notificationCount === 1 ? '' : 's'}`}>
         <div role="group" aria-label="Filter notifications" className="flex flex-wrap gap-2">
           {FILTERS.map(([filter, label]) => (
@@ -286,8 +298,13 @@ export default function StaffNotifications() {
                 notification={notification}
                 onMarkRead={(item) => void markRead(item)}
                 onOpen={(item) => {
+                  setOpenNotice(null);
+                  const target = approvalNotificationTarget(item, user.role);
                   void markRead(item);
-                  navigate(notificationDestination(item, user.role));
+                  if (!target) navigate(notificationDestination(item, user.role));
+                  else if (target.kind === 'route') navigate(target.path);
+                  else if (target.kind === 'request') setDetailRequestId(target.requestId);
+                  else setOpenNotice(target.message);
                 }}
               />
             ))}
@@ -328,7 +345,7 @@ export default function StaffNotifications() {
                   <div className="rounded-lg border border-line bg-surface"><EmptyState title={`No ${status} requests.`} className="py-8" /></div>
                 ) : (
                   <ul className={`divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface ${requestsReveal}`}>
-                    {requestGroups[status].map((request) => <RequestRow key={request.id} request={request} />)}
+                    {requestGroups[status].map((request) => <RequestRow key={request.id} request={request} onViewDetails={(item) => setDetailRequestId(item.id)} />)}
                   </ul>
                 )}
               </TabsContent>
@@ -336,6 +353,7 @@ export default function StaffNotifications() {
           </Tabs>
         </Section>
       )}
+      <StaffRequestDetailDialog requestId={detailRequestId} onClose={() => setDetailRequestId(null)} />
     </div>
   );
 }

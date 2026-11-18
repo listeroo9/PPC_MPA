@@ -234,6 +234,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
       "Select a role / zone type",
       "Reserve",
       "Marine Sanctuary",
+      "Fish Sanctuary",
       "Zone",
       "Reef",
       "Island",

@@ -5,13 +5,19 @@ import { LoadingState } from "../components/ds/LoadingState";
 import { Calendar, FileText, Pencil, RefreshCw, ScrollText, FilePlus2, Replace, Ban } from "lucide-react";
 import { useNavigate } from "react-router";
 import {
+  aggregatePayload,
+  correctionPayload,
   correctOrdinance,
   createOrdinanceAggregate,
+  listOrdinanceSourceDocuments,
+  type OrdinanceCorrectionInput,
+  type OrdinanceSourceDocument,
   createOrdinanceLegalLayer,
   deleteOrdinance,
   forceDeleteOrdinance,
   listOrdinanceRules,
   type OrdinanceRelationship,
+  type OrdinanceLegalEffectFilter,
   type OrdinanceLegalStatus,
   type OrdinanceSummary,
   type OrdinanceAggregateInput,
@@ -19,7 +25,14 @@ import {
   type OrdinanceDetail,
   type OrdinanceDeletionReason,
 } from "../api/ordinances.ts";
+import { LegalEffectBadge } from "../components/OrdinanceLegalStandingPanel";
+import { legalEffectCounts, recordedStatusNotice } from "../lib/ordinanceLegalEffect.ts";
+import { legalLifecycleNoun, legalScopeAssociations, type LegalScopeMpa } from "../lib/ordinanceLegalLifecycle.ts";
 import { getApiErrorMessage } from "../api/errors.ts";
+import { useSafeguardPrompts } from "../components/approvals/SafeguardPrompts";
+import { useApprovals } from "../contexts/ApprovalContext";
+import { proposalRefused } from "../lib/proposalSafeguards.ts";
+import { ApiError } from "../api/errors.ts";
 import { asHistoricalOrdinance } from "../components/OrdinanceDetailsPresentation";
 import {
   OrdinanceDeleteBlockedConfirmation,
@@ -46,6 +59,7 @@ import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import { toast } from "sonner";
 
 type StatusFilter = "all" | OrdinanceLegalStatus;
+type EffectFilter = "all" | OrdinanceLegalEffectFilter;
 type ActiveOrdinanceModal = "editor" | "delete-confirm" | "delete-blocked" | "force-delete-confirm" | null;
 
 const statusLabels: Record<OrdinanceLegalStatus, string> = {
@@ -54,6 +68,16 @@ const statusLabels: Record<OrdinanceLegalStatus, string> = {
   replaced: "Replaced",
   repealed: "Repealed",
 };
+
+const effectFilterOptions: Array<{ value: EffectFilter; label: string }> = [
+  { value: "all", label: "Any effect" },
+  { value: "amended", label: "Amended" },
+  { value: "replaced", label: "Replaced" },
+  { value: "repealed", label: "Repealed" },
+  { value: "scheduled", label: "Change scheduled" },
+  { value: "ambiguous", label: "Ambiguous" },
+  { value: "no_effect", label: "No legal event" },
+];
 
 const ruleGroups: Array<[OrdinanceRuleGroup, OrdinanceRuleType]> = [
   ["permittedActivities", "permitted"],
@@ -106,8 +130,17 @@ function aggregateInput(
   };
 }
 
+function legalScopeLinks(detail: OrdinanceDetail): LegalScopeMpa[] {
+  return detail.linkedMpas.map((link) => ({ id: link.mpa.id, name: link.mpa.name, relationshipScope: link.relationshipScope, isPrimary: link.isPrimary }));
+}
+
 export function BackendOrdinances() {
   const { user, isAdmin } = useAuth();
+  // Staff prepare proposals (create / correction) that an Admin approves; they never write ordinance records directly.
+  const isStaffOnly = !isAdmin && user?.role === "staff";
+  const { submitRequest: submitApprovalRequest, refreshRequests: refreshApprovalRequests } = useApprovals();
+  const { prompts: safeguardPrompts, run: runSafeguarded } = useSafeguardPrompts();
+  const [editorSourceDocuments, setEditorSourceDocuments] = useState<OrdinanceSourceDocument[]>([]);
   const { allMpas, isLoadingMpas, mpaError, refreshMpas } = useMpa();
   const { spatialMpas } = useSpatial();
   const navigate = useNavigate();
@@ -129,6 +162,7 @@ export function BackendOrdinances() {
   const reveal = useLoadReveal(listLoading);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [effectFilter, setEffectFilter] = useState<EffectFilter>("all");
   const [activeModal, setActiveModal] = useState<ActiveOrdinanceModal>(null);
   const [editorMode, setEditorMode] = useState<"view" | "create" | "correct" | "amend" | "replace" | "repeal">("view");
   const [editorRecord, setEditorRecord] = useState<Ordinance | null>(null);
@@ -148,8 +182,9 @@ export function BackendOrdinances() {
 
   const filters = useMemo(() => ({
     ...(statusFilter === "all" ? {} : { legal_status: statusFilter }),
+    ...(effectFilter === "all" ? {} : { legal_effect: effectFilter }),
     ...(search.trim() ? { search: search.trim() } : {}),
-  }), [search, statusFilter]);
+  }), [search, statusFilter, effectFilter]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,10 +203,8 @@ export function BackendOrdinances() {
   }
 
   const count = ordinanceCount;
-  const legalCounts = ordinances.reduce<Record<OrdinanceLegalStatus, number>>((totals, ordinance) => {
-    totals[ordinance.legalStatus] += 1;
-    return totals;
-  }, { active: 0, amended: 0, replaced: 0, repealed: 0 });
+  // Counts use the DERIVED legal effect of the loaded result set; the recorded status is only used to flag mismatches.
+  const legalCounts = legalEffectCounts(ordinances);
 
   const availableMpas = useMemo(() => {
     const spatialById = new Map(spatialMpas.map((mpa) => [mpa.id, mpa]));
@@ -193,6 +226,7 @@ export function BackendOrdinances() {
         refreshRelationships(id),
       ]);
       const record = asHistoricalOrdinance(detail, rules);
+      setEditorSourceDocuments(await listOrdinanceSourceDocuments(id).catch(() => []));
       setEditorDetail(detail);
       setEditorRecord(record);
       setEditorTarget(undefined);
@@ -233,7 +267,37 @@ export function BackendOrdinances() {
     setActiveModal("editor");
   };
 
-  const handleEditorSave = async (updated: Ordinance, correctionReason: string, effectiveDate: string, relationshipNote: string) => {
+  const submitOrdinanceProposal = async (
+    submission: { action: "create"; payload: Record<string, unknown> }
+      | { action: "update" | "amend" | "replace" | "repeal"; ordinanceId: string; payload: Record<string, unknown> },
+  ) => {
+    try {
+      await runSafeguarded((extras) => submitApprovalRequest(submission.action === "create"
+        ? {
+          request_type: "ordinance",
+          action: "create",
+          proposed_payload: { ...submission.payload, ...(extras.confirmDistinctInstrument ? { confirm_distinct_instrument: true } : {}) },
+        }
+        : {
+          request_type: "ordinance",
+          action: submission.action,
+          target_ordinance_id: submission.ordinanceId,
+          proposed_payload: { ...submission.payload, ...(extras.confirmDistinctInstrument ? { confirm_distinct_instrument: true } : {}) },
+        }));
+    } catch (error) {
+      throw proposalRefused(error);
+    }
+    setActiveModal(null);
+    setEditorMode("view");
+    toast.success(submission.action === "create" ? "New Ordinance proposed."
+      : submission.action === "update" ? "Ordinance correction proposed."
+        : `Ordinance ${legalLifecycleNoun(submission.action)} proposed.`, {
+      description: "Submitted for Admin review. The official Ordinance record is unchanged until an Admin approves it. Track it under Notifications.",
+    });
+    void refreshApprovalRequests();
+  };
+
+  const handleEditorSave = async (updated: Ordinance, correctionReason: string, effectiveDate: string, relationshipNote: string, sourceDocumentId?: string, scopeMpaIds?: string[]) => {
     if (editorSaving) return;
     setEditorSaving(true);
     setEditorError(null);
@@ -301,18 +365,45 @@ export function BackendOrdinances() {
             });
           }
         }
-        saved = await correctOrdinance(editorRecord.id, {
+        const correctionInput: OrdinanceCorrectionInput = {
           correctionReason,
           sourceReference: updated.sourceReference ?? "",
+          ...(sourceDocumentId ? { sourceDocumentId } : {}),
           ...(Object.keys(metadata).length ? { metadata } : {}),
           ...(changedRules.length ? { rules: changedRules } : {}),
           ...(associationChanges.length ? { mpaAssociations: associationChanges } : {}),
-        });
+        };
+        if (isStaffOnly) {
+          if (!correctionInput.metadata && !correctionInput.rules && !correctionInput.mpaAssociations) {
+            throw new ApiError("No changes to propose.");
+          }
+          await submitOrdinanceProposal({ action: "update", ordinanceId: editorRecord.id, payload: correctionPayload(correctionInput) });
+          return;
+        }
+        saved = await correctOrdinance(editorRecord.id, correctionInput);
       } else {
         if (editorMode === "view") {
           throw new Error("Choose a supported Ordinance operation before saving.");
         }
         const input = aggregateInput(updated, editorMode, effectiveDate, relationshipNote);
+        if (isStaffOnly) {
+          if (editorMode === "create") {
+            await submitOrdinanceProposal({ action: "create", payload: aggregatePayload(input) });
+            return;
+          }
+          // Amendment, replacement or repeal: only a proposal through /approvals/ (never the Admin-only legal-layer routes).
+          if (!editorTarget) throw new ApiError("The ordinance this proposal affects is no longer loaded.");
+          // The affected MPAs are exactly the ones ticked in the form (among the target's own links); never an implicit primary-only link.
+          const scopedInput = scopeMpaIds && editorDetail && editorDetail.id === editorTarget.id
+            ? { ...input, mpaAssociations: legalScopeAssociations(legalScopeLinks(editorDetail), scopeMpaIds) }
+            : input;
+          await submitOrdinanceProposal({
+            action: editorMode,
+            ordinanceId: editorTarget.id,
+            payload: aggregatePayload(scopedInput),
+          });
+          return;
+        }
         if (editorMode === "create") {
           saved = await createOrdinanceAggregate(input);
         } else {
@@ -427,7 +518,7 @@ export function BackendOrdinances() {
     });
   };
 
-  const filtersActive = search.trim() !== "" || statusFilter !== "all";
+  const filtersActive = search.trim() !== "" || statusFilter !== "all" || effectFilter !== "all";
 
   return (
     <div className="space-y-6">
@@ -440,25 +531,48 @@ export function BackendOrdinances() {
         description="Authenticated ordinance and legal data from the management service."
         actions={isAdmin ? (
           <Button type="button" onClick={openCreate}>Register Ordinance</Button>
+        ) : isStaffOnly ? (
+          <Button type="button" onClick={openCreate}>Propose Ordinance</Button>
         ) : (
           <Badge variant="neutral" className="w-fit">Read-only · ordinance changes require Admin access</Badge>
         )}
       />
 
-      <StatStrip label="Ordinance totals" className="xl:grid-cols-5">
+      <StatStrip label="Ordinance totals" className="xl:grid-cols-6">
         <Stat label="Matching ordinances" value={count} description="Backend result count across all pages" />
-        <Stat label={statusLabels.active} value={legalCounts.active} tone="success" description="Current result set" />
-        <Stat label={statusLabels.amended} value={legalCounts.amended} tone="warning" description="Current result set" />
-        <Stat label={statusLabels.repealed} value={legalCounts.repealed} tone="danger" description="Current result set" />
-        <Stat label={statusLabels.replaced} value={legalCounts.replaced} description="Current result set" />
+        <Stat label="Amended" value={legalCounts.amended} tone="warning" description="Relationship effect, current result set" />
+        <Stat label="Replaced" value={legalCounts.replaced} description="Relationship effect, current result set" />
+        <Stat label="Repealed" value={legalCounts.repealed} tone="danger" description="Relationship effect, current result set" />
+        <Stat label="Change scheduled" value={legalCounts.scheduled} description="Future-dated, not yet in effect" />
+        <Stat label="Ambiguous" value={legalCounts.ambiguous} description="Needs legal review" />
       </StatStrip>
+      <p className="text-xs text-fg-secondary" data-testid="legal-effect-counts-note">
+        Counts show each ordinance's relationship effect, derived from its recorded amendment, replacement and repeal relationships as of today. It is not a universal status: an ordinance can be amended or replaced in one MPA and current in another, so legal standing is shown per MPA in the details. The recorded status is shown separately
+        {legalCounts.recordedMismatch > 0 ? ` and differs from the relationships for ${legalCounts.recordedMismatch} ordinance${legalCounts.recordedMismatch === 1 ? "" : "s"} in this result` : ""}.
+      </p>
 
       <FilterBar
         search={{ label: "Search ordinances", placeholder: "Search ordinance number, title, or issuing body", value: search, onChange: setSearch }}
         resetVisible={filtersActive}
-        onReset={() => { setSearch(""); setStatusFilter("all"); }}
+        onReset={() => { setSearch(""); setStatusFilter("all"); setEffectFilter("all"); }}
       >
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by legal status">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by relationship effect">
+          <span className="self-center text-xs font-medium text-fg-secondary">Relationship effect</span>
+          {effectFilterOptions.map((option) => (
+            <Button
+              key={option.value}
+              type="button"
+              size="sm"
+              variant={effectFilter === option.value ? "default" : "secondary"}
+              aria-pressed={effectFilter === option.value}
+              onClick={() => setEffectFilter(option.value)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by recorded legal status">
+          <span className="self-center text-xs font-medium text-fg-secondary">Recorded status</span>
           {(["all", "active", "amended", "repealed", "replaced"] as const).map((status) => (
             <Button
               key={status}
@@ -518,6 +632,7 @@ export function BackendOrdinances() {
                   relationships={relationships[ordinance.id]}
                   relationshipError={relationshipErrors[ordinance.id]}
                   isAdmin={isAdmin}
+                  canProposeCorrection={isStaffOnly}
                   onViewDetails={() => void loadEditorRecord(ordinance.id, "view")}
                   onEdit={() => void loadEditorRecord(ordinance.id, "correct")}
                   onAmend={() => void openLegalOperation(ordinance.id, "amend")}
@@ -572,7 +687,13 @@ export function BackendOrdinances() {
         resolutionState={editorDetail
           ? editorDetail.legalResolution[editorDetail.linkedMpas.find((link) => link.isPrimary)?.mpa.id ?? ""]?.state
           : undefined}
-        onRequestCorrect={isAdmin ? () => {
+        legalScope={isStaffOnly && ["amend", "replace", "repeal"].includes(editorMode) && editorDetail && editorTarget?.id === editorDetail.id ? legalScopeLinks(editorDetail) : undefined}
+        legalEffect={editorDetail?.legalEffect}
+        mpaLegalStanding={editorDetail?.mpaLegalStanding}
+        lifecycleStatus={editorDetail?.lifecycleStatus}
+        proposal={isStaffOnly}
+        sourceDocuments={editorSourceDocuments}
+        onRequestCorrect={isAdmin || isStaffOnly ? () => {
           setEditorError(null);
           setEditorMode("correct");
           handoff.goTo("editor");
@@ -598,6 +719,7 @@ export function BackendOrdinances() {
         }}
         onSave={handleEditorSave}
       /></DialogPresence>
+      {safeguardPrompts}
       <DialogPresence show={activeModal === "delete-confirm" && Boolean(editorRecord) && isAdmin} onExited={handoff.flush}>
         <OrdinanceDeleteConfirmation
           open
@@ -663,6 +785,7 @@ function OrdinanceSummaryCard({
   relationships,
   relationshipError,
   isAdmin,
+  canProposeCorrection = false,
   onViewDetails,
   onEdit,
   onAmend,
@@ -677,6 +800,7 @@ function OrdinanceSummaryCard({
   relationships?: OrdinanceRelationship[];
   relationshipError?: string;
   isAdmin: boolean;
+  canProposeCorrection?: boolean;
   onViewDetails: () => void;
   onEdit: () => void;
   onAmend: () => void;
@@ -707,6 +831,7 @@ function OrdinanceSummaryCard({
     return () => observer.disconnect();
   }, [onLoadDetails]);
 
+  const recordedNotice = recordedStatusNotice(ordinance.legalEffect, statusLabels[ordinance.legalStatus]);
   const relationshipBadges = (relationships ?? []).map((relationship) => {
     const related = relationship.direction === "outgoing"
       ? relationship.targetOrdinance
@@ -720,6 +845,15 @@ function OrdinanceSummaryCard({
     { label: "Amend Ordinance", icon: FilePlus2, onSelect: onAmend },
     { label: "Replace Ordinance", icon: Replace, onSelect: onReplace },
     { label: "Repeal Ordinance", icon: Ban, destructive: true, onSelect: onRepeal },
+  ] : canProposeCorrection ? [
+    // Staff: corrections and legal lifecycle operations, as proposals only (submitted through /approvals/ and decided by an Admin).
+    // Direct amend/replace/repeal and deletion stay Admin-only.
+    { label: "Propose correction", icon: Pencil, onSelect: onEdit },
+    ...(ordinance.lifecycleStatus === "active" ? [
+      { label: "Propose amendment", icon: FilePlus2, onSelect: onAmend },
+      { label: "Propose replacement", icon: Replace, onSelect: onReplace },
+      { label: "Propose repeal", icon: Ban, destructive: true, onSelect: onRepeal },
+    ] : []),
   ] : [];
 
   return (
@@ -735,7 +869,18 @@ function OrdinanceSummaryCard({
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-semibold text-fg">{ordinance.number}</h2>
-              <StatusBadge status={ordinance.legalStatus} label={statusLabels[ordinance.legalStatus]} />
+              <StatusBadge
+                status={ordinance.legalStatus}
+                label={`Recorded: ${statusLabels[ordinance.legalStatus]}`}
+                title="Status as recorded on the ordinance. It is not updated from amendments, replacements or repeals."
+              />
+              {ordinance.legalEffect && <LegalEffectBadge effect={ordinance.legalEffect} />}
+              {ordinance.legalEffect && ordinance.legalEffect.scheduledIncomingCount > 0 && (
+                <Badge variant="info" className="whitespace-normal text-left">
+                  Change scheduled{ordinance.legalEffect.nextTransitionDate ? ` ${ordinance.legalEffect.nextTransitionDate}` : ""}
+                </Badge>
+              )}
+              {ordinance.lifecycleStatus === "retired" && <Badge variant="muted">Retired from the system</Badge>}
               {relationshipBadges.map((label, index) => (
                 <Badge key={`${ordinance.id}-relationship-${index}`} variant="neutral">
                   {label}
@@ -743,6 +888,7 @@ function OrdinanceSummaryCard({
               ))}
             </div>
             <h3 className="text-base font-medium text-fg-secondary">{ordinance.title}</h3>
+            {recordedNotice && <p className="text-xs text-warning" role="status" data-testid="recorded-status-notice">{recordedNotice}</p>}
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg-secondary">
               {summary?.trim() || (detailLoading ? "Loading ordinance summary…" : detailError ? "Summary unavailable." : "Summary not recorded.")}
             </p>

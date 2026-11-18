@@ -172,10 +172,15 @@ class PublicMpaInvalidationWiringTests(SimpleTestCase):
 
     def test_approved_mpa_component_and_boundary_changes_invalidate(self):
         reviewer = SimpleNamespace()
-        for request_type in ("mpa", "mpa_component", "mpa_boundary"):
+        for request_type, action in (
+            ("mpa", "archive"),
+            ("mpa_component", "retire"),
+            ("mpa_boundary", "update"),
+        ):
             with self.subTest(request_type=request_type):
                 request = SimpleNamespace(
                     request_type=request_type,
+                    action=action,
                     status="pending",
                     save=Mock(),
                 )

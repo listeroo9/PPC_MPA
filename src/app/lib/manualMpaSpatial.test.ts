@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MPA } from "../data/mockData.ts";
 import { syncOrdinanceForMpa } from "./ordinanceMpaSync.ts";
+import { sourceOnlyCoordinateSource } from "./spatialSourceDisplay.ts";
+import { planManualSpatialSave } from "./manualRecordSavePlan.ts";
 import {
   buildManualMpaSpatialFields,
+  buildMpaSpatialComponent,
   createManualBoundaryComponentDraft,
   evaluateManualBoundaryComponent,
   getParentBoundaryAvailability,
@@ -643,4 +646,43 @@ test("ordinance publication, staff snapshots, and approval-style status copies r
   assert.deepEqual(restored.spatialComponents?.map((component) => component.id), spatialFields.spatialComponents.map((component) => component.id));
   assert.deepEqual(restored.spatialComponents, JSON.parse(JSON.stringify(spatialFields.spatialComponents)));
   assert.deepEqual(restored.multiPolygonRings, spatialFields.multiPolygonRings);
+});
+
+test("a persisted source-only draft (no polygon) hydrates as 'As Written in Source' with its raw text and notes, and an unchanged save plans no boundary write", () => {
+  const source = {
+    coordinateSourceType: "textual-boundary" as const, crsVerification: "unresolved" as const, verification: "unresolved" as const, points: [],
+    rawCoordinateText: "Beginning at BLLM No. 1, CAD-800-D;\nN 81\u00b023\u2032 E, 201,904.32 m.",
+    datum: "Not specified.", projection: "Quadrant bearings in meters.", gridZone: "CAD-800-D.",
+  };
+  const mpa = {
+    id: "mpa-1", name: "Sabang Reef Fish Sanctuary", spatialComponents: [{
+      id: "c-1", mpaId: "mpa-1", name: "Sabang Reef", componentType: "fish-sanctuary", status: "active" as const, displayOrder: 0,
+      geometry: { type: "MultiPolygon" as const, polygons: [] },
+      boundaryVersions: [{ id: "bv-1", spatialComponentId: "c-1", status: "draft" as const, geometry: { type: "MultiPolygon" as const, polygons: [] }, coordinateSource: source, declaredAreaHa: 39.2434, createdAt: "2026-11-10T00:00:00Z" }],
+    }],
+  } as unknown as Parameters<typeof hydrateManualBoundaryComponentDrafts>[0];
+  const [draft] = hydrateManualBoundaryComponentDrafts(mpa);
+  assert.equal(draft.coordinateFormat, "textual-boundary");
+  assert.equal(draft.rawCoordinateText, source.rawCoordinateText);
+  assert.deepEqual([draft.projectedSettings.datum, draft.projectedSettings.projection, draft.projectedSettings.gridZone], ["Not specified.", "Quadrant bearings in meters.", "CAD-800-D."]);
+  assert.equal(draft.coordinatesReconstructed, false, "no decimal-degree reconstruction warning");
+
+  const evaluation = evaluateManualBoundaryComponent(draft, () => 0);
+  assert.equal(evaluation.error, undefined, "opening the form produces no validation error");
+  assert.equal(evaluation.isSourceOnly, true);
+  const rebuilt = buildMpaSpatialComponent(evaluation, "mpa-1");
+  assert.deepEqual(rebuilt.geometry.polygons, [], "geometry stays empty");
+  // Nothing about the boundary changed, so the save plan writes no boundary version (and invents no coordinates).
+  const plan = planManualSpatialSave(mpa.spatialComponents ?? [], [rebuilt]);
+  assert.deepEqual(plan.changedBoundaryComponents, []);
+  assert.deepEqual(plan.creationOrder, []);
+});
+
+test("the source-only helper never returns a source for a version that has geometry", () => {
+  const polygon = { exterior: [[118, 9], [118.1, 9], [118.1, 9.1], [118, 9]] as [number, number][] };
+  const source = { coordinateSourceType: "textual-boundary" as const, crsVerification: "unresolved" as const, verification: "unresolved" as const, points: [], rawCoordinateText: "text" };
+  const version = (polygons: unknown[]) => ({ id: "bv", spatialComponentId: "c", status: "current" as const, geometry: { type: "MultiPolygon" as const, polygons }, coordinateSource: source });
+  assert.equal(sourceOnlyCoordinateSource({ boundaryVersions: [version([polygon])] as never }), undefined);
+  assert.equal(sourceOnlyCoordinateSource({ boundaryVersions: [version([])] as never })?.rawCoordinateText, "text");
+  assert.equal(sourceOnlyCoordinateSource({ boundaryVersions: [] }), undefined);
 });

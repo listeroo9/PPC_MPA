@@ -3799,6 +3799,9 @@ class OperationalReadApiIntegrationTests(TestCase):
                 "zone_name": "Outer",
                 "site_name": "North Reef",
                 "boundary_description": "Initial description",
+                # Phase 2B: a new top-level component without a boundary hides
+                # this public MPA, so the Admin must acknowledge it.
+                "public_visibility_acknowledgement": {"mpa_id": str(self.mpa_id)},
             },
             format="json",
         )
@@ -4063,6 +4066,8 @@ class OperationalReadApiIntegrationTests(TestCase):
                 "name": "Hierarchy Parent",
                 "component_type": "reserve",
                 "display_order": 10,
+                # Phase 2B: acknowledged public-map impact (new top-level component).
+                "public_visibility_acknowledgement": {"mpa_id": str(self.mpa_id)},
             },
             format="json",
         )
@@ -4385,4 +4390,5 @@ class OperationalReadApiIntegrationTests(TestCase):
                 f"/api/v1/ordinances/{self.base_ordinance_id}/"
             )
         self.assertEqual(ordinance_response.status_code, 200)
-        self.assertLessEqual(len(ordinance_queries), 8)
+        # 8 before B8a, plus the one fixed query that reads the effect-bearing relationships for the derived legal effect.
+        self.assertLessEqual(len(ordinance_queries), 9)

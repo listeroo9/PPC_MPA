@@ -68,9 +68,14 @@ import { formatDeletionDependencyCounts } from "../lib/deletionDependencyChecks"
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency.ts";
-import { createMpa, updateMpa, type MpaMetadataInput } from "../api/mpas.ts";
-import { createManualMpaEntry } from "../api/manualMpaEntries.ts";
+import { createMpa, declaredAreaSourcePayload, getMpa, mapMpaMetadataInput, updateMpa, type MpaMetadataInput } from "../api/mpas.ts";
+import { buildManualMpaEntryPayload, createManualMpaEntry } from "../api/manualMpaEntries.ts";
 import { getApiErrorMessage } from "../api/errors.ts";
+import { useSafeguardPrompts } from "../components/approvals/SafeguardPrompts";
+import { changedFields, describeProposalError, proposalRefused, SafeguardCancelled } from "../lib/proposalSafeguards.ts";
+import { ApiError } from "../api/errors.ts";
+import { createSaveLog, describeSaveStop, type SaveLog } from "../lib/saveProgress.ts";
+import { planManualSpatialSave, type ManualSpatialSavePlan } from "../lib/manualRecordSavePlan.ts";
 import {
   applyBoundaryAsAdmin,
   applyBoundaryDraftAsAdmin,
@@ -78,6 +83,7 @@ import {
   createComponent,
   listMpaComponentsWithBoundaryVersions,
   mapBoundaryDetail,
+  mapSpatialComponentInput,
   mapMpaGeometryToGeoJson,
   submitBoundaryDraft,
   updateBoundaryDraft,
@@ -401,6 +407,20 @@ export function MapEditor() {
   } = useOrdinances();
 
   const isStaffOnly = isStaff && !isAdmin;
+  // Server safeguards (public-map impact, declared-area source, duplicate confirmations) resolved by an explicit user decision.
+  const { prompts: safeguardPrompts, run: runSafeguarded } = useSafeguardPrompts();
+  type LifecycleRequest =
+    | { kind: "mpa-archive" | "mpa-reactivate"; mpaId: string; label: string }
+    | { kind: "component-retire" | "component-reactivate"; mpaId: string; componentId: string; label: string };
+  const [lifecycleRequest, setLifecycleRequest] = useState<LifecycleRequest | null>(null);
+  const [lifecycleRequestReason, setLifecycleRequestReason] = useState("");
+  const [lifecycleRequestError, setLifecycleRequestError] = useState<string | null>(null);
+  const [lifecycleRequestBusy, setLifecycleRequestBusy] = useState(false);
+  const ownsDraft = (createdBy: string | null | undefined) => isAdmin || (Boolean(createdBy) && createdBy === user?.id);
+  const proposalSubmitted = (title: string) => {
+    toast.success(title, { description: "Submitted for Admin review. Nothing changes until an Admin approves it. Track it under Notifications." });
+    void refreshApprovalRequests();
+  };
 
   const [mpas, setMpas] = useState<MPA[]>([]);
   const [pendingDraftMpa, setPendingDraftMpa] = useState<MPA | null>(null);
@@ -729,6 +749,27 @@ export function MapEditor() {
     setPendingDraftMpa(null);
   };
 
+  // Staff "Propose change" in the read-only record: close the record first (one modal at a time), then open the existing
+  // metadata proposal dialog for the same MPA once the record's exit has finished.
+  const pendingProposalTarget = useRef<MPA | null>(null);
+  const proposeMpaChangeFromRecord = () => {
+    if (!isStaffOnly || !recordMpaBeingEdited) return;
+    const target = mapSpatialMpas.find((mpa) => mpa.id === recordMpaBeingEdited.id);
+    if (!target) {
+      toast.error("This MPA is not in the current list. Reload the page and try again.");
+      return;
+    }
+    pendingProposalTarget.current = target;
+    resetNewMpaForm();
+  };
+  const openPendingProposal = () => {
+    const target = pendingProposalTarget.current;
+    if (!target) return;
+    pendingProposalTarget.current = null;
+    setMetadataTarget(target);
+    setMetadataDialogOpen(true);
+  };
+
   const returnToMpaRecordView = () => {
     if (!recordMpaBeingEdited) return;
     setRecordFormMode("view");
@@ -773,15 +814,25 @@ export function MapEditor() {
     });
   };
 
-  const handleSendNewMpaRequest = (newMpa: MPA) => {
-    setPendingDraftMpa(newMpa);
-    setMpas((prev) => {
-      const exists = prev.some((m) => m.id === newMpa.id);
-      return exists
-        ? prev.map((m) => (m.id === newMpa.id ? newMpa : m))
-        : [...prev, newMpa];
-    });
-    openSubmitDialog(newMpa, recordMpaBeingEdited ? "update" : "create", recordMpaBeingEdited || undefined);
+  const handleSendNewMpaRequest = async (newMpa: MPA) => {
+    if (!isStaffOnly || recordMpaBeingEdited) {
+      openSubmitDialog(newMpa, recordMpaBeingEdited ? "update" : "create", recordMpaBeingEdited || undefined);
+      return;
+    }
+    setManualMpaError(null);
+    try {
+      // The same payload as the Admin manual entry, never with apply_immediately: proposed geometry becomes unpublished drafts.
+      const payload = buildManualMpaEntryPayload(newMpa);
+      await runSafeguarded((extras) => submitApprovalRequest({
+        request_type: "mpa",
+        action: "create",
+        proposed_payload: { ...payload, ...(extras.confirmDistinctMpa ? { confirm_distinct_mpa: true } : {}) },
+      }));
+      resetNewMpaForm();
+      proposalSubmitted(`New MPA "${newMpa.name}" proposed.`);
+    } catch (error) {
+      setManualMpaError(error instanceof SafeguardCancelled ? error.message : describeProposalError(error));
+    }
   };
 
   const handleSaveBoundaryRevision = (revision: Parameters<typeof createBoundaryRevision>[2]) => {
@@ -907,6 +958,43 @@ export function MapEditor() {
     }
   };
 
+  const submitLifecycleRequest = async () => {
+    if (!lifecycleRequest || lifecycleRequestBusy) return;
+    const reason = lifecycleRequestReason.trim();
+    const needsReason = lifecycleRequest.kind === "mpa-archive" || lifecycleRequest.kind === "component-retire";
+    if (needsReason && !reason) {
+      setLifecycleRequestError("A reason is required for this request.");
+      return;
+    }
+    setLifecycleRequestBusy(true);
+    setLifecycleRequestError(null);
+    try {
+      if (lifecycleRequest.kind === "mpa-archive" || lifecycleRequest.kind === "mpa-reactivate") {
+        await submitApprovalRequest({
+          request_type: "mpa",
+          action: lifecycleRequest.kind === "mpa-archive" ? "archive" : "reactivate",
+          target_mpa_id: lifecycleRequest.mpaId,
+          ...(reason ? { reason } : {}),
+        });
+      } else if ("componentId" in lifecycleRequest) {
+        await submitApprovalRequest({
+          request_type: "mpa_component",
+          action: lifecycleRequest.kind === "component-retire" ? "retire" : "reactivate",
+          target_spatial_component_id: lifecycleRequest.componentId,
+          target_mpa_id: lifecycleRequest.mpaId,
+          ...(reason ? { reason } : {}),
+        });
+      }
+      setLifecycleRequest(null);
+      setLifecycleRequestReason("");
+      proposalSubmitted("Lifecycle request submitted.");
+    } catch (error) {
+      setLifecycleRequestError(describeProposalError(error));
+    } finally {
+      setLifecycleRequestBusy(false);
+    }
+  };
+
   const handleSendDraftFromList = (mpa: MPA) => {
     const isNew =
       mpa.status === "pending" ||
@@ -975,8 +1063,32 @@ export function MapEditor() {
     : "";
 
   const saveMpaMetadata = async (metadata: MpaMetadataInput) => {
-    const saved = metadataTarget
-      ? await updateMpa(metadataTarget.id, metadata)
+    if (isStaffOnly) {
+      if (!metadataTarget) throw new ApiError("Select an MPA before proposing changes.");
+      const target = metadataTarget;
+      const current = await getMpa(target.id);
+      const changes = changedFields(current as unknown as Record<string, unknown>, mapMpaMetadataInput(metadata, false));
+      if (Object.keys(changes).length === 0) throw new ApiError("No metadata changes to propose.");
+      try {
+        await runSafeguarded((extras) => submitApprovalRequest({
+          request_type: "mpa",
+          action: "update",
+          target_mpa_id: target.id,
+          proposed_payload: {
+            ...changes,
+            ...(extras.areaSource ? { declared_area_source: declaredAreaSourcePayload(extras.areaSource) } : {}),
+          },
+        }), { mpaId: target.id });
+      } catch (error) {
+        throw proposalRefused(error);
+      }
+      setMetadataDialogOpen(false);
+      proposalSubmitted("MPA metadata change proposed.");
+      return;
+    }
+    const target = metadataTarget;
+    const saved = target
+      ? await runSafeguarded((extras) => updateMpa(target.id, metadata, { declaredAreaSource: extras.areaSource }), { mpaId: target.id })
       : await createMpa(metadata);
     const refreshed = await refreshMpas();
     setSelectedMpa(saved.id);
@@ -992,53 +1104,27 @@ export function MapEditor() {
   const saveManualSpatialComponents = async (
     originalMpa: MPA,
     updatedMpa: MPA,
+    log: SaveLog,
+    plan: ManualSpatialSavePlan,
   ) => {
     const originalComponents = getMpaSpatialComponents(originalMpa);
     const updatedComponents = getMpaSpatialComponents(updatedMpa);
     const originalById = new Map(originalComponents.map((component) => [component.id, component]));
     const persistedIds = new Map(originalComponents.map((component) => [component.id, component.id]));
-    const changedBoundaryComponents = updatedComponents.flatMap((component) => {
-      const previous = originalById.get(component.id);
-      const changed = !previous
-        || JSON.stringify(previous.geometry) !== JSON.stringify(component.geometry)
-        || JSON.stringify(previous.coordinateSource ?? null) !== JSON.stringify(component.coordinateSource ?? null)
-        || previous.declaredAreaHa !== component.declaredAreaHa;
-      return changed ? [{ component, previous }] : [];
-    });
-    for (const { component, previous } of changedBoundaryComponents) {
-      if (component.geometry.polygons.length > 0) continue;
-      if (previous?.geometry.polygons.length) {
-        throw new Error(`${component.name || "Component"} needs a valid boundary before its changes can be saved.`);
-      }
-      if (component.declaredAreaHa !== undefined) {
-        throw new Error(`${component.name || "Component"} needs a valid boundary before its declared area can be saved.`);
-      }
-      if (component.coordinateSource) {
-        throw new Error(`${component.name || "Component"} source coordinates could not be saved without valid boundary geometry.`);
-      }
-    }
-    const pending = updatedComponents
-      .filter((component) => !originalById.has(component.id))
-      .sort((left, right) => left.displayOrder - right.displayOrder);
-
-    while (pending.length > 0) {
-      const index = pending.findIndex((component) =>
-        !component.parentComponentId
-        || persistedIds.has(component.parentComponentId)
-        || originalById.has(component.parentComponentId),
-      );
-      if (index < 0) throw new Error("Resolve each new component's parent before saving.");
-      const component = pending.splice(index, 1)[0];
+    // Validation and ordering were done before the first write (planManualSpatialSave); only the requests remain.
+    const { changedBoundaryComponents, creationOrder } = plan;
+    for (const component of creationOrder) {
       const parentComponentId = component.parentComponentId
         ? persistedIds.get(component.parentComponentId) ?? component.parentComponentId
         : null;
-      const created = await createComponent(updatedMpa.id, {
+      const created = await runSafeguarded((extras) => createComponent(updatedMpa.id, {
         name: component.name || "",
         componentType: component.componentType || "",
         parentComponentId,
         displayOrder: component.displayOrder,
-      });
+      }, { publicVisibilityAcknowledgement: extras.acknowledgement }), { mpaId: updatedMpa.id });
       persistedIds.set(component.id, created.component_id);
+      log.record(`component “${component.name || "unnamed"}” created`);
     }
 
     for (const component of updatedComponents) {
@@ -1053,12 +1139,13 @@ export function MapEditor() {
         || previous.displayOrder !== component.displayOrder
         || (previous.parentComponentId ?? null) !== (component.parentComponentId ?? null)
       ) {
-        await updateComponent(component.id, {
+        await runSafeguarded((extras) => updateComponent(component.id, {
           name: component.name || "",
           componentType: component.componentType || "",
           parentComponentId,
           displayOrder: component.displayOrder,
-        });
+        }, { publicVisibilityAcknowledgement: extras.acknowledgement }), { mpaId: updatedMpa.id });
+        log.record(`component “${component.name || "unnamed"}” updated`);
       }
     }
 
@@ -1087,6 +1174,7 @@ export function MapEditor() {
           geometry,
         });
       }
+      log.record(`boundary draft for “${component.name || "unnamed"}”`);
     }
     if (!await refreshComponents(updatedMpa.id)) {
       throw new Error("Spatial components were saved, but their list could not be refreshed.");
@@ -1105,9 +1193,15 @@ export function MapEditor() {
       setManualMpaError(message);
       return;
     }
+    let saveLog: SaveLog | null = null;
     try {
       if (!recordMpaBeingEdited) {
-        const created = await createManualMpaEntry(mpa, applyImmediatelyComponentIds);
+        // A possible duplicate MPA asks for an explicit "distinct MPA" confirmation, then retries with it; a true duplicate is refused.
+        const created = await runSafeguarded((extras) => createManualMpaEntry(
+          mpa,
+          applyImmediatelyComponentIds,
+          { confirmDistinctMpa: extras.confirmDistinctMpa },
+        ));
         const [refreshedMpas, refreshedComponents] = await Promise.all([
           refreshMpas(),
           refreshComponents(created.mpaId),
@@ -1144,8 +1238,13 @@ export function MapEditor() {
         }
         return;
       }
-      await saveManualSpatialComponents(recordMpaBeingEdited, mpa);
-      await updateMpa(recordMpaBeingEdited.id, {
+      // The save is several independent requests (no shared transaction). The MPA details go first: that is the step that is refused for
+      // validation or asks for a declared-area source, so declining it saves nothing. Each later write is logged for an accurate message.
+      const recordId = recordMpaBeingEdited.id;
+      // Everything that can be validated locally is checked now, so such an error saves nothing at all.
+      const plan = planManualSpatialSave(getMpaSpatialComponents(recordMpaBeingEdited), getMpaSpatialComponents(mpa));
+      saveLog = createSaveLog();
+      await runSafeguarded((extras) => updateMpa(recordId, {
         name: mpa.name,
         shortName: mpa.shortName ?? null,
         mpaType: mpa.managementType === recordMpaBeingEdited.managementType
@@ -1160,7 +1259,9 @@ export function MapEditor() {
           .filter((part) => part?.trim())
           .join(", ") || null,
         dateEstablished: mpa.dateEstablished || null,
-      });
+      }, { declaredAreaSource: extras.areaSource }), { mpaId: recordId });
+      saveLog.record("MPA details");
+      await saveManualSpatialComponents(recordMpaBeingEdited, mpa, saveLog, plan);
       const refreshedRecord = await loadManualMpaRecord({
         ...recordMpaBeingEdited,
         name: mpa.name,
@@ -1178,6 +1279,17 @@ export function MapEditor() {
       setRecordFormMode("view");
       toast.success("MPA record and spatial components saved.");
     } catch (error) {
+      if (error instanceof SafeguardCancelled || recordMpaBeingEdited) {
+        // A cancelled prompt, or an edit save (several independent requests): report exactly what persisted.
+        const log = saveLog ?? createSaveLog();
+        if (log.steps.length > 0 && recordMpaBeingEdited) {
+          // Earlier writes were recorded: show them in the data.
+          void refreshMpas();
+          void refreshComponents(recordMpaBeingEdited.id);
+        }
+        setManualMpaError(describeSaveStop(log, error));
+        return;
+      }
       const message = `Unable to save the MPA record: ${getApiErrorMessage(error)}`;
       setManualMpaError(message);
     }
@@ -1208,14 +1320,44 @@ export function MapEditor() {
     if (componentDialogTarget && componentDialogTarget.mpaId !== readOnlyMpa.id) {
       throw new Error("The selected MPA changed. Close this form and reopen the component.");
     }
-    let saved: SpatialComponentDetailDto;
-    if (componentDialogTarget) {
-      saved = await updateComponent(componentDialogTarget.id, input);
-    } else {
-      if (!isSpatialComponentCreateInput(input)) {
-        throw new Error("Component creation requires a name, type, and display order.");
+    if (isStaffOnly) {
+      const proposed = mapSpatialComponentInput(input);
+      try {
+        if (componentDialogTarget) {
+          await submitApprovalRequest({
+            request_type: "mpa_component",
+            action: "update",
+            target_spatial_component_id: componentDialogTarget.id,
+            target_mpa_id: readOnlyMpa.id,
+            proposed_payload: proposed,
+          });
+        } else {
+          if (!isSpatialComponentCreateInput(input)) {
+            throw new Error("Component creation requires a name, type, and display order.");
+          }
+          await submitApprovalRequest({ request_type: "mpa_component", action: "create", target_mpa_id: readOnlyMpa.id, proposed_payload: proposed });
+        }
+      } catch (error) {
+        throw proposalRefused(error);
       }
-      saved = await createComponent(readOnlyMpa.id, input);
+      setComponentDialogOpen(false);
+      proposalSubmitted(componentDialogTarget ? "Component change proposed." : "New component proposed.");
+      return;
+    }
+    let saved: SpatialComponentDetailDto;
+    const target = componentDialogTarget;
+    const mpaId = readOnlyMpa.id;
+    try {
+      if (target) {
+        saved = await runSafeguarded((extras) => updateComponent(target.id, input, { publicVisibilityAcknowledgement: extras.acknowledgement }), { mpaId });
+      } else {
+        if (!isSpatialComponentCreateInput(input)) {
+          throw new Error("Component creation requires a name, type, and display order.");
+        }
+        saved = await runSafeguarded((extras) => createComponent(mpaId, input, { publicVisibilityAcknowledgement: extras.acknowledgement }), { mpaId });
+      }
+    } catch (error) {
+      throw error;
     }
     const refreshed = await refreshComponents(readOnlyMpa.id);
     setReadOnlyComponentId(saved.component_id);
@@ -1431,6 +1573,17 @@ export function MapEditor() {
     }
   };
 
+  // One metadata dialog serves the management view (Admin edit, Staff proposal) and the Staff record modal's "Propose change".
+  const mpaMetadataDialog = (
+    <MpaMetadataDialog
+      open={metadataDialogOpen}
+      existingMpa={metadataTarget}
+      onOpenChange={setMetadataDialogOpen}
+      onSave={saveMpaMetadata}
+      proposal={isStaffOnly}
+    />
+  );
+
   if (!mpaWritesEnabled && !showAdvancedSpatialManagement) {
     const selectedForPanel = mapSelectedMpa;
     const selectMpaFromMap = (mpa: MPA, componentId: string | null = null) => {
@@ -1456,6 +1609,12 @@ export function MapEditor() {
                 <Button type="button" onClick={handleStartNewMpa}>
                   <Plus aria-hidden="true" />
                   Add MPA Record
+                </Button>
+              )}
+              {isStaffOnly && (
+                <Button type="button" onClick={handleStartNewMpa}>
+                  <Plus aria-hidden="true" />
+                  Propose MPA Record
                 </Button>
               )}
             </>
@@ -1534,14 +1693,28 @@ export function MapEditor() {
                 onComponentSelect={setReadOnlyComponentId}
                 showAdminMapBoundaryStatus={isAdmin}
               />
+              {/* Opens the Boundary Management view for the selected MPA: Admin edits, or Staff proposals and lifecycle requests. */}
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                onClick={() => { closeSheet(); setShowAdvancedSpatialManagement(true); }}
+              >
+                Records &amp; components
+              </Button>
             </SpatialSelectionPanel>
           ) : undefined}
         />
-        <DialogPresence show={recordModalOpen} onExited={recordHandoff.flush}>
+        <DialogPresence show={recordModalOpen} onExited={() => { recordHandoff.flush(); openPendingProposal(); }}>
           <ManualMpaEntryForm
             mode={recordFormMode}
             existingMpa={recordFormMode === "create" ? undefined : recordMpaBeingEdited ?? undefined}
             onRequestEdit={isAdmin && recordMpaBeingEdited ? () => { setRecordFormMode("edit"); recordHandoff.goTo(true); } : undefined}
+            onRequestProposal={isStaffOnly && recordMpaBeingEdited ? proposeMpaChangeFromRecord : undefined}
+            legalStandingState={recordMpaBeingEdited ? mpaLegalData[recordMpaBeingEdited.id]?.resolution.state : undefined}
+            proposalDisabledReason={recordMpaBeingEdited?.archived || recordMpaBeingEdited?.status === "archived"
+              ? "Reactivate this MPA through its lifecycle workflow before proposing metadata changes."
+              : undefined}
             editDisabled={Boolean(recordMpaBeingEdited?.archived) || recordMpaBeingEdited?.status !== "active"}
             onCancelEdit={returnToMpaRecordView}
             isStaff={isStaffOnly}
@@ -1559,6 +1732,8 @@ export function MapEditor() {
             onCancel={resetNewMpaForm}
           />
         </DialogPresence>
+        {safeguardPrompts}
+        {mpaMetadataDialog}
         <DialogPresence>
           {readOnlyMpa && boundaryDraftComponent && (
             <BackendBoundaryDraftDialog
@@ -1598,7 +1773,9 @@ export function MapEditor() {
           </div>
         </div>
         <div className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning" role="status">
-          Admins can edit MPA and component metadata. Admins and Staff can save boundary drafts and submit them for approval; only the established approval workflow can make a revision current.
+          {isAdmin
+            ? "Admins can edit MPA and component metadata. Admins and Staff can save boundary drafts and submit them for approval; only the established approval workflow can make a revision current."
+            : "Your metadata, component and lifecycle changes are submitted as proposals, and your boundary drafts are submitted for approval. Nothing official changes until an Admin approves it."}
         </div>
         {mapSpatialMpas.length === 0 ? (
           <Card>
@@ -1626,7 +1803,7 @@ export function MapEditor() {
                 </SelectContent>
               </Select>
               {readOnlyMpa && <Badge variant="outline">Backend ID: {readOnlyMpa.id}</Badge>}
-              {isAdmin && readOnlyMpa && (
+              {(isAdmin || isStaff) && readOnlyMpa && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -1639,18 +1816,35 @@ export function MapEditor() {
                     setMetadataDialogOpen(true);
                   }}
                 >
-                  Edit metadata
+                  {isAdmin ? "Edit metadata" : "Propose metadata change"}
                 </Button>
               )}
-              {isAdmin && readOnlyMpa && (readOnlyMpa.archived || readOnlyMpa.status === "archived") && (
+              {(isAdmin || isStaff) && readOnlyMpa && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setLifecycleRequestReason("");
+                    setLifecycleRequestError(null);
+                    setLifecycleRequest({
+                      kind: readOnlyMpa.archived || readOnlyMpa.status === "archived" ? "mpa-reactivate" : "mpa-archive",
+                      mpaId: readOnlyMpa.id,
+                      label: readOnlyMpa.name,
+                    });
+                  }}
+                >
+                  {readOnlyMpa.archived || readOnlyMpa.status === "archived" ? "Request reactivation" : "Request archive"}
+                </Button>
+              )}
+              {(isAdmin || isStaff) && readOnlyMpa && (readOnlyMpa.archived || readOnlyMpa.status === "archived") && (
                 <span className="text-sm text-fg-secondary">
                   Reactivate through the lifecycle workflow before editing metadata.
                 </span>
               )}
-              {isAdmin && readOnlyMpa && !readOnlyMpa.archived && readOnlyMpa.status === "active" && (
+              {(isAdmin || isStaff) && readOnlyMpa && !readOnlyMpa.archived && readOnlyMpa.status === "active" && (
                 <Button type="button" onClick={openNewComponentDialog}>
                   <Plus className="mr-2 size-4" />
-                  Add component
+                  {isAdmin ? "Add component" : "Propose new component"}
                 </Button>
               )}
               {isAdmin && readOnlyMpa && (readOnlyMpa.archived || readOnlyMpa.status !== "active") && (
@@ -1699,6 +1893,7 @@ export function MapEditor() {
                     selectedComponentId={readOnlyComponentId}
                     onComponentSelect={setReadOnlyComponentId}
                     showAdminMapBoundaryStatus={isAdmin}
+                    canEditDraft={ownsDraft}
                     onEditDraft={(versionId) => {
                       const component = componentsByMpaId[readOnlyMpa.id]?.find(
                         (item) => item.id === readOnlyComponentId,
@@ -1717,6 +1912,8 @@ export function MapEditor() {
                       if (!selectedComponent || selectedComponent.status !== "active") return null;
                       const history = boundaryHistory[selectedComponent.id];
                       const hasPending = history?.some((version) => version.status === "pending") ?? false;
+                      const existingDraft = history?.find((version) => version.status === "draft");
+                      const draftLocked = Boolean(existingDraft) && !ownsDraft(existingDraft?.created_by_id);
                       return (
                         <div className="space-y-2 rounded-md border border-line p-3">
                           <h3 className="text-sm font-semibold">Boundary revision</h3>
@@ -1730,10 +1927,15 @@ export function MapEditor() {
                               A boundary revision is already pending for this component.
                             </p>
                           )}
+                          {draftLocked && (
+                            <p className="text-xs text-warning" role="status">
+                              Another user owns the open boundary draft for this component. Only its author or an Admin can continue or submit it.
+                            </p>
+                          )}
                           <Button
                             type="button"
                             variant="secondary"
-                            disabled={!history || historyLoading[selectedComponent.id] || hasPending}
+                            disabled={!history || historyLoading[selectedComponent.id] || hasPending || draftLocked}
                             onClick={() => void openBoundaryDraft(selectedComponent)}
                           >
                             {currentBoundaries[selectedComponent.id]
@@ -1745,7 +1947,7 @@ export function MapEditor() {
                         </div>
                       );
                     })()}
-                  {readOnlyMpa.status === "active" && !readOnlyMpa.archived && isAdmin && (
+                  {readOnlyMpa.status === "active" && !readOnlyMpa.archived && (isAdmin || isStaff) && (
                     <div className="space-y-2 rounded-md border border-line p-3">
                       <h3 className="text-sm font-semibold">Component metadata</h3>
                       {componentLoading[readOnlyMpa.id] && (
@@ -1766,17 +1968,38 @@ export function MapEditor() {
                               (component) => component.id === readOnlyComponentId,
                             );
                             if (!selectedComponent) return null;
-                            if (selectedComponent.status !== "active") {
-                              return <span className="text-sm text-fg-secondary">Retired components are read-only.</span>;
-                            }
-                            return (
+                            const lifecycleButton = (
                               <Button
                                 type="button"
                                 variant="secondary"
-                                onClick={() => void openEditComponentDialog(selectedComponent)}
+                                onClick={() => {
+                                  setLifecycleRequestReason("");
+                                  setLifecycleRequestError(null);
+                                  setLifecycleRequest({
+                                    kind: selectedComponent.status === "active" ? "component-retire" : "component-reactivate",
+                                    mpaId: readOnlyMpa.id,
+                                    componentId: selectedComponent.id,
+                                    label: selectedComponent.name || "Component",
+                                  });
+                                }}
                               >
-                                Edit selected component
+                                {selectedComponent.status === "active" ? "Request retirement" : "Request reactivation"}
                               </Button>
+                            );
+                            if (selectedComponent.status !== "active") {
+                              return <>{lifecycleButton}<span className="text-sm text-fg-secondary">Retired components are read-only.</span></>;
+                            }
+                            return (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  onClick={() => void openEditComponentDialog(selectedComponent)}
+                                >
+                                  {isAdmin ? "Edit selected component" : "Propose component change"}
+                                </Button>
+                                {lifecycleButton}
+                              </>
                             );
                           })()}
                         </div>
@@ -1785,7 +2008,7 @@ export function MapEditor() {
                   )}
                   {!isAdmin && (
                     <p className="rounded border border-line bg-surface-raised p-3 text-xs text-fg-secondary">
-                      Component creation and metadata editing are Admin-only. Staff lifecycle requests remain available through their existing approval workflow.
+                      Your metadata, component and lifecycle changes are submitted as proposals for Admin review and are not official until approved. Track them under Notifications.
                     </p>
                   )}
                 </div>
@@ -1793,12 +2016,39 @@ export function MapEditor() {
             )}
           </>
         )}
-        <MpaMetadataDialog
-          open={metadataDialogOpen}
-          existingMpa={metadataTarget}
-          onOpenChange={setMetadataDialogOpen}
-          onSave={saveMpaMetadata}
-        />
+        {mpaMetadataDialog}
+        <Dialog open={lifecycleRequest !== null} onOpenChange={(open) => { if (!open && !lifecycleRequestBusy) setLifecycleRequest(null); }}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>{lifecycleRequest?.kind === "mpa-archive" ? "Request MPA archive"
+                : lifecycleRequest?.kind === "mpa-reactivate" ? "Request MPA reactivation"
+                  : lifecycleRequest?.kind === "component-retire" ? "Request component retirement"
+                    : "Request component reactivation"}</DialogTitle>
+              <DialogDescription>
+                {lifecycleRequest?.label}: submitted to the existing approval workflow. Nothing changes until an Admin approves it.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="lifecycle-request-reason">
+                Reason{lifecycleRequest?.kind === "mpa-archive" || lifecycleRequest?.kind === "component-retire" ? " (required)" : " (optional)"}
+              </Label>
+              <Textarea
+                id="lifecycle-request-reason"
+                value={lifecycleRequestReason}
+                maxLength={4000}
+                onChange={(event) => { setLifecycleRequestReason(event.target.value); setLifecycleRequestError(null); }}
+              />
+              {lifecycleRequestError && <p role="alert" className="text-sm text-danger">{lifecycleRequestError}</p>}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="secondary" disabled={lifecycleRequestBusy} onClick={() => setLifecycleRequest(null)}>Cancel</Button>
+              <Button type="button" disabled={lifecycleRequestBusy} onClick={() => void submitLifecycleRequest()}>
+                {lifecycleRequestBusy ? "Submitting…" : "Submit request"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        {safeguardPrompts}
         <DialogPresence show={recordModalOpen} onExited={recordHandoff.flush}>
           <ManualMpaEntryForm
             mode="create"
@@ -1822,6 +2072,7 @@ export function MapEditor() {
             componentDetail={componentDialogDetail}
             onOpenChange={setComponentDialogOpen}
             onSave={saveComponentMetadata}
+            proposal={isStaffOnly}
           />
         )}
         <DialogPresence>
@@ -2709,4 +2960,4 @@ export function MapEditor() {
       </Dialog>
     </div>
   );
-}
+}

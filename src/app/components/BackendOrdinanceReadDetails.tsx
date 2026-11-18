@@ -121,7 +121,7 @@ export function BackendOrdinanceReadDetails({
             <ul className={`mt-1 list-inside list-disc text-xs ${secondary}`}>
               {data.ordinances.map((ordinance) => (
                 <li key={ordinance.id}>
-                  Ordinance No. {ordinance.number} — {ordinance.title} ({ordinance.legalStatus}; {ordinance.lifecycleStatus})
+                  Ordinance No. {ordinance.number} — {ordinance.title} (recorded status: {ordinance.legalStatus}; lifecycle: {ordinance.lifecycleStatus})
                 </li>
               ))}
             </ul>
@@ -154,7 +154,7 @@ export function BackendOrdinanceReadDetails({
             {current && (
               <div className={`grid gap-1 text-xs sm:grid-cols-2 ${secondary}`}>
                 <p>Issuing body: {current.issuingBody}</p>
-                <p>Legal status: {current.legalStatus}</p>
+                <p>Recorded legal status: {current.legalStatus}</p>
                 <p>Administrative lifecycle: {current.lifecycleStatus}</p>
                 <p>Date enacted: {current.dateEnacted || "Not recorded"}</p>
                 <p>Effectivity date: {current.effectivityDate || "Not recorded"}</p>
@@ -209,7 +209,7 @@ export function BackendOrdinanceReadDetails({
             <h3 className={`font-semibold ${text}`}>Ordinance No. {detail.number} — {detail.title}</h3>
             <div className={`mt-2 grid gap-1 text-sm sm:grid-cols-2 ${secondary}`}>
               <p>Issuing body: {detail.issuingBody}</p>
-              <p>Legal status: {detail.legalStatus}</p>
+              <p>Recorded legal status: {detail.legalStatus}</p>
               <p>Administrative lifecycle: {detail.lifecycleStatus}</p>
               <p>Date enacted: {detail.dateEnacted || "Not recorded"}</p>
               <p>Effectivity date: {detail.effectivityDate || "Not recorded"}</p>
