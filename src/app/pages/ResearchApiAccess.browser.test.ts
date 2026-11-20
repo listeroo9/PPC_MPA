@@ -82,8 +82,19 @@ async function openPage(browser: Browser, base: string, options: MockOptions) {
         body = { detail: "A server error occurred." };
       } else if (rest.length === 0 && method === "GET") {
         body = { count: clients.length, next: null, previous: null, results: clients };
+      } else if (rest.length === 1 && method === "GET") {
+        const found = clients.find((item) => item.id === rest[0]);
+        if (found) {
+          body = {
+            ...found,
+            grant: {
+              id: `grant-${found.id}`, researcher_confirmation: "not_required", researcher_responded_at: null, revoked_at: null, request_id: null,
+              items: (found.scopes as string[]).map((scope) => ({ id: `item-${scope}`, scope, target_kind: scope === "ordinances:read" ? "ordinance" : "mpa", target_mode: "all", revoked_at: null, targets: [] })),
+            },
+          };
+        } else status = 404;
       } else if (rest.length === 0 && method === "POST") {
-        const created = client("created1", { name: payload.name, scopes: payload.scopes, created_at: "2026-11-08T00:00:00Z" });
+        const created = client("created1", { name: payload.name, scopes: (payload.items as Array<{ scope: string }>).map((item) => item.scope), created_at: "2026-11-08T00:00:00Z" });
         clients.unshift(created);
         status = 201;
         body = { client: created, credential: FIRST_SECRET };
@@ -197,13 +208,23 @@ test("Admin manages research credentials with one-time secret reveal", { timeout
     await createDialog.getByRole("checkbox", { name: "Spatial boundaries" }).check();
     await createDialog.getByRole("checkbox", { name: "Ordinances" }).check();
     await createDialog.getByRole("checkbox", { name: "Ordinances" }).uncheck();
+    // Phase 2C-E: every dataset needs an explicit record choice (never implicit all-record access).
+    await createDialog.getByRole("button", { name: "Generate Key" }).click();
+    await createDialog.getByRole("alert").getByText("MPA records: choose all eligible records or specific records.").waitFor();
+    for (const scope of ["mpas:read", "spatial:read"]) {
+      await createDialog.locator(`[data-direct-item="${scope}"]`).getByRole("radio", { name: "All eligible records" }).check();
+    }
     await createDialog.getByRole("button", { name: "Generate Key" }).click();
 
     const reveal = page.getByRole("dialog", { name: "Research credential created" });
     await reveal.getByText("Copy this credential now. It will not be shown again.").waitFor();
     assert.equal(await reveal.getByLabel("Credential").inputValue(), FIRST_SECRET);
     const createCall = adminCalls.find((call) => call.method === "POST" && call.path === ADMIN_BASE);
-    assert.deepEqual((createCall?.body as { scopes: string[] }).scopes, ["mpas:read", "spatial:read"]);
+    assert.deepEqual((createCall?.body as { items: unknown }).items, [
+      { scope: "mpas:read", target_mode: "all" },
+      { scope: "spatial:read", target_mode: "all" },
+    ]);
+    assert.equal("scopes" in (createCall?.body as object), false, "the item payload replaces the legacy scopes array");
     // Backdrop and Escape do not dismiss the reveal.
     await page.keyboard.press("Escape");
     await reveal.getByLabel("Credential").waitFor();

@@ -93,7 +93,7 @@ test("the layer relationship lives in route metadata only, not in components or 
 
 test("the direction model is wired to the route table and the sidebar source, not scattered across pages", () => {
   const routes = readFileSync(new URL("../routes.tsx", import.meta.url), "utf8");
-  for (const [path, depth] of [["/", 0], ["/login", 1], ["/view-map", 1], ["/researchers", 1], ["/researchers/request", 2], ["/researchers/data", 2], ["/research/claim", 2]] as const) {
+  for (const [path, depth] of [["/", 0], ["/login", 1], ["/view-map", 1], ["/researchers", 1], ["/researchers/request", 2], ["/researchers/data", 2], ["/researchers/request-status", 2], ["/researchers/api-guide", 2], ["/research/claim", 2]] as const) {
     const block = new RegExp(`path: "${path.replace(/\//g, "\\/")}",[\\s\\S]{0,260}?depth: ${depth}`);
     assert.match(routes, block, `${path} declares depth ${depth} in routes.tsx`);
   }

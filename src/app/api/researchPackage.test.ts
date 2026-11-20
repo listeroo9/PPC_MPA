@@ -8,7 +8,6 @@ import {
 } from "../lib/researchFixtures.testing.ts";
 import { readWorkbook, sheetByName } from "../lib/researchXlsx.testing.ts";
 import {
-  discoverResearchAccess,
   prepareResearchDownload,
   prepareResearchPackage,
   prepareResearchWorkbook,
@@ -28,16 +27,42 @@ const PATHS: Record<string, ResearchDatasetId> = {
   "/api/v1/research/incident-statistics/": "incident-statistics",
 };
 
-interface Call { url: string; id: ResearchDatasetId; page: number; size: number; init: RequestInit }
+interface Call { url: string; id: ResearchDatasetId | "access"; page: number; size: number; init: RequestInit }
 
-/** A fake Research API keyed by dataset: datasets absent from `data` answer 403; `override` can replace any answer. */
+/** The access summary for `data`: every dataset present is granted with all eligible records (unless `grants` says otherwise). */
+function accessFor(data: Partial<Record<ResearchDatasetId, Row[]>>, grants: Partial<Record<ResearchDatasetId, Record<string, unknown>>> = {}) {
+  return {
+    credential: { name: "Study", organization: "Org", token_prefix: "0123456789ab", expires_at: null },
+    datasets: RESEARCH_DATASET_LIST.filter((dataset) => data[dataset.id] !== undefined).map((dataset) => ({
+      scope: dataset.scope,
+      target_kind: dataset.id === "ordinances" ? "ordinance" : "mpa",
+      target_mode: "all",
+      target_filter: dataset.id === "ordinances" ? "ordinance" : "mpa",
+      ...grants[dataset.id],
+    })),
+    limits: { rate: "120/min", page_size_default: 25, page_size_max: 100 },
+  };
+}
+
+/**
+ * A fake Research API keyed by dataset: `/research/access/` grants exactly the datasets present in `data`; datasets
+ * absent from `data` answer 403; `override` can replace any answer.
+ */
 function fakeApi(
   data: Partial<Record<ResearchDatasetId, Row[]>>,
   override?: (call: Call, index: number) => Response | Error | undefined,
+  grants: Partial<Record<ResearchDatasetId, Record<string, unknown>>> = {},
 ) {
   const calls: Call[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
+    if (url.pathname === "/api/v1/research/access/") {
+      const call: Call = { url: String(input), id: "access", page: 0, size: 0, init: init ?? {} };
+      calls.push(call);
+      const forced = override?.(call, calls.length - 1);
+      if (forced instanceof Error) throw forced;
+      return forced ?? reply(accessFor(data, grants));
+    }
     const id = PATHS[url.pathname];
     const page = Number(url.searchParams.get("page"));
     const size = Number(url.searchParams.get("page_size"));
@@ -46,7 +71,7 @@ function fakeApi(
     const forced = override?.(call, calls.length - 1);
     if (forced instanceof Error) throw forced;
     if (forced) return forced;
-    const rows = data[id];
+    const rows = data[id as ResearchDatasetId];
     if (rows === undefined) return reply({ detail: "no scope" }, 403);
     const start = (page - 1) * size;
     const slice = rows.slice(start, start + size);
@@ -90,32 +115,52 @@ async function failureOf(action: Promise<unknown>): Promise<ResearchDataError> {
 const unzip = (bytes: Uint8Array) => unzipSync(bytes);
 const text = (files: Record<string, Uint8Array>, name: string) => strFromU8(files[name]);
 
-// ---------------------------------------------------------------- authorization discovery
-test("discovery uses the six existing 1-row access checks, skips 403 and never decodes the token", async () => {
+// ---------------------------------------------------------------- authorization (Phase 2C-F: the access summary, no probes)
+test("package: access comes from one /research/access/ call; datasets outside it are never requested", async () => {
   const { fetchImpl, calls } = fakeApi({ "mpa-records": [mpaRow("m1")], ecosystems: [], "incident-statistics": [incidentRow("i")] });
-  const access = await discoverResearchAccess(TOKEN, { fetchImpl, baseUrl: BASE });
-  assert.deepEqual(access.map((entry) => [entry.dataset.id, entry.status]), [
-    ["mpa-records", "available"], ["mpa-boundaries", "denied"], ["ordinances", "denied"],
-    ["effectiveness-assessments", "denied"], ["ecosystems", "empty"], ["incident-statistics", "available"],
-  ]);
-  assert.equal(calls.length, 6);
-  assert.deepEqual(calls.map((call) => [call.id, call.page, call.size]), RESEARCH_DATASET_LIST.map((dataset) => [dataset.id, 1, 1]));
+  const prepared = await prepareResearchPackage(TOKEN, { fetchImpl, baseUrl: BASE, now: NOW });
+  assert.deepEqual(calls.map((call) => [call.id, call.size]), [["access", 0], ["mpa-records", 100], ["ecosystems", 100], ["incident-statistics", 100]]);
+  assert.equal(calls.some((call) => call.size === 1), false, "no 1-row probes");
   for (const call of calls) assert.equal(new Headers(call.init.headers).get("Authorization"), `Bearer ${TOKEN}`);
+  assert.deepEqual(prepared.summary, { included: ["MPA Records", "Incident Statistics"], empty: ["Ecosystems"], notIncluded: ["Spatial Boundaries", "Ordinances", "Effectiveness Assessments"] });
 });
 
-test("discovery: 401, 429, 5xx, network and malformed responses abort; all-403 means no access", async () => {
+test("package: 401, 429, 5xx, network and malformed access summaries abort before any dataset is fetched", async () => {
   const cases: Array<[Response | Error, ResearchDataErrorKind]> = [
     [reply({}, 401), "invalid_token"], [reply({}, 429), "throttled"], [reply({}, 500), "server"], [reply({}, 503), "server"],
     [new TypeError("Failed to fetch"), "network"], [reply({ nope: true }), "invalid_response"],
   ];
   for (const [response, kind] of cases) {
-    // The 3rd dataset fails after two successful checks: nothing is skipped silently.
-    const { fetchImpl } = fakeApi(fullData(), (call) => (call.id === "ordinances" ? response : undefined));
-    assert.equal((await failureOf(discoverResearchAccess(TOKEN, { fetchImpl, baseUrl: BASE }))).kind, kind, kind);
+    const api = fakeApi(fullData(), (call) => (call.id === "access" ? response : undefined));
+    assert.equal((await failureOf(prepareResearchPackage(TOKEN, { fetchImpl: api.fetchImpl, baseUrl: BASE, now: NOW }))).kind, kind, kind);
+    assert.deepEqual(api.calls.map((call) => call.id), ["access"], `${kind}: nothing else was requested`);
   }
-  const none = fakeApi({});
-  assert.equal((await failureOf(discoverResearchAccess(TOKEN, { fetchImpl: none.fetchImpl, baseUrl: BASE }))).kind, "scope_denied");
-  assert.equal(none.calls.length, 6, "all six were asked before concluding");
+});
+
+test("package: the manifest describes each dataset's record scope without scope names, unavailable labels or credential data", async () => {
+  const A = "00000000-0000-4000-8000-00000000000a";
+  const B = "00000000-0000-4000-8000-00000000000b";
+  const api = fakeApi({ "mpa-records": [mpaRow("m1")], ecosystems: [], ordinances: [ordinanceRow("o1")] }, undefined, {
+    "mpa-records": { target_mode: "selected", targets: [{ id: A, label: "Reef A", currently_available: true }, { id: B, label: null, currently_available: false }] },
+  });
+  const prepared = await prepareResearchPackage(TOKEN, { fetchImpl: api.fetchImpl, baseUrl: BASE, now: NOW });
+  const manifest = JSON.parse(text(unzip(prepared.bytes), "manifest.json"));
+  assert.equal(manifest.manifest_version, 2);
+  const byId = Object.fromEntries(manifest.datasets.map((entry: { id: string }) => [entry.id, entry]));
+  assert.deepEqual(byId["mpa-records"].record_scope, {
+    mode: "selected_records",
+    records: [{ id: A, label: "Reef A" }],
+    unavailable_record_count: 1,
+    description: "Only the approved records listed here. Some approved records were not available at export time and are not included.",
+  });
+  assert.deepEqual(byId.ordinances.record_scope, { mode: "all_eligible_records", description: "Every record of this dataset that was eligible for research at export time." });
+  assert.equal(byId.ecosystems.status, "empty");
+  assert.equal(byId.ecosystems.record_scope.mode, "all_eligible_records", "an authorized but empty dataset still says what it covered");
+  assert.equal(byId["mpa-boundaries"].record_scope, null, "nothing is described for a dataset outside the access");
+  const raw = JSON.stringify(manifest);
+  for (const needle of [B, ":read", "ppcr_", "0123456789ab", "credential", "Study", "Org"]) assert.equal(raw.includes(needle), false, needle);
+  // The package downloads the whole grant: no target filter is ever sent.
+  assert.equal(api.calls.some((call) => /[?&](mpa|ordinance)=/.test(call.url)), false);
 });
 
 // ---------------------------------------------------------------- full package
@@ -139,7 +184,7 @@ test("package: authorized datasets with both files, empty dataset only in the ma
 
   const manifest = JSON.parse(text(files, "manifest.json"));
   assert.deepEqual(Object.keys(manifest), ["package", "manifest_version", "exported_at", "source", "datasets"]);
-  assert.deepEqual([manifest.package, manifest.manifest_version], ["puerto-princesa-research-data", 1]);
+  assert.deepEqual([manifest.package, manifest.manifest_version], ["puerto-princesa-research-data", 2]);
   assert.deepEqual(manifest.datasets.map((entry: { id: string }) => entry.id), RESEARCH_DATASET_LIST.map((dataset) => dataset.id), "all six, in catalog order");
   const byId = Object.fromEntries(manifest.datasets.map((entry: { id: string }) => [entry.id, entry]));
   assert.deepEqual([byId.ecosystems.status, byId.ecosystems.record_count, byId.ecosystems.files], ["empty", 0, []]);
@@ -176,10 +221,10 @@ test("package: authorized datasets with both files, empty dataset only in the ma
   assert.equal(sheetByName(spatial, "Boundary Components").rows.length, 2);
   assert.equal(JSON.stringify(spatial).includes("Polygon"), false);
 
-  // Discovery first (six 1-row calls), then each included dataset with page_size 100.
-  assert.deepEqual(api.calls.slice(0, 6).map((call) => call.size), [1, 1, 1, 1, 1, 1]);
-  assert.deepEqual(api.calls.slice(6).map((call) => [call.id, call.size]), [
-    ["mpa-records", 100], ["mpa-boundaries", 100], ["ordinances", 100], ["effectiveness-assessments", 100], ["incident-statistics", 100],
+  // Phase 2C-F: the access summary first (no probes), then every granted dataset with page_size 100 (an empty one too:
+  // emptiness is learnt from the real download, so it costs one page).
+  assert.deepEqual(api.calls.map((call) => [call.id, call.size]), [
+    ["access", 0], ["mpa-records", 100], ["mpa-boundaries", 100], ["ordinances", 100], ["effectiveness-assessments", 100], ["ecosystems", 100], ["incident-statistics", 100],
   ]);
 });
 
@@ -223,17 +268,18 @@ test("package: every authorized dataset empty still yields a manifest-only ZIP",
     assert.deepEqual([entry.status, entry.record_count, entry.files], ["empty", 0, []], id);
   }
   assert.equal(manifest.datasets.filter((entry: { status: string }) => entry.status === "not_included").length, 4);
-  assert.deepEqual(api.calls.filter((call) => call.size === 100), [], "nothing was downloaded");
+  assert.deepEqual(api.calls.filter((call) => call.size === 100).map((call) => [call.id, call.page]), [["ecosystems", 1], ["incident-statistics", 1]], "one page each, nothing saved for them");
 });
 
-test("package: all six datasets denied produces no file", async () => {
+test("package: an access covering no dataset produces no file and requests no data", async () => {
   const api = fakeApi({});
   const error = await failureOf(prepareResearchPackage(TOKEN, { fetchImpl: api.fetchImpl, baseUrl: BASE, now: NOW }));
   assert.equal(error.kind, "scope_denied");
+  assert.deepEqual(api.calls.map((call) => call.id), ["access"]);
 });
 
 // ---------------------------------------------------------------- fail closed
-test("package: any failure after discovery aborts the whole package (nothing is returned)", async () => {
+test("package: any failure after the access check aborts the whole package (nothing is returned)", async () => {
   const scenarios: Array<[string, (call: Call) => Response | Error | undefined, ResearchDataErrorKind]> = [
     ["scope revoked mid-run (403 on a download page)", (call) => (call.id === "ordinances" && call.size === 100 ? reply({}, 403) : undefined), "scope_denied"],
     ["token invalid mid-run (401)", (call) => (call.id === "ordinances" && call.size === 100 ? reply({}, 401) : undefined), "invalid_token"],

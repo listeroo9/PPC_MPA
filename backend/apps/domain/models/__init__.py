@@ -17,7 +17,12 @@ from .ordinance import (
     SourceDocument,
 )
 from .research import (
+    ResearchAccessGrant,
+    ResearchAccessGrantItem,
+    ResearchAccessGrantItemTarget,
     ResearchAccessRequest,
+    ResearchAccessRequestItem,
+    ResearchAccessRequestItemTarget,
     ResearchApiAccessLog,
     ResearchApiClaim,
     ResearchApiClient,
@@ -56,6 +61,11 @@ MAPPED_MODELS = (
     ResearchApiAccessLog,
     ResearchAccessRequest,
     ResearchApiClaim,
+    ResearchAccessRequestItem,
+    ResearchAccessRequestItemTarget,
+    ResearchAccessGrant,
+    ResearchAccessGrantItem,
+    ResearchAccessGrantItemTarget,
 )
 
 __all__ = [model.__name__ for model in MAPPED_MODELS] + ["MAPPED_MODELS"]

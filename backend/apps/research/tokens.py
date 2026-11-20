@@ -32,6 +32,13 @@ _CLAIM_PATTERN = re.compile(r"^ppcc_([0-9a-f]{12})_([A-Za-z0-9_-]{43})$")
 _CLAIM_KEY_DERIVATION_LABEL = b"ppc-mpa/research-claim-secret/v1"
 
 
+# One-time request STATUS codes (Phase 2C-D): same machinery, third namespace and
+# HMAC label, so a status code can never validate as a claim or an API token.
+STATUS_NAMESPACE = "ppcs"
+_STATUS_PATTERN = re.compile(r"^ppcs_([0-9a-f]{12})_([A-Za-z0-9_-]{43})$")
+_STATUS_KEY_DERIVATION_LABEL = b"ppc-mpa/research-request-status/v1"
+
+
 @dataclass(frozen=True)
 class GeneratedResearchToken:
     prefix: str
@@ -98,6 +105,23 @@ def generate_claim_secret() -> GeneratedClaimSecret:
 def parse_claim_secret_prefix(raw_secret: str) -> str | None:
     """Return the lookup prefix for a well-formed claim secret, else None."""
     return _parse_prefix(raw_secret, _CLAIM_PATTERN)
+
+
+def digest_status_code(plaintext: str) -> str:
+    return _digest(plaintext, _STATUS_KEY_DERIVATION_LABEL)
+
+
+def generate_status_code() -> GeneratedClaimSecret:
+    prefix, plaintext, digest = _generate(STATUS_NAMESPACE, _STATUS_KEY_DERIVATION_LABEL)
+    return GeneratedClaimSecret(prefix=prefix, digest=digest, plaintext=plaintext)
+
+
+def parse_status_code_prefix(raw_code: str) -> str | None:
+    return _parse_prefix(raw_code, _STATUS_PATTERN)
+
+
+def unknown_status_digest() -> str:
+    return digest_status_code(f"{STATUS_NAMESPACE}_unknown_request")
 
 
 def looks_like_research_token(raw_token: bytes | str) -> bool:

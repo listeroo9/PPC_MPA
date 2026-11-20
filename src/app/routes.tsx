@@ -23,6 +23,8 @@ import ResearchClaim from "./pages/ResearchClaim";
 import ResearcherPortal from "./pages/ResearcherPortal";
 import ResearcherRequestAccess from "./pages/ResearcherRequestAccess";
 import ResearcherDataAccess from "./pages/ResearcherDataAccess";
+import ResearcherRequestStatus from "./pages/ResearcherRequestStatus";
+import ResearcherApiGuide from "./pages/ResearcherApiGuide";
 import Landing from "./pages/Landing";
 import StaffNotifications from "./pages/StaffNotifications";
 import NotFound from "./pages/NotFound";
@@ -73,6 +75,8 @@ export const router = installPageTransition(createBrowserRouter([
       { path: "/researchers", Component: ResearcherPortal, handle: { depth: 1, layer: "/" } },
       { path: "/researchers/request", Component: ResearcherRequestAccess, handle: { depth: 2 } },
       { path: "/researchers/data", Component: ResearcherDataAccess, handle: { depth: 2 } },
+      { path: "/researchers/request-status", Component: ResearcherRequestStatus, handle: { depth: 2 } },
+      { path: "/researchers/api-guide", Component: ResearcherApiGuide, handle: { depth: 2 } },
       {
         path: "/password-change",
         element: (

@@ -13,9 +13,17 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from apps.api.serializers import StrictMetadataSerializer
-from apps.domain.models import AuditLog, ResearchAccessRequest, ResearchApiClaim
+from apps.domain.models import (
+    AuditLog,
+    ResearchAccessGrant,
+    ResearchAccessRequest,
+    ResearchAccessRequestItem,
+    ResearchApiClaim,
+)
 
 from .admin_serializers import effective_research_client_status
+from .grants import grant_summary
+from .targets import eligible_target_ids, target_labels
 
 
 class PublicSubmitRequestSerializer(StrictMetadataSerializer):
@@ -23,11 +31,16 @@ class PublicSubmitRequestSerializer(StrictMetadataSerializer):
     requester_email = serializers.JSONField(required=False)
     organization = serializers.JSONField(required=False, allow_null=True)
     purpose = serializers.JSONField(required=False)
+    # Legacy (all records per dataset) OR the Phase 2C-D item payload; never both.
     requested_scopes = serializers.JSONField(required=False)
+    items = serializers.JSONField(required=False)
+    requested_token_lifetime_days = serializers.JSONField(required=False, allow_null=True)
 
 
 class ApproveRequestSerializer(StrictMetadataSerializer):
+    # Legacy (approve listed datasets as requested) OR per-item decisions; never both.
     granted_scopes = serializers.JSONField(required=False)
+    items = serializers.JSONField(required=False)
     claim_lifetime_days = serializers.JSONField(required=False)
     token_lifetime_days = serializers.JSONField(required=False)
     admin_note = serializers.JSONField(required=False, allow_null=True)
@@ -53,8 +66,14 @@ def _claim_state(latest_claim, any_claimed, now):
     return "active"
 
 
-def build_request_payloads(requests, *, now=None):
-    """Admin-facing payloads for a list of ResearchAccessRequest (3 bulk queries)."""
+def build_request_payloads(requests, *, now=None, include_detail=False):
+    """Admin-facing payloads for a list of ResearchAccessRequest.
+
+    The list view uses 3 bulk queries whatever the page size. ``include_detail``
+    (single-request views: detail / approve / reject / re-issue) adds the per-dataset
+    ``items`` with labelled targets and the ``grant`` summary, which cost a few
+    queries per request and are therefore never built for list pages.
+    """
     requests = list(requests)
     if not requests:
         return []
@@ -78,8 +97,55 @@ def build_request_payloads(requests, *, now=None):
         if kind in ("claim", "rejection"):
             email_by_request.setdefault((event.entity_id, kind), event.action)
 
+    # Phase 2C-D: per-dataset items (with requested / matched targets) and the grant.
+    items_by_request = {}
+    request_items = list(
+        ResearchAccessRequestItem.objects.filter(request_id__in=ids).prefetch_related("targets").order_by("scope")
+    ) if include_detail else []
+    mpa_ids = [t.mpa_id for item in request_items for t in item.targets.all() if t.mpa_id]
+    ordinance_ids = [t.ordinance_id for item in request_items for t in item.targets.all() if t.ordinance_id]
+    labels = target_labels(mpa_ids, ordinance_ids)
+    available = {}
+    for item in request_items:
+        ids_for_item = [t.target_id for t in item.targets.all()]
+        available[item.request_item_id] = eligible_target_ids(item.scope, ids_for_item) if ids_for_item else set()
+        items_by_request.setdefault(item.request_id, []).append(
+            {
+                "id": str(item.request_item_id),
+                "scope": item.scope,
+                "target_kind": item.target_kind,
+                "target_mode": item.target_mode,
+                # Researcher's own words (internal; shown to Admins only).
+                "assisted_description": item.assisted_description,
+                "decision": item.decision,
+                "resolution_note": item.resolution_note,
+                "targets": [
+                    {
+                        "id": str(target.target_id),
+                        "label": labels.get(target.target_id),
+                        "origin": target.origin,
+                        "currently_available": target.target_id in available[item.request_item_id],
+                    }
+                    for target in sorted(item.targets.all(), key=lambda row: (row.origin, str(row.target_id)))
+                ],
+            }
+        )
+    grants = (
+        {grant.request_id: grant for grant in ResearchAccessGrant.objects.filter(request_id__in=ids)}
+        if include_detail
+        else {}
+    )
+
     payloads = []
     for request in requests:
+        detail = (
+            {
+                "items": items_by_request.get(request.request_id, []),
+                "grant": grant_summary(grants[request.request_id]) if request.request_id in grants else None,
+            }
+            if include_detail
+            else {}
+        )
         claims = claims_by_request.get(request.request_id, [])
         latest = claims[0] if claims else None
         redeemed = next((claim for claim in claims if claim.claimed_at is not None), None)
@@ -133,9 +199,12 @@ def build_request_payloads(requests, *, now=None):
                     "invalidated_at": _iso(latest.invalidated_at) if latest else None,
                     "claims_issued": len(claims),
                 },
+                **detail,
                 "credential": credential,
                 "claim_email": delivery(sent["claim"]),
                 "rejection_email": delivery(sent["rejection"]),
+                # Phase 2C-D additions (additive; legacy clients ignore them).
+                "requested_token_lifetime_days": request.requested_token_lifetime_days,
             }
         )
     return payloads

@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .access_views import ResearchAccessSummaryView
 from .data_views import (
     ResearchEcosystemDetailView,
     ResearchEcosystemListView,
@@ -17,6 +18,8 @@ from .data_views import (
 
 # Mounted at /api/v1/research/ — read-only, research-credential authenticated.
 urlpatterns = [
+    # The caller's own effective access (datasets, target modes, granted targets, limits).
+    path("access/", ResearchAccessSummaryView.as_view(), name="research-access-summary"),
     path("mpas/", ResearchMpaListView.as_view(), name="research-mpa-list"),
     path("mpas.geojson", ResearchMpaCollectionGeoJSONView.as_view(), name="research-mpa-geojson"),
     path("mpas/<uuid:mpa_id>/", ResearchMpaDetailView.as_view(), name="research-mpa-detail"),

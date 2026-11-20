@@ -260,11 +260,11 @@ test("System Settings (authenticated): sections reveal by scrolling main#app-mai
     await page.getByRole("heading", { level: 1, name: "System Settings" }).waitFor();
     await page.waitForFunction(() => document.getAnimations().length === 0);
     assert.equal(await page.locator("#app-main").getAttribute("data-scroll-root"), "", "the app's scroll container is the reveal root");
-    const groups = ["system-information", "map-configuration", "public-map", "management-effectiveness", "system-maintenance"];
+    const groups = ["system-information", "map-configuration", "public-map", "research-catalog", "management-effectiveness", "system-maintenance"];
     const state = (id: string) => page.evaluate((target) => document.querySelector(`[aria-labelledby="${target}-heading"]`)!.getAttribute("data-reveal"), id);
     assert.equal(await state("system-information"), null, "the first group is on screen at first render");
     assert.equal(await state("system-maintenance"), "pending", "the last group waits");
-    assert.equal(await page.locator(".motion-reveal").count(), 5, "five section-level units, no fields or rows");
+    assert.equal(await page.locator(".motion-reveal").count(), 6, "six section-level units (Research data catalog added in Phase 2C-E), no fields or rows");
     await page.evaluate(() => window.scrollTo(0, 2000)); // the window is not the scroller here
     await page.waitForTimeout(300);
     assert.equal(await state("system-maintenance"), "pending", "scrolling the window does not reveal anything");

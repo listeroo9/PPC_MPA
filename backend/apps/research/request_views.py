@@ -5,8 +5,12 @@ trigger emails. No business rule is re-implemented here.
 
 Public (anonymous, per-IP throttled; no authentication class so a stray
 Authorization header can never turn a public call into a 401):
-  POST /api/v1/public/research-access/requests/        submit a request
-  POST /api/v1/public/research-access/claims/redeem/   redeem a one-time claim (secret in the BODY)
+  POST /api/v1/public/research-access/requests/          submit a request (legacy scopes or items[])
+  POST /api/v1/public/research-access/requests/status/   status by reference + one-time status code
+  GET  /api/v1/public/research-access/catalog/           target-discovery catalog (Phase 2C-D)
+  POST /api/v1/public/research-access/claims/preview/    what a claim grants (secret in the BODY)
+  POST /api/v1/public/research-access/claims/redeem/     redeem a one-time claim (secret in the BODY)
+  POST /api/v1/public/research-access/claims/decline/    decline Admin-matched records (secret in the BODY)
 
 Admin only (IsAdmin; Staff 403; research tokens 401):
   GET  /api/v1/admin/research-access-requests/ and /{id}/
@@ -34,15 +38,28 @@ from apps.identity.permissions import IsAdmin
 
 from .access_requests import (
     GENERIC_CLAIM_FAILURE,
+    GENERIC_STATUS_FAILURE,
+    TOKEN_LIFETIME_DAYS_OPTIONS,
     ClaimInvalid,
+    ConfirmationRequired,
+    NothingToDecline,
+    StatusLookupInvalid,
     approve_access_request,
     claim_access_request,
     create_access_request,
     create_claim,
+    decline_claim,
+    lookup_request_status,
+    preview_claim,
     reject_access_request,
 )
 from .admin_views import ResearchClientStateConflict, _no_store
-from .emails import notify_admins_new_request, send_claim_email, send_rejection_email
+from .emails import (
+    notify_admins_matches_declined,
+    notify_admins_new_request,
+    send_claim_email,
+    send_rejection_email,
+)
 from .request_serializers import (
     ApproveRequestSerializer,
     PublicSubmitRequestSerializer,
@@ -76,7 +93,7 @@ def _requests_queryset():
 
 def _payload(request_id):
     request = get_object_or_404(_requests_queryset(), pk=request_id)
-    return build_request_payloads([request])[0]
+    return build_request_payloads([request], include_detail=True)[0]
 
 
 # ------------------------------------------------------------------- public
@@ -108,13 +125,97 @@ class ResearchAccessRequestSubmitView(_PublicResearchView):
                 organization=values.get("organization"),
                 purpose=values.get("purpose"),
                 requested_scopes=values.get("requested_scopes"),
+                items=values.get("items"),
+                requested_token_lifetime_days=values.get("requested_token_lifetime_days"),
             )
         except (ResearchClientValidationError, ResearchClientStateError, ResearchClientPermissionError) as error:
             _map_service_error(error)
         # Best effort: a mail/notification problem never fails the submission.
         notify_admins_new_request(access_request)
-        # No ids, no echo, and no email to the requester (the endpoint must not be a mail relay).
-        return Response({"status": "received"}, status=status.HTTP_201_CREATED)
+        # No echo of the submitted data and no email to the requester (not a mail relay).
+        # Phase 2C-D: the submitter gets their request reference and a one-time status
+        # code (shown once; only a keyed digest is stored). Older clients ignore them.
+        return Response(
+            {
+                "status": "received",
+                "reference": str(access_request.request_id),
+                "status_code": access_request.issued_status_code,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ResearchRequestStatusView(_PublicResearchView):
+    throttle_scope = "research_request_status"
+
+    def post(self, request):
+        try:
+            data = request.data
+        except (ParseError, UnsupportedMediaType):
+            data = None
+        if not isinstance(data, dict) or set(data) != {"reference", "status_code"}:
+            return Response({"detail": GENERIC_STATUS_FAILURE}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            payload = lookup_request_status(data["reference"], data["status_code"])
+        except StatusLookupInvalid:
+            return Response({"detail": GENERIC_STATUS_FAILURE}, status=status.HTTP_404_NOT_FOUND)
+        return Response(payload)
+
+
+def _claim_invalid():
+    # One identical body for EVERY failure (unknown, malformed, used, expired,
+    # invalidated, request not approved, declined/revoked grant, bad body shape): no oracle.
+    return Response(
+        {"detail": GENERIC_CLAIM_FAILURE, "code": "claim_invalid"},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _claim_body(request, optional=()):
+    """The claim secret (and optional flags) from a JSON body, or None for any bad shape."""
+    try:
+        data = request.data
+    except (ParseError, UnsupportedMediaType):
+        return None
+    if not isinstance(data, dict) or "claim" not in data or not isinstance(data["claim"], str):
+        return None
+    if set(data) - {"claim", *optional}:
+        return None
+    return data
+
+
+class ResearchClaimPreviewView(_PublicResearchView):
+    """Read-only: what this claim grants, with records marked as selected by the
+    researcher or matched by an Admin. Requires the one-time claim SECRET (POST body);
+    a request reference alone is never enough. Redeems nothing."""
+
+    throttle_scope = "research_claim_preview"
+
+    def post(self, request):
+        data = _claim_body(request)
+        if data is None:
+            return _claim_invalid()
+        try:
+            return Response(preview_claim(data["claim"]))
+        except ClaimInvalid:
+            return _claim_invalid()
+
+
+class ResearchClaimDeclineView(_PublicResearchView):
+    throttle_scope = "research_claim_redeem"
+
+    def post(self, request):
+        data = _claim_body(request)
+        if data is None:
+            return _claim_invalid()
+        try:
+            declined = decline_claim(data["claim"])
+        except ClaimInvalid:
+            return _claim_invalid()
+        except NothingToDecline as error:
+            return Response({"detail": str(error), "code": "nothing_to_decline"}, status=status.HTTP_409_CONFLICT)
+        notify_admins_matches_declined(declined)
+        return Response({"status": "declined"})
 
 
 class ResearchClaimRedeemView(_PublicResearchView):
@@ -122,24 +223,24 @@ class ResearchClaimRedeemView(_PublicResearchView):
 
     @staticmethod
     def _invalid():
-        # One identical body for EVERY failure (unknown, malformed, used, expired,
-        # invalidated, request not approved, bad body shape): no oracle.
-        return Response(
-            {"detail": GENERIC_CLAIM_FAILURE, "code": "claim_invalid"},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return _claim_invalid()
 
     def post(self, request):
-        try:
-            data = request.data
-        except (ParseError, UnsupportedMediaType):
+        data = _claim_body(request, optional=("accept_matched_targets",))
+        if data is None:
             return self._invalid()
-        if not isinstance(data, dict) or set(data) != {"claim"} or not isinstance(data["claim"], str):
+        accept = data.get("accept_matched_targets", False)
+        if not isinstance(accept, bool):
             return self._invalid()
         try:
-            issued = claim_access_request(data["claim"])
+            issued = claim_access_request(data["claim"], accept_matched_targets=accept)
         except ClaimInvalid:
             return self._invalid()
+        except ConfirmationRequired as error:
+            # Only the holder of a VALID claim secret can reach this branch.
+            return Response(
+                {"detail": str(error), "code": "confirmation_required"}, status=status.HTTP_400_BAD_REQUEST
+            )
         client = issued.client
         return Response(
             {
@@ -197,7 +298,11 @@ class ResearchAccessRequestApproveView(APIView):
         serializer = ApproveRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        kwargs = {"granted_scopes": values.get("granted_scopes"), "admin_note": values.get("admin_note")}
+        kwargs = {
+            "granted_scopes": values.get("granted_scopes"),
+            "items": values.get("items"),
+            "admin_note": values.get("admin_note"),
+        }
         # Omitted lifetimes fall back to the service defaults (1-day claim, 3-day token).
         for name in ("claim_lifetime_days", "token_lifetime_days"):
             if name in values:

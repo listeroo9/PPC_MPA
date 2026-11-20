@@ -107,9 +107,17 @@ class ResearchAccessRequestApiTests(TestCase):
         users_before = User.objects.count()
         response = self.anon.post(SUBMIT, self.payload(requested_scopes=["spatial:read", "mpas:read", "mpas:read"]), format="json")
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json(), {"status": "received"})
+        # Phase 2C-D: besides the receipt, only the submitter's own reference and one-time
+        # status code (never an echo of the submitted data).
+        body = response.json()
+        self.assertEqual(set(body), {"status", "reference", "status_code"})
+        self.assertEqual(body["status"], "received")
+        self.assertRegex(body["status_code"], r"^ppcs_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$")
+        self.assertNotIn("example.invalid", response.content.decode())
         self.assertEqual(response["Cache-Control"], "no-store")
         request = ResearchAccessRequest.objects.get()
+        self.assertEqual(body["reference"], str(request.request_id))
+        self.assertNotIn(body["status_code"], (request.status_hash, request.status_prefix))
         self.assertEqual((request.status, request.requested_scopes), ("pending", ["mpas:read", "spatial:read"]))
         self.assertEqual(User.objects.count(), users_before, "no researcher account is created")
         self.assertEqual(ResearchApiClient.objects.count(), 0)

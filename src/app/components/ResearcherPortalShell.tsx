@@ -62,7 +62,9 @@ export default function ResearcherPortalShell({
             <nav aria-label="Researcher portal" className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
               <NavLink to="/researchers" end className={link}>Portal</NavLink>
               <NavLink to="/researchers/request" className={link}>Request access</NavLink>
+              <NavLink to="/researchers/request-status" className={link}>Request status</NavLink>
               <NavLink to="/researchers/data" className={link}>Download data</NavLink>
+              <NavLink to="/researchers/api-guide" className={link}>API guide</NavLink>
               <NavButton to="/" quiet className="sm:ml-2">Back to main site</NavButton>
               <ThemeToggle />
             </nav>

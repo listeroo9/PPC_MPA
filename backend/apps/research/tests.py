@@ -49,6 +49,7 @@ SPATIAL_PROBE_PATH = "/api/v1/research/_test/spatial/"
 # --- Test-only probe endpoints (no domain data; not shipped in urls.py) ---
 class _MpasProbeView(ResearchAPIView):
     required_research_scope = MPAS_READ
+    research_target_kind = "mpa"
 
     def get(self, request):
         self.research_result_count = 0
@@ -57,6 +58,7 @@ class _MpasProbeView(ResearchAPIView):
 
 class _SpatialProbeView(ResearchAPIView):
     required_research_scope = SPATIAL_READ
+    research_target_kind = "mpa"
 
     def get(self, request):
         return Response({"results": []})

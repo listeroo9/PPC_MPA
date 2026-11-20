@@ -5,9 +5,11 @@ import {
   RESEARCH_SCOPES,
   RESEARCH_SCOPE_DETAILS,
   createResearchApiClient,
+  getResearchApiClient,
   listResearchApiAccessLogs,
   listResearchApiClients,
   revokeResearchApiClient,
+  revokeResearchGrantItem,
   rotateResearchApiClient,
   type ResearchAccessLogEntry,
   type ResearchApiClient,
@@ -15,6 +17,10 @@ import {
   type ResearchScope,
 } from "../api/researchClients";
 import { getApiErrorMessage } from "../api/errors";
+import type { ResearchGrantSummary } from "../api/researchRequests";
+import { searchAdminTargets } from "../api/researchTargets";
+import { TargetPicker } from "../components/research/TargetPicker";
+import type { PickedTarget } from "../lib/researchRequestItems";
 import { ListPagination } from "../components/ListPagination";
 import { PagedRegion } from "../components/ds/PagedRegion";
 import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
@@ -82,20 +88,51 @@ function DateStack({ value, empty = "—" }: { value: string | null; empty?: str
   );
 }
 
-function ScopeChips({ scopes }: { scopes: ResearchScope[] }) {
+/**
+ * The datasets a credential was ISSUED with (its scope history), marked with their current state:
+ * a dataset revoked later (Phase 2C-G1 `revoked_scopes`) is labelled "revoked" and never looks active, and every
+ * chip of an expired or revoked credential is marked as not usable. The full per-dataset state is in the detail.
+ */
+function ScopeChips({ scopes, revoked = [], usable = true }: { scopes: ResearchScope[]; revoked?: ResearchScope[]; usable?: boolean }) {
   return (
-    <div className="flex min-w-0 flex-wrap gap-1">
-      {scopes.map((scope) => (
-        <span
-          key={scope}
-          title={`${scope} — ${RESEARCH_SCOPE_DETAILS[scope].availability}`}
-          className="max-w-full rounded border border-line-strong bg-surface-raised px-1.5 py-0.5 text-xs text-fg-secondary"
-        >
-          {RESEARCH_SCOPE_DETAILS[scope].label}
-        </span>
-      ))}
+    <div className="flex min-w-0 flex-wrap gap-1" data-scope-chips={usable ? "issued" : "not-usable"}>
+      {scopes.map((scope) => {
+        const isRevoked = revoked.includes(scope);
+        const live = usable && !isRevoked;
+        return (
+          <span
+            key={scope}
+            data-scope-chip={scope}
+            data-scope-state={isRevoked ? "revoked" : live ? "active" : "not-usable"}
+            title={`${scope} — ${isRevoked ? "Revoked: this dataset can no longer be read." : live ? RESEARCH_SCOPE_DETAILS[scope].availability : "Issued, but the credential is not active."}`}
+            className={live
+              ? "max-w-full rounded border border-line-strong bg-surface-raised px-1.5 py-0.5 text-xs text-fg-secondary"
+              : "max-w-full rounded border border-dashed border-line bg-transparent px-1.5 py-0.5 text-xs text-fg-muted"}
+          >
+            {RESEARCH_SCOPE_DETAILS[scope].label}{isRevoked ? " (revoked)" : ""}
+          </span>
+        );
+      })}
+      {!usable && <span className="sr-only">(credential not active; these datasets cannot be read)</span>}
     </div>
   );
+}
+
+type DatasetAccessState = { status: string; label: string };
+
+/**
+ * Effective state of one issued dataset: active only when the credential is active, the grant is not revoked
+ * and that dataset's grant item is not revoked. Never presents a revoked or expired dataset as authorized.
+ */
+function datasetAccessState(client: ResearchApiClient, grant: ResearchGrantSummary | null, scope: ResearchScope): DatasetAccessState {
+  if (client.effectiveStatus === "revoked") return { status: "revoked", label: "Credential revoked" };
+  if (client.effectiveStatus === "expired") return { status: "expired", label: "Credential expired" };
+  if (client.revokedScopes.includes(scope)) return { status: "revoked", label: "Revoked" };
+  if (!grant) return { status: "pending", label: "Checking…" };
+  if (grant.revokedAt) return { status: "revoked", label: "Grant revoked" };
+  const item = grant.items.find((candidate) => candidate.scope === scope);
+  if (!item || item.revokedAt) return { status: "revoked", label: "Revoked" };
+  return { status: "active", label: "Active" };
 }
 
 interface CreateFormState {
@@ -104,6 +141,9 @@ interface CreateFormState {
   contactEmail: string;
   purpose: string;
   scopes: ResearchScope[];
+  /** Per dataset: explicit choice between all eligible records and specific records. */
+  modes: Partial<Record<ResearchScope, "all" | "selected">>;
+  targets: Partial<Record<ResearchScope, PickedTarget[]>>;
   expiresAt: string;
 }
 
@@ -113,8 +153,17 @@ const EMPTY_FORM: CreateFormState = {
   contactEmail: "",
   purpose: "",
   scopes: [],
+  modes: {},
+  targets: {},
   expiresAt: "",
 };
+
+const GRANT_ORIGIN_TEXT = {
+  researcher: "researcher selection",
+  admin_resolution: "admin match",
+  admin_narrowed_all: "admin narrowed",
+  admin_issued: "admin issued",
+} as const;
 
 export function validateResearchClientForm(form: CreateFormState, now = new Date()): string[] {
   const errors: string[] = [];
@@ -123,6 +172,12 @@ export function validateResearchClientForm(form: CreateFormState, now = new Date
   if (!EMAIL_PATTERN.test(form.contactEmail.trim())) errors.push("Enter a valid contact email.");
   if (!form.purpose.trim()) errors.push("Purpose is required.");
   if (form.scopes.length === 0) errors.push("Select at least one read scope.");
+  for (const scope of form.scopes) {
+    const label = RESEARCH_SCOPE_DETAILS[scope].label;
+    const mode = form.modes[scope];
+    if (!mode) errors.push(`${label}: choose all eligible records or specific records.`);
+    else if (mode === "selected" && !(form.targets[scope]?.length)) errors.push(`${label}: select at least one record.`);
+  }
   if (form.expiresAt) {
     const expiry = new Date(form.expiresAt);
     if (Number.isNaN(expiry.getTime()) || expiry <= now) errors.push("Expiration must be in the future.");
@@ -170,6 +225,14 @@ export default function ResearchApiAccess() {
   const [rotateError, setRotateError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
+  // Grant of the open detail (fetched; list rows do not carry it) and per-dataset revocation.
+  const [detailGrant, setDetailGrant] = useState<ResearchGrantSummary | null>(null);
+  const [grantLoading, setGrantLoading] = useState(false);
+  const [grantError, setGrantError] = useState<string | null>(null);
+  const [itemRevoke, setItemRevoke] = useState<{ grantId: string; itemId: string; scope: ResearchScope } | null>(null);
+  const [itemRevokeReason, setItemRevokeReason] = useState("");
+  const [itemRevokeError, setItemRevokeError] = useState<string | null>(null);
+
   const [logsClient, setLogsClient] = useState<ResearchApiClient | null>(null);
   // The access-log list of the open client: a different client is a different query (page 1, cache dropped). Same conservative policy.
   const logsList = usePagedList<ResearchAccessLogEntry>({
@@ -203,6 +266,40 @@ export default function ResearchApiAccess() {
     }));
   };
 
+  const loadGrant = useCallback((clientId: string) => {
+    setGrantLoading(true);
+    setGrantError(null);
+    getResearchApiClient(clientId)
+      .then((client) => setDetailGrant(client.grant))
+      .catch((error: unknown) => setGrantError(getApiErrorMessage(error)))
+      .finally(() => setGrantLoading(false));
+  }, []);
+
+  useEffect(() => {
+    setDetailGrant(null);
+    if (detailClient) loadGrant(detailClient.id);
+  }, [detailClient?.id, loadGrant]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submitItemRevoke = async () => {
+    if (!itemRevoke) return;
+    if (!itemRevokeReason.trim()) {
+      setItemRevokeError("A revocation reason is required.");
+      return;
+    }
+    setActionBusy(true);
+    setItemRevokeError(null);
+    try {
+      await revokeResearchGrantItem(itemRevoke.grantId, itemRevoke.itemId, itemRevokeReason.trim());
+      setItemRevoke(null);
+      setItemRevokeReason("");
+      if (detailClient) loadGrant(detailClient.id);
+    } catch (error) {
+      setItemRevokeError(getApiErrorMessage(error));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const submitCreate = async () => {
     const errors = validateResearchClientForm(form);
     setFormErrors(errors);
@@ -214,7 +311,9 @@ export default function ResearchApiAccess() {
         organization: form.organization.trim(),
         contactEmail: form.contactEmail.trim(),
         purpose: form.purpose.trim(),
-        scopes: form.scopes,
+        items: form.scopes.map((scope) => (form.modes[scope] === "selected"
+          ? { scope, targetMode: "selected" as const, targetIds: (form.targets[scope] ?? []).map((target) => target.id) }
+          : { scope, targetMode: "all" as const })),
         expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
       });
       setCreateOpen(false);
@@ -351,7 +450,7 @@ export default function ResearchApiAccess() {
               <tr>
                 <Th>Client</Th>
                 <Th>Status</Th>
-                <Th>Scopes</Th>
+                <Th>Issued datasets</Th>
                 <Th>Expires</Th>
                 <Th>Last used</Th>
                 <Th>Token prefix</Th>
@@ -372,7 +471,7 @@ export default function ResearchApiAccess() {
                       <p className="break-words text-xs text-fg-muted">{client.organization}</p>
                     </Td>
                     <Td><ResearchStatusBadge status={client.effectiveStatus} /></Td>
-                    <Td><ScopeChips scopes={client.scopes} /></Td>
+                    <Td><ScopeChips scopes={client.scopes} revoked={client.revokedScopes} usable={client.effectiveStatus === "active"} /></Td>
                     <Td className="align-top text-xs text-fg-secondary"><DateStack value={client.expiresAt} empty="Never" /></Td>
                     <Td className="align-top text-xs text-fg-secondary"><DateStack value={client.lastUsedAt} empty="Never" /></Td>
                     <Td className="align-top"><code title={`ppcr_${client.tokenPrefix}_…`} className="block truncate font-mono text-xs">ppcr_{client.tokenPrefix}_…</code></Td>
@@ -410,7 +509,10 @@ export default function ResearchApiAccess() {
                     </div>
                     <ResearchStatusBadge status={client.effectiveStatus} />
                   </div>
-                  <ScopeChips scopes={client.scopes} />
+                  <div className="space-y-1">
+                    <p className="text-xs text-fg-muted">Issued datasets</p>
+                    <ScopeChips scopes={client.scopes} revoked={client.revokedScopes} usable={client.effectiveStatus === "active"} />
+                  </div>
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
                     <div className="min-w-0"><dt className="text-fg-muted">Token prefix</dt><dd><code title={`ppcr_${client.tokenPrefix}_…`} className="block truncate font-mono text-fg">ppcr_{client.tokenPrefix}_…</code></dd></div>
                     <div><dt className="text-fg-muted">Expires</dt><dd><DateStack value={client.expiresAt} empty="Never" /></dd></div>
@@ -487,6 +589,36 @@ export default function ResearchApiAccess() {
                       </label>
                     ))}
                   </fieldset>
+                  {form.scopes.map((scope) => (
+                    <fieldset key={scope} className="min-w-0 space-y-2 rounded-md border border-line p-3" data-direct-item={scope}>
+                      <legend className="px-1 text-sm font-medium text-fg">Records for {RESEARCH_SCOPE_DETAILS[scope].label}</legend>
+                      <div className="flex flex-wrap gap-4" role="radiogroup" aria-label={`Records for ${RESEARCH_SCOPE_DETAILS[scope].label}`}>
+                        {(["all", "selected"] as const).map((mode) => (
+                          <label key={mode} className="flex min-h-9 items-center gap-2 text-sm text-fg pointer-coarse:min-h-11">
+                            <input
+                              type="radio"
+                              name={`direct-${scope}-mode`}
+                              className="size-4 accent-[var(--brand)] pointer-coarse:size-5"
+                              checked={form.modes[scope] === mode}
+                              onChange={() => setForm((current) => ({ ...current, modes: { ...current.modes, [scope]: mode } }))}
+                            />
+                            {mode === "all" ? "All eligible records" : "Specific records"}
+                          </label>
+                        ))}
+                      </div>
+                      {form.modes[scope] === "selected" && (
+                        <TargetPicker
+                          id={`direct-${scope.replace(":", "-")}`}
+                          label="Records to grant"
+                          mode="multiple"
+                          selected={form.targets[scope] ?? []}
+                          onChange={(next) => setForm((current) => ({ ...current, targets: { ...current.targets, [scope]: next } }))}
+                          load={({ search, page, signal }) => searchAdminTargets(scope, { search, page, signal })}
+                          searchPlaceholder={scope === "ordinances:read" ? "Search by number or title" : "Search by name or barangay"}
+                        />
+                      )}
+                    </fieldset>
+                  ))}
                   <Field id="research-client-expiry" label="Expiration (optional)" hint="Leave blank for a credential that does not expire automatically.">
                     <Input id="research-client-expiry" type="datetime-local" value={form.expiresAt} onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} aria-describedby="research-client-expiry-hint" />
                   </Field>
@@ -572,11 +704,21 @@ export default function ResearchApiAccess() {
                 <dd className="break-words text-fg">{detailClient.contactEmail}</dd>
                 <dt className="font-medium text-fg-secondary">Purpose</dt>
                 <dd className="whitespace-pre-wrap text-fg">{detailClient.purpose}</dd>
-                <dt className="font-medium text-fg-secondary">Scopes</dt>
-                <dd className="space-y-1 text-fg">
-                  {detailClient.scopes.map((scope) => (
-                    <p key={scope}>{RESEARCH_SCOPE_DETAILS[scope].label} <code className="font-mono text-xs text-fg-muted">{scope}</code></p>
-                  ))}
+                <dt className="font-medium text-fg-secondary">Datasets</dt>
+                <dd className="space-y-1 text-fg" data-client-datasets>
+                  {detailClient.scopes.map((scope) => {
+                    const state = grantError && detailClient.effectiveStatus === "active"
+                      ? { status: "unresolved", label: "Unknown (grant not loaded)" }
+                      : datasetAccessState(detailClient, detailGrant, scope);
+                    return (
+                      <p key={scope} className="flex flex-wrap items-center gap-x-2 gap-y-1" data-client-dataset={scope} data-dataset-state={state.status}>
+                        <span>{RESEARCH_SCOPE_DETAILS[scope].label}</span>
+                        <code className="font-mono text-xs text-fg-muted">{scope}</code>
+                        <StatusBadge status={state.status} label={state.label} />
+                      </p>
+                    );
+                  })}
+                  <p className="text-xs text-fg-muted">Issued datasets with their current state. A revoked dataset stays listed for history but cannot be read.</p>
                 </dd>
                 <dt className="font-medium text-fg-secondary">Token prefix</dt>
                 <dd><code className="font-mono text-xs text-fg">ppcr_{detailClient.tokenPrefix}_…</code></dd>
@@ -596,6 +738,44 @@ export default function ResearchApiAccess() {
                     </dd>
                   </>
                 )}
+                <dt className="font-medium text-fg-secondary">Grant</dt>
+                <dd className="min-w-0 space-y-2 text-fg" data-client-grant>
+                  {grantLoading && <Skeleton className="h-10 w-full" />}
+                  {grantError && <InlineAlert tone="danger" role="alert"><p>Unable to load the grant: {grantError}</p></InlineAlert>}
+                  {detailGrant && (
+                    <>
+                      {detailGrant.revokedAt && <p className="text-xs text-danger">This grant is revoked.</p>}
+                      <ul className="space-y-2">
+                        {detailGrant.items.map((item) => (
+                          <li key={item.id} className="space-y-1 rounded-md border border-line p-2" data-grant-item={item.scope}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-medium">{RESEARCH_SCOPE_DETAILS[item.scope].label}</span>
+                              {item.revokedAt ? (
+                                <StatusBadge status="revoked" label="Revoked" data-grant-item-revoked />
+                              ) : (
+                                !detailGrant.revokedAt && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => { setItemRevokeReason(""); setItemRevokeError(null); setItemRevoke({ grantId: detailGrant.id, itemId: item.id, scope: item.scope }); }}
+                                  >
+                                    Revoke dataset…
+                                  </Button>
+                                )
+                              )}
+                            </div>
+                            <p className="break-words text-xs text-fg-secondary">
+                              {item.targetMode === "all"
+                                ? "All eligible records"
+                                : item.targets.map((target) => `${target.label ?? "Unknown record"} (${GRANT_ORIGIN_TEXT[target.origin]}${target.currentlyAvailable === false ? ", not available now" : ""})`).join(", ")}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </dd>
                 {(detailClient.rotatedFromClientId || detailClient.rotatedToClientId) && (
                   <>
                     <dt className="font-medium text-fg-secondary">Rotation</dt>
@@ -638,6 +818,34 @@ export default function ResearchApiAccess() {
               onClick={(event) => { event.preventDefault(); void submitRevoke(); }}
             >
               {actionBusy ? "Revoking…" : "Revoke credential"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Revoke one dataset of the grant */}
+      <AlertDialog open={itemRevoke !== null} onOpenChange={(open) => { if (!open && !actionBusy) setItemRevoke(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revoke {itemRevoke ? RESEARCH_SCOPE_DETAILS[itemRevoke.scope].label : "this dataset"}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The credential immediately loses access to this dataset only. Other datasets keep working, and the history is kept. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Field id="research-item-revoke-reason" label="Reason" required error={itemRevokeError}>
+            <Textarea
+              id="research-item-revoke-reason"
+              maxLength={1000}
+              value={itemRevokeReason}
+              onChange={(event) => setItemRevokeReason(event.target.value)}
+              aria-invalid={itemRevokeError ? true : undefined}
+              aria-describedby={itemRevokeError ? "research-item-revoke-reason-error" : undefined}
+            />
+          </Field>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={actionBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={actionBusy} onClick={(event) => { event.preventDefault(); void submitItemRevoke(); }}>
+              {actionBusy ? "Revoking…" : "Revoke dataset"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

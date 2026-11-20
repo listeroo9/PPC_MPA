@@ -25,6 +25,7 @@ from .admin_serializers import (
     ResearchClientReadSerializer,
     ResearchClientRevokeSerializer,
     ResearchClientRotateSerializer,
+    revoked_scopes_by_client,
 )
 from .services import (
     ResearchClientPermissionError,
@@ -56,6 +57,18 @@ def _serialize_client(client, now=None):
     return ResearchClientReadSerializer(client, context={"now": now or timezone.now()}).data
 
 
+def _serialize_client_with_grant(client, now=None):
+    """Detail/issue payload: the client plus its grant (datasets, modes, targets with
+    origin, revocation) so an Admin can review and revoke individual datasets."""
+    from .grants import grant_summary
+
+    data = dict(_serialize_client(client, now))
+    summary = grant_summary(client.grant, include_availability=True)
+    summary["request_id"] = str(client.grant.request_id) if client.grant.request_id else None
+    data["grant"] = summary
+    return data
+
+
 def _raise_service_error(error):
     if isinstance(error, ResearchClientPermissionError):
         raise PermissionDenied(str(error)) from error
@@ -80,8 +93,10 @@ class ResearchClientListCreateView(GenericAPIView):
             successor_map.setdefault(successor["rotated_from_client_id"], []).append(
                 successor["research_client_id"]
             )
+        revoked = revoked_scopes_by_client(page)
         for client in page:
             client.prefetched_successor_ids = successor_map.get(client.research_client_id, [])
+            client.prefetched_revoked_scopes = revoked[client.research_client_id]
         now = timezone.now()
         data = ResearchClientReadSerializer(page, many=True, context={"now": now}).data
         return _no_store(self.get_paginated_response(data))
@@ -97,14 +112,15 @@ class ResearchClientListCreateView(GenericAPIView):
                 organization=values["organization"],
                 contact_email=values["contact_email"],
                 purpose=values["purpose"],
-                scopes=values["scopes"],
+                scopes=values.get("scopes"),
+                items=values.get("items"),
                 expires_at=values.get("expires_at"),
             )
         except (ResearchClientPermissionError, ResearchClientValidationError, ResearchClientStateError) as error:
             _raise_service_error(error)
         client = _clients_queryset().get(pk=issued.client.pk)
         return _no_store(Response(
-            {"client": _serialize_client(client), "credential": issued.token},
+            {"client": _serialize_client_with_grant(client), "credential": issued.token},
             status=status.HTTP_201_CREATED,
         ))
 
@@ -114,7 +130,7 @@ class ResearchClientDetailView(APIView):
 
     def get(self, request, client_id):
         client = get_object_or_404(_clients_queryset(), pk=client_id)
-        return _no_store(Response(_serialize_client(client)))
+        return _no_store(Response(_serialize_client_with_grant(client)))
 
 
 class ResearchClientRevokeView(APIView):

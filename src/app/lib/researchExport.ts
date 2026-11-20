@@ -17,6 +17,7 @@ export type ResearchDataErrorKind =
   | "inconsistent"
   | "too_large"
   | "export_failed"
+  | "invalid_filter"
   | "aborted";
 
 // Fixed researcher-friendly strings. They are never built from the token, URLs or server text.
@@ -31,6 +32,7 @@ export const RESEARCH_DATA_MESSAGES: Record<ResearchDataErrorKind, string> = {
   inconsistent: "The dataset changed while it was being prepared. Please try the download again.",
   too_large: "This dataset is too large to prepare in the browser.",
   export_failed: "The export file couldn't be prepared. Please try again.",
+  invalid_filter: "That record can't be used to filter this download. Choose a record from your access, or download everything you can access.",
   aborted: "The download was cancelled.",
 };
 
@@ -71,7 +73,16 @@ function positiveInteger(text: string): number | null {
  */
 export function safeNextLink(
   next: unknown,
-  options: { apiBaseUrl: string; endpointPath: string; currentPage: number },
+  options: {
+    apiBaseUrl: string;
+    endpointPath: string;
+    currentPage: number;
+    /**
+     * The one target filter (`?mpa=` / `?ordinance=`) this download sent, if any. The Research API echoes the
+     * validated filter in its links; only that exact name AND value is tolerated, never any other filter.
+     */
+    filter?: { name: string; value: string };
+  },
 ): number {
   const fail = () => { throw new ResearchDataError("unsafe_pagination"); };
   if (typeof next !== "string" || next.length === 0 || next.length > 2048) return fail();
@@ -92,8 +103,11 @@ export function safeNextLink(
     || link.pathname !== expectedPath
   ) return fail();
   const keys = [...link.searchParams.keys()];
-  if (keys.some((key) => key !== "page" && key !== "page_size")) return fail();
+  const filterName = options.filter?.name;
+  if (keys.some((key) => key !== "page" && key !== "page_size" && key !== filterName)) return fail();
   if (new Set(keys).size !== keys.length) return fail();
+  // A filtered download must stay filtered: the echoed filter must be present and unchanged.
+  if (options.filter && link.searchParams.get(options.filter.name) !== options.filter.value) return fail();
   const pageText = link.searchParams.get("page");
   const page = pageText === null ? null : positiveInteger(pageText);
   if (page === null || page <= options.currentPage) return fail();
@@ -330,8 +344,14 @@ export function assembleBoundaries(pages: FeaturesPage[]): AssembledExport {
 
 // ------------------------------------------------------------- file download
 /** `puerto-princesa-mpa-records-YYYY-MM-DD.json` (local date; never contains secrets). */
-export function researchFilename(dataset: ResearchDataset, date: Date = new Date(), extension: string = dataset.extension): string {
-  return `${dataset.filenameStem}-${localDateStamp(date)}.${extension}`;
+export function researchFilename(
+  dataset: ResearchDataset,
+  date: Date = new Date(),
+  extension: string = dataset.extension,
+  /** A download narrowed to one record gets a fixed marker; record names or ids never reach a filename. */
+  variant?: "filtered",
+): string {
+  return `${dataset.filenameStem}${variant === "filtered" ? "-filtered" : ""}-${localDateStamp(date)}.${extension}`;
 }
 
 function localDateStamp(date: Date): string {

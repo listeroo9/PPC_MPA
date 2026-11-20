@@ -8,6 +8,7 @@ import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
 
 const ADMIN_BASE = "/api/v1/admin/research-access-requests/";
 const REDEEM_PATH = "/api/v1/public/research-access/claims/redeem/";
+const PREVIEW_PATH = "/api/v1/public/research-access/claims/preview/";
 const SECRET = `ppcc_0123456789ab_${"S".repeat(43)}`;
 const TOKEN = `ppcr_ba9876543210_${"T".repeat(43)}`;
 
@@ -280,6 +281,19 @@ async function openClaimPage(browser: Browser, mock: ClaimMock) {
   await page.route("**/api/v1/**", async (route) => {
     const request: Request = route.request();
     const url = new URL(request.url());
+    // Phase 2C-F: the claim button only appears after a successful read-only preview (no fallback). In
+    // "invalid" mode the preview still succeeds and redeeming fails, as when a link expires in between.
+    if (url.pathname === PREVIEW_PATH) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          confirmation_required: false, token_lifetime_days: 3, claim_expires_at: "2026-11-12T00:00:00Z",
+          datasets: [{ scope: "mpas:read", target_kind: "mpa", target_mode: "all", targets: [] }],
+        }),
+      });
+      return;
+    }
     if (url.pathname === REDEEM_PATH) {
       attempts += 1;
       redeemRequests.push({

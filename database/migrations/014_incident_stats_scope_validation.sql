@@ -7,6 +7,7 @@ DECLARE
   admin_id uuid;
   client_id uuid := gen_random_uuid();
   bad_scope text;
+  probe_grant uuid;
 BEGIN
   FOR expected IN
     SELECT * FROM (VALUES
@@ -40,6 +41,26 @@ BEGIN
   IF admin_id IS NULL THEN
     RAISE NOTICE 'No users present; skipping behavioural incident-stats scope checks';
     RETURN;
+  END IF;
+
+  -- Schema-aware fixture (added in Phase 2C-C). From migration 016 every credential
+  -- must reference a grant (research_api_clients.grant_id NOT NULL). When that column
+  -- exists, this block's throwaway credentials get a throwaway direct grant that covers
+  -- every dataset, used as the column default for this rolled-back transaction only.
+  -- On a pre-016 schema nothing changes. No assertion below is altered or removed.
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'research_api_clients' AND column_name = 'grant_id'
+  ) THEN
+    EXECUTE 'INSERT INTO research_access_grants (created_by) VALUES ($1) RETURNING grant_id'
+      INTO probe_grant USING admin_id;
+    EXECUTE $grant$
+      INSERT INTO research_access_grant_items (grant_id, scope, target_kind, target_mode)
+      SELECT $1, s, CASE WHEN s = 'ordinances:read' THEN 'ordinance' ELSE 'mpa' END, 'all'
+      FROM unnest(ARRAY['mpas:read', 'spatial:read', 'ordinances:read', 'ecosystems:read',
+                        'effectiveness:read', 'incident-stats:read']) AS s
+    $grant$ USING probe_grant;
+    EXECUTE format('ALTER TABLE research_api_clients ALTER COLUMN grant_id SET DEFAULT %L', probe_grant);
   END IF;
 
   -- The new scope is accepted, alone and combined with the others.

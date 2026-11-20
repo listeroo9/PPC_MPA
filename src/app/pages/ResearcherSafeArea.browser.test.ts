@@ -20,7 +20,7 @@ async function startServer(): Promise<{ vite: ViteDevServer; base: string }> {
   return { vite, base: `http://127.0.0.1:${address.port}` };
 }
 
-const ROUTES = ["/researchers", "/researchers/request", "/researchers/data", "/research/claim"];
+const ROUTES = ["/researchers", "/researchers/request", "/researchers/data", "/researchers/request-status", "/researchers/api-guide", "/research/claim"];
 const VIEWPORTS = [
   { name: "portrait 390x844", width: 390, height: 844 },
   { name: "small phone 320x568 (400% zoom of 1280)", width: 320, height: 568 },

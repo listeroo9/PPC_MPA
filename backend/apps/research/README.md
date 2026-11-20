@@ -801,3 +801,195 @@ names, ordinance numbers and (MPA, date) pairs are not guaranteed unique by the 
 Booleans stay boolean cells, dates stay ISO text, nothing is recalculated or invented, and the formula-injection protection is
 unchanged. The All-datasets ZIP simply contains these cleaned files (the manifest shape is unchanged); polygon coordinates
 appear only in the Spatial GeoJSON file.
+
+## Dataset + target grants (Phase 2C-B) - storage only, no API change
+
+Migration `016_research_access_targets.sql` adds two-dimensional storage: Dimension A is the dataset (one existing scope) and Dimension B
+is the target records. **Requested** access and **approved** access are stored separately; a request never authorizes anything.
+
+| Table | Holds |
+|---|---|
+| `research_access_request_items` | One row per requested dataset: `target_mode` (`selected` / `assisted` / `all`), the researcher's `assisted_description`, the per-dataset `decision`, and the Admin's internal `resolution_note`. |
+| `research_access_request_item_targets` | Requested records (`mpa_id` or `ordinance_id`, matching the dataset's target kind). `origin` is `researcher` (picked) or `admin_resolution` (matched by an Admin from the description, with `resolved_by` and `resolved_at`). |
+| `research_access_grants` | Approved access. `request_id` NULL means a direct Admin issue. `researcher_confirmation` is `not_required`, or `pending` then `accepted`/`declined` when Admin-matched targets exist. Grants can be revoked. |
+| `research_access_grant_items` | One approved dataset per grant item: `selected` or `all` (an `all` item uses live eligibility). Linked to its source request item. Only the revoke columns can change. |
+| `research_access_grant_item_targets` | Approved records. `origin` is `researcher` / `admin_resolution` (each a copy of an exact requested row), `admin_narrowed_all` (narrowing of an `all` request) or `admin_issued` (direct grant). |
+
+**Credentials.** Every credential references a grant (`research_api_clients.grant_id`, NOT NULL and immutable):
+- Rotation successors share their predecessor's grant.
+- A claim attaches the request's grant.
+- A direct issue creates a grant with no request.
+
+**Rules the database enforces** (triggers, SQLSTATE class 23, so the application sees `IntegrityError`):
+- A dataset can only take its own target kind (`ordinances:read` targets ordinances; the other five datasets target MPAs).
+- One item per dataset per request or grant, and one grant item per request item.
+- Approved datasets and targets are always within the request: no unrequested dataset, no widening of a selection, and an `assisted` or `selected` item can never become an `all` grant.
+- Admin matches are allowed only on `assisted` items.
+- What was requested is frozen once decided.
+- A grant with Admin-matched targets needs researcher confirmation, and no credential can use a `pending` or `declined` grant, or a revoked grant.
+- Admin-matched targets can only be added while confirmation is `pending`, so what is accepted is exactly what was previewed.
+- Once any credential uses a grant, the grant cannot gain datasets or targets; access can then only shrink, by revocation.
+- A credential's scopes must be unrevoked datasets of its grant and can never widen.
+- Deferred, checked at COMMIT: a `selected` item or grant item has at least one target.
+
+**Rules left to the services** (re-checked by the validation SQL):
+- a `not_required` request grant must not gain targets between approval and claim (the database only freezes a grant once a credential uses it);
+- the request status matches the item decisions;
+- target eligibility and per-item limits;
+- the legacy `requested_scopes`, `granted_scopes` and `scopes` arrays stay in sync.
+
+**What changed in 2C-B.** The services only write `all` items:
+- submission stores one item per scope;
+- approval decides the items and creates the grant;
+- rejection rejects every item;
+- claim, issue and rotation use the grant. Rotation never carries over a revoked dataset.
+
+Endpoints, payloads and responses are unchanged.
+
+**Not yet in effect after 2C-B** (see the Phase 2C-C section below for what 2C-C turned on):
+- `requested_token_lifetime_days`, `status_prefix` and `status_hash` are schema only (Phase 2C-D).
+- No grant audit actions exist yet (Phase 2C-D).
+
+**Existing data.** The migration backfill turns every historical scope into an explicit `all` item and aborts if any credential's access would change. See `016_research_access_targets_PROCEDURE.md` for applying it to the development database. It has not been applied.
+
+**Later phases:**
+- 2C-C: enforcement by target, `/research/access/`.
+- 2C-D: selected and assisted requests, Admin matching, claim preview and confirmation, catalog, status lookup.
+- 2C-E/F: the UI.
+
+## Target enforcement (Phase 2C-C) - backend
+
+Every research request is now checked on BOTH dimensions: the dataset (scope) AND the target records of that dataset.
+
+**Principal (`authenticate_research_token`).** Two queries, no cache, so revocation takes effect immediately:
+1. the credential joined to its grant;
+2. the unrevoked grant items joined to their targets.
+
+- A revoked grant, or one whose researcher confirmation is `pending` or `declined`, gives the same generic **401** as a revoked or expired credential.
+- `principal.scopes` holds the *effective* datasets: the credential's own scopes intersected with the unrevoked grant items.
+- Each effective dataset has a `TargetScope`: `all` (live eligibility) or `selected` ids. A revoked grant item leaves that dataset out (**403**).
+
+**One chokepoint (`access_scope.py`).**
+- `target_scope_for` fails closed (403) when a dataset has no grant.
+- `restrict_queryset` applies a target set to querysets. The raw spatial SQL is restricted because its selectors only ever receive the MPA ids of the already-restricted queryset (bound as `uuid[]`). `sql_target_clause` is the parameterized equivalent for any future raw selector that starts from SQL; no current selector needs it.
+- `parse_target_filter` validates `?mpa=` / `?ordinance=`, and `TargetScope.narrowed_to` intersects the filter with the grant, so a filter can only narrow.
+- Every data view reads its target set through `ResearchAPIView.research_targets()`, and applies it on top of the unchanged eligibility selector, so a record must pass both.
+
+**Declarations.**
+- Every view that handles requests must declare `required_research_scope` and a matching `research_target_kind` (`mpa`, or `ordinance` for `ordinances:read`). Otherwise the class fails to load.
+- The single exemption is `ResearchAccessSummaryView` (`research_scope_exempt = True`, `permission_classes = [IsResearchClient]`).
+- `test_target_enforcement.DeclarationGuardTests` checks every route.
+
+**Per dataset:**
+
+| Dataset | Targeted by | List | Detail | Notes |
+|---|---|---|---|---|
+| `mpas:read` | `mpa_id` | `?mpa=` | `mpas/<id>/` | — |
+| `spatial:read` | `mpa_id` | `mpas.geojson?mpa=` | `boundary/`, `boundary.geojson` | Uses the **spatial** grant, never the `mpas:read` one. `numberMatched` counts only granted MPAs. |
+| `ordinances:read` | `ordinance_id` | `?ordinance=` | `ordinances/<id>/` | Nested MPAs and related ordinances remain labels only. |
+| `ecosystems:read` | parent `mpa_id` | `?mpa=` | `ecosystems/<id>/` | — |
+| `effectiveness:read` | parent `mpa_id` | `?mpa=` | `effectiveness-assessments/<id>/` | — |
+| `incident-stats:read` | `mpa_id` | `?mpa=` | none | Restricted before grouping, so totals and suppression are unchanged. |
+
+**Responses.**
+- An out-of-grant, missing or ineligible detail returns the same `404 {"detail": "Not found."}`.
+- A list filter outside the grant returns the same empty page as an unknown id.
+- A malformed, repeated or wrong-kind filter returns 400, and the value is never echoed.
+- Pagination links keep only `page`, `page_size` and the validated filter.
+- The access log records `grant_item_id` and `target_filter_id`.
+
+**`GET /api/v1/research/access/`** returns the caller's own effective access:
+- `credential`: name, organization, token prefix and expiry;
+- `datasets`: scope, target kind, target mode and filter name. `selected` datasets list their granted ids with `label` and `currently_available`; when a record is unavailable, its label is withheld and no reason is given. `all` datasets list no records;
+- `limits`: rate and page sizes.
+
+It never returns the token, the digest, Admin notes, other credentials' data, or records outside the grant.
+
+**Later phases.** 2C-D (below) added requests, matching, the catalog and status lookup. 2C-E/F: the UI, including switching the portal's download page to `/research/access/`.
+
+## Requests, Admin decisions and grant lifecycle (Phase 2C-D) - backend
+
+**Researcher submission** (`POST /api/v1/public/research-access/requests/`). The body takes `items[]`, one per dataset:
+
+| `target_mode` | `target_ids` | `description` |
+|---|---|---|
+| `selected` | 1 to 100 ids, no duplicates | — |
+| `assisted` | 0 to 100 of the researcher's own picks | required, at most 1000 characters |
+| `all` | none | — |
+
+**Validation:**
+- The whole payload is validated before anything is written.
+- Directly selected ids must be in the **public catalog** for that dataset. The form is therefore never an existence oracle; unlisted records are requested as `assisted`.
+- Error messages name the item (`items[1].target_ids`), never the record.
+
+**Other fields and the response:**
+- `requested_token_lifetime_days` is advisory, one of 1, 3, 7, 14 or 30 days. The Admin decides the actual lifetime.
+- The response adds `reference` (the request id) and a one-time `status_code` (`ppcs_…`). Only its prefix and keyed HMAC digest are stored, under a separate domain label.
+
+**Public catalog** (`GET …/catalog/`, 60/min per IP, `no-store`):
+- Without `?dataset=`, it returns the dataset definitions, including whether direct selection is available.
+- With `?dataset=&search=&page=`, it returns entries with no counts.
+- MPAs are exactly the public-map MPAs (`id`, `name`, `mpa_type`, `barangay`) and require `researchCatalog.listMpas` and `publicMap.showMpaInformation`.
+- Ordinances (`id`, `ordinance_number`, `title`) are listed only when an Admin enables `researchCatalog.listOrdinances` **and** `publicMap.showOrdinanceInformation`. Off by default.
+- A disabled catalog or listing returns 404.
+- The `researchCatalog` switches live in the existing system settings. They are Admin-only, audited and never in the public settings. A save that omits the section keeps the stored values; this includes the old frontend's "reset to defaults".
+
+**Admin target search** (`GET /api/v1/admin/research-targets/?dataset=&search=&linked_mpa=`, `IsAdmin`):
+- Uses research eligibility, so it can include research-eligible MPAs that aren't on the public map.
+- `linked_mpa` finds the ordinances linked to an MPA.
+
+**Admin approval** (`POST /api/v1/admin/research-access-requests/<id>/approve/`) takes `items[]`. Every requested dataset must be decided:
+
+| Requested as | Admin may |
+|---|---|
+| `selected` | Keep a subset of the researcher's ids |
+| `all` | Keep `all`, or narrow to explicit eligible ids (`admin_narrowed_all`) |
+| `assisted` | Keep the researcher's picks and/or add `matched_target_ids` (`admin_resolution`), which requires a `resolution_note` |
+
+The single-request Admin payloads (detail, approve, reject, re-issue) include `items` (descriptions, notes, labelled targets with origin and current availability) and `grant`. The list stays a constant number of bulk queries and omits them.
+
+**Approval rules:**
+- Nothing ever widens a request.
+- An assisted dataset never becomes `all`.
+- Approving nothing gives 400, so use reject instead.
+- One transaction, under the request row lock, writes: matches and decisions, the request, the **complete** grant, then the claim.
+- Migration 016 freezes a grant's contents as soon as a claim exists for its request, so nothing can be appended after approval, even before redemption.
+- Matched records make the grant `pending` researcher confirmation, and the approval email says so.
+
+**Claim** (all with the one-time claim secret in the POST body; a request reference alone gets nothing):
+
+| Endpoint | Behaviour |
+|---|---|
+| `claims/preview/` (30/hour) | Read-only. Returns datasets and records labelled `selected_by_you`, `matched_by_admin` or `chosen_by_admin`, plus `confirmation_required`. |
+| `claims/redeem/` | Takes an optional `accept_matched_targets`. A pending grant without `true` returns `400 confirmation_required` and the claim stays usable. With `true`, the acceptance and the credential are written in one transaction. |
+| `claims/decline/` | Sets the grant to `declined`, revokes it, invalidates every live claim and notifies Admins in-app. Re-issuing a claim is then refused (409). A non-pending grant returns `409 nothing_to_decline`. |
+
+Every other failure gives the same generic `400 claim_invalid`.
+
+**Status** (`POST …/requests/status/` with `{reference, status_code}`, 20/hour):
+- Returns the status, per-dataset decisions, the confirmation state, whether the request was claimed, and the next step.
+- Never returns Admin notes, reviewer identity, records or secrets.
+- Every mismatch gives a generic 404.
+
+**Direct issue** (`POST /api/v1/admin/research-api-clients/`):
+- `items[]` with `selected` (`admin_issued` targets, research-eligible ids) or `all`, or the legacy `scopes`. Exactly one of the two.
+- The detail and issue responses include the `grant`.
+
+**Rotation** keeps the same grant and is refused (409) if the grant is revoked.
+
+**Grant-item revocation** (`POST /api/v1/admin/research-grants/<grant>/items/<item>/revoke/ {reason}`):
+- Takes effect on the next research request, and the row is kept.
+- Returns 404 when the item isn't in that grant, and 409 when already revoked.
+
+**Audit actions:** `research_grant_created`, `research_access_request_partially_approved`, `research_access_targets_matched`, `research_access_matches_accepted`, `research_access_matches_declined`, `research_grant_item_revoked`. Their metadata holds counts and modes only: no record ids, descriptions, notes or secrets.
+
+**Legacy compatibility (until Phase 2C-E ships):**
+
+| Legacy payload | Interpreted as |
+|---|---|
+| `requested_scopes` | explicit `all` items |
+| `granted_scopes` | each listed dataset approved exactly as requested; refused for a description-only assisted item |
+| `scopes` (direct issue) | `all` items |
+
+- Sending both formats returns 400.
+- The legacy forms can be removed once the 2C-E frontend sends `items` everywhere and no client older than 2C-E is deployed. Removing them means deleting the legacy branches in `request_items.parse_*`, `create_access_request`, `approve_access_request` and `issue_research_client`, along with their tests.

@@ -29,6 +29,8 @@ from django.db.models.functions import ExtractYear
 
 from apps.domain.models import FieldIncident
 
+from .access_scope import restrict_queryset
+
 REPORTING_TIME_ZONE = ZoneInfo("Asia/Manila")
 
 COUNTED_STATUSES = ("Open", "Investigating", "Resolved", "Archived")
@@ -36,15 +38,24 @@ COUNTED_STATUSES = ("Open", "Investigating", "Resolved", "Archived")
 SEVERITY_ORDER = (("Low", "low"), ("Medium", "medium"), ("High", "high"), ("Critical", "critical"))
 
 
-def incident_statistics_rows():
-    """Grouped queryset of plain dicts, one per (MPA, reporting year), newest year first."""
+def incident_statistics_rows(target=None):
+    """Grouped queryset of plain dicts, one per (MPA, reporting year), newest year first.
+
+    `target` (access_scope.TargetScope) restricts the incidents by MPA BEFORE
+    grouping, so totals and the suppression threshold of every visible row are
+    exactly the unrestricted ones (each group belongs to a single MPA). None means
+    unrestricted (internal callers only; research views always pass a target).
+    """
+    incidents = FieldIncident.objects.filter(
+        review_status="approved",
+        status__in=COUNTED_STATUSES,
+        mpa__isnull=False,
+        mpa__deleted_at__isnull=True,
+    )
+    if target is not None:
+        incidents = restrict_queryset(incidents, target, "mpa_id")
     return (
-        FieldIncident.objects.filter(
-            review_status="approved",
-            status__in=COUNTED_STATUSES,
-            mpa__isnull=False,
-            mpa__deleted_at__isnull=True,
-        )
+        incidents
         .annotate(year=ExtractYear("reported_at", tzinfo=REPORTING_TIME_ZONE))
         .values("mpa_id", "year", "mpa__name", "mpa__mpa_type", "mpa__status", "mpa__archived_at")
         .annotate(

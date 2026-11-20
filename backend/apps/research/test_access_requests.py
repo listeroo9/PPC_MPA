@@ -10,13 +10,19 @@ from unittest.mock import patch
 
 from django.core.cache import cache
 from django.db import IntegrityError, close_old_connections, connection, transaction
+from django.db.models import Q
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.domain.models import (
     AuditLog,
+    ResearchAccessGrant,
+    ResearchAccessGrantItem,
+    ResearchAccessGrantItemTarget,
     ResearchAccessRequest,
+    ResearchAccessRequestItem,
+    ResearchAccessRequestItemTarget,
     ResearchApiClaim,
     ResearchApiClient,
     Role,
@@ -594,6 +600,15 @@ class AccessRequestConcurrencyTests(TransactionTestCase):
             ResearchApiClaim.objects.filter(request_id__in=request_ids).delete()
             AuditLog.objects.filter(module="Research API Access").delete()
             ResearchApiClient.objects.filter(created_by_id__in=self.created_users).delete()
+            # Migration 016 rows (all ON DELETE RESTRICT): grant side, then request side.
+            grants = ResearchAccessGrant.objects.filter(
+                Q(request_id__in=request_ids) | Q(created_by_id__in=self.created_users)
+            )
+            ResearchAccessGrantItemTarget.objects.filter(grant_item__grant__in=grants).delete()
+            ResearchAccessGrantItem.objects.filter(grant__in=grants).delete()
+            grants.delete()
+            ResearchAccessRequestItemTarget.objects.filter(request_item__request_id__in=request_ids).delete()
+            ResearchAccessRequestItem.objects.filter(request_id__in=request_ids).delete()
             ResearchAccessRequest.objects.filter(pk__in=request_ids).delete()
             User.objects.filter(pk__in=self.created_users).delete()
 

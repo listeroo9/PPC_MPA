@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { Inbox } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
-import { getApiErrorMessage } from "../api/errors";
+import { ApiError, getApiErrorMessage } from "../api/errors";
 import { RESEARCH_SCOPES, RESEARCH_SCOPE_DETAILS, type ResearchScope } from "../api/researchClients";
 import {
   CLAIM_LIFETIME_DEFAULT,
@@ -20,6 +20,16 @@ import {
   type ResearchRequestStatus,
 } from "../api/researchRequests";
 import { ListPagination } from "../components/ListPagination";
+import { RequestDecisionPanel, RequestItemsView, datasetName } from "../components/research/RequestDecisionPanel";
+import {
+  decisionsToPayload,
+  initialDecision,
+  needsResearcherConfirmation,
+  summarizeDecision,
+  validateDecisions,
+  type DecisionDraft,
+  type DraftProblem,
+} from "../lib/researchRequestItems";
 import { PagedRegion } from "../components/ds/PagedRegion";
 import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
 import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
@@ -151,6 +161,10 @@ export default function ResearchDataRequests() {
   const [busy, setBusy] = useState(false);
 
   const [grantedScopes, setGrantedScopes] = useState<ResearchScope[]>([]);
+  // Item-based review (Phase 2C-E): one decision per requested dataset, then a summary step.
+  const [decisions, setDecisions] = useState<DecisionDraft[]>([]);
+  const [decisionProblems, setDecisionProblems] = useState<DraftProblem[]>([]);
+  const [approveStage, setApproveStage] = useState<"edit" | "summary">("edit");
   const [claimDays, setClaimDays] = useState<number>(CLAIM_LIFETIME_DEFAULT);
   const [tokenDays, setTokenDays] = useState<number>(TOKEN_LIFETIME_DEFAULT);
   const [approveNote, setApproveNote] = useState("");
@@ -176,6 +190,9 @@ export default function ResearchDataRequests() {
       .then((record) => {
         setDetail(record);
         setGrantedScopes(record.requestedScopes);
+        setDecisions(record.items ? record.items.map(initialDecision) : []);
+        setDecisionProblems([]);
+        setApproveStage("edit");
         setClaimDays(CLAIM_LIFETIME_DEFAULT);
         setTokenDays(TOKEN_LIFETIME_DEFAULT);
         setApproveNote("");
@@ -203,17 +220,51 @@ export default function ResearchDataRequests() {
     setGrantedScopes((current) => RESEARCH_SCOPES.filter((item) => (item === scope ? checked : current.includes(item))));
   };
 
+  const itemBased = Boolean(detail?.items && detail.items.length > 0);
+
+  /** Validate the per-dataset decisions; on success show the final summary before sending. */
+  const reviewDecisions = () => {
+    if (!detail?.items) return;
+    const problems = validateDecisions(decisions, detail.items);
+    setDecisionProblems(problems);
+    if (problems.length) {
+      setActionError("Some datasets need your attention before approval.");
+      return;
+    }
+    setActionError(null);
+    setApproveStage("summary");
+  };
+
+  /** A concurrent decision (409) or a stale view: show why and reload the current state. */
+  const handleDecisionError = (error: unknown) => {
+    if (error instanceof ApiError && error.status === 409) {
+      setActionError("This request was already reviewed, possibly by another administrator. The current decision is shown below.");
+      setMode("view");
+      if (detail) {
+        void getResearchAccessRequest(detail.id).then((record) => setDetail(record)).catch(() => undefined);
+      }
+      reload();
+      return;
+    }
+    setActionError(getApiErrorMessage(error));
+  };
+
   const submitApprove = async () => {
     if (!detail) return;
-    if (grantedScopes.length === 0) {
+    if (!itemBased && grantedScopes.length === 0) {
       setActionError("Select at least one scope to grant.");
+      return;
+    }
+    if (itemBased && validateDecisions(decisions, detail.items ?? []).length) {
+      setApproveStage("edit");
+      reviewDecisions();
       return;
     }
     setBusy(true);
     setActionError(null);
     try {
       const result = await approveResearchAccessRequest(detail.id, {
-        grantedScopes,
+        ...(itemBased ? { items: decisionsToPayload(decisions) } : { grantedScopes }),
         claimLifetimeDays: claimDays,
         tokenLifetimeDays: tokenDays,
         adminNote: approveNote,
@@ -224,7 +275,7 @@ export default function ResearchDataRequests() {
         "Approved, but the email could not be delivered. Use Re-issue claim to retry.",
       );
     } catch (error) {
-      setActionError(getApiErrorMessage(error));
+      handleDecisionError(error);
     } finally {
       setBusy(false);
     }
@@ -242,7 +293,7 @@ export default function ResearchDataRequests() {
       const result = await rejectResearchAccessRequest(detail.id, rejectReason.trim());
       applyDecision(result, "Rejected. The researcher was sent a generic notice.", "Rejected, but the notification email could not be delivered.");
     } catch (error) {
-      setActionError(getApiErrorMessage(error));
+      handleDecisionError(error);
     } finally {
       setBusy(false);
     }
@@ -429,7 +480,14 @@ export default function ResearchDataRequests() {
                   <DetailRow label="Email">{detail.requesterEmail} <span className="text-xs text-warning">(unverified)</span></DetailRow>
                   <DetailRow label="Organization">{detail.organization ?? "Independent researcher"}</DetailRow>
                   <DetailRow label="Purpose"><span className="whitespace-pre-wrap">{detail.purpose}</span></DetailRow>
-                  <DetailRow label="Requested access"><ScopeChips scopes={detail.requestedScopes} /></DetailRow>
+                  <DetailRow label="Requested access">
+                    {detail.items && detail.items.length > 0
+                      ? <RequestItemsView items={detail.items} grant={detail.grant} />
+                      : <ScopeChips scopes={detail.requestedScopes} />}
+                  </DetailRow>
+                  {detail.requestedTokenLifetimeDays !== null && (
+                    <DetailRow label="Requested duration">{days(detail.requestedTokenLifetimeDays)} <span className="text-xs text-fg-muted">(researcher's request; you decide)</span></DetailRow>
+                  )}
                   <DetailRow label="Submitted">{formatDateTime(detail.submittedAt)}</DetailRow>
                   {detail.status !== "pending" && (
                     <>
@@ -482,6 +540,51 @@ export default function ResearchDataRequests() {
                     onSubmit={(event) => { event.preventDefault(); void submitApprove(); }}
                   >
                     <h3 className="text-sm font-semibold text-fg">Approve request</h3>
+                    {itemBased && detail.items && approveStage === "edit" && (
+                      <div className="space-y-3">
+                        <p className="text-xs text-fg-secondary">Decide each dataset. You can narrow what the researcher asked for, never widen it.</p>
+                        {detail.items.map((item) => {
+                          const draft = decisions.find((entry) => entry.itemId === item.id);
+                          if (!draft) return null;
+                          const linkedMpaOptions = detail.items!
+                            .filter((other) => other.targetKind === "mpa")
+                            .flatMap((other) => other.targets)
+                            .filter((target, index, all) => target.label && all.findIndex((entry) => entry.id === target.id) === index)
+                            .map((target) => ({ id: target.id, label: target.label as string }));
+                          return (
+                            <RequestDecisionPanel
+                              key={item.id}
+                              item={item}
+                              draft={draft}
+                              linkedMpaOptions={linkedMpaOptions}
+                              problems={decisionProblems.filter((problem) => problem.scope === item.scope).map((problem) => problem.message)}
+                              onChange={(next) => setDecisions((current) => current.map((entry) => (entry.itemId === next.itemId ? next : entry)))}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                    {itemBased && detail.items && approveStage === "summary" && (
+                      <div className="space-y-3 rounded-md border border-line-strong p-3" data-approval-summary>
+                        <p className="text-sm font-semibold text-fg">Final approval summary</p>
+                        <ul className="space-y-1 text-sm">
+                          {decisions.map((draft) => {
+                            const item = detail.items!.find((entry) => entry.id === draft.itemId)!;
+                            const requested = item.targets.filter((target) => target.origin === "researcher").length;
+                            return (
+                              <li key={draft.itemId} data-summary-item={draft.scope}>
+                                <span className="font-medium text-fg">{datasetName(draft.scope)}:</span>{" "}
+                                <span className="text-fg-secondary">{summarizeDecision(draft, requested)}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {needsResearcherConfirmation(decisions) && (
+                          <InlineAlert tone="warning"><p>Records you matched must be accepted by the researcher before any credential is issued.</p></InlineAlert>
+                        )}
+                      </div>
+                    )}
+                    {!itemBased && (
                     <fieldset className="space-y-2">
                       <legend className="mb-1 text-sm font-medium text-fg">Grant access (only requested scopes can be granted)</legend>
                       {detail.requestedScopes.map((scope) => (
@@ -497,6 +600,7 @@ export default function ResearchDataRequests() {
                         </label>
                       ))}
                     </fieldset>
+                    )}
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Field id="research-claim-lifetime" label="Claim link valid for">
                         <select id="research-claim-lifetime" className={`${SELECT_CLASS} w-full`} value={claimDays} onChange={(event) => setClaimDays(Number(event.target.value))}>
@@ -514,8 +618,17 @@ export default function ResearchDataRequests() {
                       <Textarea id="research-approve-note" maxLength={2000} value={approveNote} onChange={(event) => setApproveNote(event.target.value)} />
                     </Field>
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" loading={busy} disabled={busy}>{busy ? "Approving…" : "Approve and email claim link"}</Button>
-                      <Button type="button" variant="secondary" disabled={busy} onClick={() => { setMode("view"); setActionError(null); }}>Cancel</Button>
+                      {/* Distinct keys + preventDefault: React must never morph the review button into the submit button
+                          during the same click (that would approve without showing the summary). */}
+                      {itemBased && approveStage === "edit" ? (
+                        <Button key="review-decision" type="button" onClick={(event) => { event.preventDefault(); reviewDecisions(); }}>Review decision</Button>
+                      ) : (
+                        <Button key="approve-submit" type="submit" loading={busy} disabled={busy}>{busy ? "Approving…" : "Approve and email claim link"}</Button>
+                      )}
+                      {itemBased && approveStage === "summary" && (
+                        <Button type="button" variant="secondary" disabled={busy} onClick={() => setApproveStage("edit")}>Back to decisions</Button>
+                      )}
+                      <Button type="button" variant="secondary" disabled={busy} onClick={() => { setMode("view"); setActionError(null); setApproveStage("edit"); }}>Cancel</Button>
                     </div>
                   </form>
                 )}

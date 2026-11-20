@@ -274,13 +274,15 @@ def attach_boundary_summaries(mpas):
     return mpas
 
 
-def count_geojson_features():
-    """Exact total component features across ALL eligible MPAs (all pages).
+def count_geojson_features(mpas):
+    """Exact total component features across the given MPAs (all pages).
 
-    Applies the same eligibility predicate and orphan rule as the projection but
-    reads only ids, so it stays cheap. Backs the GeoJSON `numberMatched`.
+    `mpas` is the SAME queryset the collection paginates, already restricted to
+    the credential's spatial targets (Phase 2C-C), so `numberMatched` never
+    counts features of MPAs outside the grant. Applies the same eligibility
+    predicate and orphan rule as the projection but reads only ids.
     """
-    mpa_ids = list(eligible_mpas().values_list("mpa_id", flat=True))
+    mpa_ids = list(mpas.values_list("mpa_id", flat=True))
     if not mpa_ids:
         return 0
     rows = _eligible_component_refs(mpa_ids)

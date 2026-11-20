@@ -21,6 +21,8 @@ const PUBLIC_PAGE_TITLES: ReadonlyArray<readonly [string, string | null]> = [
   ["/researchers", "Research Data Portal"],
   ["/researchers/request", "Request Research Access"],
   ["/researchers/data", "Download Research Data"],
+  ["/researchers/request-status", "Research Request Status"],
+  ["/researchers/api-guide", "Research API Guide"],
 ];
 
 /** The page name for a pathname, or `null` when the page is the system itself (Landing). Unknown routes are "Page Not Found". */

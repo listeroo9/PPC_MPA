@@ -49,23 +49,32 @@ class PublicMpaSerializer(Serializer):
     spatial_components = PublicMpaComponentSerializer(many=True)
 
 
+def _build_public_mpa_payload():
+    public_settings = get_public_system_settings()
+    if not public_settings["publicMap"]["showMpaInformation"]:
+        return []
+    projections = list_public_mpa_projections()
+    serialized = PublicMpaSerializer(projections, many=True).data
+    return json.loads(JSONRenderer().render(serialized))
+
+
+def public_mpa_payload():
+    """The exact (cached) public MPA list served by GET /api/v1/public/mpas/.
+
+    Shared with the Research access catalog so that catalog MPA identities are,
+    by construction, only what the public map already discloses.
+    """
+    return get_or_build_public_payload(
+        PUBLIC_MPA_CACHE_KEY,
+        _build_public_mpa_payload,
+        timeout=settings.PUBLIC_MPA_CACHE_SECONDS,
+    )
+
+
 class PublicMpaListView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [CacheFailureSafeAnonRateThrottle, PublicGisRateThrottle]
     throttle_scope = "public_gis"
 
     def get(self, request):
-        def build_payload():
-            public_settings = get_public_system_settings()
-            if not public_settings["publicMap"]["showMpaInformation"]:
-                return []
-            projections = list_public_mpa_projections()
-            serialized = PublicMpaSerializer(projections, many=True).data
-            return json.loads(JSONRenderer().render(serialized))
-
-        payload = get_or_build_public_payload(
-            PUBLIC_MPA_CACHE_KEY,
-            build_payload,
-            timeout=settings.PUBLIC_MPA_CACHE_SECONDS,
-        )
-        return Response(payload)
+        return Response(public_mpa_payload())

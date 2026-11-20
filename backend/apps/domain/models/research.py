@@ -45,6 +45,14 @@ class ResearchApiClient(models.Model):
         null=True,
         blank=True,
     )
+    # Migration 016: the approved grant that authorizes this credential.
+    # Immutable; rotation successors share their predecessor's grant.
+    grant = models.ForeignKey(
+        "domain.ResearchAccessGrant",
+        db_column="grant_id",
+        on_delete=models.RESTRICT,
+        related_name="clients",
+    )
 
     class Meta:
         managed = False
@@ -76,6 +84,16 @@ class ResearchApiAccessLog(models.Model):
     result_count = models.IntegerField(null=True, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=512, null=True, blank=True)
+    # Migration 016 (populated from Phase 2C-C).
+    grant_item = models.ForeignKey(
+        "domain.ResearchAccessGrantItem",
+        db_column="grant_item_id",
+        on_delete=models.RESTRICT,
+        related_name="access_logs",
+        null=True,
+        blank=True,
+    )
+    target_filter_id = models.UUIDField(null=True, blank=True)
 
     class Meta:
         managed = False
@@ -113,6 +131,11 @@ class ResearchAccessRequest(models.Model):
     claim_lifetime_days = models.SmallIntegerField(null=True, blank=True)
     token_lifetime_days = models.SmallIntegerField(null=True, blank=True)
     admin_note = models.TextField(null=True, blank=True)
+    # Migration 016 (used from Phase 2C-D): advisory lifetime asked for by the
+    # researcher, and the prefix/keyed digest of the one-time status code.
+    requested_token_lifetime_days = models.SmallIntegerField(null=True, blank=True)
+    status_prefix = models.CharField(max_length=16, null=True, blank=True)
+    status_hash = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         managed = False
@@ -164,3 +187,229 @@ class ResearchApiClaim(models.Model):
 
     def __repr__(self):
         return f"<ResearchApiClaim {self.claim_id} prefix={self.claim_prefix}>"
+
+
+# ---------------------------------------------------------------------------
+# Migration 016: requested access (items + targets) is stored apart from
+# approved access (grants + grant items + grant targets). A request never
+# authorizes anything; credentials reference a grant.
+# ---------------------------------------------------------------------------
+
+TARGET_MODE_SELECTED = "selected"
+TARGET_MODE_ASSISTED = "assisted"
+TARGET_MODE_ALL = "all"
+
+
+class ResearchAccessRequestItem(models.Model):
+    """One requested dataset (scope) with its own target mode (SQL: research_access_request_items)."""
+
+    request_item_id = models.UUIDField(primary_key=True)
+    request = models.ForeignKey(
+        ResearchAccessRequest,
+        db_column="request_id",
+        on_delete=models.RESTRICT,
+        related_name="items",
+    )
+    scope = models.CharField(max_length=64)
+    target_kind = models.CharField(max_length=16)
+    target_mode = models.CharField(max_length=16)
+    assisted_description = models.TextField(null=True, blank=True)
+    decision = models.CharField(max_length=16)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        "domain.User",
+        db_column="decided_by",
+        on_delete=models.RESTRICT,
+        related_name="decided_research_request_items",
+        null=True,
+        blank=True,
+    )
+    resolution_note = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "research_access_request_items"
+
+    def __str__(self):
+        return f"Requested {self.scope} ({self.target_mode}, {self.decision})"
+
+
+class ResearchAccessRequestItemTarget(models.Model):
+    """A requested target record (SQL: research_access_request_item_targets).
+
+    origin 'researcher' = picked by the researcher; 'admin_resolution' = matched
+    by an Admin from an assisted description (needs researcher confirmation).
+    """
+
+    request_item_target_id = models.UUIDField(primary_key=True)
+    request_item = models.ForeignKey(
+        ResearchAccessRequestItem,
+        db_column="request_item_id",
+        on_delete=models.RESTRICT,
+        related_name="targets",
+    )
+    target_kind = models.CharField(max_length=16)
+    mpa = models.ForeignKey(
+        "domain.Mpa",
+        db_column="mpa_id",
+        on_delete=models.RESTRICT,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    ordinance = models.ForeignKey(
+        "domain.Ordinance",
+        db_column="ordinance_id",
+        on_delete=models.RESTRICT,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    origin = models.CharField(max_length=24)
+    resolved_by = models.ForeignKey(
+        "domain.User",
+        db_column="resolved_by",
+        on_delete=models.RESTRICT,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "research_access_request_item_targets"
+
+    @property
+    def target_id(self):
+        return self.mpa_id if self.target_kind == "mpa" else self.ordinance_id
+
+
+class ResearchAccessGrant(models.Model):
+    """Approved access (SQL: research_access_grants). request NULL = direct Admin issue."""
+
+    grant_id = models.UUIDField(primary_key=True)
+    request = models.OneToOneField(
+        ResearchAccessRequest,
+        db_column="request_id",
+        on_delete=models.RESTRICT,
+        related_name="grant",
+        null=True,
+        blank=True,
+    )
+    created_by = models.ForeignKey(
+        "domain.User",
+        db_column="created_by",
+        on_delete=models.RESTRICT,
+        related_name="created_research_grants",
+    )
+    created_at = models.DateTimeField()
+    researcher_confirmation = models.CharField(max_length=16)
+    researcher_responded_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        "domain.User",
+        db_column="revoked_by",
+        on_delete=models.RESTRICT,
+        related_name="revoked_research_grants",
+        null=True,
+        blank=True,
+    )
+    revocation_reason = models.TextField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "research_access_grants"
+
+    def __str__(self):
+        return f"Research access grant {self.grant_id} ({self.researcher_confirmation})"
+
+
+class ResearchAccessGrantItem(models.Model):
+    """One approved dataset of a grant (SQL: research_access_grant_items)."""
+
+    grant_item_id = models.UUIDField(primary_key=True)
+    grant = models.ForeignKey(
+        ResearchAccessGrant,
+        db_column="grant_id",
+        on_delete=models.RESTRICT,
+        related_name="items",
+    )
+    scope = models.CharField(max_length=64)
+    target_kind = models.CharField(max_length=16)
+    target_mode = models.CharField(max_length=16)
+    source_request_item = models.OneToOneField(
+        ResearchAccessRequestItem,
+        db_column="source_request_item_id",
+        on_delete=models.RESTRICT,
+        related_name="grant_item",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        "domain.User",
+        db_column="revoked_by",
+        on_delete=models.RESTRICT,
+        related_name="revoked_research_grant_items",
+        null=True,
+        blank=True,
+    )
+    revocation_reason = models.TextField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "research_access_grant_items"
+
+    def __str__(self):
+        return f"Granted {self.scope} ({self.target_mode})"
+
+
+class ResearchAccessGrantItemTarget(models.Model):
+    """An approved target record (SQL: research_access_grant_item_targets)."""
+
+    grant_item_target_id = models.UUIDField(primary_key=True)
+    grant_item = models.ForeignKey(
+        ResearchAccessGrantItem,
+        db_column="grant_item_id",
+        on_delete=models.RESTRICT,
+        related_name="targets",
+    )
+    target_kind = models.CharField(max_length=16)
+    mpa = models.ForeignKey(
+        "domain.Mpa",
+        db_column="mpa_id",
+        on_delete=models.RESTRICT,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    ordinance = models.ForeignKey(
+        "domain.Ordinance",
+        db_column="ordinance_id",
+        on_delete=models.RESTRICT,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    origin = models.CharField(max_length=24)
+    source_request_target = models.ForeignKey(
+        ResearchAccessRequestItemTarget,
+        db_column="source_request_target_id",
+        on_delete=models.RESTRICT,
+        related_name="grant_targets",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "research_access_grant_item_targets"
+
+    @property
+    def target_id(self):
+        return self.mpa_id if self.target_kind == "mpa" else self.ordinance_id

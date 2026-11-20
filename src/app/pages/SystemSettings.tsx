@@ -187,6 +187,33 @@ export default function SystemSettings() {
         </div>
       </SettingsGroup>
 
+      <SettingsGroup id="research-catalog" title="Research data catalog" description="What researchers can pick from when they request data. Records that are not listed can still be described and matched by an administrator.">
+        <ToggleRow
+          label="Enable the researcher record catalog"
+          description="When off, researchers can only describe the records they need or ask for all eligible records."
+          checked={settings.researchCatalog?.enabled ?? true}
+          onChange={(value) => update('researchCatalog', { enabled: value })}
+        />
+        <ToggleRow
+          label="List MPAs in the catalog"
+          description="Lists only MPAs already shown on the public map (name, type, barangay). Also requires public MPA information to be shown."
+          checked={settings.researchCatalog?.listMpas ?? true}
+          onChange={(value) => update('researchCatalog', { listMpas: value })}
+        />
+        <ToggleRow
+          label="List ordinances in the catalog"
+          description="Publishes each listed ordinance's number and title to anyone using the research request form. Also requires public ordinance information to be shown."
+          checked={settings.researchCatalog?.listOrdinances ?? false}
+          onChange={(value) => update('researchCatalog', { listOrdinances: value })}
+        />
+        {settings.researchCatalog?.listOrdinances && (
+          <p role="note" className="mt-3 rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-fg" data-ordinance-disclosure-warning>
+            Ordinance discovery is on: ordinance numbers and titles linked to public MPAs become visible to the public on the researcher request form. Contents, rules and documents are never listed.
+            {!settings.publicMap.showOrdinanceInformation && " It has no effect while public ordinance information is hidden."}
+          </p>
+        )}
+      </SettingsGroup>
+
       <SettingsGroup id="management-effectiveness" title="Management Effectiveness" description="Available assessment reporting frequencies and public-facing assessment flags.">
         <p className="mb-3 text-sm font-medium text-fg-secondary">Available reporting frequencies</p>
         <div className="grid gap-x-6 sm:grid-cols-2">

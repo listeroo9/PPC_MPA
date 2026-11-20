@@ -25,11 +25,14 @@ def _client_ip(request):
         return None
 
 
-def record_research_access(*, principal, request, status_code, scope=None, result_count=None):
+def record_research_access(
+    *, principal, request, status_code, scope=None, result_count=None, grant_item_id=None, target_filter_id=None
+):
     """Record one Research API request.
 
     Stores path only (never the query string), and never the Authorization
-    header, token, secret, or token digest. A logging failure is reported
+    header, token, secret, or token digest. Phase 2C-C adds the grant item that
+    authorized the dataset and the validated target filter (an id, never free text). A logging failure is reported
     without request data and does not change the API response.
     """
     if not isinstance(principal, ResearchPrincipal):
@@ -49,6 +52,8 @@ def record_research_access(*, principal, request, status_code, scope=None, resul
                 result_count=result_count if isinstance(result_count, int) and result_count >= 0 else None,
                 ip_address=_client_ip(request),
                 user_agent=user_agent,
+                grant_item_id=grant_item_id,
+                target_filter_id=target_filter_id,
             )
     except DatabaseError:
         logger.warning(

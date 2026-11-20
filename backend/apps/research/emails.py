@@ -147,6 +147,29 @@ def notify_admins_new_request(request):
     return sent, failed
 
 
+def notify_admins_matches_declined(request):
+    """In-app notice to every active Admin that a researcher declined the records matched
+    to their assisted description. Best effort; no description text, no secrets."""
+    try:
+        notify_active_admins(
+            event_key="research_access_matches_declined",
+            entity_id=request.request_id,
+            title="Researcher declined matched records",
+            message=(
+                f"{request.requester_name} ({_organization(request)}) declined the records matched to their "
+                "description. The grant was revoked; no credential was issued."
+            ),
+        )
+    except Exception as error:  # noqa: BLE001 - never fail the researcher's decision
+        logger.error("event=research_decline_notification_failed error_type=%s", type(error).__name__)
+
+
+def _needs_confirmation(request):
+    from apps.domain.models import ResearchAccessGrant
+
+    return ResearchAccessGrant.objects.filter(request_id=request.request_id, researcher_confirmation="pending").exists()
+
+
 def send_claim_email(request, claim, claim_secret):
     """Approval email to the researcher with the one-time claim link. True on success."""
     try:
@@ -156,10 +179,18 @@ def send_claim_email(request, claim, claim_secret):
         _record_delivery(request, kind="claim", sent=False)
         return False
     granted = ", ".join(request.granted_scopes or [])
+    confirmation = (
+        "Some records were matched by our staff to the description you gave. Before your token is "
+        "created, the claim page will show every approved record and ask you to accept the matched "
+        "ones (or decline them).\n\n"
+        if _needs_confirmation(request)
+        else ""
+    )
     body = (
         f"Hello {request.requester_name},\n\n"
         "Your research data access request was approved.\n\n"
         f"Approved access: {granted}\n\n"
+        f"{confirmation}"
         "Use this one-time link to claim your access. It can be used once and expires on "
         f"{_format_time(claim.expires_at)}:\n\n"
         f"{link}\n\n"

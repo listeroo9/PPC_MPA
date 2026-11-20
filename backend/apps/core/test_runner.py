@@ -22,8 +22,10 @@ _SQL_SCHEMA_FILES = (
     "migrations/013_ecosystem_verification.sql",
     "migrations/014_incident_stats_scope.sql",
     "migrations/015_ordinance_legal_lifecycle_actions.sql",
+    "migrations/016_research_access_targets.sql",
 )
 _SQL_VALIDATION_FILES = (
+    "migrations/016_research_access_targets_validation.sql",
     "migrations/015_ordinance_legal_lifecycle_actions_validation.sql",
     "migrations/014_incident_stats_scope_validation.sql",
     "migrations/013_ecosystem_verification_validation.sql",
@@ -66,6 +68,11 @@ _SQL_OWNED_TABLES = (
     "research_api_access_logs",
     "research_access_requests",
     "research_api_claims",
+    "research_access_request_items",
+    "research_access_request_item_targets",
+    "research_access_grants",
+    "research_access_grant_items",
+    "research_access_grant_item_targets",
 )
 
 

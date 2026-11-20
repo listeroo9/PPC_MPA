@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RESEARCH_DATASETS } from "../lib/researchDatasets.ts";
 import { ResearchDataError, type ResearchDataErrorKind } from "../lib/researchExport.ts";
-import { checkResearchAccess, prepareResearchDownload } from "./researchDownloads.ts";
+import { getResearchAccess, prepareResearchDownload, prepareResearchWorkbook } from "./researchDownloads.ts";
 
 const BASE = "https://api.example.invalid/api/v1";
 const TOKEN = `ppcr_0123456789ab_${"T".repeat(43)}`;
@@ -128,20 +128,20 @@ test("status codes map to fixed researcher-friendly errors that never contain th
   const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [500, "server"], [503, "server"], [404, "invalid_response"]];
   for (const [status, kind] of cases) {
     const { fetchImpl } = scripted([json({ detail: `secret detail ${TOKEN}` }, status)]);
-    const error = await failureOf(checkResearchAccess(TOKEN, RECORDS, { fetchImpl, baseUrl: BASE }));
+    const error = await failureOf(prepareResearchDownload(TOKEN, RECORDS, { fetchImpl, baseUrl: BASE }));
     assert.equal(error.kind, kind, String(status));
     assert.equal(error.message.includes(TOKEN), false);
     assert.equal(error.message.includes("secret detail"), false, "server text is never echoed");
   }
   const garbled = scripted([new Response("<html>nope</html>", { status: 200 })]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, RECORDS, { fetchImpl: garbled.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, RECORDS, { fetchImpl: garbled.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
 });
 
 test("401 is one generic message (invalid, expired and revoked are indistinguishable)", async () => {
   const messages = new Set<string>();
   for (const detail of ["Invalid or inactive research API credential.", "Token revoked", "Token expired"]) {
     const { fetchImpl } = scripted([json({ detail }, 401)]);
-    messages.add((await failureOf(checkResearchAccess(TOKEN, RECORDS, { fetchImpl, baseUrl: BASE }))).message);
+    messages.add((await failureOf(prepareResearchDownload(TOKEN, RECORDS, { fetchImpl, baseUrl: BASE }))).message);
   }
   assert.equal(messages.size, 1);
 });
@@ -149,7 +149,7 @@ test("401 is one generic message (invalid, expired and revoked are indistinguish
 test("malformed tokens fail locally with no request", async () => {
   const { fetchImpl, calls } = scripted([]);
   for (const bad of ["", "   ", "not-a-token", "ppcc_0123456789ab_" + "A".repeat(43), "ppcr_short", `Bearer ${TOKEN}`]) {
-    assert.equal((await failureOf(checkResearchAccess(bad, RECORDS, { fetchImpl, baseUrl: BASE }))).kind, "invalid_token");
+    assert.equal((await failureOf(prepareResearchDownload(bad, RECORDS, { fetchImpl, baseUrl: BASE }))).kind, "invalid_token");
     assert.equal((await failureOf(prepareResearchDownload(bad, RECORDS, { fetchImpl, baseUrl: BASE }))).kind, "invalid_token");
   }
   assert.equal(calls.length, 0);
@@ -159,15 +159,15 @@ test("malformed tokens fail locally with no request", async () => {
   assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
 });
 
-test("access check returns availability from one scoped one-row call", async () => {
-  const records = scripted([json(recordsBody(["a"], 12, 2))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, RECORDS, { fetchImpl: records.fetchImpl, baseUrl: BASE }), { available: 12 });
-  assert.equal(records.calls[0].url, `${BASE}/research/mpas/?page=1&page_size=1`);
-  const spatial = scripted([json(featuresBody(["f1"], 6, 2))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, BOUNDARIES, { fetchImpl: spatial.fetchImpl, baseUrl: BASE }), { available: 6 });
-  assert.equal(spatial.calls[0].url, `${BASE}/research/mpas.geojson?page=1&page_size=1`);
+test("Phase 2C-F: no 1-row probes; a single-page download asks for page_size 100 and reports the API count", async () => {
+  const records = scripted([json(recordsBody(["a", "b"], 2, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, RECORDS, { fetchImpl: records.fetchImpl, baseUrl: BASE })).count, 2);
+  assert.deepEqual(records.calls.map((call) => call.url), [`${BASE}/research/mpas/?page=1&page_size=100`]);
+  const spatial = scripted([json(featuresBody(["f1"], 1, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, BOUNDARIES, { fetchImpl: spatial.fetchImpl, baseUrl: BASE })).count, 1);
+  assert.deepEqual(spatial.calls.map((call) => call.url), [`${BASE}/research/mpas.geojson?page=1&page_size=100`]);
   const empty = scripted([json(recordsBody([], 0, null))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, RECORDS, { fetchImpl: empty.fetchImpl, baseUrl: BASE }), { available: 0 });
+  assert.equal((await prepareResearchDownload(TOKEN, RECORDS, { fetchImpl: empty.fetchImpl, baseUrl: BASE })).count, 0);
 });
 
 test("an interrupted download leaves nothing behind and a retry with the same token succeeds", async () => {
@@ -263,22 +263,22 @@ function ordinancesBody(ids: string[], count: number, nextPage: number | null) {
   };
 }
 
-test("Ordinances: access check uses a real 1-row scoped call and maps statuses", async () => {
-  const ok = scripted([json(ordinancesBody(["o1"], 7, 2))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 7 });
-  assert.equal(ok.calls[0].url, `${BASE}/research/ordinances/?page=1&page_size=1`);
+test("Ordinances: a scoped download maps statuses to fixed messages", async () => {
+  const ok = scripted([json(ordinancesBody(["o1"], 1, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: ok.fetchImpl, baseUrl: BASE })).count, 1);
+  assert.equal(ok.calls[0].url, `${BASE}/research/ordinances/?page=1&page_size=100`);
   assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
   const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [503, "server"]];
   for (const [status, kind] of cases) {
     const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
-    const error = await failureOf(checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl, baseUrl: BASE }));
+    const error = await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl, baseUrl: BASE }));
     assert.equal(error.kind, kind);
     assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
   }
   const network = scripted([new TypeError("Failed to fetch")]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
   const malformed = scripted([json({ count: 1, next: null, results: [{ id: "x" }] })]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, ORDINANCES, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
 });
 
 test("Ordinances: multi-page download sends Bearer on every page and keeps records unchanged", async () => {
@@ -371,25 +371,25 @@ function effectivenessBody(ids: string[], count: number, nextPage: number | null
   };
 }
 
-test("Effectiveness: access check uses a real 1-row scoped call and maps statuses", async () => {
-  const ok = scripted([json(effectivenessBody(["e1"], 5, 2))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 5 });
-  assert.equal(ok.calls[0].url, `${BASE}/research/effectiveness-assessments/?page=1&page_size=1`);
+test("Effectiveness: a scoped download maps statuses to fixed messages", async () => {
+  const ok = scripted([json(effectivenessBody(["e1"], 1, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: ok.fetchImpl, baseUrl: BASE })).count, 1);
+  assert.equal(ok.calls[0].url, `${BASE}/research/effectiveness-assessments/?page=1&page_size=100`);
   assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
   assert.deepEqual([ok.calls[0].init.cache, ok.calls[0].init.credentials, ok.calls[0].init.referrerPolicy, ok.calls[0].init.redirect], ["no-store", "omit", "no-referrer", "error"]);
   const empty = scripted([json(effectivenessBody([], 0, null))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: empty.fetchImpl, baseUrl: BASE }), { available: 0 });
+  assert.equal((await prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: empty.fetchImpl, baseUrl: BASE })).count, 0);
   const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [500, "server"], [503, "server"]];
   for (const [status, kind] of cases) {
     const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
-    const error = await failureOf(checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl, baseUrl: BASE }));
+    const error = await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl, baseUrl: BASE }));
     assert.equal(error.kind, kind);
     assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
   }
   const network = scripted([new TypeError("Failed to fetch")]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
   const malformed = scripted([json({ count: 1, next: null, results: [{ ...effectivenessRow("e1"), status: "draft" }] })]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, EFFECTIVENESS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, EFFECTIVENESS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response");
 });
 
 test("Effectiveness: single- and multi-page downloads send Bearer on every page and keep records unchanged", async () => {
@@ -490,25 +490,25 @@ function ecosystemsBody(ids: string[], count: number, nextPage: number | null, r
   };
 }
 
-test("Ecosystems: access check uses a real 1-row scoped call, reports the API total and maps statuses", async () => {
-  const ok = scripted([json(ecosystemsBody(["x1"], 37, 2))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 37 }, "uses the API count, not the page length");
-  assert.equal(ok.calls[0].url, `${BASE}/research/ecosystems/?page=1&page_size=1`);
+test("Ecosystems: a scoped download reports the API total and maps statuses", async () => {
+  const ok = scripted([json(ecosystemsBody(["x1"], 1, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: ok.fetchImpl, baseUrl: BASE })).count, 1);
+  assert.equal(ok.calls[0].url, `${BASE}/research/ecosystems/?page=1&page_size=100`);
   assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
   assert.deepEqual([ok.calls[0].init.cache, ok.calls[0].init.credentials, ok.calls[0].init.referrerPolicy, ok.calls[0].init.redirect], ["no-store", "omit", "no-referrer", "error"]);
   const empty = scripted([json(ecosystemsBody([], 0, null))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: empty.fetchImpl, baseUrl: BASE }), { available: 0 });
+  assert.equal((await prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: empty.fetchImpl, baseUrl: BASE })).count, 0);
   const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [500, "server"], [503, "server"]];
   for (const [status, kind] of cases) {
     const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
-    const error = await failureOf(checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl, baseUrl: BASE }));
+    const error = await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl, baseUrl: BASE }));
     assert.equal(error.kind, kind);
     assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
   }
   const network = scripted([new TypeError("Failed to fetch")]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
   const malformed = scripted([json(ecosystemsBody([], 1, null, [ecosystemRow("x1", { record_kind: "latest" })]))]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, ECOSYSTEMS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed record on the access-check page fails closed");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, ECOSYSTEMS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed record fails closed");
 });
 
 test("Ecosystems: multi-page download sends Bearer on every page and keeps records unchanged", async () => {
@@ -641,27 +641,25 @@ function statsBody(ids: string[], count: number, nextPage: number | null, rows?:
   };
 }
 
-test("Incident Statistics: access check uses a real 1-row scoped call, reports the API total and maps statuses", async () => {
-  const ok = scripted([json(statsBody(["x1"], 37, 2))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: ok.fetchImpl, baseUrl: BASE }), { available: 37 }, "uses the API count, not the page length");
-  assert.equal(ok.calls[0].url, `${BASE}/research/incident-statistics/?page=1&page_size=1`);
+test("Incident Statistics: a scoped download reports the API total and maps statuses", async () => {
+  const ok = scripted([json(statsBody(["x1"], 1, null))]);
+  assert.equal((await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: ok.fetchImpl, baseUrl: BASE })).count, 1);
+  assert.equal(ok.calls[0].url, `${BASE}/research/incident-statistics/?page=1&page_size=100`);
   assert.equal(headerOf(ok.calls[0], "Authorization"), `Bearer ${TOKEN}`);
   assert.deepEqual([ok.calls[0].init.cache, ok.calls[0].init.credentials, ok.calls[0].init.referrerPolicy, ok.calls[0].init.redirect], ["no-store", "omit", "no-referrer", "error"]);
-  const one = scripted([json(statsBody(["x1"], 1, null))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: one.fetchImpl, baseUrl: BASE }), { available: 1 });
   const empty = scripted([json(statsBody([], 0, null))]);
-  assert.deepEqual(await checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: empty.fetchImpl, baseUrl: BASE }), { available: 0 });
+  assert.equal((await prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: empty.fetchImpl, baseUrl: BASE })).count, 0);
   const cases: Array<[number, ResearchDataErrorKind]> = [[401, "invalid_token"], [403, "scope_denied"], [429, "throttled"], [500, "server"], [503, "server"]];
   for (const [status, kind] of cases) {
     const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
-    const error = await failureOf(checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl, baseUrl: BASE }));
+    const error = await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl, baseUrl: BASE }));
     assert.equal(error.kind, kind);
     assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
   }
   const network = scripted([new TypeError("Failed to fetch")]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: network.fetchImpl, baseUrl: BASE }))).kind, "network");
   const malformed = scripted([json(statsBody([], 1, null, [statsRow("x1", { breakdowns_suppressed: false })]))]);
-  assert.equal((await failureOf(checkResearchAccess(TOKEN, INCIDENT_STATS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed row on the access-check page fails closed");
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, INCIDENT_STATS, { fetchImpl: malformed.fetchImpl, baseUrl: BASE }))).kind, "invalid_response", "a malformed row fails closed");
 });
 
 test("Incident Statistics: multi-page download sends Bearer on every page and keeps rows unchanged", async () => {
@@ -775,4 +773,134 @@ test("Incident Statistics: repeated downloads reuse the token, empty is a valid 
   const imports = code.split(/\r?\n/).filter((line) => line.startsWith("import "));
   assert.deepEqual(imports.filter((line) => line.includes("client.ts")), ['import { apiBaseUrl } from "./client.ts";'], "only the base URL is taken from the shared client");
   for (const forbidden of ["tokenStore", "authTokenStore", "ApiClient", "api.get", "api.post", "mpa_auth_refresh"]) assert.equal(code.includes(forbidden), false, forbidden);
+});
+
+
+// ------------------------------------------------------------------ Phase 2C-F: effective access and target filters
+const MPA_A = "00000000-0000-4000-8000-00000000000a";
+const MPA_B = "00000000-0000-4000-8000-00000000000b";
+const ORD_X = "00000000-0000-4000-8000-0000000000aa";
+
+function accessBody(datasets: unknown[], extra: Record<string, unknown> = {}) {
+  return {
+    credential: { name: "Coral study", organization: "Example University", token_prefix: "0123456789ab", expires_at: "2026-12-31T00:00:00Z" },
+    datasets,
+    limits: { rate: "120/min", page_size_default: 25, page_size_max: 100 },
+    ...extra,
+  };
+}
+
+const SELECTED_MPAS = {
+  scope: "mpas:read", target_kind: "mpa", target_mode: "selected", target_filter: "mpa",
+  targets: [
+    { id: MPA_A, label: "Reef A", currently_available: true },
+    { id: MPA_B, label: null, currently_available: false },
+  ],
+};
+const ALL_ECOSYSTEMS = { scope: "ecosystems:read", target_kind: "mpa", target_mode: "all", target_filter: "mpa" };
+
+test("access summary: one Bearer-only GET of /research/access/, mapped strictly in catalog order", async () => {
+  const { fetchImpl, calls } = scripted([json(accessBody([ALL_ECOSYSTEMS, SELECTED_MPAS]))]);
+  const access = await getResearchAccess(TOKEN, { fetchImpl, baseUrl: BASE });
+  assert.deepEqual(calls.map((call) => call.url), [`${BASE}/research/access/`]);
+  assert.equal(headerOf(calls[0], "Authorization"), `Bearer ${TOKEN}`);
+  assert.deepEqual([calls[0].init.cache, calls[0].init.credentials, calls[0].init.referrerPolicy, calls[0].init.redirect], ["no-store", "omit", "no-referrer", "error"]);
+  assert.deepEqual(access.datasets.map((entry) => [entry.dataset.id, entry.targetMode, entry.filterParameter]), [["mpa-records", "selected", "mpa"], ["ecosystems", "all", "mpa"]]);
+  assert.deepEqual(access.datasets[0].targets, [
+    { id: MPA_A, label: "Reef A", currentlyAvailable: true },
+    { id: MPA_B, label: null, currentlyAvailable: false },
+  ]);
+  assert.deepEqual(access.datasets[1].targets, [], "an all-records dataset lists no records");
+  assert.deepEqual(access.credential, { name: "Coral study", organization: "Example University", tokenPrefix: "0123456789ab", expiresAt: "2026-12-31T00:00:00Z" });
+  assert.deepEqual(access.limits, { rate: "120/min", pageSizeDefault: 25, pageSizeMax: 100 });
+});
+
+test("access summary: off-contract or secret-bearing answers fail closed; statuses map to fixed messages", async () => {
+  const bad: unknown[] = [
+    accessBody([{ ...ALL_ECOSYSTEMS, targets: [] }]),
+    accessBody([{ ...SELECTED_MPAS, targets: [] }]),
+    accessBody([{ ...SELECTED_MPAS, targets: [{ id: MPA_A, label: null, currently_available: true }] }]),
+    accessBody([{ ...SELECTED_MPAS, targets: [{ id: MPA_B, label: "leak", currently_available: false }] }]),
+    accessBody([{ ...SELECTED_MPAS, target_filter: "ordinance" }]),
+    accessBody([{ ...SELECTED_MPAS, target_mode: "assisted" }]),
+    accessBody([SELECTED_MPAS, SELECTED_MPAS]),
+    accessBody([], { token_hash: "x" }),
+    accessBody([{ ...SELECTED_MPAS, targets: [{ id: "ppcr_0123456789ab_x", label: "x", currently_available: true }] }]),
+    { datasets: [] },
+  ];
+  for (const body of bad) {
+    const { fetchImpl } = scripted([json(body)]);
+    assert.equal((await failureOf(getResearchAccess(TOKEN, { fetchImpl, baseUrl: BASE }))).kind, "invalid_response", JSON.stringify(body).slice(0, 120));
+  }
+  const unknownScope = scripted([json(accessBody([{ scope: "future:read", target_kind: "mpa", target_mode: "all", target_filter: "mpa" }, ALL_ECOSYSTEMS]))]);
+  assert.deepEqual((await getResearchAccess(TOKEN, { fetchImpl: unknownScope.fetchImpl, baseUrl: BASE })).datasets.map((entry) => entry.dataset.id), ["ecosystems"], "an unknown dataset is never offered");
+  for (const [status, kind] of [[401, "invalid_token"], [429, "throttled"], [503, "server"]] as Array<[number, ResearchDataErrorKind]>) {
+    const { fetchImpl } = scripted([json({ detail: `secret ${TOKEN}` }, status)]);
+    const error = await failureOf(getResearchAccess(TOKEN, { fetchImpl, baseUrl: BASE }));
+    assert.equal(error.kind, kind);
+    assert.equal(error.message.includes(TOKEN) || error.message.includes("secret"), false);
+  }
+  const offline = scripted([]);
+  assert.equal((await failureOf(getResearchAccess("not-a-token", { fetchImpl: offline.fetchImpl, baseUrl: BASE }))).kind, "invalid_token");
+  assert.equal(offline.calls.length, 0);
+});
+
+function filteredBody(path: string, filter: string, ids: string[], count: number, nextPage: number | null, nextFilter = filter) {
+  return {
+    count,
+    next: nextPage === null ? null : `${BASE}${path}?${nextFilter}&page=${nextPage}&page_size=100`,
+    previous: null,
+    results: ids.map((id) => ({ id, name: `MPA ${id}` })),
+  };
+}
+
+test("target filter: a filtered multi-page download keeps the filter on every page and the token off the URL", async () => {
+  const { fetchImpl, calls } = scripted([
+    json(filteredBody("/research/mpas/", `mpa=${MPA_A}`, ["a", "b"], 5, 2)),
+    json(filteredBody("/research/mpas/", `mpa=${MPA_A}`, ["c", "d"], 5, 3)),
+    json(filteredBody("/research/mpas/", `mpa=${MPA_A}`, ["e"], 5, null)),
+  ]);
+  const prepared = await prepareResearchDownload(TOKEN, RECORDS, { fetchImpl, baseUrl: BASE, now: () => new Date(2026, 10, 20), filter: { id: MPA_A.toUpperCase(), label: "Reef A" } });
+  assert.equal(prepared.count, 5);
+  assert.equal(prepared.filename, "puerto-princesa-mpa-records-filtered-2026-11-20.json", "fixed marker; the record name never reaches the filename");
+  assert.deepEqual(calls.map((call) => call.url), [1, 2, 3].map((page) => `${BASE}/research/mpas/?page=${page}&page_size=100&mpa=${MPA_A}`), "canonical lower-case id on every page");
+  assert.ok(calls.every((call) => headerOf(call, "Authorization") === `Bearer ${TOKEN}` && !call.url.includes("ppcr_")));
+  const unfiltered = JSON.parse(prepared.text);
+  assert.deepEqual([unfiltered.dataset, unfiltered.count], ["mpa-records", 5], "the canonical envelope is unchanged");
+});
+
+test("target filter: a next link that drops, changes or adds a filter aborts without following it", async () => {
+  const cases = [
+    filteredBody("/research/mpas/", `mpa=${MPA_A}`, ["a"], 2, 2, `mpa=${MPA_B}`),
+    filteredBody("/research/mpas/", `mpa=${MPA_A}`, ["a"], 2, 2, `ordinance=${ORD_X}&mpa=${MPA_A}`),
+    filteredBody("/research/mpas/", `mpa=${MPA_A}`, ["a"], 2, 2, `mpa=${MPA_A}&mpa=${MPA_B}`),
+    { count: 2, previous: null, results: [{ id: "a", name: "a" }], next: `${BASE}/research/mpas/?page=2&page_size=100` },
+  ];
+  for (const body of cases) {
+    const { fetchImpl, calls } = scripted([json(body)]);
+    const error = await failureOf(prepareResearchDownload(TOKEN, RECORDS, { fetchImpl, baseUrl: BASE, filter: { id: MPA_A } }));
+    assert.equal(error.kind, "unsafe_pagination", String(body.next));
+    assert.equal(calls.length, 1, "the tampered link is never requested");
+  }
+  // Unfiltered downloads still refuse any filter in a link.
+  const sneaky = scripted([json(filteredBody("/research/mpas/", `mpa=${MPA_A}`, ["a"], 2, 2))]);
+  assert.equal((await failureOf(prepareResearchDownload(TOKEN, RECORDS, { fetchImpl: sneaky.fetchImpl, baseUrl: BASE }))).kind, "unsafe_pagination");
+});
+
+test("target filter: Ordinances use ?ordinance=, malformed ids fail locally, and the workbook records the filtered record", async () => {
+  const ord = scripted([json({ count: 1, next: null, previous: null, results: [ordinanceRow("o1")] })]);
+  await prepareResearchDownload(TOKEN, ORDINANCES, { fetchImpl: ord.fetchImpl, baseUrl: BASE, filter: { id: ORD_X } });
+  assert.equal(ord.calls[0].url, `${BASE}/research/ordinances/?page=1&page_size=100&ordinance=${ORD_X}`);
+  const none = scripted([]);
+  for (const id of ["", "x", "../mpas", `${MPA_A}&page=9`]) {
+    assert.equal((await failureOf(prepareResearchDownload(TOKEN, RECORDS, { fetchImpl: none.fetchImpl, baseUrl: BASE, filter: { id } }))).kind, "invalid_filter", id);
+  }
+  assert.equal(none.calls.length, 0, "an invalid filter sends nothing");
+  const workbook = scripted([json(recordsBody(["a"], 1, null))]);
+  const prepared = await prepareResearchWorkbook(TOKEN, RECORDS, { fetchImpl: workbook.fetchImpl, baseUrl: BASE, now: () => new Date(2026, 10, 20), filter: { id: MPA_A, label: "Reef A" } });
+  assert.equal(prepared.filename, "puerto-princesa-mpa-records-filtered-2026-11-20.xlsx");
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const xml = Object.values(unzipSync(prepared.bytes)).map((part) => strFromU8(part)).join("\n");
+  assert.ok(xml.includes("Only one approved record: Reef A"), "the About sheet says which record the workbook covers");
+  assert.equal(xml.includes(TOKEN), false);
 });

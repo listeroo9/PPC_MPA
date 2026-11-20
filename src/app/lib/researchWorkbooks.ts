@@ -291,11 +291,12 @@ export function datasetCaveats(dataset: ResearchDataset): string[] {
   }
 }
 
-export function aboutSheet(dataset: ResearchDataset, count: number, exportedAt: Date, replacedCharacters: number): SheetSpec {
+export function aboutSheet(dataset: ResearchDataset, count: number, exportedAt: Date, replacedCharacters: number, recordsIncluded?: string): SheetSpec {
   const rows: CellValue[][] = [
     ["Dataset", dataset.label],
     ["Exported at", exportedAt.toISOString()],
     ["Records", count],
+    ...(recordsIncluded ? [["Records included", recordsIncluded] as CellValue[]] : []),
     ["Source", SOURCE_SYSTEM],
     ["Description", dataset.description],
     ...datasetCaveats(dataset).map((caveat): CellValue[] => ["Note", caveat]),
@@ -310,9 +311,13 @@ export async function buildDatasetWorkbook(
   dataset: ResearchDataset,
   data: DatasetData,
   exportedAt: Date,
-  options: XlsxOptions = {},
+  options: XlsxOptions & {
+    /** Plain-language description of which records this export covers (e.g. one filtered record). Written as text. */
+    recordsIncluded?: string;
+  } = {},
 ): Promise<Uint8Array> {
+  const { recordsIncluded, ...xlsxOptions } = options;
   const sheets = datasetSheets(dataset, data);
   const replaced = countIllegalInSheets(sheets);
-  return buildXlsx([...sheets, aboutSheet(dataset, data.count, exportedAt, replaced)], options);
+  return buildXlsx([...sheets, aboutSheet(dataset, data.count, exportedAt, replaced, recordsIncluded)], xlsxOptions);
 }

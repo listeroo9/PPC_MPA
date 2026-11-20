@@ -6,6 +6,7 @@ import {
   type PaginatedResult,
   type PaginationOptions,
 } from "./pagination.ts";
+import { containsSecretMaterial, mapGrantSummary, type ResearchGrantSummary } from "./researchRequests.ts";
 
 /**
  * Admin-only Research API credential management.
@@ -84,6 +85,10 @@ export interface ResearchApiClient {
   revocationReason: string | null;
   rotatedFromClientId: string | null;
   rotatedToClientId: string | null;
+  /** The authorizing grant (detail and issue responses only). */
+  grant: ResearchGrantSummary | null;
+  /** Issued datasets that can no longer be read (dataset or whole grant revoked). Phase 2C-G1; [] from older servers. */
+  revokedScopes: ResearchScope[];
 }
 
 export interface ResearchAccessLogEntry {
@@ -105,13 +110,31 @@ export interface IssuedResearchCredential {
   credential: string;
 }
 
+/** One dataset of a direct Admin issue: explicit records, or explicitly all eligible records. */
+export interface DirectGrantItemInput {
+  scope: ResearchScope;
+  targetMode: "selected" | "all";
+  targetIds?: string[];
+}
+
 export interface CreateResearchApiClientInput {
   name: string;
   organization: string;
   contactEmail: string;
   purpose: string;
-  scopes: ResearchScope[];
+  /** Phase 2C-E: per-dataset items. */
+  items?: DirectGrantItemInput[];
+  /** Legacy: datasets with all records each. */
+  scopes?: ResearchScope[];
   expiresAt?: string | null;
+}
+
+export interface RevokedGrantItem {
+  id: string;
+  grantId: string;
+  scope: ResearchScope;
+  revokedAt: string;
+  revocationReason: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -155,9 +178,12 @@ export function mapResearchApiClient(value: unknown): ResearchApiClient {
     || !isNullableString(value.revocation_reason)
     || !isNullableString(value.rotated_from_client_id)
     || !isNullableString(value.rotated_to_client_id)
+    || !(value.revoked_scopes === undefined || (Array.isArray(value.revoked_scopes)
+      && value.revoked_scopes.every((scope) => RESEARCH_SCOPES.includes(scope as ResearchScope))))
     // A credential secret or hash must never arrive in list/detail data.
     || "token_hash" in value
     || "credential" in value
+    || containsSecretMaterial(value)
   ) {
     invalid("INVALID_RESEARCH_CLIENT");
   }
@@ -180,6 +206,8 @@ export function mapResearchApiClient(value: unknown): ResearchApiClient {
     revocationReason: value.revocation_reason,
     rotatedFromClientId: value.rotated_from_client_id,
     rotatedToClientId: value.rotated_to_client_id,
+    grant: value.grant === undefined || value.grant === null ? null : mapGrantSummary(value.grant),
+    revokedScopes: Array.isArray(value.revoked_scopes) ? (value.revoked_scopes as ResearchScope[]) : [],
   };
 }
 
@@ -251,10 +279,41 @@ export async function createResearchApiClient(input: CreateResearchApiClientInpu
     organization: input.organization,
     contact_email: input.contactEmail,
     purpose: input.purpose,
-    scopes: input.scopes,
+    ...(input.items
+      ? {
+        items: input.items.map((item) => ({
+          scope: item.scope,
+          target_mode: item.targetMode,
+          ...(item.targetMode === "selected" ? { target_ids: item.targetIds ?? [] } : {}),
+        })),
+      }
+      : { scopes: input.scopes }),
     expires_at: input.expiresAt ?? null,
   });
   return mapIssued(response);
+}
+
+/** Revoke ONE dataset of a grant (reason required). Other datasets keep working; history is kept. */
+export async function revokeResearchGrantItem(grantId: string, itemId: string, reason: string): Promise<RevokedGrantItem> {
+  const response = await api.post<unknown>(
+    `/admin/research-grants/${encodeURIComponent(grantId)}/items/${encodeURIComponent(itemId)}/revoke/`,
+    { reason },
+  );
+  if (
+    !isRecord(response)
+    || typeof response.id !== "string"
+    || typeof response.grant_id !== "string"
+    || !RESEARCH_SCOPES.includes(response.scope as ResearchScope)
+    || typeof response.revoked_at !== "string"
+    || typeof response.revocation_reason !== "string"
+  ) invalid("INVALID_RESEARCH_GRANT_ITEM");
+  return {
+    id: response.id,
+    grantId: response.grant_id,
+    scope: response.scope as ResearchScope,
+    revokedAt: response.revoked_at,
+    revocationReason: response.revocation_reason,
+  };
 }
 
 export async function revokeResearchApiClient(id: string, reason: string): Promise<ResearchApiClient> {

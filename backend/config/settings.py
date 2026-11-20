@@ -158,6 +158,9 @@ CSRF_TRUSTED_ORIGINS = validate_origins(
 )
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = False
+# Phase 2C-G1: allowed origins (above) may READ Retry-After on 429 answers so the portal can show
+# the real wait. Exposes one response header only; no origin, method or credential change.
+CORS_EXPOSE_HEADERS = ["Retry-After"]
 USE_X_FORWARDED_HOST = False
 
 REST_FRAMEWORK = {
@@ -183,6 +186,10 @@ REST_FRAMEWORK = {
         # Anonymous research access workflow (per IP).
         "research_request_submit": os.getenv("RESEARCH_REQUEST_SUBMIT_RATE", "5/hour"),
         "research_claim_redeem": os.getenv("RESEARCH_CLAIM_REDEEM_RATE", "20/hour"),
+        # Phase 2C-D (per IP): claim preview, request-status lookup, target catalog.
+        "research_claim_preview": os.getenv("RESEARCH_CLAIM_PREVIEW_RATE", "30/hour"),
+        "research_request_status": os.getenv("RESEARCH_REQUEST_STATUS_RATE", "20/hour"),
+        "research_catalog": os.getenv("RESEARCH_CATALOG_RATE", "60/min"),
         "auth_login": os.getenv("LOGIN_THROTTLE_RATE", "5/min"),
         "auth_refresh": os.getenv("REFRESH_THROTTLE_RATE", "20/min"),
         "auth_mfa_verify": os.getenv("MFA_VERIFY_THROTTLE_RATE", "10/min"),

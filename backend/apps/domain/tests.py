@@ -77,12 +77,17 @@ MODEL_PRIMARY_KEYS = {
     "research_api_access_logs": "access_log_id",
     "research_access_requests": "request_id",
     "research_api_claims": "claim_id",
+    "research_access_request_items": "request_item_id",
+    "research_access_request_item_targets": "request_item_target_id",
+    "research_access_grants": "grant_id",
+    "research_access_grant_items": "grant_item_id",
+    "research_access_grant_item_targets": "grant_item_target_id",
 }
 
 
 class DomainModelMappingTests(SimpleTestCase):
     def test_all_authoritative_tables_have_an_unmanaged_model(self):
-        self.assertEqual(len(MAPPED_MODELS), 31)
+        self.assertEqual(len(MAPPED_MODELS), 36)
         self.assertEqual(
             {model._meta.db_table for model in MAPPED_MODELS},
             set(MODEL_PRIMARY_KEYS) | {"ordinance_mpas"},

@@ -40,6 +40,15 @@ export interface SystemSettings {
     returnedAssessments?: boolean;
     approvalEvents?: boolean;
   };
+  /**
+   * Researcher target-discovery catalog (Admin settings only; never in the public settings).
+   * Ordinance listing is OFF by default: enabling it publishes ordinance numbers and titles.
+   */
+  researchCatalog?: {
+    enabled: boolean;
+    listMpas: boolean;
+    listOrdinances: boolean;
+  };
 }
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
@@ -76,6 +85,11 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
     returnedAssessments: true,
     approvalEvents: true,
   },
+  researchCatalog: {
+    enabled: true,
+    listMpas: true,
+    listOrdinances: false,
+  },
 };
 
 let cachedSettings: SystemSettings = DEFAULT_SYSTEM_SETTINGS;
@@ -102,6 +116,7 @@ function mergeSettings(raw: Partial<SystemSettings>): SystemSettings {
     publicMap: { ...DEFAULT_SYSTEM_SETTINGS.publicMap, ...raw.publicMap },
     effectiveness: { ...DEFAULT_SYSTEM_SETTINGS.effectiveness, ...raw.effectiveness },
     notifications: { ...DEFAULT_SYSTEM_SETTINGS.notifications, ...raw.notifications },
+    researchCatalog: { ...DEFAULT_SYSTEM_SETTINGS.researchCatalog!, ...raw.researchCatalog },
   };
 }
 

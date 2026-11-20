@@ -167,9 +167,17 @@ async function openPortal(browser: Browser, mock: Mock) {
       if (mock.submitStatus === 429) return json(429, { detail: "Request was throttled." });
       if (mock.submitStatus === 400) return json(400, { purpose: ["Purpose is too short."] });
       if (mock.submitStatus === 0) return route.abort();
-      return json(201, { detail: "received" });
+      return json(201, { status: "received", reference: "4f9c2b1e-0000-4000-8000-000000000001", status_code: `ppcs_0123456789ab_${"Q".repeat(43)}` });
     }
     const path = url.pathname.replace(new URL(API).pathname, "");
+    // Phase 2C-F: the data page reads the credential's effective access (all eligible records per granted scope).
+    if (path === "/research/access/") {
+      const auth = request.headers()["authorization"] ?? null;
+      mock.seen.push({ url: request.url(), auth });
+      if (auth !== `Bearer ${TOKEN}`) return json(401, { detail: "Invalid or inactive research API credential." });
+      if (mock.status !== 200) return json(mock.status, { detail: "x" });
+      return json(200, accessBody(mock.scopes));
+    }
     if (!path.startsWith("/research/mpas") && !path.startsWith("/research/ordinances") && !path.startsWith("/research/effectiveness-assessments") && !path.startsWith("/research/ecosystems") && !path.startsWith("/research/incident-statistics")) return json(404, {});
     const auth = request.headers()["authorization"] ?? null;
     mock.seen.push({ url: request.url(), auth });
@@ -190,11 +198,46 @@ async function openPortal(browser: Browser, mock: Mock) {
   return { page, context, consoleLines, downloads, offOrigin };
 }
 
+function accessBody(scopes: Mock["scopes"]) {
+  return {
+    credential: { name: "Study", organization: "Org", token_prefix: "ba9876543210", expires_at: "2026-12-31T00:00:00Z" },
+    datasets: scopes.map((scope) => ({
+      scope,
+      target_kind: scope === "ordinances:read" ? "ordinance" : "mpa",
+      target_mode: "all",
+      target_filter: scope === "ordinances:read" ? "ordinance" : "mpa",
+    })),
+    limits: { rate: "120/min", page_size_default: 25, page_size_max: 100 },
+  };
+}
+
+/** Phase 2C-F: "Check access" shows the effective access (one /research/access/ call, no dataset probes). */
+async function accessConfirmed(page: Page) {
+  await page.locator("[data-access-overview]").getByText("Access confirmed.").waitFor();
+}
+
 async function storageHolds(page: Page, needle: string): Promise<boolean> {
   return page.evaluate((value) => {
     const dump = JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, history.state, location.href]);
     return dump.includes(value);
   }, needle);
+}
+
+/** Phase 2C-E builder: choose datasets, request ALL eligible records for each, review, then send. */
+async function requestAllRecords(page: Page, labels: RegExp[]) {
+  for (const label of labels) await page.getByRole("checkbox", { name: label }).check();
+  for (const editor of await page.locator("[data-item-editor]").all()) {
+    await editor.getByRole("radio", { name: /^All eligible records/ }).check();
+  }
+  await page.getByRole("button", { name: "Review request" }).click();
+  await page.getByRole("button", { name: "Send request" }).click();
+}
+
+/** Scopes of an item-based submission; every item must be an explicit all-records request. */
+function itemScopes(body: unknown): string[] {
+  const items = (body as { items: Array<{ scope: string; target_mode: string }> }).items;
+  assert.ok(items.every((item) => item.target_mode === "all"), JSON.stringify(items));
+  return items.map((item) => item.scope);
 }
 
 async function readDownload(page: Page, click: () => Promise<void>) {
@@ -240,19 +283,23 @@ test("navigation and request form: public, only implemented datasets, safe error
     assert.equal(await page.getByRole("checkbox", { disabled: true }).count(), 0, "no dataset is left coming soon");
     assert.deepEqual(await page.locator("label span.font-medium").allInnerTexts(), DATASET_LABELS, "exactly the six datasets, no raw incident dataset");
 
-    await page.getByRole("button", { name: "Send request" }).click();
+    await page.getByRole("button", { name: "Review request" }).click();
     await page.getByRole("alert").getByText("Please fill in").waitFor();
     await page.locator("#rr-name").fill("Dr. Test");
     await page.locator("#rr-email").fill("not-an-email");
     await page.locator("#rr-purpose").fill("Coral cover study");
-    await page.getByRole("button", { name: "Send request" }).click();
+    await page.getByRole("button", { name: "Review request" }).click();
     await page.getByText("valid email address").waitFor();
     await page.locator("#rr-email").fill("dr.test@example.invalid");
-    await page.getByRole("button", { name: "Send request" }).click();
+    await page.getByRole("button", { name: "Review request" }).click();
     await page.getByText("choose at least one dataset").waitFor();
+    await page.getByRole("checkbox", { name: /MPA Records/ }).check();
+    await page.getByRole("button", { name: "Review request" }).click();
+    await page.getByText("Choose which records you need for this dataset.").waitFor();
     assert.equal(mock.requestBodies.length, 0, "nothing is sent until the form is valid");
 
-    await page.getByRole("checkbox", { name: /MPA Records/ }).check();
+    await page.locator('[data-item-editor="mpas:read"]').getByRole("radio", { name: /^All eligible records/ }).check();
+    await page.getByRole("button", { name: "Review request" }).click();
     mock.submitStatus = 429;
     await page.getByRole("button", { name: "Send request" }).click();
     await page.getByText("Too many requests from this network.").waitFor();
@@ -264,16 +311,20 @@ test("navigation and request form: public, only implemented datasets, safe error
     await page.getByText("Unable to connect.").waitFor();
 
     mock.submitStatus = 201;
+    await page.getByRole("button", { name: "Edit request" }).click();
     await page.getByRole("checkbox", { name: /Spatial Boundaries/ }).check();
+    await page.locator('[data-item-editor="spatial:read"]').getByRole("radio", { name: /^All eligible records/ }).check();
+    await page.getByRole("button", { name: "Review request" }).click();
     await page.getByRole("button", { name: "Send request" }).click();
     await page.getByText("Request received.").waitFor();
     const last = mock.requestBodies.at(-1)!;
     assert.deepEqual(last.body, {
       requester_name: "Dr. Test", requester_email: "dr.test@example.invalid", organization: null,
-      purpose: "Coral cover study", requested_scopes: ["mpas:read", "spatial:read"],
+      purpose: "Coral cover study",
+      items: [{ scope: "mpas:read", target_mode: "all" }, { scope: "spatial:read", target_mode: "all" }],
     });
     assert.equal(last.headers["authorization"], undefined, "anonymous: no Authorization header");
-    assert.equal(await page.getByText(/otp|password|account|reference|id:/i).count(), 0);
+    assert.equal(await page.getByText(/otp|password|account/i).count(), 0);
   } finally {
     await browser?.close();
     await vite.close();
@@ -292,8 +343,8 @@ test("data page: full multi-page downloads, token never leaks, Blob URLs revoked
     assert.equal(await page.locator("form").count(), 0, "no <form> so password managers don't offer to save it");
     assert.equal(await page.locator('meta[name="referrer"][content="no-referrer"]').count(), 1);
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 250 records available.").waitFor();
-    assert.equal(mock.seen[0].url, `${API}/research/mpas/?page=1&page_size=1`);
+    await accessConfirmed(page);
+    assert.deepEqual(mock.seen.map((call) => call.url), [`${API}/research/access/`], "Check access reads the access summary only");
 
     const first = await readDownload(page, () => page.getByRole("button", { name: /Download MPA Records/ }).click());
     assert.equal(first.name, `puerto-princesa-mpa-records-${new Date().toLocaleDateString("en-CA")}.json`);
@@ -303,11 +354,12 @@ test("data page: full multi-page downloads, token never leaks, Blob URLs revoked
     // Repeated download with the same token.
     const second = await readDownload(page, () => page.getByRole("button", { name: /Download MPA Records/ }).click());
     assert.equal(JSON.parse(second.text).count, 250);
+    assert.equal(mock.seen.some((call) => call.url.includes("page_size=1&") || call.url.endsWith("page_size=1")), false, "no 1-row probes");
 
     // Spatial boundaries.
     await pick(page, "mpa-boundaries");
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 250 boundaries available.").waitFor();
+    await accessConfirmed(page);
     const geo = await readDownload(page, () => page.getByRole("button", { name: /Download Spatial Boundaries/ }).click());
     assert.match(geo.name, /^puerto-princesa-mpa-boundaries-\d{4}-\d{2}-\d{2}\.geojson$/);
     const collection = JSON.parse(geo.text);
@@ -351,6 +403,8 @@ test("data page: token is cleared by Finish, pagehide and SPA navigation", { tim
     await page.locator("#rd-token").fill(TOKEN);
     await page.getByRole("link", { name: "Portal", exact: true }).click();
     await page.waitForURL("**/researchers");
+    // Wait for the Portal page itself: during the route transition the outgoing page (and its links) is still on screen.
+    await page.getByRole("heading", { name: /Research data from Puerto Princesa/, level: 1 }).waitFor();
     await page.getByRole("link", { name: "Download data" }).first().click();
     await page.waitForURL("**/researchers/data");
     assert.equal(await page.locator("#rd-token").inputValue(), "", "coming back shows an empty field");
@@ -389,15 +443,17 @@ test("data page: errors are generic; interrupted download retries with the same 
     await page.getByText("The service is busy.").waitFor();
     mock.status = 200;
 
+    // Empty: learnt from the real download (no probe); the message shows and nothing is saved.
     mock.total = 0;
     await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download MPA Records/ }).click();
     await page.getByText("no data is currently available").waitFor();
-    assert.equal(await page.getByRole("button", { name: /Download MPA Records/ }).isDisabled(), true);
+    assert.equal(downloads.length, 0, "an empty dataset saves no file");
 
     // Interrupted mid-download, then retry with the same token.
     mock.total = 250;
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 250").waitFor();
+    await accessConfirmed(page);
     mock.failPage = { path: "/research/mpas/", page: 2, once: true };
     await page.getByRole("button", { name: /Download MPA Records/ }).click();
     await page.getByText("Couldn't reach the server.").waitFor();
@@ -419,7 +475,7 @@ test("data page: inconsistent datasets are blocked with no file or Blob; tampere
     const { page, downloads, offOrigin } = await openPortal(browser, mock);
     await enterToken(page, base);
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed.").waitFor();
+    await accessConfirmed(page);
     const blobCount = () => page.evaluate(() => (window as unknown as { __blobs: { created: string[] } }).__blobs.created.length);
 
     const scenarios: Array<[string, Mock["mutate"], string]> = [
@@ -490,17 +546,16 @@ test("request form: Ordinances is selectable and only the selected scopes are se
       await page.locator("#rr-name").fill("Dr. Legal");
       await page.locator("#rr-email").fill(email);
       await page.locator("#rr-purpose").fill("Marine law study");
-      for (const label of labels) await page.getByRole("checkbox", { name: label }).check();
-      await page.getByRole("button", { name: "Send request" }).click();
+      await requestAllRecords(page, labels);
       await page.getByText("Request received.").waitFor();
       return mock.requestBodies.at(-1)!;
     }
     const only = await submitWith([/Ordinances/], "legal-only@example.invalid");
-    assert.deepEqual((only.body as { requested_scopes: string[] }).requested_scopes, ["ordinances:read"]);
+    assert.deepEqual(itemScopes(only.body), ["ordinances:read"]);
     const all = await submitWith([/MPA Records/, /Spatial Boundaries/, /Ordinances/], "legal-all@example.invalid");
-    assert.deepEqual((all.body as { requested_scopes: string[] }).requested_scopes, ["mpas:read", "spatial:read", "ordinances:read"]);
+    assert.deepEqual(itemScopes(all.body), ["mpas:read", "spatial:read", "ordinances:read"]);
     const mpaOnly = await submitWith([/MPA Records/], "legal-mpa@example.invalid");
-    assert.deepEqual((mpaOnly.body as { requested_scopes: string[] }).requested_scopes, ["mpas:read"], "unselected datasets are never sent");
+    assert.deepEqual(itemScopes(mpaOnly.body), ["mpas:read"], "unselected datasets are never sent");
     for (const entry of [only, all, mpaOnly]) assert.equal(entry.headers["authorization"], undefined);
   } finally {
     await browser?.close();
@@ -521,8 +576,8 @@ test("data page: Ordinances access check, multi-page JSON download, repeat, Blob
     assert.equal(await page.locator("#rd-dataset option:checked").innerText(), "Ordinances");
     await page.getByText("should not be interpreted as legal advice").waitFor();
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 250 ordinances available.").waitFor();
-    assert.equal(mock.seen.at(-1)!.url, `${API}/research/ordinances/?page=1&page_size=1`);
+    await accessConfirmed(page);
+    assert.equal(mock.seen.at(-1)!.url, `${API}/research/access/`, "no Ordinances probe");
 
     const first = await readDownload(page, () => page.getByRole("button", { name: /Download Ordinances/ }).click());
     assert.equal(first.name, `puerto-princesa-ordinances-${new Date().toLocaleDateString("en-CA")}.json`);
@@ -538,7 +593,7 @@ test("data page: Ordinances access check, multi-page JSON download, repeat, Blob
     assert.equal(JSON.parse(second.text).count, 250, "repeat download with the same token");
 
     const ordinanceCalls = mock.seen.filter((call) => call.url.includes("/research/ordinances/"));
-    assert.ok(ordinanceCalls.length >= 7);
+    assert.ok(ordinanceCalls.length >= 6, "two full 3-page downloads (no probe call any more)");
     assert.ok(ordinanceCalls.every((call) => call.auth === `Bearer ${TOKEN}`), "Bearer header on every page");
     assert.ok(ordinanceCalls.every((call) => !call.url.includes("ppcr_")));
     assert.deepEqual(offOrigin.filter((url) => !url.startsWith(API)), []);
@@ -589,14 +644,16 @@ test("data page: Ordinances errors are generic; blocked downloads leave no file 
     await page.getByText("The service is busy.").waitFor();
     mock.status = 200;
 
+    // A dropped connection now surfaces on the download (the access check reads no dataset).
     mock.failPage = { path: "/research/ordinances/", page: 1, once: true };
     await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Ordinances/ }).click();
     await page.getByText("Couldn't reach the server.").waitFor();
 
     mock.total = 0;
-    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Ordinances/ }).click();
     await page.getByText("no data is currently available").waitFor();
-    assert.equal(await page.getByRole("button", { name: /Download Ordinances/ }).isDisabled(), true);
+    assert.equal(downloads.length, 0, "an empty dataset saves no file");
     mock.total = 250;
 
     await page.getByRole("button", { name: "Check access" }).click();
@@ -668,12 +725,11 @@ test("request form: Effectiveness Assessments is selectable; exact scopes are se
       await page.locator("#rr-name").fill("Dr. Effect");
       await page.locator("#rr-email").fill(email);
       await page.locator("#rr-purpose").fill("Management effectiveness study");
-      for (const label of labels) await page.getByRole("checkbox", { name: label }).check();
-      await page.getByRole("button", { name: "Send request" }).click();
+      await requestAllRecords(page, labels);
       await page.getByText("Request received.").waitFor();
       return mock.requestBodies.at(-1)!;
     }
-    const scopesOf = (entry: { body: unknown }) => (entry.body as { requested_scopes: string[] }).requested_scopes;
+    const scopesOf = (entry: { body: unknown }) => itemScopes(entry.body);
     const only = await submitWith([/Effectiveness Assessments/], "eff-only@example.invalid");
     assert.deepEqual(scopesOf(only), ["effectiveness:read"]);
     const all = await submitWith([/MPA Records/, /Spatial Boundaries/, /Ordinances/, /Effectiveness Assessments/], "eff-all@example.invalid");
@@ -702,8 +758,8 @@ test("data page: Effectiveness access check, multi-page JSON download, repeat, B
     assert.equal(await page.locator("#rd-dataset option:checked").innerText(), "Effectiveness Assessments");
     await page.getByText(EFFECTIVENESS_NOTE).waitFor();
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 250 effectiveness assessments available.").waitFor();
-    assert.equal(mock.seen.at(-1)!.url, `${API}/research/effectiveness-assessments/?page=1&page_size=1`);
+    await accessConfirmed(page);
+    assert.equal(mock.seen.at(-1)!.url, `${API}/research/access/`, "no Effectiveness probe");
 
     const first = await readDownload(page, () => page.getByRole("button", { name: /Download Effectiveness Assessments/ }).click());
     assert.equal(first.name, `puerto-princesa-effectiveness-assessments-${new Date().toLocaleDateString("en-CA")}.json`);
@@ -725,7 +781,7 @@ test("data page: Effectiveness access check, multi-page JSON download, repeat, B
     assert.equal(JSON.parse(second.text).count, 250, "repeat download with the same token");
 
     const calls = mock.seen.filter((call) => call.url.includes("/research/effectiveness-assessments/"));
-    assert.ok(calls.length >= 7);
+    assert.ok(calls.length >= 6, "two full 3-page downloads (no probe call any more)");
     assert.ok(calls.every((call) => call.auth === `Bearer ${TOKEN}`), "Bearer header on every page");
     assert.ok(calls.every((call) => !call.url.includes("ppcr_")));
     assert.deepEqual(offOrigin.filter((url) => !url.startsWith(API)), []);
@@ -754,7 +810,7 @@ test("data page: Effectiveness access check, multi-page JSON download, repeat, B
   }
 });
 
-test("data page: Effectiveness errors are generic; empty means valid access with Download disabled; blocked downloads leave nothing", { timeout: 240_000 }, async () => {
+test("data page: Effectiveness errors are generic; empty means valid access and nothing is saved; blocked downloads leave nothing", { timeout: 240_000 }, async () => {
   const { vite, base } = await startServer();
   let browser: Browser | undefined;
   try {
@@ -786,16 +842,17 @@ test("data page: Effectiveness errors are generic; empty means valid access with
 
     mock.failPage = { path: "/research/effectiveness-assessments/", page: 1, once: true };
     await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Effectiveness/ }).click();
     await page.getByText("Couldn't reach the server.").waitFor();
 
-    // Valid access but no reviewed assessments yet (the live dev state): clear message, Download disabled.
+    // Valid access but no reviewed assessments yet (the live dev state): clear message on download, nothing saved.
     mock.total = 0;
-    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Effectiveness/ }).click();
     await page.getByText(EFFECTIVENESS_EMPTY).waitFor();
-    assert.equal(await page.getByRole("button", { name: /Download Effectiveness/ }).isDisabled(), true);
+    assert.equal(downloads.length, 0, "an empty dataset saves no file");
     // Other datasets keep the generic empty message.
     await pick(page, "ordinances");
-    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Ordinances/ }).click();
     await page.getByText("no data is currently available for your access").waitFor();
     await pick(page, "effectiveness-assessments");
     mock.total = 250;
@@ -880,12 +937,11 @@ test("request form: Ecosystems is selectable, nothing is left coming soon, and e
       await page.locator("#rr-name").fill("Dr. Eco");
       await page.locator("#rr-email").fill(email);
       await page.locator("#rr-purpose").fill("Mangrove and seagrass study");
-      for (const label of labels) await page.getByRole("checkbox", { name: label }).check();
-      await page.getByRole("button", { name: "Send request" }).click();
+      await requestAllRecords(page, labels);
       await page.getByText("Request received.").waitFor();
       return mock.requestBodies.at(-1)!;
     }
-    const scopesOf = (entry: { body: unknown }) => (entry.body as { requested_scopes: string[] }).requested_scopes;
+    const scopesOf = (entry: { body: unknown }) => itemScopes(entry.body);
     const only = await submitWith([/Ecosystems/], "eco-only@example.invalid");
     assert.deepEqual(scopesOf(only), ["ecosystems:read"]);
     const all = await submitWith([/MPA Records/, /Spatial Boundaries/, /Ordinances/, /Effectiveness Assessments/, /Ecosystems/], "eco-all@example.invalid");
@@ -919,8 +975,8 @@ test("data page: Ecosystems access check, multi-page JSON export unchanged, repe
     await pick(page, "ecosystems");
     await page.getByText(ECOSYSTEMS_NOTE).waitFor();
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 250 ecosystem records available.").waitFor();
-    assert.equal(mock.seen.at(-1)!.url, `${API}/research/ecosystems/?page=1&page_size=1`);
+    await accessConfirmed(page);
+    assert.equal(mock.seen.at(-1)!.url, `${API}/research/access/`, "no Ecosystems probe");
 
     const first = await readDownload(page, () => page.getByRole("button", { name: /Download Ecosystems/ }).click());
     assert.equal(first.name, `puerto-princesa-ecosystems-${new Date().toLocaleDateString("en-CA")}.json`);
@@ -948,7 +1004,7 @@ test("data page: Ecosystems access check, multi-page JSON export unchanged, repe
     assert.equal(JSON.parse(second.text).count, 250, "repeat download with the same token");
 
     const calls = mock.seen.filter((call) => call.url.includes("/research/ecosystems/"));
-    assert.ok(calls.length >= 7);
+    assert.ok(calls.length >= 6, "two full 3-page downloads (no probe call any more)");
     assert.ok(calls.every((call) => call.auth === `Bearer ${TOKEN}`), "Bearer header on every page");
     assert.ok(calls.every((call) => !call.url.includes("ppcr_")));
     assert.deepEqual(offOrigin.filter((url) => !url.startsWith(API)), []);
@@ -986,7 +1042,7 @@ test("data page: Ecosystems access check, multi-page JSON export unchanged, repe
   }
 });
 
-test("data page: Ecosystems errors are generic, empty means valid access with Download disabled, blocked downloads leave nothing", { timeout: 260_000 }, async () => {
+test("data page: Ecosystems errors are generic, empty means valid access and nothing is saved, blocked downloads leave nothing", { timeout: 260_000 }, async () => {
   const { vite, base } = await startServer();
   let browser: Browser | undefined;
   try {
@@ -1017,20 +1073,20 @@ test("data page: Ecosystems errors are generic, empty means valid access with Do
 
     mock.failPage = { path: "/research/ecosystems/", page: 1, once: true };
     await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Ecosystems/ }).click();
     await page.getByText("Couldn't reach the server.").waitFor();
 
-    // A malformed record on the access-check page fails closed.
+    // A malformed record fails closed (now on the download's first page).
     mock.mutate = (_p, _n, body) => ({ ...body, results: (body.results as Array<Record<string, unknown>>).map((row) => ({ ...row, record_kind: "latest" })) });
-    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Ecosystems/ }).click();
     await page.getByText("The service returned something unexpected.").waitFor();
-    assert.equal(await page.getByRole("button", { name: /Download Ecosystems/ }).count(), 0);
+    assert.equal(downloads.length, 0);
     mock.mutate = undefined;
 
-    // Valid access but nothing verified yet (the live dev state): exact message, Download disabled.
+    // Valid access but nothing verified yet (the live dev state): exact message on download, nothing saved.
     mock.total = 0;
-    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Ecosystems/ }).click();
     await page.getByText(ECOSYSTEMS_EMPTY).waitFor();
-    assert.equal(await page.getByRole("button", { name: /Download Ecosystems/ }).isDisabled(), true);
     assert.equal(downloads.length, 0);
     mock.total = 250;
 
@@ -1117,12 +1173,11 @@ test("request form: Incident Statistics is the sixth selectable dataset and exac
       await page.locator("#rr-name").fill("Dr. Stats");
       await page.locator("#rr-email").fill(email);
       await page.locator("#rr-purpose").fill("Incident frequency and management study");
-      for (const label of labels) await page.getByRole("checkbox", { name: label }).check();
-      await page.getByRole("button", { name: "Send request" }).click();
+      await requestAllRecords(page, labels);
       await page.getByText("Request received.").waitFor();
       return mock.requestBodies.at(-1)!;
     }
-    const scopesOf = (entry: { body: unknown }) => (entry.body as { requested_scopes: string[] }).requested_scopes;
+    const scopesOf = (entry: { body: unknown }) => itemScopes(entry.body);
     const only = await submitWith([/Incident Statistics/], "stats-only@example.invalid");
     assert.deepEqual(scopesOf(only), ["incident-stats:read"]);
     const all = await submitWith([/MPA Records/, /Spatial Boundaries/, /Ordinances/, /Effectiveness Assessments/, /Ecosystems/, /Incident Statistics/], "stats-all@example.invalid");
@@ -1160,8 +1215,8 @@ test("data page: Incident Statistics access check, multi-page JSON export unchan
 
     // One research-visible aggregate row: singular wording (the real dev state).
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 1 incident statistic record available.").waitFor();
-    assert.equal(mock.seen.at(-1)!.url, `${API}/research/incident-statistics/?page=1&page_size=1`);
+    await accessConfirmed(page);
+    assert.equal(mock.seen.at(-1)!.url, `${API}/research/access/`, "no Incident Statistics probe");
     const single = await readDownload(page, () => page.getByRole("button", { name: /Download Incident Statistics/ }).click());
     assert.equal(single.name, `puerto-princesa-incident-statistics-${new Date().toLocaleDateString("en-CA")}.json`);
     const one = JSON.parse(single.text);
@@ -1173,7 +1228,7 @@ test("data page: Incident Statistics access check, multi-page JSON export unchan
     // Many rows: plural wording, multiple pages, suppressed and unsuppressed rows.
     mock.total = 250;
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 250 incident statistic records available.").waitFor();
+    await accessConfirmed(page);
     const first = await readDownload(page, () => page.getByRole("button", { name: /Download Incident Statistics/ }).click());
     const parsed = JSON.parse(first.text);
     assert.deepEqual(Object.keys(parsed), ["dataset", "exported_at", "count", "results"]);
@@ -1195,7 +1250,7 @@ test("data page: Incident Statistics access check, multi-page JSON export unchan
     assert.equal(JSON.parse(second.text).count, 250, "repeat download with the same token");
 
     const calls = mock.seen.filter((call) => call.url.includes("/research/incident-statistics/"));
-    assert.ok(calls.length >= 9);
+    assert.ok(calls.length >= 7, "a 1-page and two 3-page downloads (no probe calls any more)");
     assert.ok(calls.every((call) => call.auth === `Bearer ${TOKEN}`), "Bearer header on every page");
     assert.ok(calls.every((call) => !call.url.includes("ppcr_")));
     assert.deepEqual(offOrigin.filter((url) => !url.startsWith(API)), []);
@@ -1226,14 +1281,15 @@ test("data page: Incident Statistics access check, multi-page JSON export unchan
     mock.total = 1;
     await pick(page, "ordinances");
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. 1 ordinances available.").waitFor();
+    await readDownload(page, () => page.getByRole("button", { name: /Download Ordinances/ }).click());
+    await page.getByText(/Downloaded 1 ordinances as /).waitFor();
   } finally {
     await browser?.close();
     await vite.close();
   }
 });
 
-test("data page: Incident Statistics errors are generic, empty means valid access with Download disabled, blocked downloads leave nothing", { timeout: 280_000 }, async () => {
+test("data page: Incident Statistics errors are generic, empty means valid access and nothing is saved, blocked downloads leave nothing", { timeout: 280_000 }, async () => {
   const { vite, base } = await startServer();
   let browser: Browser | undefined;
   try {
@@ -1265,20 +1321,20 @@ test("data page: Incident Statistics errors are generic, empty means valid acces
 
     mock.failPage = { path: "/research/incident-statistics/", page: 1, once: true };
     await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Incident Statistics/ }).click();
     await page.getByText("Couldn't reach the server.").waitFor();
 
-    // A malformed row on the access-check page fails closed (suppressed flag without matching null breakdowns).
+    // A malformed row fails closed (suppressed flag without matching null breakdowns), now on the download.
     mock.mutate = (_p, _n, body) => ({ ...body, results: rowsOf(body).map((row) => ({ ...row, breakdowns_suppressed: !row.breakdowns_suppressed })) });
-    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Incident Statistics/ }).click();
     await page.getByText("The service returned something unexpected.").waitFor();
-    assert.equal(await page.getByRole("button", { name: /Download Incident Statistics/ }).count(), 0);
+    assert.equal(downloads.length, 0);
     mock.mutate = undefined;
 
-    // Valid access but no research-visible statistics: exact message, Download disabled.
+    // Valid access but no research-visible statistics: exact message on download, nothing saved.
     mock.total = 0;
-    await page.getByRole("button", { name: "Check access" }).click();
+    await page.getByRole("button", { name: /Download Incident Statistics/ }).click();
     await page.getByText(STATS_EMPTY).waitFor();
-    assert.equal(await page.getByRole("button", { name: /Download Incident Statistics/ }).isDisabled(), true);
     assert.equal(downloads.length, 0);
     mock.total = 250;
 
@@ -1469,9 +1525,11 @@ test("data page: All available datasets builds one ZIP of what the token can rea
     assert.equal(await page.locator("#rd-format").count(), 0, "no per-dataset format for All");
     await page.locator("#rd-all-note").waitFor();
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. Datasets with data: MPA Records, Ordinances, Incident Statistics. Not included in your access: Spatial Boundaries, Effectiveness Assessments, Ecosystems.").waitFor();
-    const discovery = mock.seen.filter((call) => call.url.includes("page_size=1"));
-    assert.equal(discovery.length, 6, "six existing 1-row access checks");
+    await accessConfirmed(page);
+    const overview = page.locator("[data-access-overview]");
+    for (const id of ["mpa-boundaries", "effectiveness-assessments", "ecosystems"]) await overview.locator(`[data-access-dataset="${id}"]`).getByText("Not in your access").waitFor();
+    for (const id of ["mpa-records", "ordinances", "incident-statistics"]) await overview.locator(`[data-access-dataset="${id}"]`).getByText("All eligible records").waitFor();
+    assert.deepEqual(mock.seen.map((call) => call.url), [`${API}/research/access/`], "one access-summary call, no 1-row probes");
 
     const zip = await readDownloadBytes(page, () => page.getByRole("button", { name: "Download all available datasets (ZIP)" }).click());
     assert.equal(zip.name, `puerto-princesa-research-data-${new Date().toLocaleDateString("en-CA")}.zip`);
@@ -1524,16 +1582,17 @@ test("data page: All with everything authorized but empty yields a manifest-only
     await page.locator("#rd-token").fill(TOKEN);
     await page.locator("#rd-dataset").selectOption("all");
 
-    // Every scope granted, every dataset empty.
+    // Every scope granted, every dataset empty (emptiness is reported after the package is built).
     mock.total = 0;
     await page.getByRole("button", { name: "Check access" }).click();
-    await page.getByText("Access confirmed. None of the datasets you can read has any records. Authorized but empty: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments, Ecosystems, Incident Statistics.").waitFor();
+    await accessConfirmed(page);
     const zip = await readDownloadBytes(page, () => page.getByRole("button", { name: "Download all available datasets (ZIP)" }).click());
     const files = unzipSync(zip.bytes);
     assert.deepEqual(Object.keys(files), ["manifest.json"]);
     const manifest = JSON.parse(strFromU8(files["manifest.json"]));
     assert.ok(manifest.datasets.every((entry: { status: string; record_count: number; files: unknown[] }) => entry.status === "empty" && entry.record_count === 0 && entry.files.length === 0));
     assert.equal(downloads.length, 1);
+    await page.getByText("None of the datasets you can read has any records. Authorized but empty: MPA Records, Spatial Boundaries, Ordinances, Effectiveness Assessments, Ecosystems, Incident Statistics.", { exact: false }).waitFor();
 
     // No scope at all: the usual no-access message and no file.
     mock.scopes = [];

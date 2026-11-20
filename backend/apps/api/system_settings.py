@@ -55,6 +55,15 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
         "returnedAssessments": True,
         "approvalEvents": True,
     },
+    # Researcher target-discovery catalog (Phase 2C-D). Server-side only: never part of
+    # the public settings projection. Listing ordinance identities is an explicit Admin
+    # disclosure decision and is OFF by default; MPA listing only re-exposes the public
+    # map's own MPAs. Each listing also requires the matching publicMap toggle.
+    "researchCatalog": {
+        "enabled": True,
+        "listMpas": True,
+        "listOrdinances": False,
+    },
 }
 
 PUBLIC_PROJECTION_KEYS = {
@@ -134,7 +143,7 @@ def _validate_settings_payload(payload: Any) -> dict[str, Any]:
         raise ValidationError("System settings payload must be an object.")
 
     merged = copy.deepcopy(DEFAULT_SYSTEM_SETTINGS)
-    for key in ("systemInformation", "map", "publicMap", "effectiveness", "notifications"):
+    for key in ("systemInformation", "map", "publicMap", "effectiveness", "notifications", "researchCatalog"):
         if key in payload:
             if not isinstance(payload[key], dict):
                 raise ValidationError(f"{key} must be an object.")
@@ -199,6 +208,14 @@ def _validate_settings_payload(payload: Any) -> dict[str, Any]:
         if not isinstance(notifications.get(key), bool):
             raise ValidationError(f"notifications.{key} must be a boolean.")
 
+    research_catalog = merged["researchCatalog"]
+    unknown = set(research_catalog) - set(DEFAULT_SYSTEM_SETTINGS["researchCatalog"])
+    if unknown:
+        raise ValidationError("researchCatalog contains unsupported settings.")
+    for key in ["enabled", "listMpas", "listOrdinances"]:
+        if not isinstance(research_catalog.get(key), bool):
+            raise ValidationError(f"researchCatalog.{key} must be a boolean.")
+
     return merged
 
 
@@ -221,6 +238,10 @@ class SystemSettingsView(APIView):
             and isinstance(existing_setting.setting_value, dict)
             else copy.deepcopy(DEFAULT_SYSTEM_SETTINGS)
         )
+        # A save that does not mention the research catalog (e.g. a client built before
+        # Phase 2C-D) keeps the stored catalog choices instead of resetting them.
+        if not isinstance(request.data, dict) or "researchCatalog" not in request.data:
+            payload["researchCatalog"] = copy.deepcopy(previous_payload["researchCatalog"])
         changed_settings = _changed_setting_paths(previous_payload, payload)
         system_setting, _ = SystemSetting.objects.get_or_create(
             setting_key=SYSTEM_SETTINGS_KEY,

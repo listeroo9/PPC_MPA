@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .grant_views import ResearchCatalogView
 from .request_views import (
     ResearchAccessRequestApproveView,
     ResearchAccessRequestDetailView,
@@ -7,13 +8,20 @@ from .request_views import (
     ResearchAccessRequestReissueClaimView,
     ResearchAccessRequestRejectView,
     ResearchAccessRequestSubmitView,
+    ResearchClaimDeclineView,
+    ResearchClaimPreviewView,
     ResearchClaimRedeemView,
+    ResearchRequestStatusView,
 )
 
 # Mounted at /api/v1/public/research-access/ (anonymous, throttled).
 public_urlpatterns = [
     path("requests/", ResearchAccessRequestSubmitView.as_view(), name="research-access-request-submit"),
+    path("requests/status/", ResearchRequestStatusView.as_view(), name="research-access-request-status"),
+    path("catalog/", ResearchCatalogView.as_view(), name="research-access-catalog"),
+    path("claims/preview/", ResearchClaimPreviewView.as_view(), name="research-claim-preview"),
     path("claims/redeem/", ResearchClaimRedeemView.as_view(), name="research-claim-redeem"),
+    path("claims/decline/", ResearchClaimDeclineView.as_view(), name="research-claim-decline"),
 ]
 
 # Mounted at /api/v1/admin/research-access-requests/ (Admin only).

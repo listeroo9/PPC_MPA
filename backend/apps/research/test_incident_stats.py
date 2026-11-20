@@ -425,9 +425,14 @@ class ResearchIncidentStatisticsApiTests(TestCase):
     def test_filters_are_not_supported_and_not_echoed(self):
         self.incident(self.mpa("A"))
         self.incident(self.mpa("B"))
-        response = self.get(LIST_URL + "?year=1999&mpa=nope&severity=High&page_size=100")
+        response = self.get(LIST_URL + "?year=1999&severity=High&page_size=100")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["results"]), 2)
+        # Phase 2C-C: ?mpa= is now the one supported (target) filter; a malformed value is a 400
+        # and is never echoed back.
+        malformed = self.get(LIST_URL + "?mpa=nope")
+        self.assertEqual(malformed.status_code, 400)
+        self.assertNotIn("nope", malformed.content.decode())
 
     # ---------- headers / logging / performance ----------
     def test_cache_headers_on_success_and_errors(self):

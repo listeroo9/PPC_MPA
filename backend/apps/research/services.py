@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from apps.domain.models import AuditLog, ResearchApiClient, User
 
+from .grants import active_grant_scopes, create_direct_grant_from_items, grant_is_usable, load_effective_grants
 from .principal import ResearchPrincipal
 from .scopes import InvalidResearchScope, normalize_research_scopes
 from .tokens import (
@@ -128,7 +129,10 @@ def _audit(*, actor, client, action, details, metadata):
     )
 
 
-def _create_client(*, admin, text, scopes, expires_at, now, rotated_from=None):
+def _create_client(*, admin, text, scopes, expires_at, now, grant, rotated_from=None):
+    """Create a credential on `grant` (migration 016: every credential references
+    the grant that authorizes it; the database refuses revoked or unconfirmed grants
+    and scopes outside the grant)."""
     for _ in range(_MAX_TOKEN_GENERATION_ATTEMPTS):
         generated = generate_research_token()
         try:
@@ -143,6 +147,7 @@ def _create_client(*, admin, text, scopes, expires_at, now, rotated_from=None):
                     created_at=now,
                     expires_at=expires_at,
                     rotated_from_client=rotated_from,
+                    grant=grant,
                     **text,
                 )
         except IntegrityError:
@@ -160,21 +165,37 @@ def issue_research_client(
     organization,
     contact_email,
     purpose,
-    scopes,
+    scopes=None,
+    items=None,
     expires_at=None,
 ):
+    """Direct Admin issue (no researcher request).
+
+    Phase 2C-D: ``items`` = explicit per-dataset ``selected`` records (origin
+    admin_issued) or ``all``. The legacy ``scopes`` array still means explicit 'all'
+    items; supplying both is rejected. The credential gets exactly the granted datasets.
+    """
+    from .request_items import DirectItem, parse_direct_items
+
     admin = _require_active_admin(actor)
     now = timezone.now()
     text = _clean_text(
         {"name": name, "organization": organization, "contact_email": contact_email, "purpose": purpose}
     )
-    try:
-        normalized_scopes = normalize_research_scopes(scopes)
-    except InvalidResearchScope as exc:
-        raise ResearchClientValidationError(str(exc)) from exc
+    if items is not None and scopes is not None:
+        raise ResearchClientValidationError("Send either items or scopes, not both.")
+    if items is not None:
+        direct_items = parse_direct_items(items)
+    else:
+        try:
+            direct_items = [DirectItem(scope=scope, target_mode="all") for scope in normalize_research_scopes(scopes)]
+        except InvalidResearchScope as exc:
+            raise ResearchClientValidationError(str(exc)) from exc
+    normalized_scopes = sorted(item.scope for item in direct_items)
     expiry = _clean_expiry(expires_at, now)
+    grant = create_direct_grant_from_items(admin=admin, items=direct_items, now=now)
     issued = _create_client(
-        admin=admin, text=text, scopes=normalized_scopes, expires_at=expiry, now=now
+        admin=admin, text=text, scopes=normalized_scopes, expires_at=expiry, now=now, grant=grant
     )
     _audit(
         actor=admin,
@@ -186,7 +207,34 @@ def issue_research_client(
             "client_name": issued.client.name,
             "scopes": normalized_scopes,
             "expires_at": expiry.isoformat() if expiry else None,
+            "grant_id": str(grant.grant_id),
+            # Modes and counts only (no record ids).
+            "items": [
+                {"scope": item.scope, "target_mode": item.target_mode, "targets": len(item.target_ids)}
+                for item in direct_items
+            ],
         },
+    )
+    AuditLog.objects.create(
+        audit_log_id=uuid.uuid4(),
+        actor_user=admin,
+        action="research_grant_created",
+        entity_type="research_access_grant",
+        entity_id=grant.grant_id,
+        status="Success",
+        module="Research API Access",
+        target_label=f"{issued.client.name} ({issued.client.organization})",
+        details="Research access grant created by direct Admin issue.",
+        metadata={
+            "grant_id": str(grant.grant_id),
+            "request_id": None,
+            "researcher_confirmation": grant.researcher_confirmation,
+            "items": [
+                {"scope": item.scope, "granted_mode": item.target_mode, "targets": len(item.target_ids)}
+                for item in direct_items
+            ],
+        },
+        created_at=now,
     )
     return issued
 
@@ -252,12 +300,26 @@ def rotate_research_client(*, actor, client_id, expires_at=None, keep_expiry=Tru
         "contact_email": old.contact_email,
         "purpose": old.purpose,
     }
+    # The successor keeps the SAME grant (never a copy) and never more datasets
+    # than the grant still allows; a revoked grant item is not carried over, and a
+    # revoked / unconfirmed grant never yields a usable replacement.
+    if not grant_is_usable(old.grant):
+        raise ResearchClientStateError(
+            "This credential's access grant was revoked. Issue a new credential instead."
+        )
+    allowed = active_grant_scopes(old.grant_id)
+    scopes = [scope for scope in normalize_research_scopes(old.scopes) if scope in allowed]
+    if not scopes:
+        raise ResearchClientStateError(
+            "This credential's grant no longer allows any dataset. Issue a new credential instead."
+        )
     issued = _create_client(
         admin=admin,
         text=text,
-        scopes=normalize_research_scopes(old.scopes),
+        scopes=scopes,
         expires_at=expiry,
         now=now,
+        grant=old.grant,
         rotated_from=old,
     )
     _revoke_locked(
@@ -282,6 +344,49 @@ def rotate_research_client(*, actor, client_id, expires_at=None, keep_expiry=Tru
     return issued
 
 
+@transaction.atomic
+def revoke_grant_item(*, actor, grant_id, grant_item_id, reason):
+    """Admin revokes ONE dataset of a grant. Effective on the next research request;
+    the row and its targets are kept for history; other datasets stay usable.
+    Returns the item, None if it does not belong to that grant; 409 if already revoked."""
+    from apps.domain.models import ResearchAccessGrantItem
+
+    admin = _require_active_admin(actor)
+    if not isinstance(reason, str) or not reason.strip():
+        raise ResearchClientValidationError("A reason is required.")
+    reason = reason.strip()
+    if len(reason) > 1000:
+        raise ResearchClientValidationError("Reason must be at most 1000 characters.")
+    item = (
+        ResearchAccessGrantItem.objects.select_for_update()
+        .filter(pk=grant_item_id, grant_id=grant_id)
+        .first()
+    )
+    if item is None:
+        return None
+    if item.revoked_at is not None:
+        raise ResearchClientStateError("This dataset was already revoked.")
+    now = timezone.now()
+    item.revoked_at = now
+    item.revoked_by = admin
+    item.revocation_reason = reason
+    item.save(update_fields=["revoked_at", "revoked_by", "revocation_reason"])
+    AuditLog.objects.create(
+        audit_log_id=uuid.uuid4(),
+        actor_user=admin,
+        action="research_grant_item_revoked",
+        entity_type="research_access_grant",
+        entity_id=item.grant_id,
+        status="Success",
+        module="Research API Access",
+        target_label=f"Research access grant {item.grant_id}",
+        details=f"Revoked dataset {item.scope} of a research access grant.",
+        metadata={"grant_id": str(item.grant_id), "grant_item_id": str(item.grant_item_id), "scope": item.scope, "reason": reason},
+        created_at=now,
+    )
+    return item
+
+
 def authenticate_research_token(raw_token, *, now=None):
     """Return a ResearchPrincipal for a valid, active, unexpired token, else None.
 
@@ -294,6 +399,7 @@ def authenticate_research_token(raw_token, *, now=None):
     if prefix is not None:
         client = (
             ResearchApiClient.objects.filter(token_prefix=prefix)
+            .select_related("grant")
             .only(
                 "research_client_id",
                 "name",
@@ -304,6 +410,9 @@ def authenticate_research_token(raw_token, *, now=None):
                 "scopes",
                 "expires_at",
                 "last_used_at",
+                "grant__grant_id",
+                "grant__revoked_at",
+                "grant__researcher_confirmation",
             )
             .first()
         )
@@ -316,6 +425,11 @@ def authenticate_research_token(raw_token, *, now=None):
         return None
     if client.expires_at is not None and client.expires_at <= now:
         return None
+    # Phase 2C-C: a revoked grant, or one whose Admin-matched targets the researcher
+    # has not accepted (pending) or declined, authorizes nothing -> same generic 401.
+    if not grant_is_usable(client.grant):
+        return None
+    grants = load_effective_grants(client.grant_id, client.scopes)
 
     if client.last_used_at is None or client.last_used_at < now - LAST_USED_WRITE_INTERVAL:
         # Coalesced, conditional write: at most one update per interval.
@@ -328,6 +442,9 @@ def authenticate_research_token(raw_token, *, now=None):
         client_name=client.name,
         organization=client.organization,
         token_prefix=client.token_prefix,
-        scopes=frozenset(client.scopes),
+        # Effective datasets = the credential's own scopes ∩ unrevoked grant items.
+        scopes=frozenset(scope for scope, _, _ in grants),
         expires_at=client.expires_at,
+        grant_id=client.grant_id,
+        grants=grants,
     )
