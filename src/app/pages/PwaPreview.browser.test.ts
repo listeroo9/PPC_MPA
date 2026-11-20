@@ -82,8 +82,11 @@ test("preview workflow: manifest, worker, installability, offline fallback, no A
     await context.setOffline(true);
     await page.goto(`${base}/researchers`, { waitUntil: "load" });
     assert.equal(await page.title(), "Offline | PPC MPA");
+    // offline.html reloads itself on the browser "online" event, so going back online starts its own navigation to /researchers.
+    // Wait for that recovery instead of racing it with a second page.goto (which Chromium aborts with net::ERR_ABORTED).
     await context.setOffline(false);
-    await page.goto(`${base}/researchers`, { waitUntil: "load" });
+    await page.waitForFunction(() => document.title !== "Offline | PPC MPA", undefined, { timeout: 60_000 });
+    await page.waitForLoadState("load");
     assert.match(await page.title(), /Research Data Portal/);
     const buildA = await page.evaluate(() => document.querySelector('meta[name="mpa-build"]')?.getAttribute("content"));
 
