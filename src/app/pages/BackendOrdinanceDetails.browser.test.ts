@@ -321,7 +321,7 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
         body: JSON.stringify(body),
       });
     });
-    await page.route("https://*.tile.openstreetmap.org/**", (route) =>
+    await page.route("https://*tile.openstreetmap.org/**", (route) =>
       route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
 
     await page.goto(`http://127.0.0.1:${address.port}/dashboard/ordinances`, { waitUntil: "domcontentloaded" });

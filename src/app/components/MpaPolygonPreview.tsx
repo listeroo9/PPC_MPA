@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MPA } from "../data/mockData";
 import { getMpaCompatiblePolygonArrays } from "../lib/mpaSpatialComponents";
+import { OSM_ATTRIBUTION, OSM_TILE_URL } from "../lib/mapTiles";
 
 interface MpaPolygonPreviewProps {
   mpa: MPA;
@@ -22,7 +23,8 @@ export function MpaPolygonPreview({
 
     const map = L.map(containerRef.current, {
       zoomControl: false,
-      attributionControl: false,
+      // OpenStreetMap tiles require the visible "© OpenStreetMap contributors" credit (Phase 2D-E): attribution stays on.
+      attributionControl: true,
       dragging: false,
       scrollWheelZoom: false,
       doubleClickZoom: false,
@@ -30,8 +32,9 @@ export function MpaPolygonPreview({
       keyboard: false,
     });
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer(OSM_TILE_URL, {
       maxZoom: 18,
+      attribution: OSM_ATTRIBUTION,
     }).addTo(map);
 
     const color = "#0ea5e9";

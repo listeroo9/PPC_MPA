@@ -37,7 +37,7 @@ async function openStaff(browser: Browser, base: string) {
   await context.addInitScript(() => { try { localStorage.setItem("mpa-theme", "dark"); } catch { /* ignore */ } });
   await seedAuthenticatedSession(context, "dismiss-refresh");
   const page = await context.newPage();
-  await page.route("https://*.tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
+  await page.route("https://*tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
   await page.route("**/api/v1/**", async (route) => {
     const p = new URL(route.request().url()).pathname;
     const list = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results });

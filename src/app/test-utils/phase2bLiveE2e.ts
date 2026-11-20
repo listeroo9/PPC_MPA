@@ -107,7 +107,7 @@ async function proxyApi(context: BrowserContext) {
     const response = await route.fetch();
     await route.fulfill({ response, headers: { ...response.headers(), ...cors } });
   });
-  await context.route("https://*.tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
+  await context.route("https://*tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
 }
 
 async function newSession(browser: Awaited<ReturnType<typeof chromium.launch>>, refresh: string) {

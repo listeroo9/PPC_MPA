@@ -18,6 +18,7 @@ import { loadSystemSettings } from "../lib/systemSettings";
 import { getMpaCompatiblePolygonArrays } from "../lib/mpaSpatialComponents";
 import { NorthArrow } from "./NorthArrow";
 import { getMpaClassificationColor, getMpaClassificationLegendEntries } from "../lib/mpaClassificationStyle.ts";
+import { ESRI_IMAGERY_ATTRIBUTION, ESRI_IMAGERY_TILE_URL, OSM_ATTRIBUTION, OSM_TILE_URL } from "../lib/mapTiles";
 
 type BaseMapStyle = "street" | "satellite";
 export type CoordinateSystem = "WGS84" | "PRS92" | "UTM51N";
@@ -128,16 +129,16 @@ export function MapView({
     );
 
     const streetLayer = L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      OSM_TILE_URL,
       {
         attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+          OSM_ATTRIBUTION,
         noWrap: true,
       },
     );
     const satelliteLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "Tiles &copy; Esri", noWrap: true },
+      ESRI_IMAGERY_TILE_URL,
+      { attribution: ESRI_IMAGERY_ATTRIBUTION, noWrap: true },
     );
 
     streetLayer.addTo(map);

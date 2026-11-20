@@ -87,6 +87,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Phase 2D-D: outermost after security, so it sees every /api/ response (errors and early rejections included).
+    "apps.core.middleware.ApiCachePolicyMiddleware",
     "apps.core.middleware.SlowRequestMonitorMiddleware",
     "apps.core.middleware.RequestSizeLimitMiddleware",
     "corsheaders.middleware.CorsMiddleware",

@@ -52,7 +52,7 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin") {
   await seedAuthenticatedSession(context, "spatial-source-refresh");
   const page = await context.newPage();
   const sent: string[] = [];
-  await page.route("https://*.tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
+  await page.route("https://*tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
   await page.route("**/api/v1/**", async (route) => {
     const p = new URL(route.request().url()).pathname;
     const method = route.request().method();

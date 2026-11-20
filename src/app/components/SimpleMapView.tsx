@@ -28,6 +28,7 @@ import {
   type MpaComponentRole,
 } from "../lib/mpaClassificationStyle.ts";
 import { InlineAlert } from "./ds/InlineAlert";
+import { ESRI_IMAGERY_ATTRIBUTION, ESRI_IMAGERY_TILE_URL, OSM_ATTRIBUTION, OSM_TILE_URL } from "../lib/mapTiles";
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -265,14 +266,14 @@ function SimpleMapViewComponent({
       minZoom: 3,
     }).setView([settings.map.defaultCenter.lat, settings.map.defaultCenter.lng], settings.map.defaultZoom);
 
-    const street = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const street = L.tileLayer(OSM_TILE_URL, {
       attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        OSM_ATTRIBUTION,
       noWrap: true,
     });
     const satellite = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "Tiles &copy; Esri", noWrap: true },
+      ESRI_IMAGERY_TILE_URL,
+      { attribution: ESRI_IMAGERY_ATTRIBUTION, noWrap: true },
     );
 
     street.addTo(map);
