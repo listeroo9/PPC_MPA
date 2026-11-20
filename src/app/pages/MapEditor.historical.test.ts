@@ -600,8 +600,12 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.equal(await recordDialog.count(), 1);
     assert.equal(await page.evaluate(() => Number(document.documentElement.dataset.mpaRecordDialogMounts)), 1);
     assert.equal(await recordDialogHandle.evaluate((element) => element.isConnected), true);
-    const recordText = await page.getByRole("dialog").innerText();
-    assert.doesNotMatch(recordText, /Section 4|Section 5|Section 6|Sec\. 6|Section 8/);
+    // Phase 2E-D (owner-approved change): each rule now shows its original ordinance section reference, inside its own read-only rule
+    // card and labelled as such (this replaces the earlier assertion that no section text appeared in the record).
+    for (const section of ["Section 4", "Section 5", "Section 6", "Sec. 6", "Section 8"]) {
+      const card = page.getByTestId("record-rule").filter({ hasText: `Ordinance section: ${section}` });
+      assert.equal(await card.count(), 1, `${section} is shown once, as a rule's section reference`);
+    }
     const coordinateFormat = page.getByRole("combobox", { name: "Display As" });
     await coordinateFormat.click();
     for (const format of ["DD", "DMS", "DDM"]) {

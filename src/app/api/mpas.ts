@@ -354,6 +354,59 @@ export async function createMpa(input: MpaMetadataInput): Promise<BackendMpaDto>
   return dto;
 }
 
+const METADATA_API_KEYS: Record<keyof MpaMetadataInput, string> = {
+  name: "name",
+  mpaType: "mpa_type",
+  shortName: "short_name",
+  sitio: "sitio",
+  barangay: "barangay",
+  municipality: "municipality",
+  province: "province",
+  declaredAreaHa: "declared_area_ha",
+  locationDescription: "location_description",
+  dateEstablished: "date_established",
+  publicDescription: "public_description",
+  publicHistory: "public_history",
+};
+
+/** Only the fields present in `changes` (a field set to null clears it); nothing else is sent, so nothing else can be overwritten. */
+export function mapMpaMetadataPatch(changes: Partial<MpaMetadataInput>): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  (Object.keys(changes) as (keyof MpaMetadataInput)[]).forEach((key) => {
+    if (changes[key] === undefined) return;
+    payload[METADATA_API_KEYS[key]] = changes[key];
+  });
+  return payload;
+}
+
+/**
+ * Partial metadata update (Phase 2E-D): PATCH exactly the changed fields. The backend writes only the fields it receives and audits
+ * them as the changed fields. Refuses an empty change set instead of sending a request the server would reject.
+ */
+export async function updateMpaFields(
+  id: string,
+  changes: Partial<MpaMetadataInput>,
+  options: { declaredAreaSource?: DeclaredAreaSourceInput } = {},
+): Promise<BackendMpaDto> {
+  if (!id.trim()) {
+    throw new ApiError("An MPA ID is required.", { code: "INVALID_MPA_ID" });
+  }
+  const payload = mapMpaMetadataPatch(changes);
+  if (Object.keys(payload).length === 0) {
+    throw new ApiError("No MPA metadata changes to save.", { code: "EMPTY_MPA_UPDATE" });
+  }
+  const dto = await api.patch<unknown>(
+    `/mpas/${encodeURIComponent(id)}/`,
+    {
+      ...payload,
+      ...(options.declaredAreaSource ? { declared_area_source: declaredAreaSourcePayload(options.declaredAreaSource) } : {}),
+    },
+  );
+  assertBackendMpaDto(dto);
+  mapBackendMpa(dto);
+  return dto;
+}
+
 export async function updateMpa(
   id: string,
   input: MpaMetadataInput,

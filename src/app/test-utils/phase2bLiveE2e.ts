@@ -175,8 +175,8 @@ async function openStaffManagement(page: Page, mpaName: RegExp) {
   await page.goto(`${appOrigin}/dashboard/map/edit`);
   await page.locator("main").waitFor();
   await page.getByRole("button", { name: mpaName }).first().click();
-  await page.getByRole("button", { name: "Records & components" }).click();
-  await page.getByRole("heading", { name: "Boundary Management" }).waitFor();
+  // The selected MPA's panel carries the management actions (Phase 2E-C; the separate Boundary Management view was removed).
+  await page.getByRole("region", { name: "Manage components & lifecycle" }).waitFor();
 }
 
 async function fillNewMpaForm(page: Page, name: string) {
@@ -253,9 +253,9 @@ try {
 
   await step(staff.page, "4 Staff submits the boundary draft for verification", async () => {
     await openStaffManagement(staff.page, /E2E Sanctuary/);
-    await staff.page.getByRole("button", { name: /E2E Main Reserve/ }).first().click();
-    // Only the author sees the draft's submit action (this also proves the draft owner was assigned on approval).
-    await staff.page.getByRole("button", { name: "Submit Boundary for Approval" }).first().click();
+    await staff.page.getByRole("region", { name: "Backend spatial data" }).getByRole("button", { name: /E2E Main Reserve/ }).first().click();
+    // Only the author may continue the draft (this also proves the draft owner was assigned on approval); it is submitted from its dialog.
+    await staff.page.getByRole("region", { name: "Manage components & lifecycle" }).getByRole("button", { name: "Continue boundary draft" }).click();
     const draft = staff.page.getByRole("dialog").filter({ hasText: "Submit for Approval" });
     const submitted = staff.page.waitForResponse((response) => /\/boundaries\/[^/]+\/submit\/$/.test(response.url()) && response.request().method() === "POST");
     await draft.getByRole("button", { name: "Submit for Approval" }).click();
@@ -284,7 +284,7 @@ try {
   });
 
   await step(staff.page, "7 Staff proposes a component change", async () => {
-    await staff.page.getByRole("button", { name: /E2E Existing Zone/ }).first().click();
+    await staff.page.getByRole("region", { name: "Backend spatial data" }).getByRole("button", { name: /E2E Existing Zone/ }).first().click();
     await staff.page.getByRole("button", { name: "Propose component change" }).click();
     const dialog = staff.page.getByRole("dialog", { name: "Propose component change" });
     await dialog.getByLabel("Component name").fill("E2E Existing Zone (Revised)");

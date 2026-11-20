@@ -92,7 +92,10 @@ test("boundary dialog disables Apply (not Save Draft) when a parent block reason
 
   const editor = readFileSync(new URL("../pages/MapEditor.tsx", import.meta.url), "utf8");
   const wiring = editor.match(/applyBlockedReason=\{isAdmin \? boundaryApplyBlockedReason\(boundaryDraftComponent\) : undefined\}/g) ?? [];
-  assert.equal(wiring.length, 2, "both Map Editor boundary dialogs must pass the parent dependency");
+  // Phase 2E-B/C: the Map Editor renders ONE shared boundary dialog (Boundary Management, which had a second copy, was removed), so
+  // every boundary dialog in the editor passes the parent dependency exactly when this single element does.
+  assert.equal((editor.match(/<BackendBoundaryDraftDialog\b/g) ?? []).length, 1, "the Map Editor has one boundary dialog element");
+  assert.equal(wiring.length, 1, "the Map Editor boundary dialog must pass the parent dependency");
   assert.match(editor, /parentCurrentBoundary: currentBoundaries\[component\.parentComponentId\]/);
 });
 

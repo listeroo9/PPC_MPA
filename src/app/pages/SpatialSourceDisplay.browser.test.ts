@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
@@ -77,12 +77,16 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin") {
   });
   await page.goto(`${base}/dashboard/map/edit`);
   await page.locator("main").waitFor();
+  // Select the MPA in the workspace list; its selection panel shows the spatial details and the management actions (Phase 2E-C).
   await page.getByRole("button", { name: /Sabang Reef Fish Sanctuary/ }).first().click();
-  await page.getByRole("button", { name: "Records & components" }).click();
-  await page.getByRole("heading", { name: "Boundary Management" }).waitFor();
-  await page.getByRole("button", { name: /Sabang Reef Fish Sanctuary/ }).first().waitFor();
+  await page.getByRole("region", { name: "Manage components & lifecycle" }).waitFor();
+  await componentButton(page).waitFor();
   return { page, context, sent };
 }
+
+/** The component row in the selected MPA's spatial details (the MPA list entry has the same name). */
+const componentButton = (page: Page) =>
+  page.getByRole("region", { name: "Backend spatial data" }).getByRole("button", { name: /Sabang Reef Fish Sanctuary/ }).first();
 
 for (const role of ["Staff", "Admin"] as const) {
   test(`${role}: the preserved raw spatial description, datum, projection and grid notes are shown for a source-only draft`, { timeout: 180_000 }, async () => {
@@ -93,7 +97,7 @@ for (const role of ["Staff", "Admin"] as const) {
       await unselected.first().waitFor();
       assert.equal(await unselected.count(), 1);
       assert.equal(await unselected.first().getByTestId("raw-spatial-description").innerText(), RAW);
-      await page.getByRole("button", { name: /Sabang Reef Fish Sanctuary/ }).first().click();
+      await componentButton(page).click();
       assert.ok(await page.getByText("Fish Sanctuary", { exact: true }).first().isVisible(), "component type label");
       const source = page.getByRole("region", { name: "Unresolved Spatial Source" }).first();
       await source.waitFor();
@@ -118,8 +122,9 @@ test("a source-only draft cannot be submitted (Staff) or applied (Admin) without
   await withServer(async (browser, base) => {
     for (const role of ["Staff", "Admin"] as const) {
       const { page, context, sent } = await open(browser, base, role);
-      await page.getByRole("button", { name: /Sabang Reef Fish Sanctuary/ }).first().click();
-      await page.getByRole("button", { name: "Submit Boundary for Approval" }).click();
+      await componentButton(page).click();
+      // The draft is continued from the selected component's actions (the history row is read-only since Phase 2E-C).
+      await page.getByRole("region", { name: "Manage components & lifecycle" }).getByRole("button", { name: "Continue boundary draft" }).click();
       const dialog = page.getByRole("dialog", { name: /boundary/i });
       await dialog.waitFor();
       const source = dialog.getByRole("region", { name: "Unresolved Spatial Source" });

@@ -151,10 +151,9 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin", pat
 const proposals = (sent: Sent[]) => sent.filter((item) => item.path === "/api/v1/approvals/" && item.method === "POST");
 
 async function openManagement(page: Page) {
-  // Choose the MPA in the workspace list, then open its records from the selection panel (it arrives preselected).
+  // Choose the MPA in the workspace list: its selection panel carries the management actions (Phase 2E-C; Boundary Management is gone).
   await page.getByRole("button", { name: /B6 Map MPA/ }).first().click();
-  await page.getByRole("button", { name: "Records & components" }).click();
-  await page.getByRole("heading", { name: "Boundary Management" }).waitFor();
+  await page.getByRole("region", { name: "Manage components & lifecycle" }).waitFor();
   await page.getByRole("button", { name: /B6 Draft Zone/ }).first().waitFor();
 }
 
@@ -163,22 +162,20 @@ async function noAxeFindings(page: Page, label: string) {
   assert.deepEqual(found.map((finding) => `${finding.id}: ${finding.help}`), [], `${label}: accessibility`);
 }
 
-test("Staff reach Boundary Management only by selecting an MPA, and can return to the map editor", { timeout: 120_000 }, async () => {
+test("Staff reach the management actions only by selecting an MPA; the old Boundary Management entry is gone", { timeout: 120_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, context } = await open(browser, base, "Staff", "/dashboard/map/edit");
     await page.getByRole("button", { name: "Propose MPA Record" }).waitFor();
-    // Nothing selected: no entry point and no management view.
+    // Nothing selected: no management actions.
+    assert.equal(await page.getByRole("region", { name: "Manage components & lifecycle" }).count(), 0);
+    await openManagement(page);
+    // The removed view and its entry point never appear (Phase 2E-C).
     assert.equal(await page.getByRole("button", { name: "Records & components" }).count(), 0);
     assert.equal(await page.getByRole("heading", { name: "Boundary Management" }).count(), 0);
-    await page.getByRole("button", { name: /B6 Map MPA/ }).first().click();
-    await page.getByRole("button", { name: "Records & components" }).waitFor();
-    assert.equal(await page.getByRole("heading", { name: "Boundary Management" }).count(), 0, "selecting alone does not open it");
-    await page.getByRole("button", { name: "Records & components" }).click();
-    await page.getByRole("heading", { name: "Boundary Management" }).waitFor();
-    // The way back restores the map workspace, where the entry again needs a selection.
-    await page.getByRole("button", { name: "Return to map editor" }).click();
+    assert.equal(await page.getByRole("button", { name: "Return to map editor" }).count(), 0);
+    // The workspace stays in place: the map, its list and the page actions are still there.
     await page.getByRole("button", { name: "Propose MPA Record" }).waitFor();
-    assert.equal(await page.getByRole("heading", { name: "Boundary Management" }).count(), 0);
+    await page.getByRole("button", { name: "Open MPA record" }).waitFor();
     await context.close();
   });
 });
@@ -189,7 +186,7 @@ test("Staff map workspace proposes metadata (with legal-area source), components
     await page.getByRole("button", { name: "Propose MPA Record" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Add MPA Record" }).count(), 0);
     await openManagement(page);
-    assert.ok(await page.getByText(/submitted as proposals for Admin review/).isVisible());
+    assert.ok(await page.getByText(/submitted for Admin review/).first().isVisible());
 
     // Metadata proposal: only changed fields, plus the declared-area source the server asks for.
     await page.getByRole("button", { name: "Propose metadata change" }).click();
@@ -280,7 +277,7 @@ test("Admin direct component and legal-area edits ask for the server's safeguard
     assert.equal("public_visibility_acknowledgement" in creates[0].body, false);
     assert.deepEqual(creates[1].body.public_visibility_acknowledgement, { mpa_id: "map-mpa" });
 
-    await page.getByRole("button", { name: "Edit metadata" }).click();
+    await page.getByRole("button", { name: "Edit MPA metadata" }).click();
     const metadata = page.getByRole("dialog", { name: "Edit MPA metadata" });
     await metadata.getByLabel("Declared legal area (ha)").fill("11");
     await metadata.getByRole("button", { name: "Save metadata" }).click();
@@ -369,9 +366,13 @@ test("Staff proposal surfaces fit phone width and pass axe in light and dark the
       await openManagement(page);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(250);
+      // At phone width the selection (and its actions) live in the details sheet.
+      await page.getByRole("button", { name: "Details" }).click();
+      const sheet = page.getByRole("dialog", { name: "Selected MPA" });
+      await sheet.getByRole("region", { name: "Manage components & lifecycle" }).waitFor();
       const managementOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      assert.ok(managementOverflow <= 0, `${theme}: management view overflows by ${managementOverflow}px`);
-      await page.getByRole("button", { name: "Propose metadata change" }).click();
+      assert.ok(managementOverflow <= 0, `${theme}: workspace overflows by ${managementOverflow}px`);
+      await sheet.getByRole("button", { name: "Propose metadata change" }).click();
       const dialog = page.getByRole("dialog", { name: "Propose MPA metadata change" });
       await dialog.waitFor();
       await page.waitForTimeout(250);
@@ -752,7 +753,7 @@ test("Admin editing is unchanged: metadata edits are direct and include the new 
   await withServer(async (browser, base) => {
     const { page, context, sent } = await open(browser, base, "Admin", "/dashboard/map/edit");
     await openManagement(page);
-    await page.getByRole("button", { name: "Edit metadata" }).click();
+    await page.getByRole("button", { name: "Edit MPA metadata" }).click();
     const dialog = page.getByRole("dialog", { name: "Edit MPA metadata" });
     await dialog.getByLabel("Short name").fill("B6 Map");
     await dialog.getByLabel("Municipality / City").fill("Puerto Princesa City");
@@ -765,8 +766,7 @@ test("Admin editing is unchanged: metadata edits are direct and include the new 
     assert.equal(patch.body.province, "Palawan");
     assert.equal(proposals(sent).length, 0, "Admin edits stay direct");
 
-    // The direct manual entry now applies the same identity rule as Staff proposals.
-    await page.getByRole("button", { name: "Return to map editor" }).click();
+    // The direct manual entry now applies the same identity rule as Staff proposals (the workspace page action, no view switch).
     await page.getByRole("button", { name: "Add MPA Record" }).click();
     const form = await fillNewMpaForm(page, "Existing Sanctuary");
     await form.getByRole("button", { name: "Save MPA Record", exact: true }).click();

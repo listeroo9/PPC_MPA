@@ -4,16 +4,14 @@ import test from "node:test";
 
 const source = readFileSync(new URL("./MapEditor.tsx", import.meta.url), "utf8");
 const formSource = readFileSync(new URL("../components/ManualMpaEntryForm.tsx", import.meta.url), "utf8");
-const historicalBranchStart = source.indexOf("if (!mpaWritesEnabled && !showAdvancedSpatialManagement)");
-const writeDisabledBranch = source.slice(
-  historicalBranchStart,
-  source.indexOf("if (!mpaWritesEnabled) {", historicalBranchStart),
-);
+// The map workspace is the only rendered branch (mpaWritesEnabled is always false); the unreachable legacy editor follows it.
+const workspaceStart = source.indexOf("if (!mpaWritesEnabled) {");
+const legacyStart = source.indexOf("<div className={`space-y-6 ${editorLayoutClass}`}>", workspaceStart);
+const writeDisabledBranch = source.slice(workspaceStart, legacyStart);
 
 const MANAGEMENT_HEADING = /<h1[^>]*>\s*Boundary Management\s*<\/h1>/;
-const managementBranch = source.slice(source.indexOf("if (!mpaWritesEnabled) {", historicalBranchStart));
 
-test("MPA cards open the record modal; spatial editing stays in it, with one selected-MPA entry to Boundary Management", () => {
+test("MPA cards open the record modal; spatial editing stays in it, and the workspace is the only management view", () => {
   // UI-5: the list and the map now SELECT an MPA (shown in the side panel); "Open MPA record" opens the record modal.
   assert.match(writeDisabledBranch, /listTitle="All MPAs"/);
   assert.match(writeDisabledBranch, /listCount=\{mapSpatialMpas\.length\}/);
@@ -37,10 +35,14 @@ test("MPA cards open the record modal; spatial editing stays in it, with one sel
   assert.match(writeDisabledBranch, /onEditBoundaryDraft=\{openRecordBoundaryDraft\}/);
   assert.match(writeDisabledBranch, /onSubmitBoundaryDraft=\{submitRecordBoundaryDraft\}/);
   assert.match(formSource, /!isViewMode && <Button[^>]*onClick=\{addBoundaryComponent\}[^>]*>[\s\S]*?Add component/);
-  // Only the MPA metadata dialog is shared with the record modal (Staff "Propose change"); component dialogs stay in management.
-  assert.doesNotMatch(writeDisabledBranch, /SpatialComponentMetadataDialog/);
+  // The MPA metadata dialog is shared by the workspace action and the record modal (Staff "Propose change"). The lifecycle, component
+  // and boundary-draft dialogs are each defined once, outside the branch, and rendered by the workspace.
   assert.doesNotMatch(writeDisabledBranch, /<MpaMetadataDialog/, "the dialog is defined once, outside the map branch");
   assert.match(writeDisabledBranch, /\{mpaMetadataDialog\}/);
+  for (const shared of ["lifecycleRequestDialog", "componentMetadataDialog", "boundaryDraftDialog"]) {
+    assert.match(writeDisabledBranch, new RegExp(`\\{${shared}\\}`), `the workspace renders the shared ${shared}`);
+  }
+  assert.doesNotMatch(writeDisabledBranch, /<SpatialComponentMetadataDialog|<BackendBoundaryDraftDialog|<Dialog open=\{lifecycleRequest/, "no second copy in the workspace");
   // Staff get the proposal action in the read-only record; Admins keep Edit. Neither changes the record from the modal.
   assert.match(writeDisabledBranch, /onRequestProposal=\{isStaffOnly && recordMpaBeingEdited \? proposeMpaChangeFromRecord : undefined\}/);
   assert.match(writeDisabledBranch, /onExited=\{\(\) => \{ recordHandoff\.flush\(\); openPendingProposal\(\); \}\}/);
@@ -49,24 +51,52 @@ test("MPA cards open the record modal; spatial editing stays in it, with one sel
   assert.doesNotMatch(writeDisabledBranch, MANAGEMENT_HEADING);
 });
 
-test("Boundary Management is reachable only through the selected-MPA \"Records & components\" entry, and the proposal dialogs live there", () => {
-  // Exactly one way in (the setter is only ever called with true from that button).
-  assert.equal(source.split("setShowAdvancedSpatialManagement(true)").length - 1, 1);
-  const panelStart = writeDisabledBranch.indexOf("<SpatialSelectionPanel");
-  const panelEnd = writeDisabledBranch.indexOf("</SpatialSelectionPanel>");
-  const entry = writeDisabledBranch.indexOf("setShowAdvancedSpatialManagement(true)");
-  assert.ok(panelStart > -1 && entry > panelStart && entry < panelEnd, "the entry sits inside the selection panel");
-  const panel = writeDisabledBranch.slice(panelStart, panelEnd);
-  assert.match(panel, /<Button[^>]*onClick=\{\(\) => \{ closeSheet\(\); setShowAdvancedSpatialManagement\(true\); \}\}[^>]*>\s*Records &amp; components\s*<\/Button>/);
-  // The selection panel only exists while an MPA is selected, so there is no entry without a selection.
+test("Phase 2E-C: Boundary Management and its \"Records & components\" entry are gone; the shared dialogs stay defined once", () => {
+  assert.doesNotMatch(source, /showAdvancedSpatialManagement|setShowAdvancedSpatialManagement/);
+  assert.doesNotMatch(source, MANAGEMENT_HEADING);
+  assert.doesNotMatch(source, /Records &amp; components|Records & components|Return to map editor/);
+  assert.equal(source.split("if (!mpaWritesEnabled) {").length - 1, 1, "one write-disabled branch: the workspace");
+  // The selection panel only exists while an MPA is selected.
   assert.match(writeDisabledBranch, /detail=\{selectedForPanel \? \(\{ closeSheet \}\) => \(/);
-  assert.match(writeDisabledBranch, /\) : undefined\}/);
-  // The management view, its heading and the metadata/component dialogs belong to the later branch only.
-  assert.match(managementBranch, MANAGEMENT_HEADING);
-  // The single metadata dialog element (Staff proposal mode for Staff) is rendered in the management view as well.
-  assert.match(managementBranch, /\{mpaMetadataDialog\}/);
   assert.equal(source.split("<MpaMetadataDialog").length - 1, 1);
   assert.match(source, /<MpaMetadataDialog[\s\S]*?proposal=\{isStaffOnly\}[\s\S]*?\/>/);
-  assert.match(managementBranch, /<SpatialComponentMetadataDialog/);
-  assert.match(managementBranch, /onClick=\{\(\) => setShowAdvancedSpatialManagement\(false\)\}>Return to map editor/);
+  assert.equal(source.split("<SpatialComponentMetadataDialog").length - 1, 1);
+  assert.equal(source.split("<BackendBoundaryDraftDialog").length - 1, 1);
+  assert.equal(source.split("<Dialog open={lifecycleRequest !== null}").length - 1, 1);
+});
+
+test("the workspace selection panel offers every management action through the existing handlers (Phase 2E-B/C)", () => {
+  const panelStart = writeDisabledBranch.indexOf("<SpatialSelectionPanel");
+  const panel = writeDisabledBranch.slice(panelStart, writeDisabledBranch.indexOf("</SpatialSelectionPanel>"));
+  const actionsStart = panel.indexOf("<SelectedMpaActions");
+  assert.ok(actionsStart > -1, "the actions sit inside the selection panel");
+  const actions = panel.slice(actionsStart, panel.indexOf("/>", panel.indexOf("onBoundaryRevision=")) + 2);
+  // Every action closes the phone sheet before opening its dialog (one modal at a time).
+  for (const handler of ["setMetadataDialogOpen(true)", "startLifecycleRequest(", "openNewComponentDialog()", "openEditComponentDialog(", "openBoundaryDraft("]) {
+    const at = actions.indexOf(handler);
+    assert.ok(at > -1, `uses the existing ${handler}`);
+    assert.ok(actions.lastIndexOf("closeSheet();", at) > -1, `${handler} runs after closeSheet()`);
+  }
+  // A continued draft opens the existing version; a new revision opens an empty draft. Nothing here applies a boundary.
+  assert.match(actions, /openBoundaryDraft\(selectedWorkspaceComponent, action\.kind === "continue" \? action\.draftId : undefined\)/);
+  assert.doesNotMatch(actions, /applyBackendBoundary|applyBoundary|submitApprovalRequest|updateComponent|createComponent/);
+  // The metadata action targets the selected MPA.
+  assert.match(actions, /setMetadataTarget\(selectedForPanel\);\s*setMetadataDialogOpen\(true\);/);
+  // One control per operation: the boundary history in the panel is read-only (no second "continue draft" link).
+  assert.doesNotMatch(panel, /onEditDraft=|canEditDraft=/);
+  // Lifecycle requests are only opened through the shared opener.
+  assert.doesNotMatch(writeDisabledBranch, /setLifecycleRequest\(\{/);
+});
+
+test("a component's open draft is continued, never replaced by a blank second draft (Phase 2E-C)", () => {
+  const start = source.indexOf("const openBoundaryDraft = async");
+  const body = source.slice(start, source.indexOf("const saveBackendBoundaryDraft", start));
+  assert.match(body, /if \(!versionId\) \{[\s\S]*?boundaryHistory\[component\.id\]\?\.find\(\(version\) => version\.status === "draft"\)/);
+  assert.match(body, /ownsBoundaryDraft\(\{ isAdmin, isStaff, userId: user\?\.id \}, existingDraft\.created_by_id\)/);
+  assert.match(body, /versionId = existingDraft\.boundary_version_id;/);
+  // The loaded version must still be an editable draft of this component.
+  assert.match(body, /version\.status !== "draft" \|\| version\.spatialComponentId !== component\.id/);
+  // Saving an existing draft updates it; only a missing draft is created.
+  const save = source.slice(source.indexOf("const saveBackendBoundaryDraft"), source.indexOf("const submitBackendBoundaryDraft"));
+  assert.match(save, /if \(draftId\) \{\s*saved = await updateBoundaryDraft\(draftId, input\);/);
 });

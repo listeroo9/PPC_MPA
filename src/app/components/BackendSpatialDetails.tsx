@@ -15,9 +15,6 @@ interface BackendSpatialDetailsProps {
   mpa: MPA;
   selectedComponentId?: string | null;
   onComponentSelect?: (componentId: string) => void;
-  onEditDraft?: (boundaryVersionId: string) => void;
-  /** Whether the current user may edit/submit a draft created by this user (author or Admin). Defaults to allowed. */
-  canEditDraft?: (createdById: string | null | undefined) => boolean;
   showAdminMapBoundaryStatus?: boolean;
   className?: string;
 }
@@ -52,8 +49,6 @@ export function BackendSpatialDetails({
   mpa,
   selectedComponentId,
   onComponentSelect,
-  onEditDraft,
-  canEditDraft = () => true,
   showAdminMapBoundaryStatus = false,
   className,
 }: BackendSpatialDetailsProps) {
@@ -165,7 +160,9 @@ export function BackendSpatialDetails({
               >
                 <span className="flex w-full min-w-0 items-start justify-between gap-2">
                   <span className="min-w-0 break-words text-sm font-medium text-fg">{component.name || "Unnamed component"}</span>
-                  {component.status && <StatusBadge status={component.status} />}
+                  {/* The badge's tint is translucent; on the selected row it would mix with the selection tint (4.25:1 in Light). An opaque
+                      surface behind it keeps the badge exactly as it looks on an unselected row, in both themes. */}
+                  {component.status && <span className="inline-flex shrink-0 rounded-md bg-surface"><StatusBadge status={component.status} /></span>}
                 </span>
                 <span className="text-xs text-fg-secondary">
                   {component.componentType ? spatialComponentTypeLabel(component.componentType) : "Type not specified"}
@@ -365,20 +362,6 @@ export function BackendSpatialDetails({
                         >
                           View version details
                         </Button>
-                        {version.status === "draft" && onEditDraft && !canEditDraft(version.created_by_id) && (
-                          <span className="py-1 text-xs text-fg-secondary">Draft by another user: only its author or an Admin can submit it.</span>
-                        )}
-                        {version.status === "draft" && onEditDraft && canEditDraft(version.created_by_id) && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="link"
-                            className="h-auto px-0 py-1 pointer-coarse:min-h-11"
-                            onClick={() => onEditDraft(version.boundary_version_id)}
-                          >
-                            Submit Boundary for Approval
-                          </Button>
-                        )}
                       </div>
                     </li>
                   );

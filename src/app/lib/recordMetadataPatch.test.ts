@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { mapMpaMetadataPatch } from "../api/mpas.ts";
+import { recordMetadataChanges, type RecordMetadataSource } from "./recordMetadataPatch.ts";
+
+/** A loaded record as the form receives it (backend nulls arrive as undefined / ""). */
+const loaded = {
+  name: "Test Marine Sanctuary",
+  shortName: "TMS",
+  sitio: "Sitio North",
+  barangay: "Barangay 1",
+  municipality: "Puerto Princesa City",
+  province: "Palawan",
+  declaredAreaHa: 12.5,
+  managementType: "locally-managed",
+  // Fields the record form has no control for: must never be sent.
+  locationDescription: "North coast, past the mangrove boardwalk",
+  dateEstablished: "2004-06-15",
+  publicDescription: "A community-managed reef.",
+  publicHistory: "Declared in 2004.",
+} satisfies RecordMetadataSource & Record<string, unknown>;
+
+test("an unchanged form sends nothing", () => {
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded }), {});
+});
+
+test("the original bug: editing the name never rebuilds or sends the free-text location description", () => {
+  const changes = recordMetadataChanges(loaded, { ...loaded, name: "Test Marine Sanctuary (Renamed)" });
+  assert.deepEqual(changes, { name: "Test Marine Sanctuary (Renamed)" });
+  const payload = mapMpaMetadataPatch(changes);
+  assert.deepEqual(payload, { name: "Test Marine Sanctuary (Renamed)" });
+  for (const key of ["location_description", "date_established", "public_description", "public_history", "sitio", "municipality", "province", "mpa_type"]) {
+    assert.equal(key in payload, false, `${key} is not sent`);
+  }
+});
+
+test("editing sitio, municipality or province changes only those fields, never the location description", () => {
+  const changes = recordMetadataChanges(loaded, { ...loaded, sitio: "Sitio South", municipality: " Puerto Princesa City " });
+  assert.deepEqual(changes, { sitio: "Sitio South" }, "whitespace-only differences are not changes");
+  assert.deepEqual(mapMpaMetadataPatch(changes), { sitio: "Sitio South" });
+});
+
+test("missing values are not turned into empty strings or nulls unless the user cleared them", () => {
+  const sparse: RecordMetadataSource = { name: "Sparse MPA", shortName: undefined, sitio: undefined, barangay: "", municipality: undefined, province: undefined, declaredAreaHa: undefined, managementType: "locally-managed" };
+  // The form emits blanks as "" (and "Unknown" for a blank barangay): still no change.
+  assert.deepEqual(recordMetadataChanges(sparse, { ...sparse, shortName: "", sitio: "", barangay: "Unknown", municipality: "", province: "" }), {});
+  // Clearing a stored value is an explicit change to null.
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, shortName: "" }), { shortName: null });
+  assert.deepEqual(mapMpaMetadataPatch({ shortName: null }), { short_name: null });
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, barangay: "Unknown" }), { barangay: null }, "the placeholder means blank");
+});
+
+test("declared area is sent only when its value changes (the legal-area safeguard then applies)", () => {
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, declaredAreaHa: 12.5 }), {});
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, declaredAreaHa: 13 }), { declaredAreaHa: 13 });
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, declaredAreaHa: undefined }), { declaredAreaHa: null });
+  assert.deepEqual(mapMpaMetadataPatch({ declaredAreaHa: 13 }), { declared_area_ha: 13 });
+});
+
+test("the MPA type is sent only when the classification changes, keeping an existing non-classification type otherwise", () => {
+  const sanctuary = { ...loaded, managementType: "locally-managed" };
+  assert.equal("mpaType" in recordMetadataChanges(sanctuary, { ...sanctuary, name: "Renamed" }), false);
+  assert.deepEqual(recordMetadataChanges(sanctuary, { ...sanctuary, managementType: "nipas-seascape" }), { mpaType: "nipas-seascape" });
+  assert.deepEqual(mapMpaMetadataPatch({ mpaType: "nipas-seascape" }), { mpa_type: "nipas-seascape" });
+});
+
+test("a blank name is never sent (the form requires one)", () => {
+  assert.equal("name" in recordMetadataChanges(loaded, { ...loaded, name: "  " }), false);
+});

@@ -237,9 +237,10 @@ Later UI-coordinated work (not enforced yet):
   boundary drafts). The UI saves the MPA details first, logs each completed
   write and reports exactly what was saved if the sequence stops, but a single
   transactional backend operation would be needed to make it all-or-nothing.
-- B6 Staff UI: the Map Editor management view (opened from the selected MPA's
-  "Records & components") offers Staff metadata, component and lifecycle
-  proposals and boundary drafts they own; the manual-entry form submits
+- B6 Staff UI: the Map Editor workspace's selected-MPA panel ("Manage
+  components & lifecycle"; the separate Boundary Management view was removed
+  in Phase 2E-C) offers Staff metadata, component and lifecycle proposals and
+  boundary drafts they own; the manual-entry form submits
   `mpa/create`; the Ordinances page offers "Propose Ordinance" and "Propose
   correction" (no amend/replace/repeal/delete). Boundary history exposes
   `created_by_id`; `GET ordinances/<id>/source-documents/` lists source

@@ -71,7 +71,24 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
   // Ecosystem coverage and the ordinance rules are created with a new record but not persisted by the record save:
   // read-only when viewing or editing, editable only when creating, each with a pointer to the supported module.
   assert.match(formSource, /const recordedDataReadOnly = mode !== "create"/);
-  assert.match(formSource, /const recordedDataNote = mode === "edit"/);
+  // Phase 2E-F: Edit-mode Cancel uses the same discard prompt as closing: a changed form asks, a clean one returns to View at once,
+  // and discarding from Cancel returns to the saved record instead of closing the dialog.
+  assert.match(formSource, /onClick=\{mode === "edit" && onCancelEdit \? requestCancelEdit : requestMainModalClose\}>Cancel<\/Button>/);
+  assert.match(formSource, /const requestCancelEdit = \(\) => \{[\s\S]*?if \(isDirty\) \{\s*setDiscardTarget\("view"\);\s*setDiscardDialogOpen\(true\);\s*return;\s*\}\s*onCancelEdit\(\);/);
+  assert.match(formSource, /if \(discardTarget === "view" && onCancelEdit\) onCancelEdit\(\);\s*else onCancel\(\);/);
+  // Sections E–H never claim to be a complete legal interpretation.
+  assert.match(formSource, /data-testid="rules-completeness-note"[\s\S]*?not a complete legal interpretation/);
+  // Phase 2E-D: the source pointers are shown in View as well as Edit, so both modes say where the read-only data comes from.
+  assert.match(formSource, /const recordedDataNote = mode !== "create"/);
+  // Recorded rules and ecosystem records are information lists in View/Edit (not disabled form fields), from the dedicated models.
+  assert.match(formSource, /recordRules && recordedDataReadOnly\s*\? <RecordRuleList rules=\{recordRules\.bySection\.permitted\}/);
+  assert.match(formSource, /recordRules && recordedDataReadOnly\s*\? <RecordRuleList rules=\{recordRules\.bySection\.penalties\}/);
+  assert.match(formSource, /recordedDataReadOnly && ecosystemSummary \? <RecordEcosystemSummary summaries=\{ecosystemSummary\} \/>/);
+  // The free-text location description is shown read-only (never an input in the record form) and the link to the Ordinances
+  // module is offered only in View, so leaving the page can never discard unsaved edits.
+  assert.match(formSource, /mode !== "create" && fieldRow\("location-description", "Additional location description", null, "none", "sm:col-span-2", existingMpa\?\.locationDescription\?\.trim\(\) \|\| "Not recorded", true\)/);
+  assert.doesNotMatch(formSource, /id="location-description"/);
+  assert.match(formSource, /\{isViewMode && \(\s*<p[^>]*data-testid="ordinance-link-note">\s*<Link to="\/dashboard\/ordinances"/);
   const rulesStart = formSource.indexOf('<Label className="text-sm font-semibold text-fg">MPA-wide Ecosystem Summary</Label>');
   const rulesEnd = formSource.indexOf("</section>", formSource.indexOf('<section aria-labelledby="penalties-fines">'));
   const recordedSections = formSource.slice(rulesStart, rulesEnd);
@@ -148,7 +165,8 @@ test("manual MPA entry supports a read-only record view and Admin edit transitio
   assert.match(formSource, /<Dialog open=\{open\} modal/);
   assert.doesNotMatch(formSource, /mainModalOpen|setMainModalOpen/);
   assert.match(formSource, /isViewMode && onRequestEdit/);
-  assert.match(formSource, /onCancelEdit \? onCancelEdit : requestMainModalClose/);
+  // Edit-mode Cancel returns to View through the discard check (Phase 2E-F); outside Edit it closes through the same check.
+  assert.match(formSource, /onCancelEdit \? requestCancelEdit : requestMainModalClose/);
   assert.match(formSource, /readOnly=\{isViewMode\}/);
   assert.match(formSource, /Recorded boundaries are shown separately from current authoritative geometry/);
   assert.match(formSource, /mode === "view" && recordChanged/);
