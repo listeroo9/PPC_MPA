@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { UserRole } from "../contexts/AuthContext";
 import {
   loadOrdinanceIconLibrary,
-  validateOrdinanceIconEditor,
   validateOrdinanceIconImage,
   type OrdinanceIconCategory,
   type OrdinanceIconRecord,
@@ -10,12 +9,16 @@ import {
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
 import { ImagePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
+import { InlineAlert } from "./ds/InlineAlert";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+
+// The Library marks itself as a nested layer (so the dialog beneath it ignores presses), so its own guards must skip its own content.
+const LIBRARY_CONTENT = "[data-icon-library-content]";
 
 type IconCategoryFilter = "all" | OrdinanceIconCategory;
 
@@ -60,12 +63,6 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
     setFile(nextFile);
     setFileError(nextFile ? validateOrdinanceIconImage(nextFile) ?? "" : "");
   };
-  const validationError = validateOrdinanceIconEditor({
-    category,
-    name,
-    file,
-    hasExistingImage: Boolean(icon?.imageUrl || icon?.imageBlob),
-  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -79,12 +76,19 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
           <DialogDescription className="text-fg-secondary">Manage a reusable activity icon for ordinance entries.</DialogDescription>
         </DialogHeader>
         <div className="space-y-5 pt-1">
+          {/* Icon storage does not exist yet (the library only reads the bundled icons), so say so first, before anything is entered. */}
+          <InlineAlert tone="warning">
+            <p className="font-semibold">{icon ? "Editing icons is not available yet." : "Adding icons is not available yet."}</p>
+            <p>Icon storage has not been set up, so nothing entered here can be saved. You can still check an image to preview it.</p>
+          </InlineAlert>
           <div className="space-y-2">
-            <Label className="text-sm font-semibold text-fg" aria-required="true">Icon Category<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
+            {/* These tabs choose a value and have no panels, so the trigger must not point `aria-controls` at a panel that does not exist (axe: aria-valid-attr-value). */}
+            {/* A <label> cannot carry aria-required (axe: aria-allowed-attr). The group is named by this label, and the requirement is spoken as part of that name. */}
+            <Label id="ordinance-icon-category-label" className="text-sm font-semibold text-fg">Icon Category<span aria-hidden="true" className="ml-0.5 text-danger">*</span><span className="sr-only"> (required)</span></Label>
             <Tabs value={category} onValueChange={(value) => setCategory(value as OrdinanceIconCategory)}>
-              <TabsList aria-label="Icon Category" className="grid h-10 w-full grid-cols-2 gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0">
-                <TabsTrigger value="allowed" className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-fg-secondary hover:!bg-surface hover:!text-brand-fg data-[state=active]:bg-brand data-[state=active]:text-brand-fg data-[state=active]:hover:!bg-brand/90 data-[state=active]:hover:!text-brand-fg data-[state=active]:shadow-none">Allowed</TabsTrigger>
-                <TabsTrigger value="prohibited" className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-fg-secondary hover:!bg-surface hover:!text-fg data-[state=active]:bg-danger-bg data-[state=active]:text-fg data-[state=active]:hover:!bg-danger-bg data-[state=active]:hover:!text-fg data-[state=active]:shadow-none">Prohibited</TabsTrigger>
+              <TabsList aria-labelledby="ordinance-icon-category-label" className="grid h-10 w-full grid-cols-2 gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0">
+                <TabsTrigger value="allowed" aria-controls={undefined} className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-fg-secondary data-[state=inactive]:hover:!bg-surface-raised data-[state=inactive]:hover:!text-fg data-[state=active]:bg-brand data-[state=active]:text-brand-fg data-[state=active]:hover:!bg-brand data-[state=active]:hover:!text-brand-fg data-[state=active]:shadow-none">Allowed</TabsTrigger>
+                <TabsTrigger value="prohibited" aria-controls={undefined} className="h-full min-h-0 w-full rounded-none border-0 px-3 py-0 text-sm font-medium text-fg-secondary hover:!bg-surface hover:!text-fg data-[state=active]:bg-danger-bg data-[state=active]:text-fg data-[state=active]:hover:!bg-danger-bg data-[state=active]:hover:!text-fg data-[state=active]:shadow-none">Prohibited</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
@@ -111,12 +115,7 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
             />
             <p className="text-xs text-fg-secondary">PNG, JPEG, WebP, or GIF; maximum 5 MB.</p>
             {file && <p className="text-xs text-fg-secondary">Selected file: {file.name}</p>}
-            {(fileError || validationError) && (
-              <p role={fileError ? "alert" : "status"} className={`text-sm ${fileError ? "text-danger" : "text-warning"}`}>
-                {fileError || validationError}
-              </p>
-            )}
-            {!validationError && null}
+            {fileError && <p role="alert" className="text-sm text-danger">{fileError}</p>}
           </div>
           {previewUrl && (
             <div className="flex items-center gap-3 rounded-sm border border-line bg-surface-raised p-3">
@@ -124,15 +123,8 @@ function IconEditor({ open, icon, onOpenChange }: IconEditorProps) {
               <span className="text-sm font-medium text-fg">{name || "Icon preview"}</span>
             </div>
           )}
-          <p role="status" className="rounded-sm border border-warning-line bg-warning-bg p-3 text-sm text-warning">
-            Icon storage is not available yet. This preview will not be saved.
-          </p>
-          <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
-            <div>{icon && <Button type="button" variant="secondary" disabled title="Icon deletion is not available yet"><Trash2 aria-hidden="true" />Delete</Button>}</div>
-            <div className="flex gap-2">
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="button" disabled title="Icon storage is not available yet">Save Icon</Button>
-            </div>
+          <div className="flex items-center justify-end gap-2 border-t border-line pt-3">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           </div>
         </div>
       </DialogContent>
@@ -181,13 +173,14 @@ export function OrdinanceIconLibraryManager({ open, role, onOpenChange }: Ordina
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           data-modal-nested-content="true"
+          data-icon-library-content=""
           overlayClassName="!z-[2190] bg-surface"
           className="manual-mpa-modal manual-mpa-dark !z-[2200] flex h-[82dvh] w-[calc(100%-2rem)] max-w-5xl flex-col gap-0 overflow-hidden rounded-sm border border-line-strong bg-surface p-0 text-fg shadow-2xl"
           onPointerDownOutside={(event) => {
-            if (editorOpen || pendingDelete || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
+            if (editorOpen || pendingDelete || hasOpenNestedModalPortal(LIBRARY_CONTENT) || eventIsFromNestedModalPortal(event, LIBRARY_CONTENT)) event.preventDefault();
           }}
           onEscapeKeyDown={(event) => {
-            if (editorOpen || pendingDelete || hasOpenNestedModalPortal() || eventIsFromNestedModalPortal(event)) event.preventDefault();
+            if (editorOpen || pendingDelete || hasOpenNestedModalPortal(LIBRARY_CONTENT) || eventIsFromNestedModalPortal(event, LIBRARY_CONTENT)) event.preventDefault();
           }}
         >
           <DialogHeader className="shrink-0 border-b border-line bg-surface-raised px-5 py-4 text-left sm:px-7">

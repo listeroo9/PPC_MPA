@@ -14,6 +14,7 @@ import { Input } from '../components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components/ui/sheet';
 import { ListPagination } from '../components/ListPagination';
 import { pagerProps, usePagedList, usePagedView } from '../lib/usePagedList';
+import { NativeSelect } from "../components/ui/native-select";
 
 interface FilterState {
   searchTerm: string;
@@ -38,9 +39,6 @@ const EMPTY_FILTERS: FilterState = {
   dateFrom: '',
   dateTo: '',
 };
-
-const SELECT_CLASS =
-  'h-10 rounded-md border border-line-strong bg-surface-raised px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] pointer-coarse:h-11';
 
 function DetailBlock({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -121,27 +119,25 @@ export default function AuditLogs() {
           resultCount={isLoading ? 'Loading audit history…' : count === 0 ? 'No audit entries match the selected filters.' : `${count} matching audit ${count === 1 ? 'entry' : 'entries'}`}
         >
           <label className="sr-only" htmlFor="statusFilter">Filter status</label>
-          <select
+          <NativeSelect
             id="statusFilter"
             value={filters.statusFilter}
             onChange={(e) => updateFilter('statusFilter', e.target.value as 'All' | 'Success' | 'Failed')}
-            className={SELECT_CLASS}
           >
             <option value="All">All Status</option>
             <option value="Success">Success</option>
             <option value="Failed">Failed</option>
-          </select>
+          </NativeSelect>
           <label className="sr-only" htmlFor="roleFilter">Filter role</label>
-          <select
+          <NativeSelect
             id="roleFilter"
             value={filters.roleFilter}
             onChange={(e) => updateFilter('roleFilter', e.target.value)}
-            className={SELECT_CLASS}
           >
             <option value="">All Roles</option>
             <option value="admin">Admin</option>
             <option value="staff">Staff</option>
-          </select>
+          </NativeSelect>
           <Button type="button" variant="secondary" aria-expanded={showFilters} aria-controls="audit-more-filters" onClick={() => setShowFilters(!showFilters)}>
             <ChevronDown className={showFilters ? 'rotate-180' : ''} aria-hidden="true" />
             More Filters

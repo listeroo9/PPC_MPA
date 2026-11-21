@@ -10,6 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
+import { NativeSelect } from "./ui/native-select";
+import { DiscardChangesDialog } from "./DiscardChangesDialog";
+import { formDiffers } from "../lib/unsavedChanges.ts";
 
 interface MpaMetadataDialogProps {
   open: boolean;
@@ -62,13 +65,23 @@ export function MpaMetadataDialog({
   const [form, setForm] = useState<FormState>(() => initialValues(existingMpa));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
       setForm(initialValues(existingMpa));
       setError("");
+      setDiscardOpen(false);
     }
   }, [existingMpa, open]);
+
+  // Cancel, Escape, the X and the backdrop all land here: close at once when nothing changed, otherwise ask. A save in flight is never interrupted.
+  const dirty = formDiffers(form, initialValues(existingMpa), ["declaredAreaHa"]);
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty) setDiscardOpen(true);
+    else onOpenChange(false);
+  };
 
   const update = (field: keyof FormState, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -119,8 +132,10 @@ export function MpaMetadataDialog({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(nextOpen) => {
-      if (!saving) onOpenChange(nextOpen);
+      if (nextOpen) onOpenChange(true);
+      else requestClose();
     }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
@@ -156,13 +171,13 @@ export function MpaMetadataDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="mpa-metadata-type">Whole-MPA classification<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
-              <select
+              <NativeSelect
                 id="mpa-metadata-type"
                 required
                 value={form.mpaType}
                 onChange={(event) => update("mpaType", event.target.value)}
                 disabled={saving}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full"
               >
                 {!SUPPORTED_MPA_TYPES.includes(form.mpaType as typeof SUPPORTED_MPA_TYPES[number]) && (
                   <option value={form.mpaType}>{form.mpaType} (existing value)</option>
@@ -170,7 +185,7 @@ export function MpaMetadataDialog({
                 {SUPPORTED_MPA_TYPES.map((type) => (
                   <option key={type} value={type}>{type}</option>
                 ))}
-              </select>
+              </NativeSelect>
               <p className="text-xs text-muted-foreground">
                 Select the whole-MPA classification, not an internal zone or spatial component type.
               </p>
@@ -268,7 +283,7 @@ export function MpaMetadataDialog({
           </div>
           {error && <p role="alert" className="rounded border border-danger-line bg-danger-bg p-3 text-sm text-danger">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="secondary" disabled={saving} onClick={requestClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={saving || !form.name.trim() || !form.mpaType.trim()}>
@@ -278,5 +293,12 @@ export function MpaMetadataDialog({
         </form>
       </DialogContent>
     </Dialog>
+    <DiscardChangesDialog
+      open={discardOpen}
+      onKeepEditing={() => setDiscardOpen(false)}
+      onDiscard={() => { setDiscardOpen(false); onOpenChange(false); }}
+      description={proposal ? "Your proposed changes have not been submitted." : "Your MPA metadata edits have not been saved."}
+    />
+    </>
   );
 }

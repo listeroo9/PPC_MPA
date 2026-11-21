@@ -66,6 +66,11 @@ async function mockApi(page: Page, role: "Admin" | "Staff") {
 }
 
 const labels = (page: Page) => page.locator(".spatial-component-map-label");
+/**
+ * Phase 2F-H: where the map draws real names (View Map), a selected MPA's component is identified by its NAME label, and only a component whose
+ * name had no room keeps its letter chip. So every component is identified once, by name or by letter. The Map Editor keeps its letters.
+ */
+const identified = async (page: Page) => (await labels(page).count()) + (await page.locator(".spatial-name-label--component").count());
 async function labelTexts(page: Page) {
   return (await labels(page).allInnerTexts()).map((text) => text.trim()).sort();
 }
@@ -96,20 +101,24 @@ test("component letters: none without a selection, none for a single-component M
 
       await list.getByRole("button", { name: /Alpha Reserve/ }).click();
       await page.waitForTimeout(1500);
-      assert.deepEqual(await labelTexts(page), ["A", "B"], `${route}: the two-component MPA shows its own letters`);
+      const editor = route.endsWith("/edit");
+      if (editor) assert.deepEqual(await labelTexts(page), ["A", "B"], `${route}: the two-component MPA shows its own letters`);
+      else assert.equal(await identified(page), 2, `${route}: both components of the selected MPA are identified, by name or by letter`);
 
       await list.getByRole("button", { name: /Bravo Sanctuary/ }).click();
       await page.waitForTimeout(1500);
-      assert.deepEqual(await labelTexts(page), ["A", "B", "C"], `${route}: selection change swaps to the new MPA's letters only (no leftovers from the first)`);
+      if (editor) assert.deepEqual(await labelTexts(page), ["A", "B", "C"], `${route}: selection change swaps to the new MPA's letters only (no leftovers from the first)`);
+      else assert.equal(await identified(page), 3, `${route}: selection change swaps to the new MPA's components only (no leftovers from the first)`);
 
       await list.getByRole("button", { name: /Charlie Single Zone/ }).click();
       await page.waitForTimeout(1500);
-      assert.equal(await labels(page).count(), 0, `${route}: a single-component MPA has nothing to disambiguate`);
+      assert.equal(await identified(page), 0, `${route}: a single-component MPA has nothing to disambiguate`);
       assert.equal(await page.locator("path.leaflet-interactive").count() >= 6, true, `${route}: boundaries stay visible`);
 
       await list.getByRole("button", { name: /Alpha Reserve/ }).click();
       await page.waitForTimeout(1500);
-      assert.deepEqual(await labelTexts(page), ["A", "B"]);
+      if (editor) assert.deepEqual(await labelTexts(page), ["A", "B"]);
+      else assert.equal(await identified(page), 2);
       if (process.env.UI5_SHOTS) await page.screenshot({ path: `${process.env.UI5_SHOTS}/mocked-markers-multi-${route.endsWith("edit") ? "editor" : "viewmap"}.png` });
       await context.close();
     }

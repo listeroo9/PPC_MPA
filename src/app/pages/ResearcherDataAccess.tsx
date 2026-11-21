@@ -31,6 +31,7 @@ import {
   type ResearchFormat,
 } from "../lib/researchDatasets";
 import { ResearchDataError, browserDownloadEnvironment, saveBinaryFile, saveTextFile, type ResearchDataErrorKind } from "../lib/researchExport";
+import { NativeSelect } from "../components/ui/native-select";
 
 /**
  * Token → check access → download. The token lives ONLY in this component's state: never in a URL,
@@ -321,7 +322,7 @@ export default function ResearcherDataAccess() {
           <FormSection id="rd-step-dataset" step={2} title="Choose a dataset">
             <div className="space-y-3">
               <Field id="rd-dataset" label="Dataset">
-                <select
+                <NativeSelect
                   id="rd-dataset"
                   value={selection}
                   disabled={running}
@@ -332,7 +333,7 @@ export default function ResearcherDataAccess() {
                     if (next !== ALL) setFormat(defaultFormat(RESEARCH_DATASETS[next]));
                     setDownload({ state: "idle" });
                   }}
-                  className={SELECT_CLASS}
+                  className="w-full"
                 >
                   {RESEARCH_DATASET_LIST.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -340,7 +341,7 @@ export default function ResearcherDataAccess() {
                     </option>
                   ))}
                   <option value={ALL}>All available datasets (ZIP)</option>
-                </select>
+                </NativeSelect>
               </Field>
               {dataset !== null && (
                 <div className="space-y-2 border-l-2 border-line-strong pl-4">
@@ -356,10 +357,10 @@ export default function ResearcherDataAccess() {
                     label="Records to include"
                     hint="Your access covers specific approved records. Download all of them, or just one."
                   >
-                    <select id="rd-filter" value={filter ? filter.id : WHOLE_ACCESS} disabled={running} onChange={(event) => { setFilterId(event.target.value); setDownload({ state: "idle" }); }} className={SELECT_CLASS}>
+                    <NativeSelect id="rd-filter" value={filter ? filter.id : WHOLE_ACCESS} disabled={running} onChange={(event) => { setFilterId(event.target.value); setDownload({ state: "idle" }); }} className="w-full">
                       <option value={WHOLE_ACCESS}>All my approved records ({filterOptions.length})</option>
                       {filterOptions.map((target) => <option key={target.id} value={target.id}>Only: {target.label}</option>)}
-                    </select>
+                    </NativeSelect>
                   </Field>
                 ) : grant.targetMode === "all" ? (
                   <p className="text-sm text-fg-muted" data-records-scope="all">Your access covers all eligible records of this dataset; the download includes every record that is eligible right now.</p>
@@ -391,17 +392,17 @@ export default function ResearcherDataAccess() {
             {dataset !== null ? (
               <div className="space-y-3">
                 <Field id="rd-format" label="Format">
-                  <select
+                  <NativeSelect
                     id="rd-format"
                     value={format}
                     disabled={running}
                     onChange={(event) => { setFormat(event.target.value as ResearchFormat); setDownload({ state: "idle" }); }}
-                    className={SELECT_CLASS}
+                    className="w-full"
                   >
                     {dataset.formats.map((value) => (
                       <option key={value} value={value}>{formatLabel(dataset, value)}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
                 {dataset.kind === "features" && format === "xlsx" && (
                   <InlineAlert tone="info">
@@ -508,9 +509,6 @@ export default function ResearcherDataAccess() {
     </ResearcherPortalShell>
   );
 }
-
-const SELECT_CLASS =
-  "h-10 w-full rounded-md border border-line-strong bg-surface-raised px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11";
 
 /** The credential's effective access, exactly as the API described it (no records are listed for all-records datasets). */
 function AccessOverview({ summary }: { summary: ResearchAccessSummary }) {

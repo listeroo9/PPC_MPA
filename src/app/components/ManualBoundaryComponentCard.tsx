@@ -14,6 +14,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { NativeSelect } from "./ui/native-select";
 
 interface ManualBoundaryComponentCardProps {
   component: ManualBoundaryComponentDraft;
@@ -315,11 +316,11 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${component.id}-type`}>Component Role / Zone Type *</Label>
-              <select id={`${component.id}-type`} required value={component.componentType} onChange={(event) => onChange(component.id, { componentType: event.target.value })} className={inputClass}>
+              <NativeSelect id={`${component.id}-type`} required value={component.componentType} onChange={(event) => onChange(component.id, { componentType: event.target.value })} className={`${inputClass} w-full`}>
                 {!component.componentType && <option value="">Select a role / zone type</option>}
                 {existingTypeIsLegacy && <option value={component.componentType}>{component.componentType} (existing type)</option>}
                 {SUPPORTED_SPATIAL_COMPONENT_TYPES.map((type) => <option key={type} value={type}>{spatialComponentTypeLabel(type)}</option>)}
-              </select>
+              </NativeSelect>
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${component.id}-parent`}>Parent Boundary</Label>

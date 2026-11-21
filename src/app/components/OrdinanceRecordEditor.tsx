@@ -53,6 +53,7 @@ import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Textarea } from "./ui/textarea";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
+import { NativeSelect } from "./ui/native-select";
 
 export type OrdinanceRuleGroup = "permittedActivities" | "prohibitedActivities" | "restrictions" | "penalties";
 
@@ -1003,18 +1004,18 @@ export function OrdinanceRecordEditor({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ordinance-correction-source-document" className="text-fg-secondary">Verified source document (optional)</Label>
-                  <select
+                  <NativeSelect
                     id="ordinance-correction-source-document"
                     value={sourceDocumentId}
                     onChange={(event) => setSourceDocumentId(event.target.value)}
                     aria-describedby="ordinance-correction-source-document-hint"
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+                    className="w-full"
                   >
                     <option value="">No source document</option>
                     {sourceDocuments.filter((document) => document.verificationStatus === "verified").map((document) => (
                       <option key={document.id} value={document.id}>{document.fileName}{document.documentType ? ` (${document.documentType})` : ""}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   <p id="ordinance-correction-source-document-hint" className="text-sm text-fg-muted">
                     Only verified documents of this Ordinance can be cited; otherwise use the source reference above.
                   </p>

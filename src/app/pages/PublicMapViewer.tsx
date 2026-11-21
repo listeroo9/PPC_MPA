@@ -15,6 +15,8 @@ import {
 import { SimpleMapView } from '../components/SimpleMapView';
 import { SpatialWorkspace, SPATIAL_COMPASS_CLASS } from '../components/spatial/SpatialWorkspace';
 import { MapLegend } from '../components/spatial/MapLegend';
+import { MapColorModeSelector, type MapColorMode } from '../components/spatial/MapColorModeSelector';
+import { useEffectivenessAssessments } from '../components/spatial/useEffectivenessAssessments';
 import type { BasemapStyle } from '../components/spatial/BasemapToggle';
 import { PublicHeader } from '../components/public/PublicHeader';
 import { PublicMpaList } from '../components/public/PublicMpaList';
@@ -27,7 +29,7 @@ import { toPublicOrdinanceView } from '../lib/publicOrdinanceView';
 import { cleanPenaltyText } from '../lib/ordinanceImport';
 import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from '../api/meat';
 import { getPublicMpaIncidentSummary, type PublicIncidentSummary } from '../api/incidents';
-import { getPublicMeatEffectivenessFromProjections } from '../lib/publicMeatEffectiveness';
+import { getPublicEffectivenessStyle, getPublicMeatEffectivenessFromProjections } from '../lib/publicMeatEffectiveness';
 import { loadOrdinanceIconLibrary } from '../lib/ordinanceIconLibrary';
 import { formatArea } from '../lib/formatArea';
 import {
@@ -43,7 +45,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
-import { LogOut, LayoutDashboard, User as UserIcon, Search, LocateFixed, X, Activity, ShieldAlert, CheckCircle2, XCircle, Mail, Phone } from 'lucide-react';
+import { LogOut, LayoutDashboard, User as UserIcon, Search, LocateFixed, X, ShieldAlert, CheckCircle2, XCircle, Mail, Phone } from 'lucide-react';
 import { toast } from "sonner";
 import { getPublicContactLinks } from '../lib/publicContact';
 
@@ -581,7 +583,7 @@ export default function PublicMapViewer() {
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
   const [publicBasemapOverride, setPublicBasemapOverride] = useState<BasemapStyle>();
-  const [showEffectiveness, setShowEffectiveness] = useState(false);
+  const [colorMode, setColorMode] = useState<MapColorMode>('classification');
   const [showIncidents, setShowIncidents] = useState(false);
   const [detailsScrollRequest, setDetailsScrollRequest] = useState<{ target: 'permitted' | 'prohibited'; nonce: number } | null>(null);
   const [query, setQuery] = useState('');
@@ -589,10 +591,23 @@ export default function PublicMapViewer() {
   const [focusMpaId, setFocusMpaId] = useState<string | null>(null);
   const [focusComponentRequest, setFocusComponentRequest] = useState<{ mpaId: string; componentId: string; nonce: number } | null>(null);
   const [selectionPulseToken, setSelectionPulseToken] = useState(0);
+  const [mapSelectionRequest, setMapSelectionRequest] = useState(0);
   const ordinances: Ordinance[] = [];
   const relationships: OrdinanceRelationship[] = [];
   const { mpas: publishedMpas, loading: publicMpasLoading, error: publicMpaError, retry: retryPublicMpas } = usePublicMpas();
   const basemap: BasemapStyle = publicBasemapOverride ?? settings.publicMap.defaultBasemap;
+  // Management Effectiveness colouring: one load of the reviewed-only public projections feeds the polygons, the legend and the list. Until it
+  // has loaded (or if it fails) everything stays on the MPA classification colours, so the three can never disagree.
+  const effectiveness = useEffectivenessAssessments(colorMode === 'effectiveness');
+  const effectivenessAssessments = effectiveness.assessments;
+  const effectiveMode: MapColorMode = colorMode === 'effectiveness' && effectivenessAssessments ? 'effectiveness' : 'classification';
+  useEffect(() => {
+    if (effectiveness.error) setColorMode('classification');
+  }, [effectiveness.error]);
+  const effectivenessFor = useMemo(
+    () => (effectivenessAssessments ? (mpaId: string) => getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections(effectivenessAssessments, mpaId)) : undefined),
+    [effectivenessAssessments],
+  );
 
   const matches = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -615,6 +630,15 @@ export default function PublicMapViewer() {
       nonce: (previous?.nonce || 0) + 1,
     }));
     setSelectionPulseToken((token) => token + 1);
+  };
+  // A click or tap on a boundary selects exactly like the list does, and below 1280px also opens the details sheet (see SpatialWorkspace).
+  const selectMpaFromMap = (mpa: MPA) => {
+    selectMpa(mpa);
+    setMapSelectionRequest((value) => value + 1);
+  };
+  const selectComponentFromMap = (mpa: MPA, componentId: string) => {
+    selectComponent(mpa, componentId);
+    setMapSelectionRequest((value) => value + 1);
   };
   const dismissSelection = () => {
     setSelectedMpa(null);
@@ -747,9 +771,7 @@ export default function PublicMapViewer() {
           description="Explore published marine protected areas. This map is read-only."
           pageActions={(
             <>
-              <Button type="button" variant="secondary" aria-pressed={showEffectiveness} className={toggleClass(showEffectiveness)} onClick={() => setShowEffectiveness((value) => !value)}>
-                <Activity aria-hidden="true" />Effectiveness
-              </Button>
+              <MapColorModeSelector value={colorMode} onChange={setColorMode} />
               <Button type="button" variant="secondary" aria-pressed={showIncidents} className={toggleClass(showIncidents)} onClick={() => setShowIncidents((value) => !value)}>
                 <ShieldAlert aria-hidden="true" />Approved incidents
               </Button>
@@ -760,28 +782,41 @@ export default function PublicMapViewer() {
               <LocateFixed aria-hidden="true" />Fit all
             </Button>
           )}
-          alerts={publicMpaError ? (
-            <InlineAlert tone="danger" role="alert" motion="enter">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span>Public MPA data is unavailable: {publicMpaError}</span>
-                <Button type="button" size="sm" variant="secondary" onClick={retryPublicMpas}>Retry</Button>
-              </div>
-            </InlineAlert>
+          alerts={(publicMpaError || effectiveness.error) ? (
+            <>
+              {publicMpaError && (
+                <InlineAlert tone="danger" role="alert" motion="enter">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span>Public MPA data is unavailable: {publicMpaError}</span>
+                    <Button type="button" size="sm" variant="secondary" onClick={retryPublicMpas}>Retry</Button>
+                  </div>
+                </InlineAlert>
+              )}
+              {effectiveness.error && (
+                <InlineAlert tone="warning" role="alert" motion="enter">
+                  Management effectiveness results unavailable: {effectiveness.error}. The map keeps the MPA classification colours; choose Management Effectiveness again to retry.
+                </InlineAlert>
+              )}
+            </>
           ) : undefined}
           map={(
             <SimpleMapView
               mpas={publishedMpas}
-              onMpaSelect={selectMpa}
-              onComponentSelect={selectComponent}
+              onMpaSelect={selectMpaFromMap}
+              onComponentSelect={selectComponentFromMap}
+              nameLabels
+              mapLabel="Map of published marine protected areas"
               selectedMpaId={selectedMpa?.id}
               selectedComponentId={selectedComponentId}
               selectionPulseToken={selectionPulseToken}
               focusMpaId={focusMpaId}
               focusComponentRequest={focusComponentRequest}
               fitAllRequest={fitAllRequest || undefined}
+              frameInitially
               hideLegend
               hideBaseMapControls
-              showEffectivenessOverlay={showEffectiveness}
+              colorMode={colorMode}
+              effectivenessAssessments={effectivenessAssessments}
               showIncidentOverlay={showIncidents}
               componentLabelMode="selected-multi"
               compassClassName={SPATIAL_COMPASS_CLASS}
@@ -793,18 +828,7 @@ export default function PublicMapViewer() {
           basemap={basemap}
           onBasemapChange={setPublicBasemapOverride}
           legend={(
-            <div className="space-y-2">
-              <MapLegend showRecorded={false} showClassification />
-              {showEffectiveness && (
-                <div className="w-fit max-w-[15rem] rounded-lg border border-line bg-surface p-3 text-xs text-fg shadow-[var(--shadow-2)]">
-                  <p className="font-semibold">MPA effectiveness</p>
-                  <p className="text-fg-secondary">Latest reviewed MEAT assessment</p>
-                  <ul className="mt-1 space-y-0.5">
-                    <li>Under Establishment</li><li>Established</li><li>Strengthened</li><li>Sustained</li><li>Institutionalized</li><li>No Reviewed Assessment</li>
-                  </ul>
-                </div>
-              )}
-            </div>
+            <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes />
           )}
           listTitle="Protected areas"
           listCount={matches.length}
@@ -823,12 +847,14 @@ export default function PublicMapViewer() {
                 loading={publicMpasLoading}
                 emptyMessage={query.trim() ? "No public MPAs match that search." : "No active MPAs are published on the map yet."}
                 onSelect={selectMpa}
+                effectivenessFor={effectiveMode === 'effectiveness' ? effectivenessFor : undefined}
               />
             </div>
           )}
           selectedLabel={selectedMpa?.name}
           detailTitle="Selected MPA"
           detail={detailPanel}
+          detailOpenRequest={mapSelectionRequest}
         />
       </main>
 

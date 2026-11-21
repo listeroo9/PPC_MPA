@@ -53,6 +53,7 @@ import {
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
+import { NativeSelect } from "../components/ui/native-select";
 
 const PAGE_SIZE = 25;
 const LIST_PATH = "/dashboard/research-data-requests";
@@ -73,9 +74,6 @@ const CLAIM_STATUS_KEY: Record<ResearchClaimState, string> = {
   invalidated: "invalidated",
   claimed: "claimed",
 };
-
-const SELECT_CLASS =
-  "h-10 rounded-md border border-line-strong bg-surface-raised px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] pointer-coarse:h-11";
 
 function formatDateTime(value: string | null, empty = "—"): string {
   if (!value) return empty;
@@ -342,9 +340,8 @@ export default function ResearchDataRequests() {
       >
         <div className="flex items-center gap-2">
           <label htmlFor="research-request-status-filter" className="text-sm font-medium text-fg-secondary">Status</label>
-          <select
+          <NativeSelect
             id="research-request-status-filter"
-            className={SELECT_CLASS}
             value={statusFilter}
             onChange={(event) => { setStatusFilter(event.target.value as "all" | ResearchRequestStatus); }}
           >
@@ -352,7 +349,7 @@ export default function ResearchDataRequests() {
             <option value="pending">Pending</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
-          </select>
+          </NativeSelect>
         </div>
         <Button type="submit" variant="secondary">Search</Button>
       </FilterBar>
@@ -603,14 +600,14 @@ export default function ResearchDataRequests() {
                     )}
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Field id="research-claim-lifetime" label="Claim link valid for">
-                        <select id="research-claim-lifetime" className={`${SELECT_CLASS} w-full`} value={claimDays} onChange={(event) => setClaimDays(Number(event.target.value))}>
+                        <NativeSelect id="research-claim-lifetime" className="w-full" value={claimDays} onChange={(event) => setClaimDays(Number(event.target.value))}>
                           {CLAIM_LIFETIME_OPTIONS.map((value) => <option key={value} value={value}>{dayOption(value, CLAIM_LIFETIME_DEFAULT)}</option>)}
-                        </select>
+                        </NativeSelect>
                       </Field>
                       <Field id="research-token-lifetime" label="API token valid for">
-                        <select id="research-token-lifetime" className={`${SELECT_CLASS} w-full`} value={tokenDays} onChange={(event) => setTokenDays(Number(event.target.value))}>
+                        <NativeSelect id="research-token-lifetime" className="w-full" value={tokenDays} onChange={(event) => setTokenDays(Number(event.target.value))}>
                           {TOKEN_LIFETIME_OPTIONS.map((value) => <option key={value} value={value}>{dayOption(value, TOKEN_LIFETIME_DEFAULT)}</option>)}
-                        </select>
+                        </NativeSelect>
                       </Field>
                     </div>
                     <p className="text-xs text-fg-muted">The token lifetime starts when the researcher claims their access, not when you approve.</p>

@@ -1,0 +1,47 @@
+/*
+ * Native <select> (components/ui/native-select.tsx). The browser arrow is replaced by the same chevron the Radix Select trigger
+ * draws (lucide chevron-down, 16px, 50% of the muted text colour, 12px from the edge), so both kinds of dropdown read alike.
+ * The native control, its keyboard behaviour and its option list stay the browser's; only the arrow is repainted.
+ * A background-image cannot read CSS variables, so the two theme colours are written out: they are --text-muted at 50% (dark #9ab2bd, light #4f6778).
+ */
+.native-select {
+  -webkit-appearance: none;
+  appearance: none;
+  /* makes the OS option list follow the active theme (the Chromium popup is otherwise light on the dark theme) */
+  color-scheme: var(--scheme, dark);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ab2bd' stroke-opacity='0.5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem 1rem;
+  padding-right: 2.5rem;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme="light"] .native-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234f6778' stroke-opacity='0.5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+.mpa-shell .native-select:not(.map-light-surface .native-select) {
+  /* the same two values globals.css forces on inputs, textareas and Radix triggers inside the dashboard shell (that rule does not list select); the edge is --field-border, as there */
+  background-color: var(--input-bg);
+  border-color: var(--field-border);
+}
+
+.mpa-shell .native-select[aria-invalid="true"]:not(.map-light-surface .native-select) {
+  border-color: var(--danger);
+}
+
+.native-select option {
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+}
+
+/* Forced colours: give the platform its own arrow back (a painted background image is dropped there). */
+@media (forced-colors: active) {
+  .native-select {
+    -webkit-appearance: auto;
+    appearance: auto;
+    background-image: none;
+    padding-right: 0.75rem;
+  }
+}

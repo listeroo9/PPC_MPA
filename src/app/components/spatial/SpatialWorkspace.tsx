@@ -1,10 +1,11 @@
-import { ChevronUp, ChevronDown, PanelBottomOpen } from "lucide-react";
+import { ChevronUp, ChevronDown, Maximize2, Minimize2, PanelBottomOpen } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { cn } from "../ui/utils";
 import { BasemapToggle, type BasemapStyle } from "./BasemapToggle";
+import { useExpandedBoundary } from "./useExpandedBoundary";
 import { useFillViewport } from "./useFillViewport";
 
 /** Classes that anchor the compass under the basemap toggle on the same right edge (36px toggle, 44px on touch, 8px gap). */
@@ -37,6 +38,12 @@ export interface SpatialWorkspaceProps {
   /** Selected-feature panel. Absent when nothing is selected. */
   detail?: ReactNode | ((api: DetailApi) => ReactNode);
   detailTitle?: string;
+  /**
+   * Bump this number when a selection was made ON THE MAP (a click or tap on a boundary). Below 1280px the details live in a sheet, which
+   * then opens by itself, exactly as if the person had pressed "Details"; at 1280px and up the side panel already shows the selection.
+   * Selecting from the list does not bump it, so the list keeps collapsing back to the map as before.
+   */
+  detailOpenRequest?: number;
   selectedLabel?: string;
   className?: string;
 }
@@ -50,11 +57,36 @@ export interface SpatialWorkspaceProps {
  * toggle, then the compass. Bottom-left: legend. Bottom-right: the attribution, untouched.
  */
 export function SpatialWorkspace(props: SpatialWorkspaceProps) {
-  const { title, description, pageActions, mapAction, alerts, map, basemap, onBasemapChange, legend, mapStatus, listTitle, listCount, list, detail, detailTitle, selectedLabel, className } = props;
+  const { title, description, pageActions, mapAction, alerts, map, basemap, onBasemapChange, legend, mapStatus, listTitle, listCount, list, detail, detailTitle, detailOpenRequest, selectedLabel, className } = props;
   const frameRef = useRef<HTMLDivElement>(null);
-  const height = useFillViewport(frameRef, 440);
+  const height = useFillViewport(frameRef, 360);
   const [listOpen, setListOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  // Phase 2F-H1: below 1280px the map can take the whole screen (same Leaflet instance, same state; only the frame's layout changes).
+  const [expanded, setExpanded] = useState(false);
+  const expandButtonRef = useRef<HTMLButtonElement>(null);
+  const exitButtonRef = useRef<HTMLButtonElement>(null);
+  const focusAfterToggleRef = useRef(false);
+  useEffect(() => {
+    if (!focusAfterToggleRef.current) return;
+    focusAfterToggleRef.current = false;
+    (expanded ? exitButtonRef.current : expandButtonRef.current)?.focus();
+  }, [expanded]);
+  useEffect(() => {
+    if (!expanded) return;
+    const leave = () => { if (window.matchMedia?.("(min-width: 1280px)").matches) setExpanded(false); };
+    const onKey = (event: KeyboardEvent) => {
+      // an open dialog (the details sheet, a chooser) owns Escape first
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[role=dialog]")) return;
+      focusAfterToggleRef.current = true;
+      setExpanded(false);
+    };
+    window.addEventListener("resize", leave);
+    document.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("resize", leave); document.removeEventListener("keydown", onKey); };
+  }, [expanded]);
+  useExpandedBoundary(frameRef, expanded);
+  const toggleExpanded = (next: boolean) => { focusAfterToggleRef.current = true; setExpanded(next); };
   // Choosing an MPA collapses the phone list so the map and its selection are visible again.
   useEffect(() => { setListOpen(false); }, [selectedLabel]);
   const peekRef = useRef<HTMLDivElement>(null);
@@ -72,17 +104,27 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
 
   const renderDetail = (api: DetailApi) => (typeof detail === "function" ? detail(api) : detail);
   const hasDetail = Boolean(detail);
+  const detailsButtonRef = useRef<HTMLButtonElement>(null);
+  const openedFromMapRef = useRef(false);
+  useEffect(() => {
+    if (!detailOpenRequest || !hasDetail) return;
+    if (window.matchMedia?.("(max-width: 1279px)").matches) {
+      openedFromMapRef.current = true;
+      setDetailOpen(true);
+    }
+  }, [detailOpenRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <section aria-label="Map workspace" className={cn("spatial-workspace flex flex-col gap-3", className)}>
       {/* Page chrome (title, description, actions, alerts): the part of a map page that may move with the navigation direction (see
           `[data-page-chrome]` in motion.css). It is a SIBLING of the map frame below, so no transform ever sits above Leaflet; the route
           surface itself stays opacity-only for map pages. */}
-      <div data-page-chrome="" className="flex flex-col gap-3">
-        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+      <div data-page-chrome="" className="flex flex-col gap-2 sm:gap-3" {...(expanded ? { inert: "" } : {})}>
+        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 sm:gap-y-3">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold leading-snug text-fg sm:text-2xl">{title}</h1>
-            <p className="mt-1 text-sm text-fg-secondary">{description}</p>
+            <h1 className="text-lg font-semibold leading-snug text-fg sm:text-2xl">{title}</h1>
+            {/* Phase 2F-H1: on phones the description is one line so the map keeps the space; the full text returns from 640px. */}
+            <p className="mt-0.5 line-clamp-1 text-sm text-fg-secondary sm:mt-1 sm:line-clamp-none">{description}</p>
           </div>
           {pageActions && <div className="flex flex-wrap items-center gap-2">{pageActions}</div>}
         </header>
@@ -90,22 +132,52 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
       </div>
       <div
         ref={frameRef}
-        style={{ height, ["--spatial-attribution-offset" as string]: `${peekHeight}px`, ["--spatial-peek" as string]: `${peekHeight}px` }}
-        className="relative isolate flex min-h-[26rem] overflow-clip rounded-lg border border-line bg-surface"
+        data-expanded={expanded ? "" : undefined}
+        style={{ height: expanded ? undefined : height, ["--spatial-attribution-offset" as string]: `${peekHeight}px`, ["--spatial-peek" as string]: `${peekHeight}px` }}
+        className={cn("relative isolate flex overflow-clip border border-line bg-surface", expanded ? "fixed inset-0 z-40 h-dvh flex-col overscroll-contain rounded-none border-0" : "min-h-[22rem] rounded-lg sm:min-h-[26rem]")}
       >
-        <div className="relative min-w-0 flex-1 overflow-clip">
+        {expanded && (
+          /* Row 1: Exit + Approved incidents; row 2: the colour selector at full width. Nothing scrolls sideways. `contents` lets the
+              page's own actions take part in this layout; the selector group is moved to its own full-width row. */
+          <div
+            data-expanded-bar=""
+            className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] [&_[role=group]]:order-last [&_[role=group]]:w-full [&_[role=group]>button]:flex-1"
+          >
+            <Button ref={exitButtonRef} type="button" variant="secondary" className="min-h-11 shrink-0" onClick={() => toggleExpanded(false)}>
+              <Minimize2 aria-hidden="true" />
+              <span className="max-[359px]:hidden">Exit expanded map</span>
+              <span className="min-[360px]:hidden">Exit map</span>
+            </Button>
+            {pageActions && <div className="contents">{pageActions}</div>}
+          </div>
+        )}
+        <div data-map-frame="" className="relative min-h-0 min-w-0 flex-1 overflow-clip">
           {map}
           <div className="pointer-events-none absolute inset-0 z-[1000]">
             {mapAction && (
-              <div className="pointer-events-auto absolute left-3 top-[5.875rem] pointer-coarse:top-[6.8rem]">{mapAction}</div>
+              <div data-map-obstacle="" className="pointer-events-auto absolute left-3 top-[5.875rem] pointer-coarse:top-[6.8rem]">{mapAction}</div>
+            )}
+            {!expanded && (
+              <Button
+                ref={expandButtonRef}
+                type="button"
+                variant="secondary"
+                size="icon"
+                aria-label="Expand map"
+                data-map-obstacle=""
+                onClick={() => toggleExpanded(true)}
+                className="pointer-events-auto absolute right-3 top-[7.25rem] shadow-[var(--shadow-2)] xl:hidden pointer-coarse:top-[8.25rem] pointer-coarse:size-11"
+              >
+                <Maximize2 aria-hidden="true" />
+              </Button>
             )}
             <BasemapToggle value={basemap} onChange={onBasemapChange} className="pointer-events-auto absolute right-3 top-3" />
-            <div className="pointer-events-auto absolute bottom-[calc(var(--spatial-peek)+0.75rem)] left-3 xl:bottom-3">{legend}</div>
-            {mapStatus && <div className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2">{mapStatus}</div>}
+            <div data-map-obstacle="" className="pointer-events-auto absolute bottom-[calc(var(--spatial-peek)+0.75rem)] left-3 flex max-h-[calc(100%-var(--spatial-peek)-11.5rem)] flex-col xl:bottom-3 xl:max-h-[calc(100%-11.5rem)]">{legend}</div>
+            {mapStatus && <div data-map-obstacle="" className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2">{mapStatus}</div>}
           </div>
 
           {/* < 1280px: peek bar + non-modal list panel; details open as a modal sheet. */}
-          <div ref={peekRef} className="absolute inset-x-0 bottom-0 z-[1001] xl:hidden">
+          <div ref={peekRef} data-map-obstacle="" className="absolute inset-x-0 bottom-0 z-[1001] xl:hidden">
             {listOpen && (
               <div id="spatial-list-panel" className="max-h-[calc(60dvh-3.5rem)] overflow-y-auto overscroll-contain border-t border-line bg-surface">{list}</div>
             )}
@@ -121,7 +193,7 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
                 {listOpen ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronUp className="size-4 shrink-0" aria-hidden="true" />}
               </button>
               {hasDetail && (
-                <Button type="button" variant="secondary" className="min-h-11 shrink-0" onClick={() => setDetailOpen(true)}>
+                <Button ref={detailsButtonRef} type="button" variant="secondary" className="min-h-11 shrink-0" onClick={() => { openedFromMapRef.current = false; setDetailOpen(true); }}>
                   <PanelBottomOpen aria-hidden="true" />
                   Details
                 </Button>
@@ -146,7 +218,19 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
       </div>
 
       <Sheet open={detailOpen && hasDetail} onOpenChange={setDetailOpen}>
-        <SheetContent side="bottom" className="max-h-[85dvh] gap-0 overflow-hidden rounded-t-xl border-line bg-surface p-0 pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] xl:hidden">
+        <SheetContent
+          side="bottom"
+          // opened by a tap on the map there is no control to give focus back to: hand it to the "Details" button, which is always there below 1280px
+          onCloseAutoFocus={(event) => {
+            if (!openedFromMapRef.current) return;
+            openedFromMapRef.current = false;
+            if (detailsButtonRef.current?.isConnected) {
+              event.preventDefault();
+              detailsButtonRef.current.focus();
+            }
+          }}
+          className="max-h-[85dvh] gap-0 overflow-hidden rounded-t-xl border-line bg-surface p-0 pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] xl:hidden"
+        >
           <SheetHeader className="border-b border-line px-4 pr-14 text-left">
             <SheetTitle>{detailTitle ?? "Selection"}</SheetTitle>
             <SheetDescription className="sr-only">Selected MPA details, spatial components and boundary history.</SheetDescription>

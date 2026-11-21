@@ -14,6 +14,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { COMING_SOON_DATASETS, RESEARCH_DATASET_LIST, shortFormatLabel } from "../lib/researchDatasets";
+import { NativeSelect } from "../components/ui/native-select";
 import {
   DESCRIPTION_MAX,
   changeMode,
@@ -27,9 +28,6 @@ import {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const EMAIL_HELPER_TEXT = "Approval or rejection updates will be sent to this email address. Please make sure it is correct.";
-
-const SELECT_CLASS =
-  "h-10 w-full rounded-md border border-line-strong bg-surface-raised px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] pointer-coarse:h-11";
 
 function failureMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -347,10 +345,10 @@ export default function ResearcherRequestAccess() {
                 />
               </Field>
               <Field id="rr-duration" label="How long do you need access?" optional hint="A request only. The administrator chooses the final duration.">
-                <select id="rr-duration" className={SELECT_CLASS} value={duration} onChange={(event) => setDuration(event.target.value)} aria-describedby="rr-duration-hint">
+                <NativeSelect id="rr-duration" className="w-full" value={duration} onChange={(event) => setDuration(event.target.value)} aria-describedby="rr-duration-hint">
                   <option value="">Let the administrator decide</option>
                   {TOKEN_LIFETIME_OPTIONS.map((value) => <option key={value} value={value}>{value} day{value === 1 ? "" : "s"}</option>)}
-                </select>
+                </NativeSelect>
               </Field>
             </div>
           </FormSection>

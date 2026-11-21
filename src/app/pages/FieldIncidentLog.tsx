@@ -16,6 +16,7 @@ import { Textarea } from "../components/ui/textarea";
 import { InlineAlert } from "../components/ds/InlineAlert";
 import { Skeleton } from "../components/ui/skeleton";
 import { SimpleMapView } from "../components/SimpleMapView";
+import { NativeSelect } from "../components/ui/native-select";
 
 type IncidentFormValues = {
   mpaId: string;
@@ -269,39 +270,39 @@ export default function FieldIncidentLog() {
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="incident-mpa">Affected MPA <span className="font-normal text-fg-muted">(required to submit)</span></Label>
-              <select id="incident-mpa" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.mpaId} onChange={(event) => updateForm("mpaId", event.target.value)}>
+              <NativeSelect id="incident-mpa" className="w-full" disabled={!isEditable} value={form.mpaId} onChange={(event) => updateForm("mpaId", event.target.value)}>
                 <option value="">Not selected</option>
                 {activeMpas.map((mpa) => <option key={mpa.id} value={mpa.id}>{mpa.name}</option>)}
-              </select>
+              </NativeSelect>
               {mpaName && <p className="text-xs text-fg-muted">Associated MPA: {mpaName}</p>}
             </div>
             <div className="space-y-2"><Label htmlFor="incident-type">Violation / incident type <span className="font-normal text-fg-muted">(required to submit)</span></Label><Input id="incident-type" value={form.violationType} disabled={!isEditable} maxLength={150} onChange={(event) => updateForm("violationType", event.target.value)} /></div>
             <div className="space-y-2">
               <Label htmlFor="report-source">Report source <span className="font-normal text-fg-muted">(required to submit)</span></Label>
-              <select id="report-source" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.reportSource} onChange={(event) => updateForm("reportSource", event.target.value)}>
+              <NativeSelect id="report-source" className="w-full" disabled={!isEditable} value={form.reportSource} onChange={(event) => updateForm("reportSource", event.target.value)}>
                 <option value="">Not selected</option>
                 {reportSources.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}
-              </select>
+              </NativeSelect>
             </div>
             <div className="space-y-2"><Label htmlFor="source-description">Source context (no personal identifiers)</Label><Input id="source-description" value={form.sourceDescription} disabled={!isEditable} onChange={(event) => updateForm("sourceDescription", event.target.value)} /></div>
             <div className="space-y-2">
               <Label htmlFor="severity">Severity <span className="font-normal text-fg-muted">(required to submit)</span></Label>
-              <select id="severity" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.severity} onChange={(event) => updateForm("severity", event.target.value)}>
+              <NativeSelect id="severity" className="w-full" disabled={!isEditable} value={form.severity} onChange={(event) => updateForm("severity", event.target.value)}>
                 <option value="">Not assessed</option>{severityValues.map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
+              </NativeSelect>
             </div>
             <div className="space-y-2">
               <Label htmlFor="priority">Operational priority <span className="font-normal text-fg-muted">(required to submit)</span></Label>
-              <select id="priority" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.priority} onChange={(event) => updateForm("priority", event.target.value)}>
+              <NativeSelect id="priority" className="w-full" disabled={!isEditable} value={form.priority} onChange={(event) => updateForm("priority", event.target.value)}>
                 <option value="">Not assessed</option>{priorityValues.map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
+              </NativeSelect>
             </div>
             <div className="space-y-2"><Label htmlFor="occurred-at">Occurred at (if known)</Label><Input id="occurred-at" type="datetime-local" value={form.occurredAt} disabled={!isEditable} onChange={(event) => updateForm("occurredAt", event.target.value)} /></div>
             <div className="space-y-2">
               <Label htmlFor="location-certainty">Location certainty <span className="font-normal text-fg-muted">(required to submit)</span></Label>
-              <select id="location-certainty" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" disabled={!isEditable} value={form.locationCertainty} onChange={(event) => updateForm("locationCertainty", event.target.value as IncidentLocationCertainty)}>
+              <NativeSelect id="location-certainty" className="w-full" disabled={!isEditable} value={form.locationCertainty} onChange={(event) => updateForm("locationCertainty", event.target.value as IncidentLocationCertainty)}>
                 <option value="exact">Exact</option><option value="approximate">Approximate</option><option value="unknown">Unknown</option>
-              </select>
+              </NativeSelect>
             </div>
           </CardContent>
         </Card>

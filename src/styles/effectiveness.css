@@ -1,20 +1,27 @@
-.effectiveness-pulse {
-  animation: effectiveness-pulse 2.2s ease-in-out infinite;
+/*
+ * Public "Management Effectiveness" map colouring (components/SimpleMapView.tsx, spatial/MapLegend.tsx, lib/publicMeatEffectiveness.ts).
+ *
+ * The five scored levels are plain fills. The two states without a score are grey and are told apart by PATTERN, so colour is never the only
+ * carrier: hatched = no reviewed assessment, dotted = reviewed but no calculable result. The pattern definitions are in the page
+ * (spatial/EffectivenessPatterns.tsx); Leaflet paths use them through CSS, so Leaflet still owns drawing, hit-testing and styling.
+ *
+ * There is deliberately no animation here: a stable fill and the legend say everything the old pulsing overlay tried to, and an endless
+ * pulse is motion the reader did not ask for. (The global reduced-motion rule still applies to anything added later.)
+ */
+:root {
+  --mpa-eff-pattern-bg: #a3acbb;
+  --mpa-eff-pattern-ink: #404a5c;
 }
 
-@keyframes effectiveness-pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
-  }
+.leaflet-container path.mpa-effectiveness--hatch {
+  fill: url(#mpa-effectiveness-hatch);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .effectiveness-pulse {
-    animation: none;
-    opacity: 0.85;
-  }
+.leaflet-container path.mpa-effectiveness--dots {
+  fill: url(#mpa-effectiveness-dots);
+}
+
+/* A thin light edge keeps the darkest levels (and any outline) readable over dark satellite imagery. */
+.leaflet-container path.mpa-effectiveness {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.9));
 }

@@ -217,3 +217,147 @@ path.mpa-component-path--selected {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------------------------------
+ * Geographic name labels (components/SimpleMapView.tsx, lib/mapLabels.ts)
+ * Ink and halo follow the BASEMAP (not the UI theme): dark text on a light halo over the street map, light text on a dark halo over
+ * satellite imagery. Labels never take pointer events, so a click always reaches the boundary below.
+ * ------------------------------------------------------------------------------------------------------------------------------------- */
+/* The project's pane scale (above) puts polygons at 2 and markers at 4: name labels sit between them, so they are drawn OVER the polygon fills and under markers, popups and tooltips. */
+.leaflet-spatial-name-labels-pane {
+  z-index: 3 !important;
+}
+
+.spatial-name-layer {
+  --map-label-ink: #0f172a;
+  --map-label-halo: rgba(255, 255, 255, 0.94);
+  transition: opacity 120ms linear;
+}
+
+.spatial-name-layer[data-basemap="satellite"] {
+  --map-label-ink: #ffffff;
+  --map-label-halo: rgba(6, 14, 22, 0.94);
+}
+
+.spatial-name-layer--moving {
+  opacity: 0;
+}
+
+.spatial-name-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  line-height: 1.25;
+  color: var(--map-label-ink);
+  pointer-events: none;
+  user-select: none;
+}
+
+.spatial-name-label__text {
+  /* a solid halo from every side (text-shadow works in every browser; -webkit-text-stroke would paint over the glyphs) */
+  text-shadow:
+    -1px -1px 0 var(--map-label-halo), 1px -1px 0 var(--map-label-halo), -1px 1px 0 var(--map-label-halo), 1px 1px 0 var(--map-label-halo),
+    0 -1.5px 0 var(--map-label-halo), 0 1.5px 0 var(--map-label-halo), -1.5px 0 0 var(--map-label-halo), 1.5px 0 0 var(--map-label-halo),
+    0 0 4px var(--map-label-halo);
+}
+
+.spatial-name-label--mpa {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.spatial-name-label--component {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.spatial-name-label--selected .spatial-name-label__text {
+  font-weight: 700;
+}
+
+.spatial-name-label__glyph {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+  stroke: none;
+  filter: drop-shadow(0 0 1px var(--map-label-halo)) drop-shadow(0 0 1px var(--map-label-halo));
+}
+
+.spatial-name-label__glyph--ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.spatial-pick-popup .leaflet-popup-content-wrapper {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+.spatial-pick-popup .leaflet-popup-tip {
+  background: var(--surface-1);
+}
+
+.spatial-pick-popup .leaflet-popup-content {
+  margin: 10px 12px;
+}
+
+.spatial-pick .spatial-pick__heading {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.spatial-pick .spatial-pick__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spatial-pick .spatial-pick__button {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  flex-direction: column;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spatial-pick .spatial-pick__button:hover {
+  background: var(--hover-bg);
+}
+
+.spatial-pick .spatial-pick__button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.spatial-pick .spatial-pick__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.spatial-pick .spatial-pick__detail {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+@media (pointer: coarse) {
+  .spatial-pick .spatial-pick__button {
+    min-height: 44px;
+  }
+}

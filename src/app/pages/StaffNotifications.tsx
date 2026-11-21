@@ -332,7 +332,7 @@ export default function StaffNotifications() {
           )}
           {requestsLoading && <LoadingState label="Loading your backend requests…" className="mb-4" />}
           <Tabs defaultValue="pending">
-            <TabsList className="mb-4">
+            <TabsList className="mb-4 h-auto max-w-full flex-wrap">
               <TabsTrigger value="pending"><Clock aria-hidden="true" />Pending ({requestGroups.pending.length})</TabsTrigger>
               <TabsTrigger value="approved"><CheckCircle2 aria-hidden="true" />Approved ({requestGroups.approved.length})</TabsTrigger>
               <TabsTrigger value="rejected"><XCircle aria-hidden="true" />Rejected ({requestGroups.rejected.length})</TabsTrigger>

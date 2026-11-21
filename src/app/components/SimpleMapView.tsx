@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { pointOnFeature } from "@turf/turf";
 import type { Feature, MultiPolygon } from "geojson";
@@ -7,14 +7,16 @@ import "../../styles/leaflet.css";
 import type { MPA, MpaSpatialComponent } from "../data/mockData";
 import { buildMpaPopupHtml } from "../lib/mpaPopupHtml";
 import { getPublicMpaProjections, hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
-import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from "../api/meat";
-import { getPublicMeatEffectivenessFromProjections, getPublicMeatLevelColor } from "../lib/publicMeatEffectiveness";
+import type { PublicMeatAssessmentProjection } from "../api/meat";
+import { getPublicEffectivenessStyle, getPublicMeatEffectivenessFromProjections } from "../lib/publicMeatEffectiveness";
 import { listPublicIncidentSummaries } from "../api/incidents";
 import { componentLabelFromDisplayOrder } from "../lib/mpaSpatialComponents";
 import { componentFocusPositions, getExplicitMpaSpatialComponent, getMpaComponentMapFeatures } from "../lib/mpaComponentMap";
 import { boundaryStatusLabel } from "../lib/boundaryStatusLabels";
 import { BasemapToggle } from "./spatial/BasemapToggle";
 import { MapLegend } from "./spatial/MapLegend";
+import { EffectivenessPatternDefs } from "./spatial/EffectivenessPatterns";
+import type { MapColorMode } from "./spatial/MapColorModeSelector";
 import { useMpa } from "../contexts/MpaContext";
 import { useSystemSettings } from "../lib/systemSettings";
 import { NorthArrow } from "./NorthArrow";
@@ -28,6 +30,11 @@ import {
   type MpaComponentRole,
 } from "../lib/mpaClassificationStyle.ts";
 import { InlineAlert } from "./ds/InlineAlert";
+import { distinctComponentName, labelAnchorForGeometry, maxAutomaticLabels, placeLabels, type LabelCandidate, type LabelRect } from "../lib/mapLabels";
+import { measurePick, resolvePick, type PickCandidate, type PixelPoint } from "../lib/mapSelection";
+import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
+import { buildChooser, buildNameLabel } from "./spatial/mapNameLabelDom";
+import type { MpaSpatialGeometry } from "../data/mockData";
 import { ESRI_IMAGERY_ATTRIBUTION, ESRI_IMAGERY_TILE_URL, OSM_ATTRIBUTION, OSM_TILE_URL } from "../lib/mapTiles";
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -52,9 +59,20 @@ interface SimpleMapViewProps {
   focusMpaId?: string | null;
   focusComponentRequest?: { mpaId: string; componentId: string; nonce: number } | null;
   fitAllRequest?: number;
+  /**
+   * Phase 2F-H1: on first view only, frame the published MPAs when the configured default view does not show them well (not fully inside
+   * the view, or tiny in it). A configured default that already shows them is kept; nothing re-frames after the visitor moves the map.
+   */
+  frameInitially?: boolean;
   hideLegend?: boolean;
   hideBaseMapControls?: boolean;
-  showEffectivenessOverlay?: boolean;
+  /**
+   * What the polygon colours mean: the MPA classification (default) or the latest REVIEWED MEAT assessment. The caller owns the data
+   * (`effectivenessAssessments`, from useEffectivenessAssessments); until it has loaded, the classification colours stay, so polygons, legend
+   * and list never show different things.
+   */
+  colorMode?: MapColorMode;
+  effectivenessAssessments?: PublicMeatAssessmentProjection[] | null;
   showIncidentOverlay?: boolean;
   usePublicGeometryEligibility?: boolean;
   allowRecordedBoundaries?: boolean;
@@ -71,6 +89,20 @@ interface SimpleMapViewProps {
   componentLabelMode?: "all" | "selected-multi";
   /** Overrides the compass position (the default keeps the public map's placement). */
   compassClassName?: string;
+  /**
+   * Draw real MPA and component names on the map (adaptive: zoom, collisions, controls and panels are respected) and show a name tooltip on
+   * hover. Off by default; the public and authenticated View Map turn it on.
+   */
+  nameLabels?: boolean;
+  /** Accessible name of the map region. */
+  mapLabel?: string;
+}
+
+/** Everything the label pass needs about one MPA, captured when the layers are built. */
+interface LabelSource {
+  mpaId: string;
+  mpaName: string;
+  components: Array<{ id: string; name: string; type?: string; role: MpaComponentRole; geometry: MpaSpatialGeometry }>;
 }
 
 interface ComponentLayerOptions extends L.PolylineOptions {
@@ -84,11 +116,17 @@ interface ComponentLayerRecord {
   mpaId: string;
   componentId?: string;
   color: string;
+  /** Outline tone for effectiveness colouring (light fills need a darker edge); undefined for classification colouring. */
+  strokeBase?: string;
   boundaryStatus?: string;
   role: MpaComponentRole;
   depth: number;
   area: number;
   layers: L.Polygon[];
+  /** What a click on this boundary selects (the owning MPA, and the component when it has an id). */
+  mpa: MPA;
+  name: string;
+  typeLabel?: string;
 }
 
 function componentLabelAnchor(component: MpaSpatialComponent): L.LatLng | undefined {
@@ -145,9 +183,11 @@ function SimpleMapViewComponent({
   focusMpaId,
   focusComponentRequest,
   fitAllRequest,
+  frameInitially = false,
   hideLegend = false,
   hideBaseMapControls = false,
-  showEffectivenessOverlay = false,
+  colorMode = "classification",
+  effectivenessAssessments = null,
   showIncidentOverlay = false,
   usePublicGeometryEligibility = true,
   allowRecordedBoundaries = false,
@@ -158,6 +198,8 @@ function SimpleMapViewComponent({
   hideZoomControl = false,
   componentLabelMode = "all",
   compassClassName,
+  nameLabels = false,
+  mapLabel = "Map",
 }: SimpleMapViewProps = {}) {
   const { activeMpas, publicMpas } = useMpa();
   const mapMpas = mpas ?? publicMpas;
@@ -175,7 +217,6 @@ function SimpleMapViewComponent({
   const componentLabelLayerRef = useRef<L.LayerGroup | null>(null);
   const labelMarkersByMpaRef = useRef<Map<string, L.Marker[]>>(new Map());
   const componentLayersRef = useRef<Map<string, ComponentLayerRecord>>(new Map());
-  const effectivenessLayerRef = useRef<L.LayerGroup | null>(null);
   const incidentLayerRef = useRef<L.LayerGroup | null>(null);
   const streetRef = useRef<L.TileLayer | null>(null);
   const satelliteRef = useRef<L.TileLayer | null>(null);
@@ -189,15 +230,28 @@ function SimpleMapViewComponent({
   const previousPulseTokenRef = useRef(selectionPulseToken);
   const previousViewportRef = useRef<{ center: L.LatLng; zoom: number } | null>(null);
   const previousFocusIdRef = useRef<string | null>(null);
+  const labelPaneRef = useRef<HTMLElement | null>(null);
+  const labelSourcesRef = useRef<LabelSource[]>([]);
+  const labelFrameRef = useRef<number | null>(null);
+  const placedComponentIdsRef = useRef<Set<string>>(new Set());
+  const markerComponentRef = useRef<WeakMap<L.Marker, string>>(new WeakMap());
+  const scheduleLabelsRef = useRef<() => void>(() => undefined);
+  const computeLabelsRef = useRef<() => void>(() => undefined);
+  const pickAtRef = useRef<(latlng: L.LatLng) => void>(() => undefined);
+  const obstacleObserverRef = useRef<ResizeObserver | null>(null);
+  const observedObstaclesRef = useRef<Set<Element>>(new Set());
+  const nameLabelsRef = useRef(nameLabels);
+  nameLabelsRef.current = nameLabels;
   const [internalBaseMap, setInternalBaseMap] = useState<"street" | "satellite">(() => mpas ? "street" : settings.publicMap.defaultBasemap);
   const baseMap = baseMapStyle ?? internalBaseMap;
+  const baseMapRef = useRef(baseMap);
+  baseMapRef.current = baseMap;
   const changeBaseMap = (style: "street" | "satellite") => {
     setInternalBaseMap(style);
     onBaseMapStyleChange?.(style);
   };
-  const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   const [incidentSummaries, setIncidentSummaries] = useState<Array<{ mpaId: string; activeCount: number }>>([]);
-  const [overlayErrors, setOverlayErrors] = useState<{ incidents?: string; meat?: string }>({});
+  const [overlayErrors, setOverlayErrors] = useState<{ incidents?: string }>({});
 
   useEffect(() => {
     if (!showIncidentOverlay) {
@@ -222,30 +276,6 @@ function SimpleMapViewComponent({
       controller.abort();
     };
   }, [showIncidentOverlay]);
-
-  useEffect(() => {
-    if (!showEffectivenessOverlay) {
-      setMeatAssessments([]);
-      setOverlayErrors((current) => ({ ...current, meat: undefined }));
-      return;
-    }
-    setOverlayErrors((current) => ({ ...current, meat: undefined }));
-    const controller = new AbortController();
-    let active = true;
-    listPublicLatestMeatAssessments(controller.signal)
-      .then((assessments) => {
-        if (active) setMeatAssessments(assessments);
-      })
-      .catch((error: unknown) => {
-        if (active && !controller.signal.aborted) {
-          setOverlayErrors((current) => ({ ...current, meat: `Management effectiveness results unavailable: ${error instanceof Error ? error.message : "Unknown error"}` }));
-        }
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [showEffectivenessOverlay]);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
@@ -282,22 +312,46 @@ function SimpleMapViewComponent({
 
     polygonLayerRef.current = L.layerGroup().addTo(map);
     componentLabelLayerRef.current = L.layerGroup().addTo(map);
-    map.createPane("effectiveness-overlay");
-    map.getPane("effectiveness-overlay")!.style.zIndex = "405";
-    effectivenessLayerRef.current = L.layerGroup().addTo(map);
     incidentLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    // Add click handler for coordinate capture
+    // Name labels live in their own pane: above the polygons, below markers and controls, and never a pointer target.
+    const labelPane = map.createPane("spatial-name-labels");
+    labelPane.style.zIndex = "450";
+    labelPane.style.pointerEvents = "none";
+    labelPane.setAttribute("aria-hidden", "true");
+    labelPane.classList.add("spatial-name-layer");
+    labelPaneRef.current = labelPane;
+    const scheduleLabels = () => {
+      if (labelFrameRef.current !== null) return;
+      labelFrameRef.current = requestAnimationFrame(() => {
+        labelFrameRef.current = null;
+        computeLabelsRef.current();
+      });
+    };
+    scheduleLabelsRef.current = scheduleLabels;
+    map.on("moveend zoomend resize", scheduleLabels);
+    // while a zoom animates, hide the labels (they would slide off their polygons); the pass after zoomend draws them again
+    map.on("zoomstart", () => labelPane.classList.add("spatial-name-layer--moving"));
+
+    // Add click handler for coordinate capture; a click that misses every boundary still selects a clearly nearby one (thin or tiny polygons).
     map.on('click', (e: L.LeafletMouseEvent) => {
       const callback = onCoordinateClickRef.current;
       if (callback) {
         const { lat, lng } = e.latlng;
         callback(lat, lng);
+      } else if (onMpaSelectRef.current || onComponentSelectRef.current) {
+        pickAtRef.current(e.latlng);
       }
     });
 
     return () => {
+      if (labelFrameRef.current !== null) cancelAnimationFrame(labelFrameRef.current);
+      labelFrameRef.current = null;
+      obstacleObserverRef.current?.disconnect();
+      obstacleObserverRef.current = null;
+      observedObstaclesRef.current.clear();
+      labelPaneRef.current = null;
       map.remove();
       mapRef.current = null;
       streetRef.current = null;
@@ -305,7 +359,6 @@ function SimpleMapViewComponent({
       polygonLayerRef.current = null;
       componentLabelLayerRef.current = null;
       componentLayersRef.current.clear();
-      effectivenessLayerRef.current = null;
       incidentLayerRef.current = null;
     };
   }, []);
@@ -330,17 +383,21 @@ function SimpleMapViewComponent({
     if (!layerGroup) return;
 
     layerGroup.clearLayers();
+    labelSourcesRef.current = [];
     componentLabelLayerRef.current?.clearLayers();
     labelMarkersByMpaRef.current.clear();
     componentLayersRef.current.clear();
-    effectivenessLayerRef.current?.clearLayers();
     incidentLayerRef.current?.clearLayers();
     const incidentCounts = new Map(incidentSummaries.map((summary) => [summary.mpaId, summary.activeCount]));
 
     mapDisplayMpas.forEach((mpa) => {
-      const effectiveness = showEffectivenessOverlay ? getPublicMeatEffectivenessFromProjections(meatAssessments, mpa.id) : null;
-      const color = effectiveness ? getPublicMeatLevelColor(effectiveness.available ? effectiveness.mpaLevelAchieved : effectiveness.label) : getMpaClassificationColor(mpa.type);
+      // One mapping decides the colour (lib/publicMeatEffectiveness); an MPA with no reviewed assessment is "No Reviewed Assessment", never a guess.
+      const effectivenessStyle = colorMode === "effectiveness" && effectivenessAssessments
+        ? getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections(effectivenessAssessments, mpa.id))
+        : null;
+      const color = effectivenessStyle?.color ?? getMpaClassificationColor(mpa.type);
       const labeledComponents = new Set<string>();
+      const labelSource: LabelSource = { mpaId: mpa.id, mpaName: mpa.name, components: [] };
       const features = getMpaComponentMapFeatures(mpa);
       const activeIncidentCount = incidentCounts.get(mpa.id) ?? 0;
       if (showIncidentOverlay && activeIncidentCount > 0) {
@@ -397,17 +454,25 @@ function SimpleMapViewComponent({
             mpaId: feature.mpaId,
             componentId: feature.componentId,
             color,
+            strokeBase: effectivenessStyle?.strokeBase,
             boundaryStatus,
             role,
             depth,
             area: 0,
             layers: [],
+            mpa,
+            name: feature.component?.name || mpa.name,
+            typeLabel: feature.component?.componentType ? spatialComponentTypeLabel(feature.component.componentType) : undefined,
           };
           componentLayersRef.current.set(identityKey, record);
         }
         record.area += approximateRingArea(ring);
+        if (feature.componentId && feature.component && !labelSource.components.some((entry) => entry.id === feature.componentId)) {
+          labelSource.components.push({ id: feature.componentId, name: feature.component.name || mpa.name, type: feature.component.componentType, role, geometry: feature.component.geometry });
+        }
         const layerOptions: ComponentLayerOptions = {
-          ...getMpaComponentPolygonStyle({ classificationColor: color, boundaryStatus, role }),
+          ...getMpaComponentPolygonStyle({ classificationColor: color, strokeBase: effectivenessStyle?.strokeBase, boundaryStatus, role }),
+          className: effectivenessStyle ? `mpa-effectiveness mpa-effectiveness--${effectivenessStyle.pattern}` : undefined,
           interactive,
           mpaId: feature.mpaId,
           componentId: feature.componentId,
@@ -419,21 +484,28 @@ function SimpleMapViewComponent({
             .map((coordinates) => coordinates.map(([longitude, latitude]) => [latitude, longitude] as [number, number])),
           layerOptions,
         );
-        if (feature.componentId && onComponentSelectRef.current) {
-          polygon.on("click", () => onComponentSelectRef.current?.(mpa, feature.componentId!));
-          polygon.on("mouseover", () => {
-            hoveredMpaIdRef.current = feature.mpaId;
-            hoveredComponentIdRef.current = feature.componentId || null;
-            applyComponentStyles();
+        const hasSelectHandlers = Boolean(onComponentSelectRef.current || onMpaSelectRef.current);
+        if (hasSelectHandlers) {
+          // A click is resolved against EVERY boundary under the pointer (nested components -> the deepest; overlap that cannot be resolved
+          // -> a small chooser), not just whichever path the browser reports. stopPropagation keeps the map-level miss handler out of it.
+          polygon.on("click", (event: L.LeafletMouseEvent) => {
+            L.DomEvent.stopPropagation(event);
+            pickAtRef.current(event.latlng);
           });
-          polygon.on("mouseout", () => {
-            hoveredMpaIdRef.current = null;
-            hoveredComponentIdRef.current = null;
-            applyComponentStyles();
-          });
-        } else {
-          polygon.on("click", () => onMpaSelectRef.current?.(mpa));
+          if (feature.componentId && onComponentSelectRef.current) {
+            polygon.on("mouseover", () => {
+              hoveredMpaIdRef.current = feature.mpaId;
+              hoveredComponentIdRef.current = feature.componentId || null;
+              applyComponentStyles();
+            });
+            polygon.on("mouseout", () => {
+              hoveredMpaIdRef.current = null;
+              hoveredComponentIdRef.current = null;
+              applyComponentStyles();
+            });
+          }
         }
+        // Phase 2F-H1: no hover tooltip. The automatic place-name labels identify features; full names and types live in the details.
         if (settings.publicMap.showMpaInformation && !onMpaSelect && !onComponentSelect) {
           polygon.bindPopup(buildMpaPopupHtml(mpa, settings.publicMap), { maxWidth: 320 });
         }
@@ -454,26 +526,19 @@ function SimpleMapViewComponent({
                 iconAnchor: boundaryStatus === "pending" || boundaryStatus === "draft" ? [90, 14] : [14, 12],
               }),
             });
+            markerComponentRef.current.set(marker, feature.componentId);
             if (componentLabelMode === "all") marker.addTo(componentLabelLayerRef.current!);
             else labelMarkersByMpaRef.current.set(mpa.id, [...(labelMarkersByMpaRef.current.get(mpa.id) ?? []), marker]);
           }
         }
       });
-      if (showEffectivenessOverlay) {
-        features.forEach(({ polygon }) => {
-          if (polygon.exterior.length < 3) return;
-          L.polygon(
-            [polygon.exterior, ...(polygon.holes || [])]
-              .map((coordinates) => coordinates.map(([longitude, latitude]) => [latitude, longitude] as [number, number])),
-            { pane: "effectiveness-overlay", color, fillColor: color, fillOpacity: effectiveness?.available ? 0.18 : 0.08, weight: 4, opacity: 0.9, interactive: false, className: "effectiveness-pulse" },
-          ).addTo(effectivenessLayerRef.current!);
-        });
-      }
+      labelSourcesRef.current.push(labelSource);
     });
     applyLabelSelection();
     updateComponentLabelVisibility();
     applyComponentStyles();
-  }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, showEffectivenessOverlay, meatAssessments, showIncidentOverlay, incidentSummaries, usePublicGeometryEligibility, allowRecordedBoundaries]);
+    scheduleLabelsRef.current();
+  }, [activeMpas, mapDisplayMpas, mapMpas, mpas, interactive, settings.publicMap, colorMode, effectivenessAssessments, nameLabels, showIncidentOverlay, incidentSummaries, usePublicGeometryEligibility, allowRecordedBoundaries]);
 
   const applyComponentStyles = () => {
     const selectedMpa = selectedMpaIdRef.current;
@@ -490,6 +555,7 @@ function SimpleMapViewComponent({
       record.layers.forEach((layer) => {
         layer.setStyle(getMpaComponentPolygonStyle({
           classificationColor: record.color,
+          strokeBase: record.strokeBase,
           boundaryStatus: record.boundaryStatus,
           role: record.role,
           selectedPart,
@@ -519,7 +585,13 @@ function SimpleMapViewComponent({
     if (!group) return;
     group.clearLayers();
     const markers = selectedMpaIdRef.current ? labelMarkersByMpaRef.current.get(selectedMpaIdRef.current) ?? [] : [];
-    if (markers.length >= 2) markers.forEach((marker) => marker.addTo(group));
+    // With name labels on, a component whose NAME is drawn does not also get a letter chip (no duplicate marker); a component whose name had no
+    // room keeps its letter, which is how the details list ("A", "B", ...) still maps to the map.
+    if (markers.length >= 2) markers.forEach((marker) => {
+      const componentId = markerComponentRef.current.get(marker);
+      if (nameLabelsRef.current && componentId && placedComponentIdsRef.current.has(componentId)) return;
+      marker.addTo(group);
+    });
   };
 
   const updateComponentLabelVisibility = () => {
@@ -532,6 +604,129 @@ function SimpleMapViewComponent({
       map.removeLayer(labels);
     }
   };
+
+  /** Which MPA / component a click at this point means; see lib/mapSelection.ts for the rules. */
+  pickAtRef.current = (latlng: L.LatLng) => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.closePopup();
+    const point = map.latLngToContainerPoint(latlng);
+    const candidates: PickCandidate[] = [];
+    const records = new Map<string, ComponentLayerRecord>();
+    componentLayersRef.current.forEach((record) => {
+      let contains = false;
+      let distance = Infinity;
+      for (const layer of record.layers) {
+        const rings = (layer.getLatLngs() as L.LatLng[][]).map((ring) => ring.map((position) => { const projected = map.latLngToContainerPoint(position); return [projected.x, projected.y] as PixelPoint; }));
+        const measured = measurePick(rings, point.x, point.y);
+        contains = contains || measured.contains;
+        distance = Math.min(distance, measured.distancePx);
+      }
+      records.set(`${record.mpaId}:${record.componentId ?? ""}`, record);
+      candidates.push({ mpaId: record.mpaId, componentId: record.componentId, name: record.name, typeLabel: record.typeLabel, depth: record.depth, area: record.area, distancePx: contains ? 0 : distance, contains });
+    });
+    const select = (candidate: PickCandidate) => {
+      const record = records.get(`${candidate.mpaId}:${candidate.componentId ?? ""}`);
+      if (!record) return;
+      if (candidate.componentId && onComponentSelectRef.current) onComponentSelectRef.current(record.mpa, candidate.componentId);
+      else onMpaSelectRef.current?.(record.mpa);
+    };
+    const coarse = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+    const result = resolvePick(candidates, coarse ? 16 : 8);
+    if (result.kind === "select") select(result.candidate);
+    else if (result.kind === "choose") {
+      L.popup({ closeButton: true, autoPan: true, className: "spatial-pick-popup", minWidth: 220, maxWidth: 320 })
+        .setLatLng(latlng)
+        .setContent(buildChooser(result.options, (option) => records.get(`${option.mpaId}:${option.componentId ?? ""}`)?.mpa.name ?? "", (option) => { map.closePopup(); select(option); }))
+        .openOn(map);
+    }
+  };
+
+  /**
+   * Adaptive name labels. Candidates are MPA names and component names with their interior anchors (lib/mapLabels.ts); the pass
+   * keeps only what fits: full text bounds inside the usable map area, clear of controls / legend / panels / each other, within a density cap.
+   * MPA names show while the MPA is small on screen, component names once the MPA is large enough for them. Deterministic, so nothing flickers.
+   */
+  computeLabelsRef.current = () => {
+    const startedAt = performance.now();
+    const map = mapRef.current;
+    const pane = labelPaneRef.current;
+    const container = mapContainerRef.current;
+    if (!map || !pane || !container) return;
+    pane.replaceChildren();
+    pane.classList.remove("spatial-name-layer--moving");
+    pane.dataset.basemap = baseMapRef.current;
+    placedComponentIdsRef.current = new Set();
+    const size = map.getSize();
+    if (nameLabelsRef.current && size.x >= 120 && size.y >= 120) {
+      const bounds = container.getBoundingClientRect();
+      const frame = container.closest("[data-map-frame]") ?? container.parentElement ?? container;
+      const obstacles: LabelRect[] = [];
+      frame.querySelectorAll("[data-map-obstacle], .leaflet-control").forEach((element) => {
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        obstacles.push({ x1: rect.left - bounds.left - 4, y1: rect.top - bounds.top - 4, x2: rect.right - bounds.left + 4, y2: rect.bottom - bounds.top + 4 });
+        if (!observedObstaclesRef.current.has(element)) {
+          observedObstaclesRef.current.add(element);
+          if (!obstacleObserverRef.current) obstacleObserverRef.current = new ResizeObserver(() => scheduleLabelsRef.current());
+          obstacleObserverRef.current.observe(element);
+        }
+      });
+      const selectedMpa = selectedMpaIdRef.current;
+      const selectedComponent = selectedComponentIdRef.current;
+      const view: LabelRect = { x1: 0, y1: 0, x2: size.x, y2: size.y };
+      const candidates: LabelCandidate[] = [];
+      const meta = new Map<string, { type?: string; selected: boolean }>();
+      const radiusPx = (lat: number, lng: number, radiusLat: number) => Math.abs(map.latLngToContainerPoint([lat + radiusLat, lng]).y - map.latLngToContainerPoint([lat, lng]).y);
+      for (const source of labelSourcesRef.current) {
+        const anchors = source.components.map((component) => ({ component, anchor: labelAnchorForGeometry(component.geometry) })).filter((entry): entry is { component: LabelSource["components"][number]; anchor: NonNullable<ReturnType<typeof labelAnchorForGeometry>> } => entry.anchor !== null);
+        if (anchors.length === 0) continue;
+        const west = Math.min(...anchors.map((entry) => entry.anchor.bounds[0]));
+        const south = Math.min(...anchors.map((entry) => entry.anchor.bounds[1]));
+        const east = Math.max(...anchors.map((entry) => entry.anchor.bounds[2]));
+        const north = Math.max(...anchors.map((entry) => entry.anchor.bounds[3]));
+        const a = map.latLngToContainerPoint([south, west]);
+        const b = map.latLngToContainerPoint([north, east]);
+        const mpaBounds: LabelRect = { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) };
+        if (mpaBounds.x2 < view.x1 || mpaBounds.x1 > view.x2 || mpaBounds.y2 < view.y1 || mpaBounds.y1 > view.y2) continue;
+        const largest = [...anchors].sort((left, right) => right.anchor.areaSqDeg - left.anchor.areaSqDeg)[0];
+        const single = source.components.length <= 1;
+        const isSelectedMpa = source.mpaId === selectedMpa;
+        const mpaShown = single || (mpaBounds.x2 - mpaBounds.x1 <= size.x * 0.6 && mpaBounds.y2 - mpaBounds.y1 <= size.y * 0.6);
+        if (mpaShown) {
+          const point = map.latLngToContainerPoint([largest.anchor.lat, largest.anchor.lng]);
+          const id = `mpa:${source.mpaId}`;
+          meta.set(id, { selected: isSelectedMpa });
+          candidates.push({ id, kind: "mpa", text: source.mpaName, priority: isSelectedMpa ? -1 : 1, x: point.x, y: point.y, radiusPx: radiusPx(largest.anchor.lat, largest.anchor.lng, largest.anchor.radiusLat), bounds: mpaBounds, fontSize: 14, fontWeight: 700, glyphWidth: 0 });
+        }
+        if (!single && (!mpaShown || isSelectedMpa)) {
+          for (const { component, anchor } of anchors) {
+            const point = map.latLngToContainerPoint([anchor.lat, anchor.lng]);
+            const isSelectedComponent = component.id === selectedComponent;
+            const id = `component:${component.id}`;
+            meta.set(id, { type: component.type, selected: isSelectedComponent });
+            candidates.push({ id, kind: "component", text: distinctComponentName(component.name, source.mpaName) || component.name, priority: isSelectedComponent ? -2 : isSelectedMpa ? 0 : component.role === "child" ? 3 : 2, x: point.x, y: point.y, radiusPx: radiusPx(anchor.lat, anchor.lng, anchor.radiusLat), bounds: view, fontSize: 12, fontWeight: 500, glyphWidth: 14 });
+          }
+        }
+      }
+      const context = document.createElement("canvas").getContext("2d");
+      const family = getComputedStyle(container).fontFamily || "system-ui, sans-serif";
+      const measure = (text: string, fontSize: number, fontWeight: number) => { if (!context) return text.length * fontSize * 0.6; context.font = `${fontWeight} ${fontSize}px ${family}`; return context.measureText(text).width; };
+      const placed = placeLabels(candidates, { width: size.x, height: size.y, obstacles, maxLabels: maxAutomaticLabels(size.x), measure });
+      for (const label of placed) {
+        const info = meta.get(label.id);
+        const layerPoint = map.containerPointToLayerPoint(L.point(label.x, label.y));
+        pane.appendChild(buildNameLabel(label, { type: info?.type, selected: Boolean(info?.selected), left: layerPoint.x, top: layerPoint.y }));
+        if (label.kind === "component") placedComponentIdsRef.current.add(label.id.slice("component:".length));
+      }
+    }
+    applyLabelSelection();
+    try { performance.measure("spatial-name-labels", { start: startedAt, end: performance.now() }); } catch { /* timing is diagnostic only */ }
+  };
+
+  useEffect(() => {
+    scheduleLabelsRef.current();
+  }, [nameLabels, baseMap]);
 
   useEffect(() => {
     if (baseMapStyle === undefined) {
@@ -552,6 +747,7 @@ function SimpleMapViewComponent({
     selectedComponentIdRef.current = selectedComponentId;
     applyLabelSelection();
     applyComponentStyles();
+    scheduleLabelsRef.current();
     if (previousPulseTokenRef.current !== selectionPulseToken && selectedMpaId) {
       previousPulseTokenRef.current = selectionPulseToken;
       componentLayersRef.current.forEach((record) => {
@@ -670,6 +866,38 @@ function SimpleMapViewComponent({
     }
   }, [mapDisplayMpas, focusMpaId, focusComponentRequest]);
 
+  const initialFramedRef = useRef(false);
+  const userMovedRef = useRef(false);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !frameInitially) return;
+    const container = map.getContainer();
+    const mark = () => { userMovedRef.current = true; };
+    container.addEventListener("pointerdown", mark);
+    container.addEventListener("wheel", mark, { passive: true });
+    container.addEventListener("keydown", mark);
+    return () => {
+      container.removeEventListener("pointerdown", mark);
+      container.removeEventListener("wheel", mark);
+      container.removeEventListener("keydown", mark);
+    };
+  }, [frameInitially]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !frameInitially || initialFramedRef.current || userMovedRef.current || mapDisplayMpas.length === 0) return;
+    if (focusMpaId || focusComponentRequest || selectedMpaId) { initialFramedRef.current = true; return; }
+    const bounds = L.latLngBounds(mapDisplayMpas.flatMap(mpaMapPositions));
+    if (!bounds.isValid()) return;
+    initialFramedRef.current = true;
+    const size = map.getSize();
+    const a = map.latLngToContainerPoint(bounds.getNorthWest());
+    const b = map.latLngToContainerPoint(bounds.getSouthEast());
+    const inset = 24;
+    const contained = a.x >= inset && a.y >= inset && b.x <= size.x - inset && b.y <= size.y - inset;
+    const tiny = Math.max(b.x - a.x, b.y - a.y) < Math.min(size.x, size.y) * 0.25;
+    if (!contained || tiny) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 13, animate: false });
+  }, [mapDisplayMpas, frameInitially, focusMpaId, focusComponentRequest, selectedMpaId]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || fitAllRequest === undefined || mapDisplayMpas.length === 0) return;
@@ -682,18 +910,22 @@ function SimpleMapViewComponent({
     onCoordinateClickRef.current = onCoordinateClick;
   }, [onCoordinateClick]);
 
+  const hintId = `${useId()}-map-hint`;
   return (
-    <div className="absolute inset-0">
+    <div className="absolute inset-0" role="region" aria-label={mapLabel} aria-describedby={hintId}>
+      <p id={hintId} className="sr-only">
+        Click or tap a boundary on the map to open that protected area's details. The list of protected areas offers the same selection with the keyboard, and the details list every component by name.
+      </p>
       <div ref={mapContainerRef} className="h-full w-full" />
-      {(overlayErrors.incidents || overlayErrors.meat) && (
+      {colorMode === "effectiveness" && <EffectivenessPatternDefs />}
+      {overlayErrors.incidents && (
         <div className="absolute left-3 top-3 z-[1000] max-w-[min(24rem,calc(100%-6rem))] space-y-2">
           {overlayErrors.incidents && <InlineAlert tone="warning" role="alert" className="bg-surface px-3 py-2">{overlayErrors.incidents}. The overlay is hidden until it can be loaded; toggle it again to retry.</InlineAlert>}
-          {overlayErrors.meat && <InlineAlert tone="warning" role="alert" className="bg-surface px-3 py-2">{overlayErrors.meat}. The overlay is hidden until it can be loaded; toggle it again to retry.</InlineAlert>}
         </div>
       )}
       {interactive && <NorthArrow className={`absolute ${compassClassName ?? "z-[1000] right-3 top-14 pointer-coarse:top-16"}`} />}
       {!hideBaseMapControls && interactive && <BasemapToggle value={baseMap} onChange={changeBaseMap} className="absolute right-3 top-3 z-[1000]" />}
-      {!hideLegend && interactive && <MapLegend showRecorded={false} showClassification className="absolute bottom-3 left-3 z-[1000]" />}
+      {!hideLegend && interactive && <MapLegend showRecorded={false} showClassification colorMode={effectivenessAssessments ? colorMode : "classification"} className="absolute bottom-3 left-3 z-[1000]" />}
     </div>
   );
 }

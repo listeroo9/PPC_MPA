@@ -52,10 +52,14 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 function AlertDialogContent({
   className,
   overlayClassName,
+  onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & { overlayClassName?: string }) {
   const exited = useOverlayExit();
+  // Alert dialogs here are opened by state (no <Trigger>), so Radix has nowhere to return focus and it would fall to <body>.
+  // Remember the opener (as Dialog does, see restoreFocus.ts) and hand focus back to it when it is still mounted.
+  const opener = React.useRef<HTMLElement | null>(null);
   const content = useFrozenWhileClosed(props.children);
   return (
     <AlertDialogPortal>
@@ -68,8 +72,19 @@ function AlertDialogContent({
         )}
         {...props}
         children={content}
+        onOpenAutoFocus={(event) => {
+          const active = document.activeElement;
+          opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+          onOpenAutoFocus?.(event);
+        }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
+          const element = opener.current;
+          opener.current = null;
+          if (!event.defaultPrevented && element?.isConnected) {
+            event.preventDefault();
+            element.focus();
+          }
           // Radix returns focus to the trigger right after this handler; signal the end of the exit once that has happened
           queueMicrotask(() => exited?.());
         }}

@@ -124,8 +124,17 @@
 
 .mpa-shell input:not(.map-light-surface input), .mpa-shell textarea:not(.map-light-surface textarea), .mpa-shell [role='combobox']:not(.map-light-surface [role='combobox']) {
 	background: var(--input-bg) !important;
-	border-color: var(--mpa-line) !important;
+	/* --field-border is the documented edge of text fields, selects and textareas (theme.css). The decorative --mpa-line measured 1.3-1.5:1 against the card, below the 3:1 a control boundary needs (WCAG 1.4.11). */
+	border-color: var(--shell-field-edge, var(--field-border)) !important;
 	color: var(--text-primary) !important;
+}
+
+/* The rule above is forced (important), so it also hid the invalid border that the shared Input / Select triggers draw for aria-invalid. An invalid field
+   changes the edge variable instead of adding another forced rule (the override layer must not grow: lib/uiGuardrails.test.ts). */
+.mpa-shell input[aria-invalid='true']:not(.map-light-surface input),
+.mpa-shell textarea[aria-invalid='true']:not(.map-light-surface textarea),
+.mpa-shell [role='combobox'][aria-invalid='true']:not(.map-light-surface [role='combobox']) {
+	--shell-field-edge: var(--danger);
 }
 
 .mpa-shell input:not(.map-light-surface input)::placeholder, .mpa-shell textarea:not(.map-light-surface textarea)::placeholder {

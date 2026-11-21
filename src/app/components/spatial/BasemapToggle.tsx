@@ -10,7 +10,7 @@ const OPTIONS: Array<{ value: BasemapStyle; label: string }> = [
 /** Compact segmented control for the two existing basemaps. Each segment is a toggle button with `aria-pressed`. */
 export function BasemapToggle({ value, onChange, className }: { value: BasemapStyle; onChange: (style: BasemapStyle) => void; className?: string }) {
   return (
-    <div role="group" aria-label="Basemap" className={cn("inline-flex overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--shadow-2)]", className)}>
+    <div data-map-obstacle="" role="group" aria-label="Basemap" className={cn("inline-flex overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--shadow-2)]", className)}>
       {OPTIONS.map((option) => (
         <button
           key={option.value}

@@ -109,6 +109,8 @@ export const SELECTED_STROKE_SHADE = 0.6;
  */
 export function getMpaComponentPolygonStyle(input: {
   classificationColor: string;
+  /** Darker tone the outline is derived from (the effectiveness colouring needs it; classification derives it from the fill). */
+  strokeBase?: string;
   boundaryStatus?: BoundaryLifecycleStatus;
   role?: MpaComponentRole;
   selectedPart?: boolean;
@@ -117,6 +119,7 @@ export function getMpaComponentPolygonStyle(input: {
 }) {
   const {
     classificationColor,
+    strokeBase,
     boundaryStatus,
     role = "standalone",
     selectedPart = false,
@@ -128,7 +131,7 @@ export function getMpaComponentPolygonStyle(input: {
   const emphasisFill = selectedPart ? 0.15 : emphasized ? 0.07 : 0;
   const fillOpacity = Math.min(0.65, Number((treatment.fillOpacity * lifecycleFactor + emphasisFill).toFixed(3)));
   return {
-    color: shadeMpaColor(classificationColor, selectedPart ? SELECTED_STROKE_SHADE : treatment.strokeShade),
+    color: shadeMpaColor(strokeBase ?? classificationColor, selectedPart ? SELECTED_STROKE_SHADE : treatment.strokeShade),
     fillColor: classificationColor,
     fillOpacity,
     opacity: emphasized || selectedPart ? 1 : treatment.opacity,

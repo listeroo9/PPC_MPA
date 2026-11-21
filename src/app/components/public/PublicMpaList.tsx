@@ -5,6 +5,8 @@ import { LoadingState } from "../ds/LoadingState";
 import type { MPA } from "../../data/mockData";
 import { formatArea } from "../../lib/formatArea";
 import { getMpaClassificationStyle } from "../../lib/mpaClassificationStyle.ts";
+import type { PublicEffectivenessStyle } from "../../lib/publicMeatEffectiveness.ts";
+import { EffectivenessSwatch } from "../spatial/EffectivenessPatterns";
 import { cn } from "../ui/utils";
 
 function typeLabel(type: string): string {
@@ -14,13 +16,17 @@ function typeLabel(type: string): string {
 /**
  * Public MPA list. Public data only: name, classification, locality and the calculated GIS area (the declared legal area is
  * shown separately, in the selected-MPA details). Selected state is a tint, an accent bar and a check mark plus `aria-pressed`.
+ *
+ * `effectivenessFor` is set only while the map is coloured by Management Effectiveness. Each row then shows the MPA's effectiveness state
+ * (swatch + name), and the classification stays as plain text: its colour dot would otherwise read as an effectiveness colour.
  */
-export function PublicMpaList({ mpas, selectedId, emptyMessage, loading = false, onSelect, className }: {
+export function PublicMpaList({ mpas, selectedId, emptyMessage, loading = false, onSelect, effectivenessFor, className }: {
   mpas: MPA[];
   selectedId: string | null;
   emptyMessage: string;
   loading?: boolean;
   onSelect: (mpa: MPA) => void;
+  effectivenessFor?: (mpaId: string) => PublicEffectivenessStyle;
   className?: string;
 }) {
   const reveal = useLoadReveal(loading);
@@ -34,6 +40,7 @@ export function PublicMpaList({ mpas, selectedId, emptyMessage, loading = false,
       {mpas.map((mpa) => {
         const selected = selectedId === mpa.id;
         const classification = getMpaClassificationStyle(mpa.managementType ?? mpa.type);
+        const effectiveness = effectivenessFor?.(mpa.id);
         return (
           <li key={mpa.id}>
             <button
@@ -51,9 +58,15 @@ export function PublicMpaList({ mpas, selectedId, emptyMessage, loading = false,
                 {selected && <Check className="motion-pop mt-0.5 size-4 shrink-0 text-link" aria-label="Selected" />}
               </span>
               <span className="flex items-center gap-2 text-xs text-fg-secondary">
-                <span aria-hidden="true" className="size-3 shrink-0 rounded-sm border border-line-strong" style={{ backgroundColor: classification.color }} />
+                {!effectiveness && <span aria-hidden="true" className="size-3 shrink-0 rounded-sm border border-line-strong" style={{ backgroundColor: classification.color }} />}
                 {typeLabel(mpa.managementType ?? mpa.type)} · {mpa.barangay || mpa.locationDescription || "Location not recorded"}
               </span>
+              {effectiveness && (
+                <span className="flex items-center gap-2 text-xs font-medium text-fg" data-effectiveness={effectiveness.key}>
+                  <EffectivenessSwatch style={effectiveness} />
+                  <span><span className="sr-only">Management effectiveness: </span>{effectiveness.label}</span>
+                </span>
+              )}
               <span className="text-xs text-fg-muted">
                 {Number.isFinite(mpa.area) ? `Calculated GIS area: ${formatArea(mpa.area)} ha` : "Calculated GIS area unavailable"}
               </span>

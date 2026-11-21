@@ -339,7 +339,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
                   <p className="mt-1 text-sm text-fg-secondary">Existing MPA record data is reused automatically. Confirm the evaluation context before answering the MEAT items.</p>
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="meat-mpa" className="leading-snug">MPA{!readOnly && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
                     {readOnly

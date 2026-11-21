@@ -15,6 +15,7 @@ import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
 import { UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
+import { NativeSelect } from "./ui/native-select";
 
 interface BackendBoundaryDraftDialogProps {
   open: boolean;
@@ -210,11 +211,11 @@ export function BackendBoundaryDraftDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="boundary-draft-source">Source ordinance (optional)</Label>
-              <select
+              <NativeSelect
                 id="boundary-draft-source"
                 value={sourceOrdinanceId}
                 onChange={(event) => change(setSourceOrdinanceId)(event.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="w-full"
               >
                 <option value="">No source ordinance</option>
                 {sourceOrdinanceOptions.map((ordinance) => (
@@ -222,7 +223,7 @@ export function BackendBoundaryDraftDialog({
                     {ordinance.number} — {ordinance.title}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {ordinanceError && (
                 <p className="text-xs text-destructive" role="alert">
                   Ordinances could not be loaded: {ordinanceError}. A source ordinance may be left blank.

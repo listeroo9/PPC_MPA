@@ -379,10 +379,11 @@ test("public map: read-only workspace, letters only for a selected multi-compone
 
       await choose(/Alpha Reserve/);
       await page.waitForTimeout(1500);
-      assert.equal(await page.locator(".spatial-component-map-label").count(), 2, `${size.name}: the two-component MPA shows its letters`);
+      // real names are drawn where they fit; a component whose name has no room keeps its letter: each one is identified exactly once
+      assert.equal((await page.locator(".spatial-component-map-label").count()) + (await page.locator(".spatial-name-label--component").count()), 2, `${size.name}: both components of the two-component MPA are identified on the map, by name or by letter`);
       await choose(/Bravo Single Zone/);
       await page.waitForTimeout(1500);
-      assert.equal(await page.locator(".spatial-component-map-label").count(), 0, `${size.name}: a single-component MPA shows no letter`);
+      assert.equal((await page.locator(".spatial-component-map-label").count()) + (await page.locator(".spatial-name-label--component").count()), 0, `${size.name}: a single-component MPA shows no component marker`);
 
       // controls
       await page.getByRole("button", { name: "Fit all public MPAs" }).click();
@@ -394,10 +395,13 @@ test("public map: read-only workspace, letters only for a selected multi-compone
       }
       await page.getByRole("button", { name: "Street" }).click();
       if (size.name === "1440") assert.match((await tilesSettled(page)).host ?? "", /openstreetmap/, "Street settles again after switching back");
-      const effectiveness = page.getByRole("button", { name: "Effectiveness", exact: true });
+      // one map-colour selector (the old independent Effectiveness toggle is gone)
+      const colourMode = page.getByRole("group", { name: "Map colours" });
+      const effectiveness = colourMode.getByRole("button", { name: "Management Effectiveness" });
       await effectiveness.click();
       assert.equal(await effectiveness.getAttribute("aria-pressed"), "true");
-      await effectiveness.click();
+      await colourMode.getByRole("button", { name: "MPA Classification" }).click();
+      assert.equal(await colourMode.getByRole("button", { name: "MPA Classification" }).getAttribute("aria-pressed"), "true");
       const incidents = page.getByRole("button", { name: "Approved incidents", exact: true });
       await incidents.click();
       assert.equal(await incidents.getAttribute("aria-pressed"), "true");

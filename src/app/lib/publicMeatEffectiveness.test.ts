@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MEAT_ITEMS, createEmptyMeatAnswers, type MeatAssessment } from './meatAssessment.ts';
-import { getPublicMeatEffectiveness, getPublicMeatEffectivenessFromProjections } from './publicMeatEffectiveness.ts';
+import {
+  PUBLIC_EFFECTIVENESS_LEGEND_NOTE,
+  PUBLIC_EFFECTIVENESS_STYLES,
+  getPublicEffectivenessLegendEntries,
+  getPublicEffectivenessStyle,
+  getPublicMeatEffectiveness,
+  getPublicMeatEffectivenessFromProjections,
+} from './publicMeatEffectiveness.ts';
+import { MPA_CLASSIFICATION_STYLES, UNCLASSIFIED_MPA_STYLE } from './mpaClassificationStyle.ts';
 
 const makeAssessment = (overrides: Partial<MeatAssessment> = {}): MeatAssessment => ({
   id: overrides.id ?? 'meat-1',
@@ -120,4 +128,55 @@ test('Public map summaries use the backend projection without exposing assessmen
   });
   assert.equal('responses' in result, false);
   assert.equal('submittedBy' in result, false);
+});
+
+// ---- presentation styling for the public Management Effectiveness colouring (NOT a MEAT standard) ----
+
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+test('the five scored levels are an ordered sequence: strictly darker at every step, one colour each', () => {
+  const scored = PUBLIC_EFFECTIVENESS_STYLES.filter((style) => style.ordinal !== null);
+  assert.deepEqual(scored.map((style) => style.label), ['Under Establishment', 'Established', 'Strengthened', 'Sustained', 'Institutionalized']);
+  assert.deepEqual(scored.map((style) => style.ordinal), [1, 2, 3, 4, 5]);
+  for (let i = 1; i < scored.length; i += 1) assert.ok(luminance(scored[i].color) < luminance(scored[i - 1].color), `${scored[i].label} is darker than ${scored[i - 1].label}`);
+  assert.equal(new Set(scored.map((style) => style.color)).size, 5);
+  assert.ok(scored.every((style) => style.pattern === 'solid'));
+});
+
+test('no effectiveness colour is also an MPA classification colour (the two meanings can never be confused)', () => {
+  const classification = new Set([...MPA_CLASSIFICATION_STYLES, UNCLASSIFIED_MPA_STYLE].map((style) => style.color.toLowerCase()));
+  for (const style of PUBLIC_EFFECTIVENESS_STYLES) assert.equal(classification.has(style.color.toLowerCase()), false, `${style.label} reuses a classification colour`);
+});
+
+test('the two states without a score are told apart by pattern, not hue, and are not mistaken for a scored level', () => {
+  const none = PUBLIC_EFFECTIVENESS_STYLES.find((style) => style.key === 'no-reviewed-assessment')!;
+  const unavailable = PUBLIC_EFFECTIVENESS_STYLES.find((style) => style.key === 'result-unavailable')!;
+  assert.equal(none.ordinal, null);
+  assert.equal(unavailable.ordinal, null);
+  assert.notEqual(none.pattern, 'solid');
+  assert.notEqual(unavailable.pattern, 'solid');
+  assert.notEqual(none.pattern, unavailable.pattern);
+  assert.notEqual(none.label, unavailable.label);
+});
+
+test('every projection maps to exactly one style: the five levels, no reviewed assessment, result unavailable', () => {
+  const level = (name: string) => ({ mpa_id: 'm', assessment_date: '2026-01-01', result: { management_level_achieved: name, total_cumulative_score: 10, overall_rating: 'Good', management_focus_scores: {} } });
+  for (const name of ['Under Establishment', 'Established', 'Strengthened', 'Sustained', 'Institutionalized']) {
+    const effectiveness = getPublicMeatEffectivenessFromProjections([level(name) as never], 'm');
+    assert.equal(getPublicEffectivenessStyle(effectiveness).label, name);
+  }
+  assert.equal(getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections([], 'm')).key, 'no-reviewed-assessment');
+  assert.equal(getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections([{ mpa_id: 'm', assessment_date: '2026-01-01', result: null }], 'm')).key, 'result-unavailable');
+  // another MPA's reviewed result never leaks onto this one
+  assert.equal(getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections([level('Sustained') as never], 'other')).key, 'no-reviewed-assessment');
+});
+
+test('the legend lists every state from the same mapping, and says drafts and submitted assessments are not shown', () => {
+  assert.deepEqual(getPublicEffectivenessLegendEntries().map((style) => style.key), PUBLIC_EFFECTIVENESS_STYLES.map((style) => style.key));
+  assert.equal(getPublicEffectivenessLegendEntries().length, 7);
+  assert.match(PUBLIC_EFFECTIVENESS_LEGEND_NOTE, /latest reviewed MEAT assessment/);
+  assert.match(PUBLIC_EFFECTIVENESS_LEGEND_NOTE, /Draft and submitted assessments are not shown/);
 });

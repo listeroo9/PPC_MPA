@@ -12,6 +12,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
+import { NativeSelect } from "./ui/native-select";
+import { DiscardChangesDialog } from "./DiscardChangesDialog";
+import { formDiffers } from "../lib/unsavedChanges.ts";
 
 interface SpatialComponentMetadataDialogProps {
   open: boolean;
@@ -63,13 +66,23 @@ export function SpatialComponentMetadataDialog({
   const [form, setForm] = useState<FormState>(() => formValues(component, componentDetail));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
       setForm(formValues(component, componentDetail));
       setError("");
+      setDiscardOpen(false);
     }
   }, [component, componentDetail, open]);
+
+  // Cancel, Escape, the X and the backdrop all land here: close at once when nothing changed, otherwise ask. A save in flight is never interrupted.
+  const dirty = formDiffers(form, formValues(component, componentDetail), ["displayOrder"]);
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty) setDiscardOpen(true);
+    else onOpenChange(false);
+  };
 
   const excludedParentIds = useMemo(() => {
     const excluded = new Set<string>();
@@ -178,8 +191,10 @@ export function SpatialComponentMetadataDialog({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(nextOpen) => {
-      if (!saving) onOpenChange(nextOpen);
+      if (nextOpen) onOpenChange(true);
+      else requestClose();
     }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
@@ -206,19 +221,19 @@ export function SpatialComponentMetadataDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="component-type">Component type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
-              <select
+              <NativeSelect
                 id="component-type"
                 required
                 value={form.componentType}
                 onChange={(event) => update("componentType", event.target.value)}
                 disabled={saving}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full"
               >
                 {existingTypeIsLegacy && (
                   <option value={component?.componentType}>{component?.componentType ? spatialComponentTypeLabel(component.componentType) : ""} (existing type)</option>
                 )}
                 {SUPPORTED_SPATIAL_COMPONENT_TYPES.map((type) => <option key={type} value={type}>{spatialComponentTypeLabel(type)}</option>)}
-              </select>
+              </NativeSelect>
             </div>
             <div className="space-y-2">
               <Label htmlFor="component-order">Display order<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
@@ -236,12 +251,12 @@ export function SpatialComponentMetadataDialog({
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="component-parent">Parent component</Label>
-              <select
+              <NativeSelect
                 id="component-parent"
                 value={form.parentComponentId}
                 onChange={(event) => update("parentComponentId", event.target.value)}
                 disabled={saving}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full"
               >
                 <option value="">Top-level component</option>
                 {component?.parentComponentId
@@ -254,7 +269,7 @@ export function SpatialComponentMetadataDialog({
                 {eligibleParents.map((parent) => (
                   <option key={parent.id} value={parent.id}>{parent.name} · {parent.componentType ? spatialComponentTypeLabel(parent.componentType) : "Type not specified"}</option>
                 ))}
-              </select>
+              </NativeSelect>
               <p className="text-xs text-muted-foreground">
                 Only active components from this MPA are available. Self and descendant choices are excluded while editing.
               </p>
@@ -291,7 +306,7 @@ export function SpatialComponentMetadataDialog({
           </div>
           {error && <p role="alert" className="rounded border border-danger-line bg-danger-bg p-3 text-sm text-danger">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="secondary" disabled={saving} onClick={requestClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={saving || !form.name.trim()}>
@@ -301,5 +316,12 @@ export function SpatialComponentMetadataDialog({
         </form>
       </DialogContent>
     </Dialog>
+    <DiscardChangesDialog
+      open={discardOpen}
+      onKeepEditing={() => setDiscardOpen(false)}
+      onDiscard={() => { setDiscardOpen(false); onOpenChange(false); }}
+      description={proposal ? "Your proposed component changes have not been submitted." : "Your component edits have not been saved."}
+    />
+    </>
   );
 }

@@ -20,15 +20,13 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Textarea } from "../components/ui/textarea";
 import { ListPagination } from "../components/ListPagination";
 import { useMpa } from "../contexts/MpaContext";
+import { NativeSelect } from "../components/ui/native-select";
 
 const staffTransitions: Record<Exclude<IncidentStatus, "Archived">, IncidentStatus[]> = {
   Open: ["Investigating"],
   Investigating: ["Open", "Resolved"],
   Resolved: ["Investigating", "Open"],
 };
-
-const SELECT_CLASS =
-  "h-10 rounded-md border border-line-strong bg-surface-raised px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] pointer-coarse:h-11";
 
 function formatDate(value: string | null): string {
   if (!value) return "Not recorded";
@@ -207,18 +205,18 @@ export default function FieldIncidentManagement() {
         onReset={resetFilters}
         resultCount={loading ? undefined : `${count} report${count === 1 ? "" : "s"}`}
       >
-        <select aria-label="Filter incident status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as "all" | IncidentStatus) }} className={SELECT_CLASS}>
+        <NativeSelect aria-label="Filter incident status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as "all" | IncidentStatus) }}>
           <option value="all">All operational statuses</option>
           {(["Open", "Investigating", "Resolved", "Archived"] as const).map((status) => <option key={status} value={status}>{status}</option>)}
-        </select>
-        <select aria-label="Filter review status" value={reviewStatusFilter} onChange={(event) => { setReviewStatusFilter(event.target.value as "all" | IncidentReviewStatus) }} className={SELECT_CLASS}>
+        </NativeSelect>
+        <NativeSelect aria-label="Filter review status" value={reviewStatusFilter} onChange={(event) => { setReviewStatusFilter(event.target.value as "all" | IncidentReviewStatus) }}>
           <option value="all">All review statuses</option>
           {(["draft", "pending_review", "approved", "returned"] as const).map((status) => <option key={status} value={status}>{status.replace("_", " ")}</option>)}
-        </select>
-        <select aria-label="Filter MPA" value={mpaFilter} onChange={(event) => { setMpaFilter(event.target.value) }} className={`${SELECT_CLASS} max-w-56`}>
+        </NativeSelect>
+        <NativeSelect aria-label="Filter MPA" value={mpaFilter} onChange={(event) => { setMpaFilter(event.target.value) }} className="max-w-56">
           <option value="all">All MPAs</option>
           {allMpas.map((mpa) => <option key={mpa.id} value={mpa.id}>{mpa.name}</option>)}
-        </select>
+        </NativeSelect>
       </FilterBar>
 
       <section aria-labelledby="incident-reports-heading" className="space-y-3">

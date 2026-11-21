@@ -34,7 +34,9 @@ test("public map composes the shared workspace with public-only data and actions
 
 test("every public map control has a real handler", () => {
   assert.match(pageSource, /aria-label="Fit all public MPAs"[^>]*onClick=\{\(\) => setFitAllRequest/);
-  assert.match(pageSource, /aria-pressed=\{showEffectiveness\}[\s\S]*?onClick=\{\(\) => setShowEffectiveness/);
+  // one map-colour selector (MPA Classification | Management Effectiveness); the old independent Effectiveness toggle is gone
+  assert.match(pageSource, /<MapColorModeSelector value=\{colorMode\} onChange=\{setColorMode\} \/>/);
+  assert.doesNotMatch(pageSource, /\bshowEffectiveness\b|setShowEffectiveness/);
   assert.match(pageSource, /aria-pressed=\{showIncidents\}[\s\S]*?onClick=\{\(\) => setShowIncidents/);
   assert.match(pageSource, /onBasemapChange=\{setPublicBasemapOverride\}/);
   assert.match(pageSource, /id="public-map-search"[\s\S]*?onChange=\{\(event\) => setQuery/);

@@ -319,3 +319,12 @@ test("map surfaces use the central mapping instead of local palettes", () => {
     assert.doesNotMatch(source, /#0ea5e9|#14b8a6/);
   }
 });
+
+test("an explicit stroke base (effectiveness colouring) drives the outline; the fill and every other default stay as they were", () => {
+  const withBase = getMpaComponentPolygonStyle({ classificationColor: "#ddd6fe", strokeBase: "#8a7fb8", boundaryStatus: "current" });
+  const without = getMpaComponentPolygonStyle({ classificationColor: "#ddd6fe", boundaryStatus: "current" });
+  assert.equal(withBase.fillColor, "#ddd6fe");
+  assert.equal(withBase.fillOpacity, without.fillOpacity);
+  assert.notEqual(withBase.color, without.color);
+  assert.equal(withBase.color, shadeMpaColor("#8a7fb8", 0.15));
+});

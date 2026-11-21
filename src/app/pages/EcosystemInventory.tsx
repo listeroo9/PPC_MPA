@@ -239,12 +239,12 @@ export function EcosystemInventory() {
       {writeError && !formOpen && <p className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">{writeError}</p>}
 
       <section>
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-fg">Baseline coverage totals</h2>
             <p className="text-sm text-fg-muted">Unambiguous baseline records explicitly measured in hectares.</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{recordMpaIds.size} MPA{recordMpaIds.size === 1 ? "" : "s"} with records</Badge>
             <Button type="button" size="sm" variant="secondary" onClick={() => void refreshEcosystemRecords()} disabled={loading}>
               <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh

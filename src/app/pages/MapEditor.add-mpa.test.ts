@@ -338,8 +338,8 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     assert.ok(await page.getByRole("tab", { name: "Prohibited" }).isVisible());
     assert.ok(await page.getByRole("textbox", { name: "Icon Name" }).isVisible());
     assert.ok(await page.getByLabel("Icon Image").isVisible());
-    assert.ok(await page.getByRole("button", { name: "Save Icon" }).isDisabled());
-    assert.ok(await page.getByText(/Icon storage is not available yet/).isVisible());
+    assert.equal(await page.getByRole("button", { name: "Save Icon" }).count(), 0, "no Save: nothing can be persisted");
+    assert.ok(await page.getByText(/Editing icons is not available yet/).isVisible());
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "Icon Library" }).waitFor();
 
@@ -367,7 +367,8 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
       buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII=", "base64"),
     });
     assert.ok(await page.getByText("Selected file: preview.png").isVisible());
-    assert.ok(await page.getByRole("button", { name: "Save Icon" }).isDisabled());
+    assert.equal(await page.getByRole("button", { name: "Save Icon" }).count(), 0, "no Save: nothing can be persisted");
+    assert.ok(await page.getByText(/Adding icons is not available yet/).isVisible());
     await page.getByRole("button", { name: "Cancel" }).click();
     await iconLibrary.waitFor({ state: "visible" });
 

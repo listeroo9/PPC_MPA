@@ -13,6 +13,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
+import { NativeSelect } from "../ui/native-select";
 
 const NO_ORDINANCE = "";
 
@@ -62,15 +63,15 @@ function AreaSourceDialog({ prompt, onDone }: { prompt: Extract<SafeguardPrompt,
             <Textarea id="area-source-justification" rows={3} maxLength={4000} value={justification} onChange={(event) => { setJustification(event.target.value); setError(null); }} />
           </Field>
           <Field id="area-source-ordinance" label="Linked source ordinance" hint="Active ordinances linked to this MPA. The server checks the link again.">
-            <select
+            <NativeSelect
               id="area-source-ordinance"
               value={ordinanceId}
               onChange={(event) => { setOrdinanceId(event.target.value); setError(null); }}
-              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full"
             >
               <option value={NO_ORDINANCE}>No linked ordinance</option>
               {ordinances.map((ordinance) => <option key={ordinance.id} value={ordinance.id}>Ordinance {ordinance.number}: {ordinance.title}</option>)}
-            </select>
+            </NativeSelect>
           </Field>
           <Field id="area-source-reference" label="Written source reference" hint="Recorded as an unverified citation; approval does not verify it.">
             <Input id="area-source-reference" maxLength={2000} value={reference} onChange={(event) => { setReference(event.target.value); setError(null); }} />
