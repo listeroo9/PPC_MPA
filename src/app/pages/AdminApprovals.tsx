@@ -402,7 +402,7 @@ export default function AdminApprovals() {
                     className="mt-0.5"
                   />
                   <label htmlFor="approval-visibility-confirm" className="text-sm text-fg">
-                    I understand that approving removes {activePrompt.mpaName || "this MPA"} from the public map until the affected component has a published boundary.
+                    I understand that approving removes {activePrompt.mpaName || "this MPA"} from the public map, as described above.
                   </label>
                 </div>
               </InlineAlert>

@@ -62,7 +62,9 @@ test("Phase 2E-C: Boundary Management and its \"Records & components\" entry are
   assert.match(source, /<MpaMetadataDialog[\s\S]*?proposal=\{isStaffOnly\}[\s\S]*?\/>/);
   assert.equal(source.split("<SpatialComponentMetadataDialog").length - 1, 1);
   assert.equal(source.split("<BackendBoundaryDraftDialog").length - 1, 1);
-  assert.equal(source.split("<Dialog open={lifecycleRequest !== null}").length - 1, 1);
+  // The lifecycle dialog is the shared LifecycleActionDialog component (Phase 2E-H), rendered once.
+  assert.equal(source.split("<LifecycleActionDialog").length - 1, 1);
+  assert.doesNotMatch(source, /<Dialog open=\{lifecycleRequest !== null\}/);
 });
 
 test("the workspace selection panel offers every management action through the existing handlers (Phase 2E-B/C)", () => {

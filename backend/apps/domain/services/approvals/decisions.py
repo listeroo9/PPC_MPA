@@ -19,6 +19,7 @@ from .proposals import approve_proposal, get_proposal_operation, reject_proposal
 from .records import record_decision_side_effects
 from .visibility import (
     LEGACY_VISIBILITY_CHECKED,
+    VISIBILITY_CONSEQUENCE,
     evaluate_public_visibility_impact,
     mpa_is_publicly_visible,
     refuse_unexpected_acknowledgement,
@@ -162,6 +163,9 @@ def approve_request(
                     mpa_id=request.target_mpa_id,
                     was_visible=was_visible,
                     acknowledgement=public_visibility_acknowledgement,
+                    consequence=VISIBILITY_CONSEQUENCE.get(
+                        (request.request_type, request.action)
+                    ),
                 )
                 if impact is not None:
                     applied.context["public_visibility"] = impact

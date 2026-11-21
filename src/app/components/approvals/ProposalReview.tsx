@@ -281,8 +281,10 @@ function VisibilityAdvisory({ request }: { request: ApprovalRequestDetail }) {
     <InlineAlert tone="warning" role="status">
       <p className="font-semibold">Public map impact</p>
       <p>
-        Approving this may remove {request.targetMpaName || "the MPA"} from the public map until the affected component has a published
-        boundary. The backend checks this at approval; if it applies, you will be asked to confirm that MPA explicitly.
+        {request.action === "retire"
+          ? <>Approving this may remove {request.targetMpaName || "the MPA"} from the public map if this is its last active top-level component, because the MPA would no longer have an active top-level component with a published boundary.</>
+          : <>Approving this may remove {request.targetMpaName || "the MPA"} from the public map until the affected component has a published boundary.</>}
+        {" "}The backend checks this at approval; if it applies, you will be asked to confirm that MPA explicitly.
       </p>
     </InlineAlert>
   );
@@ -642,6 +644,7 @@ export function ProposalReview({ request }: { request: ApprovalRequestDetail }) 
     case "mpa:update": return <MpaUpdateReviewPanel request={request} />;
     case "mpa_component:create": return <ComponentCreateReviewPanel request={request} />;
     case "mpa_component:update": return <ComponentUpdateReviewPanel request={request} />;
+    case "mpa_component:retire":
     case "mpa_component:reactivate": return <VisibilityAdvisory request={request} />;
     case "ordinance:create": return <OrdinanceCreateReviewPanel request={request} />;
     case "ordinance:update": return <OrdinanceCorrectionReviewPanel request={request} />;

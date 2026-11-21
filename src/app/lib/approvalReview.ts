@@ -525,6 +525,8 @@ export function mayHideFromPublicMap(request: { requestType: ApprovalRequestType
     return "parent_component_id" in payload && payload.parent_component_id == null && asRecord(previous.component).parent_component_id != null;
   }
   if (request.action === "reactivate") return previous.parent_component_id == null;
+  // Retiring a top-level component hides the MPA when it is the last active one (the server decides).
+  if (request.action === "retire") return previous.parent_component_id == null;
   return false;
 }
 

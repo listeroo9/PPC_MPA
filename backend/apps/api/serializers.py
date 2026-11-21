@@ -1102,6 +1102,20 @@ class OrdinanceRetirementSerializer(StrictMetadataSerializer):
     reason = serializers.CharField(max_length=4000, trim_whitespace=True)
 
 
+class LifecycleReasonRequiredSerializer(StrictMetadataSerializer):
+    """Direct Admin archive / retire (Phase 2E-H): a non-blank reason is required."""
+
+    reason = serializers.CharField(max_length=4000, trim_whitespace=True)
+
+
+class LifecycleReasonOptionalSerializer(StrictMetadataSerializer):
+    """Direct Admin reactivation: the reason is optional."""
+
+    reason = serializers.CharField(
+        max_length=4000, trim_whitespace=True, required=False, allow_blank=True, allow_null=True
+    )
+
+
 class OrdinanceMpaLinkSerializer(serializers.Serializer):
     mpa = MpaReferenceSerializer()
     relationship_scope = serializers.CharField()

@@ -182,6 +182,8 @@ class PublicMpaInvalidationWiringTests(SimpleTestCase):
                     request_type=request_type,
                     action=action,
                     status="pending",
+                    # Retiring a component is now checked for public-visibility impact (Phase 2E-H), which reads the target MPA.
+                    target_mpa_id=None,
                     save=Mock(),
                 )
                 with (

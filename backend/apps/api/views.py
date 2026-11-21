@@ -4,7 +4,7 @@ from django.conf import settings
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -38,6 +38,13 @@ from apps.domain.selectors import mpas as mpa_selectors
 from apps.domain.selectors import ordinances as ordinance_selectors
 from apps.domain.selectors import spatial as spatial_selectors
 from apps.domain.services.errors import DomainValidationError
+from apps.domain.services.lifecycle_commands import (
+    LifecyclePermissionDenied,
+    LifecycleStateConflict,
+    LifecycleTargetMissing,
+    admin_set_component_lifecycle,
+    admin_set_mpa_lifecycle,
+)
 from apps.domain.services.mpas import (
     ArchivedMpaMetadataConflict,
     create_mpa,
@@ -119,6 +126,8 @@ from .serializers import (
     OrdinanceRelationshipWriteSerializer,
     OrdinanceRelationshipUpdateSerializer,
     OrdinanceRetirementSerializer,
+    LifecycleReasonOptionalSerializer,
+    LifecycleReasonRequiredSerializer,
     OrdinanceMpaLinkSerializer,
 )
 
@@ -1231,6 +1240,98 @@ class OrdinanceSourceDocumentListView(APIView):
                 for document in documents
             ]
         })
+
+
+def _lifecycle_command_error(exc):
+    """Direct lifecycle failures: 403 not an Admin, 404 missing, 409 stale state, 400 rule violation."""
+    issues = [
+        {"code": issue.code, "detail": issue.message, "context": issue.details}
+        for issue in exc.result.errors
+    ]
+    body = {"code": exc.domain_code, "detail": str(exc), "issues": issues}
+    if isinstance(exc, LifecyclePermissionDenied):
+        raise PermissionDenied(body) from exc
+    if isinstance(exc, LifecycleTargetMissing):
+        raise NotFound(body) from exc
+    error = APIException(body)
+    error.status_code = 409 if isinstance(exc, LifecycleStateConflict) or any(
+        issue["code"].endswith("conflict") or issue["code"].startswith("stale_") for issue in issues
+    ) else 400
+    raise error from exc
+
+
+class _MpaLifecycleView(APIView):
+    """Admin-only direct MPA lifecycle change; Staff keep using POST /approvals/."""
+
+    permission_classes = [IsAdmin]
+    target_status = None
+    serializer_class = None
+
+    def post(self, request, mpa_id):
+        serializer = self.serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            updated = admin_set_mpa_lifecycle(
+                mpa_id=mpa_id,
+                target_status=self.target_status,
+                actor=request.user,
+                reason=serializer.validated_data.get("reason"),
+            )
+        except DomainValidationError as exc:
+            _lifecycle_command_error(exc)
+        instance = get_object_or_404(mpa_selectors.get_mpa(updated.mpa_id))
+        context = {
+            "request": request,
+            "primary_ordinance_status_by_mpa": legal.primary_ordinance_status_for_mpas([instance.mpa_id]),
+        }
+        return Response(MpaDetailSerializer(instance, context=context).data)
+
+
+class MpaArchiveView(_MpaLifecycleView):
+    target_status = "archived"
+    serializer_class = LifecycleReasonRequiredSerializer
+
+
+class MpaReactivationView(_MpaLifecycleView):
+    target_status = "active"
+    serializer_class = LifecycleReasonOptionalSerializer
+
+
+class _ComponentLifecycleView(APIView):
+    """Admin-only direct component lifecycle change, with the public-visibility acknowledgement."""
+
+    permission_classes = [IsAdmin]
+    target_status = None
+    serializer_class = None
+
+    def post(self, request, component_id):
+        data, acknowledgement = _split_request_field(request.data, "public_visibility_acknowledgement")
+        serializer = self.serializer_class(data=data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            updated = admin_set_component_lifecycle(
+                component_id=component_id,
+                target_status=self.target_status,
+                actor=request.user,
+                reason=serializer.validated_data.get("reason"),
+                acknowledgement=acknowledgement,
+            )
+        except ApprovalWorkflowError as exc:
+            _safeguard_error(exc)
+        except DomainValidationError as exc:
+            _lifecycle_command_error(exc)
+        instance = get_object_or_404(spatial_selectors.get_component(updated.spatial_component_id))
+        return Response(ComponentDetailSerializer(instance).data)
+
+
+class ComponentRetirementView(_ComponentLifecycleView):
+    target_status = "retired"
+    serializer_class = LifecycleReasonRequiredSerializer
+
+
+class ComponentReactivationView(_ComponentLifecycleView):
+    target_status = "active"
+    serializer_class = LifecycleReasonOptionalSerializer
 
 
 class OrdinanceRetirementView(APIView):

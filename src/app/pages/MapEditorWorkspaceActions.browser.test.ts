@@ -80,6 +80,7 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin", opt
   await seedAuthenticatedSession(context, "workspace-actions-refresh");
   const page = await context.newPage();
   const sent: Sent[] = [];
+  const gets: string[] = [];
   await page.route("https://*tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
   await page.route("https://server.arcgisonline.com/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
   await page.route("**/api/v1/**", async (route) => {
@@ -88,6 +89,7 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin", opt
     const method = route.request().method();
     const body = (method === "GET" ? {} : route.request().postDataJSON() ?? {}) as Record<string, unknown>;
     if (method !== "GET") sent.push({ method, path: p, body });
+    else gets.push(p);
     const list = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results });
     let status = 200;
     let response: unknown = { detail: "Not found." };
@@ -99,6 +101,16 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin", opt
       if (body.reason === "DENY-ME") { status = 403; response = { detail: "You do not have permission to perform this action." }; }
       else { status = 201; response = approval(String(body.request_type), String(body.action)); }
     } else if (p === "/api/v1/approvals/") response = list([]);
+    else if (method === "POST" && /^\/api\/v1\/(mpas|components)\/[^/]+\/(archive|reactivate|retire)\/$/.test(p)) {
+      const ack = body.public_visibility_acknowledgement as { mpa_id?: string } | undefined;
+      if (body.reason === "DENY-ME") { status = 403; response = { detail: "You do not have permission to perform this action." }; }
+      else if (body.reason === "CHILDREN") { status = 400; response = { code: "lifecycle_validation_error", detail: "x", issues: [{ code: "active_children_prevent_retirement", detail: "A component with active children cannot be retired.", context: {} }] }; }
+      else if (body.reason === "STALE") { status = 409; response = { code: "lifecycle_state_conflict", detail: "The MPA already has the requested lifecycle status.", issues: [{ code: "stale_mpa_request", detail: "The MPA already has the requested lifecycle status.", context: {} }] }; }
+      else if (body.reason === "LAST-TOP" && !ack) {
+        status = 409;
+        response = { code: "approval_request_conflict", detail: "x", issues: [{ code: "unacknowledged_public_visibility_conflict", detail: "Retiring this component removes WS Map MPA from the public map because it would no longer have any active top-level component with a published boundary. Reactivate a component to restore it. Acknowledge that MPA explicitly to continue.", context: { mpa_id: "ws-mpa", mpa_name: "WS Map MPA" } }] };
+      } else response = p.startsWith("/api/v1/mpas/") ? mpa("ws-mpa", "WS Map MPA", p.endsWith("/archive/")) : COMPONENTS[0];
+    }
     else if (p === "/api/v1/mpas/") response = list([mpa("ws-mpa", "WS Map MPA"), mpa("ws-archived", "WS Archived MPA", true)]);
     else if (p === "/api/v1/mpas/ws-mpa/" && method === "GET") response = mpa("ws-mpa", "WS Map MPA");
     else if (p === "/api/v1/mpas/ws-mpa/" && method === "PATCH") response = { ...mpa("ws-mpa", "WS Map MPA"), ...body };
@@ -126,7 +138,7 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin", opt
   });
   await page.goto(`${base}/dashboard/map/edit`);
   await page.locator("main").waitFor();
-  return { page, context, sent };
+  return { page, context, sent, gets };
 }
 
 const writes = (sent: Sent[]) => sent.filter((item) => !item.path.includes("/auth/"));
@@ -237,7 +249,7 @@ test("Staff use the workspace actions: every change is an approval request or a 
     await selectComponent(page, /WS Retired Zone/);
     await box.getByText("Retired components are read-only.").waitFor();
     assert.equal(await box.getByRole("button", { name: /boundary|Propose component change/ }).count(), 0);
-    await box.getByRole("button", { name: "Request reactivation" }).click();
+    await box.getByRole("button", { name: "Request component reactivation" }).click();
     const reactivate = page.getByRole("dialog", { name: "Request component reactivation" });
     await reactivate.getByRole("button", { name: "Submit request" }).click();
     await reactivate.waitFor({ state: "detached" });
@@ -295,7 +307,7 @@ test("Staff use the workspace actions: every change is an approval request or a 
   });
 });
 
-test("Admins get direct component actions and draft-or-apply boundaries; lifecycle stays an approval request", { timeout: 240_000 }, async () => {
+test("Admins get direct component actions and draft-or-apply boundaries; lifecycle changes are direct", { timeout: 240_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, context, sent } = await open(browser, base, "Admin");
     await page.getByRole("button", { name: "Add MPA Record" }).waitFor();
@@ -363,20 +375,153 @@ test("Admins get direct component actions and draft-or-apply boundaries; lifecyc
     assert.deepEqual(writes(sent).map((item) => `${item.method} ${item.path}`), ["PATCH /api/v1/components/comp-parent/", "POST /api/v1/components/comp-parent/boundaries/"], "saving creates a draft only; nothing is applied");
     assert.equal(proposals(sent).length, 0, "Admin direct actions send no approval requests");
 
-    // An archived MPA: reactivation request only, no component creation.
+    // An archived MPA: a direct reactivation (no approval request), no component creation.
     await selectMpa(page, /WS Archived MPA/);
     await box.getByText(/Reactivate this MPA through its lifecycle workflow before editing its metadata or adding components/).waitFor();
     assert.equal(await box.getByRole("button", { name: "Add component" }).count(), 0);
     assert.equal(await box.getByRole("button", { name: "Edit MPA metadata" }).count(), 0, "an archived MPA is reactivated first");
-    await box.getByRole("button", { name: "Request reactivation" }).click();
-    const reactivate = page.getByRole("dialog", { name: "Request MPA reactivation" });
-    await reactivate.getByRole("button", { name: "Submit request" }).click();
-    await page.getByText("Lifecycle request submitted.").waitFor();
-    assert.deepEqual(
-      [proposals(sent).at(-1)!.body.request_type, proposals(sent).at(-1)!.body.action, proposals(sent).at(-1)!.body.target_mpa_id],
-      ["mpa", "reactivate", "ws-archived"],
-    );
+    assert.equal(await box.getByRole("button", { name: /^Request / }).count(), 0, "an Admin sees no request wording");
+    await box.getByRole("button", { name: "Reactivate MPA" }).click();
+    const reactivate = page.getByRole("dialog", { name: "Reactivate MPA" });
+    await reactivate.getByText("recorded in the audit log as a direct Admin action").waitFor();
+    sent.length = 0;
+    await reactivate.getByRole("button", { name: "Reactivate MPA" }).click();
+    await page.getByText("MPA reactivated.").waitFor();
+    assert.deepEqual(writes(sent).map((item) => `${item.method} ${item.path}`), ["POST /api/v1/mpas/ws-archived/reactivate/"]);
+    assert.equal(proposals(sent).length, 0, "no approval request for an Admin");
     await context.close();
+  });
+});
+
+test("Admin lifecycle dialog: direct archive and retire, validation, public-visibility acknowledgement, errors, layout, themes", { timeout: 300_000 }, async () => {
+  await withServer(async (browser, base) => {
+    for (const [theme, width] of [["dark", 1440], ["light", 1440], ["dark", 390], ["light", 390]] as const) {
+      const label = `${theme} ${width}px`;
+      const { page, context, sent, gets } = await open(browser, base, "Admin", { width, theme });
+      if (width < 1024) {
+        await page.getByRole("button", { name: /All MPAs \(2\)/ }).click();
+        await page.getByRole("button", { name: /WS Map MPA/ }).first().click();
+        const sheet = page.getByRole("dialog", { name: "Selected MPA" });
+        if (!(await sheet.isVisible())) await page.getByRole("button", { name: "Details" }).click();
+        await actions(sheet).getByRole("button", { name: "Archive MPA" }).click();
+      } else {
+        await selectMpa(page, /WS Map MPA/);
+        await actions(panel(page)).getByRole("button", { name: "Archive MPA" }).click();
+      }
+      const dialog = page.getByRole("dialog", { name: "Archive MPA" });
+      await dialog.waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 1, `${label}: one dialog`);
+      await dialog.getByText("WS Map MPA", { exact: true }).waitFor();
+      await dialog.getByText(/leaves the public map/).waitFor();
+      await dialog.getByText(/Researcher API/).first().waitFor();
+
+      // Layout: the field and its label share the title's inset; nothing overflows.
+      const geometry = await dialog.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const left = (node: Element | null) => (node ? node.getBoundingClientRect().left - box.left : -1);
+        return {
+          title: left(element.querySelector("[data-slot=dialog-title]")),
+          label: left(element.querySelector("label")),
+          field: left(element.querySelector("textarea")),
+          fieldRight: box.right - (element.querySelector("textarea")?.getBoundingClientRect().right ?? 0),
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          width: box.width,
+          viewport: window.innerWidth,
+        };
+      });
+      assert.ok(geometry.label >= 16 && Math.abs(geometry.label - geometry.title) <= 2, `${label}: label aligns with the title (${JSON.stringify(geometry)})`);
+      assert.ok(geometry.field >= 16 && geometry.fieldRight >= 16, `${label}: field is inset on both sides`);
+      assert.ok(geometry.overflow <= 0, `${label}: no horizontal overflow`);
+      assert.ok(geometry.width <= geometry.viewport, `${label}: fits the viewport`);
+      assert.equal(await dialog.getByLabel(/Reason/).evaluate((node) => document.activeElement === node), true, `${label}: the reason field has focus`);
+      assert.deepEqual((await scanAccessibility(page, { include: '[role="dialog"]' })).map((finding) => `${finding.id}: ${finding.help}`), [], `${label}: dialog accessibility`);
+
+      // Reason is required; the error is linked to the field.
+      sent.length = 0;
+      await dialog.getByRole("button", { name: "Archive MPA" }).click();
+      const error = dialog.getByRole("alert");
+      await error.getByText("A reason is required for this request.").waitFor();
+      const field = dialog.getByLabel(/Reason/);
+      assert.equal(await field.getAttribute("aria-invalid"), "true");
+      const describedBy = (await field.getAttribute("aria-describedby")) ?? "";
+      assert.ok(describedBy.split(" ").includes((await error.getAttribute("id")) ?? "missing"), `${label}: aria-describedby includes the error`);
+      assert.deepEqual(writes(sent), [], `${label}: a blank reason sends nothing`);
+      assert.deepEqual((await scanAccessibility(page, { include: '[role="dialog"]' })).map((finding) => `${finding.id}: ${finding.help}`), [], `${label}: error state accessibility`);
+
+      // Escape and Cancel create nothing.
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      assert.deepEqual(writes(sent), [], `${label}: Escape sends nothing`);
+
+      // A refused (403) and a stale (409) change keep the dialog open with the reason.
+      const reopen = async () => {
+        if (width < 1024) {
+          await page.getByRole("button", { name: "Details" }).click();
+          await actions(page.getByRole("dialog", { name: "Selected MPA" })).getByRole("button", { name: "Archive MPA" }).click();
+        } else await actions(panel(page)).getByRole("button", { name: "Archive MPA" }).click();
+        await dialog.waitFor();
+      };
+      await reopen();
+      await dialog.getByLabel(/Reason/).fill("DENY-ME");
+      await dialog.getByRole("button", { name: "Archive MPA" }).click();
+      await dialog.getByRole("alert").getByText(/do not have permission/).waitFor();
+      await dialog.getByLabel(/Reason/).fill("STALE");
+      await dialog.getByRole("button", { name: "Archive MPA" }).click();
+      await dialog.getByRole("alert").getByText(/already has the requested lifecycle status/).waitFor();
+      assert.equal(await dialog.getByLabel(/Reason/).inputValue(), "STALE", `${label}: the reason is kept after an error`);
+
+      // A valid reason archives directly: one POST to the Admin endpoint, no approval request.
+      sent.length = 0;
+      gets.length = 0;
+      await dialog.getByLabel(/Reason/).fill("  Seasonal closure ended.  ");
+      await dialog.getByRole("button", { name: "Archive MPA" }).click();
+      await page.getByText("MPA archived.").waitFor();
+      await dialog.waitFor({ state: "detached" });
+      // The UI refreshes from the backend after the change: the MPA list and the MPA's components are fetched again.
+      await page.waitForFunction(() => true);
+      for (let attempt = 0; attempt < 40 && !(gets.includes("/api/v1/mpas/") && gets.includes("/api/v1/mpas/ws-mpa/components/")); attempt += 1) await page.waitForTimeout(100);
+      assert.ok(gets.includes("/api/v1/mpas/"), `${label}: the MPA list is refreshed (${gets.join(", ")})`);
+      assert.ok(gets.includes("/api/v1/mpas/ws-mpa/components/"), `${label}: the components are refreshed`);
+      assert.deepEqual(writes(sent).map((item) => `${item.method} ${item.path}`), ["POST /api/v1/mpas/ws-mpa/archive/"]);
+      assert.deepEqual(writes(sent)[0].body, { reason: "Seasonal closure ended." });
+      assert.equal(proposals(sent).length, 0, `${label}: Admin archive sends no approval request`);
+      await context.close();
+    }
+
+    // Component retirement: the public-visibility acknowledgement is asked for in the same dialog, then retried with it.
+    for (const theme of ["dark", "light"] as const) {
+      const { page, context, sent } = await open(browser, base, "Admin", { theme });
+      await selectMpa(page, /WS Map MPA/);
+      await selectComponent(page, /WS Parent Reserve/);
+      const box = actions(panel(page));
+      assert.equal(await box.getByRole("button", { name: "Request retirement" }).count(), 0);
+      await box.getByRole("button", { name: "Retire component" }).click();
+      const dialog = page.getByRole("dialog", { name: "Retire component" });
+      await dialog.getByText("WS Parent Reserve", { exact: true }).waitFor();
+      await dialog.getByText("In WS Map MPA").waitFor();
+      // A server-side rule violation (400 with issues) shows the backend's own wording and keeps the dialog.
+      await dialog.getByLabel(/Reason/).fill("CHILDREN");
+      await dialog.getByRole("button", { name: "Retire component" }).click();
+      await dialog.getByRole("alert").getByText("A component with active children cannot be retired.").waitFor();
+      await dialog.getByLabel(/Reason/).fill("LAST-TOP");
+      sent.length = 0;
+      await dialog.getByRole("button", { name: "Retire component" }).click();
+      const alert = dialog.getByRole("alert").filter({ hasText: "removes the MPA from the public map" }).or(dialog.getByText("This removes the MPA from the public map"));
+      await alert.first().waitFor();
+      await dialog.getByText(/no longer have any active top-level component/).waitFor();
+      assert.equal(await dialog.getByRole("button", { name: "Retire component" }).isDisabled(), true, `${theme}: blocked until acknowledged`);
+      assert.equal(await page.getByRole("dialog").count(), 1, `${theme}: acknowledgement is in the same dialog`);
+      assert.deepEqual((await scanAccessibility(page, { include: '[role="dialog"]' })).map((finding) => `${finding.id}: ${finding.help}`), [], `${theme}: acknowledgement accessibility`);
+      await dialog.getByRole("checkbox", { name: /I understand/ }).check();
+      await dialog.getByRole("button", { name: "Retire component" }).click();
+      await page.getByText("Component retired.").waitFor();
+      const posts = writes(sent).map((item) => `${item.method} ${item.path}`);
+      assert.deepEqual(posts, ["POST /api/v1/components/comp-parent/retire/", "POST /api/v1/components/comp-parent/retire/"]);
+      assert.deepEqual(writes(sent)[0].body, { reason: "LAST-TOP" }, "first attempt carries no acknowledgement");
+      assert.deepEqual(writes(sent)[1].body, { reason: "LAST-TOP", public_visibility_acknowledgement: { mpa_id: "ws-mpa" } });
+      assert.equal(proposals(sent).length, 0);
+      await context.close();
+    }
   });
 });
 

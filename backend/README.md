@@ -342,6 +342,23 @@ updates. MPA/component creation or general updates, ordinance actions, rule
 changes, and deletes are explicitly unsupported and fail rather than being
 marked approved without applying a domain change.
 
+Direct Admin lifecycle operations (Phase 2E-H) use the same shared commands
+(`apps/domain/services/lifecycle_commands.py`) without an approval request;
+Staff keep using `POST /api/v1/approvals/`:
+
+| Route | Purpose | Access |
+| --- | --- | --- |
+| `POST /api/v1/mpas/{id}/archive/` | Archive an MPA now; body `{reason}` (required) | Admin |
+| `POST /api/v1/mpas/{id}/reactivate/` | Reactivate an MPA; body `{reason}` optional | Admin |
+| `POST /api/v1/components/{id}/retire/` | Retire a component; body `{reason}` (required), optional `public_visibility_acknowledgement: {mpa_id}` | Admin |
+| `POST /api/v1/components/{id}/reactivate/` | Reactivate a component; optional `reason` and `public_visibility_acknowledgement` | Admin |
+
+Responses: 400 rule violation or invalid body, 401 unauthenticated, 403 not an
+Admin (Staff and Researcher tokens are refused), 404 missing target, 409 stale
+state or an unacknowledged public-visibility impact. The audit entry records
+`route: direct_admin` and `independent_review: false`; no approval record or
+notification is created. See `apps/domain/README.md`.
+
 Decisions run in a database transaction. The service reloads the active Admin,
 locks the pending request and typed targets, revalidates current state, and
 prevents self-review. Successful changes, typed result references, snapshots,
@@ -441,7 +458,8 @@ Admins can write; archived MPAs and retired components are read-only for these
 commands. Parent assignment rejects missing, inactive, cross-MPA, self, and
 cycle-forming parents. A component may exist without a current boundary; these
 commands never write geometry or boundary-version rows. Lifecycle transitions
-remain separate approval-backed operations.
+are separate operations: direct for Admins, approval-routed for Staff (see the
+approval section above).
 
 Ordinance `legal_status` and administrative `lifecycle_status` remain separate.
 Per-MPA legal resolution treats an amendment as context for its base ordinance,

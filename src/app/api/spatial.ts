@@ -495,6 +495,29 @@ export async function updateComponent(
   return dto;
 }
 
+/** Admin-only direct lifecycle changes (Phase 2E-H). Staff request the same changes through `submitApprovalRequest`. */
+export async function retireComponent(
+  componentId: string,
+  reason: string,
+  options: ComponentWriteOptions = {},
+): Promise<void> {
+  if (!componentId.trim()) throw invalidResponse("A component ID is required.", "INVALID_COMPONENT_ID");
+  if (!reason.trim()) throw invalidResponse("A reason is required to retire a component.", "LIFECYCLE_REASON_REQUIRED");
+  await api.post<unknown>(`/components/${encodeURIComponent(componentId)}/retire/`, { reason: reason.trim(), ...acknowledgementPayload(options) });
+}
+
+export async function reactivateComponent(
+  componentId: string,
+  reason?: string,
+  options: ComponentWriteOptions = {},
+): Promise<void> {
+  if (!componentId.trim()) throw invalidResponse("A component ID is required.", "INVALID_COMPONENT_ID");
+  await api.post<unknown>(
+    `/components/${encodeURIComponent(componentId)}/reactivate/`,
+    { ...(reason?.trim() ? { reason: reason.trim() } : {}), ...acknowledgementPayload(options) },
+  );
+}
+
 export async function getComponent(
   componentId: string,
   signal?: AbortSignal,

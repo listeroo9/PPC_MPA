@@ -14,8 +14,10 @@ const loaded = (versions = history(["bv-cur", "current", "admin-1"]), hasCurrent
   ({ history: versions, historyLoading: false, hasCurrentBoundary });
 
 test("MPA lifecycle follows the MPA state, and adding components needs an active MPA", () => {
-  assert.deepEqual(mpaWorkspaceActions(admin, active).lifecycle, { kind: "mpa-archive", label: "Request archive" });
-  assert.deepEqual(mpaWorkspaceActions(staff, archived).lifecycle, { kind: "mpa-reactivate", label: "Request reactivation" });
+  assert.deepEqual(mpaWorkspaceActions(admin, active).lifecycle, { kind: "mpa-archive", label: "Archive MPA", direct: true });
+  assert.deepEqual(mpaWorkspaceActions(admin, archived).lifecycle, { kind: "mpa-reactivate", label: "Reactivate MPA", direct: true });
+  assert.deepEqual(mpaWorkspaceActions(staff, active).lifecycle, { kind: "mpa-archive", label: "Request archive", direct: false });
+  assert.deepEqual(mpaWorkspaceActions(staff, archived).lifecycle, { kind: "mpa-reactivate", label: "Request reactivation", direct: false });
   assert.deepEqual(mpaWorkspaceActions(staff, { status: "active", archived: true }).lifecycle?.kind, "mpa-reactivate", "the archive flag wins");
   assert.equal(mpaWorkspaceActions(admin, active).addComponent?.label, "Add component");
   assert.equal(mpaWorkspaceActions(staff, active).addComponent?.label, "Propose new component");
@@ -39,13 +41,15 @@ test("the full MPA metadata dialog stays reachable: a direct edit for Admins, a 
 test("component actions: role labels, retirement for active components, reactivation only for retired ones", () => {
   const forAdmin = componentWorkspaceActions(admin, active, { status: "active" }, loaded());
   assert.equal(forAdmin.metadata?.label, "Edit component");
-  assert.deepEqual(forAdmin.lifecycle, { kind: "component-retire", label: "Request retirement" });
+  assert.deepEqual(forAdmin.lifecycle, { kind: "component-retire", label: "Retire component", direct: true });
   assert.equal(forAdmin.revision?.label, "Create boundary revision");
   const forStaff = componentWorkspaceActions(staff, active, { status: "active" }, loaded());
+  assert.deepEqual(forStaff.lifecycle, { kind: "component-retire", label: "Request retirement", direct: false });
+  assert.deepEqual(componentWorkspaceActions(admin, active, { status: "retired" }, loaded()).lifecycle, { kind: "component-reactivate", label: "Reactivate component", direct: true });
   assert.equal(forStaff.metadata?.label, "Propose component change");
   assert.equal(forStaff.revision?.label, "Propose boundary revision");
   const retired = componentWorkspaceActions(staff, active, { status: "retired" }, loaded());
-  assert.deepEqual(retired, { revision: null, metadata: null, lifecycle: { kind: "component-reactivate", label: "Request reactivation" }, note: "Retired components are read-only." });
+  assert.deepEqual(retired, { revision: null, metadata: null, lifecycle: { kind: "component-reactivate", label: "Request component reactivation", direct: false }, note: "Retired components are read-only." });
   const inactiveMpa = componentWorkspaceActions(admin, archived, { status: "active" }, loaded());
   assert.equal(inactiveMpa.revision, null);
   assert.equal(inactiveMpa.metadata, null);

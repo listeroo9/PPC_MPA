@@ -48,7 +48,7 @@ export function SelectedMpaActions({
         <h3 id="workspace-actions-heading" className="text-sm font-semibold text-fg">Manage components &amp; lifecycle</h3>
         <p className="mt-1 text-xs text-fg-secondary">
           {isAdmin
-            ? "Component edits are direct and audited. A saved boundary draft stays unverified until you apply it; lifecycle changes are approval requests."
+            ? "Edits and lifecycle changes are direct and audited. A saved boundary draft stays unverified until you apply it."
             : "Component, boundary and lifecycle changes are submitted for Admin review. Nothing official changes until an Admin approves it."}
         </p>
       </div>
@@ -58,7 +58,7 @@ export function SelectedMpaActions({
           {component ? `Selected component: ${component.name}` : "Selected component"}
         </h4>
         {!component && (
-          <p className="text-xs text-fg-secondary">Select a component on the map or in the list above to edit it, start a boundary revision or request a lifecycle change.</p>
+          <p className="text-xs text-fg-secondary">Select a component on the map or in the list above to edit it, start a boundary revision or change its lifecycle.</p>
         )}
         {revision?.notices.map((notice) => (
           <p key={notice} className="text-xs text-warning" role="status">{notice}</p>

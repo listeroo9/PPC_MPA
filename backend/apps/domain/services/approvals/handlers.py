@@ -261,146 +261,90 @@ def approve_boundary_request(
     )
 
 
+def _lifecycle_conflict(exc):
+    """Map a shared lifecycle command error to the approval workflow's stable codes."""
+    from apps.domain.services.lifecycle_commands import (
+        LifecycleStateConflict,
+        LifecycleTargetMissing,
+    )
+
+    issue = exc.result.errors[0]
+    if isinstance(exc, LifecycleTargetMissing):
+        return workflow_error(
+            ApprovalRequestConflict, "approval_target_missing", issue.message
+        )
+    if isinstance(exc, LifecycleStateConflict):
+        return workflow_error(ApprovalRequestConflict, issue.code, issue.message)
+    return exc
+
+
 def approve_mpa_lifecycle_request(request, reviewer):
+    from apps.domain.services.lifecycle_commands import (
+        LifecycleStateConflict,
+        LifecycleTargetMissing,
+        apply_mpa_lifecycle,
+    )
+
     if request.action not in {"archive", "reactivate"}:
         _unsupported(request)
     _validate_empty_payload(request)
     if request.target_mpa_id is None:
         _unsupported(request)
-    mpa = Mpa.objects.select_for_update().filter(pk=request.target_mpa_id).first()
-    if mpa is None:
-        raise workflow_error(
-            ApprovalRequestConflict,
-            "approval_target_missing",
-            "The target MPA no longer exists.",
+    try:
+        # The shared command (also used by direct Admin operations) owns locking, transition and stale checks
+        # and the archive metadata. The request's reason was required at submission.
+        outcome = apply_mpa_lifecycle(
+            mpa_id=request.target_mpa_id,
+            target_status="archived" if request.action == "archive" else "active",
+            actor=reviewer,
+            reason=request.reason,
+            require_reason=False,
         )
-    target_status = "archived" if request.action == "archive" else "active"
-    from apps.domain.services.lifecycle import validate_mpa_transition
-
-    validate_mpa_transition(mpa, target_status).raise_if_invalid()
-    if mpa.status == target_status:
-        raise workflow_error(
-            ApprovalRequestConflict,
-            "stale_mpa_request",
-            "The MPA already has the requested lifecycle status.",
-        )
-    previous = mpa_snapshot(mpa)
-    now = timezone.now()
-    mpa.status = target_status
-    mpa.archived_at = now if target_status == "archived" else None
-    mpa.archived_by = reviewer if target_status == "archived" else None
-    mpa.archive_reason = (
-        request.reason.strip()
-        if target_status == "archived" and request.reason and request.reason.strip()
-        else None
-    )
-    mpa.updated_at = now
-    mpa.save(
-        update_fields=(
-            "status",
-            "archived_at",
-            "archived_by",
-            "archive_reason",
-            "updated_at",
-        )
-    )
-    approved = mpa_snapshot(mpa)
+    except (LifecycleTargetMissing, LifecycleStateConflict) as exc:
+        raise _lifecycle_conflict(exc) from exc
+    mpa = outcome.entity
     return AppliedApproval(
         result_mpa_id=mpa.mpa_id,
-        previous_snapshot=previous,
-        approved_snapshot=approved,
+        previous_snapshot=outcome.previous_snapshot,
+        approved_snapshot=outcome.new_snapshot,
         context=_context(
-            request, result=approved, label=mpa.name, mpa_id=mpa.mpa_id
+            request, result=outcome.new_snapshot, label=mpa.name, mpa_id=mpa.mpa_id
         ),
     )
 
 
 def approve_component_lifecycle_request(request, reviewer):
+    from apps.domain.services.lifecycle_commands import (
+        LifecycleStateConflict,
+        LifecycleTargetMissing,
+        apply_component_lifecycle,
+    )
+
     if request.action not in {"retire", "reactivate"}:
         _unsupported(request)
     _validate_empty_payload(request)
     if request.target_spatial_component_id is None:
         _unsupported(request)
-    component = (
-        MpaSpatialComponent.objects.select_for_update()
-        .filter(pk=request.target_spatial_component_id)
-        .first()
-    )
-    if component is None:
-        raise workflow_error(
-            ApprovalRequestConflict,
-            "approval_target_missing",
-            "The target component no longer exists.",
+    try:
+        outcome = apply_component_lifecycle(
+            component_id=request.target_spatial_component_id,
+            target_status="retired" if request.action == "retire" else "active",
+            actor=reviewer,
+            reason=request.reason,
+            require_reason=False,
         )
-    mpa = Mpa.objects.select_for_update().get(pk=component.mpa_id)
-    target_status = "retired" if request.action == "retire" else "active"
-    if mpa.status != "active" or mpa.archived_at is not None:
-        raise workflow_error(
-            ApprovalRequestConflict,
-            "stale_component_request",
-            "A component lifecycle request cannot be applied beneath an archived or inactive MPA.",
-        )
-    if target_status == "retired":
-        list(
-            MpaSpatialComponent.objects.select_for_update()
-            .filter(parent_component_id=component.spatial_component_id, status="active")
-            .order_by("spatial_component_id")
-        )
-    elif component.parent_component_id:
-        parent = (
-            MpaSpatialComponent.objects.select_for_update()
-            .filter(pk=component.parent_component_id)
-            .first()
-        )
-        if parent is not None:
-            list(
-                MpaComponentBoundaryVersion.objects.select_for_update()
-                .filter(
-                    spatial_component_id__in=(
-                        component.spatial_component_id,
-                        parent.spatial_component_id,
-                    ),
-                    status="current",
-                )
-                .order_by("spatial_component_id", "boundary_version_id")
-            )
-    validate_component_transition(component, target_status).raise_if_invalid()
-    if component.status == target_status:
-        raise workflow_error(
-            ApprovalRequestConflict,
-            "stale_component_request",
-            "The component already has the requested lifecycle status.",
-        )
-    previous = component_snapshot(component)
-    now = timezone.now()
-    component.status = target_status
-    component.retired_at = now if target_status == "retired" else None
-    component.retired_by = reviewer if target_status == "retired" else None
-    component.retirement_reason = (
-        request.reason.strip()
-        if target_status == "retired" and request.reason and request.reason.strip()
-        else None
-    )
-    component.updated_at = now
-    component.save(
-        update_fields=(
-            "status",
-            "retired_at",
-            "retired_by",
-            "retirement_reason",
-            "updated_at",
-        )
-    )
-    approved = component_snapshot(component)
+    except (LifecycleTargetMissing, LifecycleStateConflict) as exc:
+        raise _lifecycle_conflict(exc) from exc
+    component = outcome.entity
     return AppliedApproval(
         result_spatial_component_id=component.spatial_component_id,
-        previous_snapshot=previous,
-        approved_snapshot=approved,
+        previous_snapshot=outcome.previous_snapshot,
+        approved_snapshot=outcome.new_snapshot,
         context=_context(
             request,
-            result=approved,
+            result=outcome.new_snapshot,
             label=component.name,
-            mpa_id=mpa.mpa_id,
+            mpa_id=component.mpa_id,
             component_id=component.spatial_component_id,
         ),
     )

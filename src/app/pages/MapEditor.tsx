@@ -56,6 +56,8 @@ import { MpaListPanel } from "../components/spatial/MpaListPanel";
 import { MapLegend } from "../components/spatial/MapLegend";
 import { SpatialSelectionPanel } from "../components/spatial/SpatialSelectionPanel";
 import { SelectedMpaActions } from "../components/spatial/SelectedMpaActions";
+import { LifecycleActionDialog } from "../components/spatial/LifecycleActionDialog";
+import { lifecycleDialogCopy } from "../lib/lifecycleDialogCopy";
 import { componentWorkspaceActions, mpaWorkspaceActions, ownsBoundaryDraft } from "../lib/workspaceActions";
 import { InlineAlert } from "../components/ds/InlineAlert";
 import { DialogPresence, useModalHandoff } from "../components/ds/DialogPresence";
@@ -70,14 +72,14 @@ import { formatDeletionDependencyCounts } from "../lib/deletionDependencyChecks"
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency.ts";
-import { createMpa, declaredAreaSourcePayload, getMpa, mapMpaMetadataInput, updateMpa, updateMpaFields, type MpaMetadataInput } from "../api/mpas.ts";
+import { archiveMpa, createMpa, declaredAreaSourcePayload, getMpa, mapMpaMetadataInput, reactivateMpa, updateMpa, updateMpaFields, type MpaMetadataInput } from "../api/mpas.ts";
 import { recordMetadataChanges } from "../lib/recordMetadataPatch.ts";
 import { summarizeRecordRules, type RecordRuleSummary } from "../lib/recordOrdinanceRules.ts";
 import { summarizeRecordEcosystems } from "../lib/recordEcosystemSummary.ts";
 import { buildManualMpaEntryPayload, createManualMpaEntry } from "../api/manualMpaEntries.ts";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { useSafeguardPrompts } from "../components/approvals/SafeguardPrompts";
-import { changedFields, describeProposalError, proposalRefused, SafeguardCancelled } from "../lib/proposalSafeguards.ts";
+import { changedFields, describeProposalError, proposalRefused, safeguardIssue, SafeguardCancelled } from "../lib/proposalSafeguards.ts";
 import { ApiError } from "../api/errors.ts";
 import { createSaveLog, describeSaveStop, type SaveLog } from "../lib/saveProgress.ts";
 import { planManualSpatialSave, type ManualSpatialSavePlan } from "../lib/manualRecordSavePlan.ts";
@@ -90,6 +92,8 @@ import {
   mapBoundaryDetail,
   mapSpatialComponentInput,
   mapMpaGeometryToGeoJson,
+  reactivateComponent,
+  retireComponent,
   submitBoundaryDraft,
   updateBoundaryDraft,
   updateComponent,
@@ -428,11 +432,14 @@ export function MapEditor() {
   const { prompts: safeguardPrompts, run: runSafeguarded } = useSafeguardPrompts();
   type LifecycleRequest =
     | { kind: "mpa-archive" | "mpa-reactivate"; mpaId: string; label: string }
-    | { kind: "component-retire" | "component-reactivate"; mpaId: string; componentId: string; label: string };
+    | { kind: "component-retire" | "component-reactivate"; mpaId: string; componentId: string; label: string; mpaName: string };
   const [lifecycleRequest, setLifecycleRequest] = useState<LifecycleRequest | null>(null);
   const [lifecycleRequestReason, setLifecycleRequestReason] = useState("");
   const [lifecycleRequestError, setLifecycleRequestError] = useState<string | null>(null);
   const [lifecycleRequestBusy, setLifecycleRequestBusy] = useState(false);
+  // Set when the server says a direct component change removes the MPA from the public map; the Admin acknowledges it in the same dialog.
+  const [lifecycleVisibility, setLifecycleVisibility] = useState<{ message: string; mpaId: string } | null>(null);
+  const [lifecycleAcknowledged, setLifecycleAcknowledged] = useState(false);
   const proposalSubmitted = (title: string) => {
     toast.success(title, { description: "Submitted for Admin review. Nothing changes until an Admin approves it. Track it under Notifications." });
     void refreshApprovalRequests();
@@ -990,30 +997,62 @@ export function MapEditor() {
       setLifecycleRequestError("A reason is required for this request.");
       return;
     }
+    if (reason.length > 4000) {
+      setLifecycleRequestError("The reason must be 4000 characters or fewer.");
+      return;
+    }
     setLifecycleRequestBusy(true);
     setLifecycleRequestError(null);
     try {
-      if (lifecycleRequest.kind === "mpa-archive" || lifecycleRequest.kind === "mpa-reactivate") {
-        await submitApprovalRequest({
-          request_type: "mpa",
-          action: lifecycleRequest.kind === "mpa-archive" ? "archive" : "reactivate",
-          target_mpa_id: lifecycleRequest.mpaId,
-          ...(reason ? { reason } : {}),
-        });
-      } else if ("componentId" in lifecycleRequest) {
-        await submitApprovalRequest({
-          request_type: "mpa_component",
-          action: lifecycleRequest.kind === "component-retire" ? "retire" : "reactivate",
-          target_spatial_component_id: lifecycleRequest.componentId,
-          target_mpa_id: lifecycleRequest.mpaId,
-          ...(reason ? { reason } : {}),
-        });
+      if (isAdmin) {
+        // Admins perform the change directly (audited by the backend, no approval request). The backend re-checks the role.
+        const acknowledgement = lifecycleVisibility && lifecycleAcknowledged ? { publicVisibilityAcknowledgement: { mpaId: lifecycleVisibility.mpaId } } : {};
+        if (lifecycleRequest.kind === "mpa-archive") await archiveMpa(lifecycleRequest.mpaId, reason);
+        else if (lifecycleRequest.kind === "mpa-reactivate") await reactivateMpa(lifecycleRequest.mpaId, reason);
+        else if ("componentId" in lifecycleRequest) {
+          if (lifecycleRequest.kind === "component-retire") await retireComponent(lifecycleRequest.componentId, reason, acknowledgement);
+          else await reactivateComponent(lifecycleRequest.componentId, reason, acknowledgement);
+        }
+        const done = lifecycleRequest;
+        setLifecycleRequest(null);
+        setLifecycleRequestReason("");
+        setLifecycleVisibility(null);
+        setLifecycleAcknowledged(false);
+        toast.success(lifecycleDialogCopy(done.kind, true).successTitle, { description: `${done.label}. Recorded in the audit log.` });
+        const refreshed = await Promise.allSettled([refreshMpas(), refreshComponents(done.mpaId)]);
+        if (refreshed.some((result) => result.status === "rejected" || result.value === false)) {
+          toast.warning("The change was saved, but the MPA or component list could not be fully refreshed. Retry the affected read.");
+        }
+      } else {
+        if (lifecycleRequest.kind === "mpa-archive" || lifecycleRequest.kind === "mpa-reactivate") {
+          await submitApprovalRequest({
+            request_type: "mpa",
+            action: lifecycleRequest.kind === "mpa-archive" ? "archive" : "reactivate",
+            target_mpa_id: lifecycleRequest.mpaId,
+            ...(reason ? { reason } : {}),
+          });
+        } else if ("componentId" in lifecycleRequest) {
+          await submitApprovalRequest({
+            request_type: "mpa_component",
+            action: lifecycleRequest.kind === "component-retire" ? "retire" : "reactivate",
+            target_spatial_component_id: lifecycleRequest.componentId,
+            target_mpa_id: lifecycleRequest.mpaId,
+            ...(reason ? { reason } : {}),
+          });
+        }
+        setLifecycleRequest(null);
+        setLifecycleRequestReason("");
+        proposalSubmitted("Lifecycle request submitted.");
       }
-      setLifecycleRequest(null);
-      setLifecycleRequestReason("");
-      proposalSubmitted("Lifecycle request submitted.");
     } catch (error) {
-      setLifecycleRequestError(describeProposalError(error));
+      const issue = safeguardIssue(error);
+      if (isAdmin && issue?.code === "unacknowledged_public_visibility_conflict" && typeof issue.context.mpa_id === "string") {
+        // Nothing was saved. Ask for the acknowledgement here, in the same dialog, and retry with it.
+        setLifecycleVisibility({ message: issue.detail, mpaId: issue.context.mpa_id });
+        setLifecycleAcknowledged(false);
+      } else {
+        setLifecycleRequestError(describeProposalError(error));
+      }
     } finally {
       setLifecycleRequestBusy(false);
     }
@@ -1619,40 +1658,26 @@ export function MapEditor() {
   const startLifecycleRequest = (request: LifecycleRequest) => {
     setLifecycleRequestReason("");
     setLifecycleRequestError(null);
+    setLifecycleVisibility(null);
+    setLifecycleAcknowledged(false);
     setLifecycleRequest(request);
   };
   const lifecycleRequestDialog = (
-    <Dialog open={lifecycleRequest !== null} onOpenChange={(open) => { if (!open && !lifecycleRequestBusy) setLifecycleRequest(null); }}>
-      <DialogContent size="sm">
-        <DialogHeader>
-          <DialogTitle>{lifecycleRequest?.kind === "mpa-archive" ? "Request MPA archive"
-            : lifecycleRequest?.kind === "mpa-reactivate" ? "Request MPA reactivation"
-              : lifecycleRequest?.kind === "component-retire" ? "Request component retirement"
-                : "Request component reactivation"}</DialogTitle>
-          <DialogDescription>
-            {lifecycleRequest?.label}: submitted to the existing approval workflow. Nothing changes until an Admin approves it.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-2">
-          <Label htmlFor="lifecycle-request-reason">
-            Reason{lifecycleRequest?.kind === "mpa-archive" || lifecycleRequest?.kind === "component-retire" ? " (required)" : " (optional)"}
-          </Label>
-          <Textarea
-            id="lifecycle-request-reason"
-            value={lifecycleRequestReason}
-            maxLength={4000}
-            onChange={(event) => { setLifecycleRequestReason(event.target.value); setLifecycleRequestError(null); }}
-          />
-          {lifecycleRequestError && <p role="alert" className="text-sm text-danger">{lifecycleRequestError}</p>}
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="secondary" disabled={lifecycleRequestBusy} onClick={() => setLifecycleRequest(null)}>Cancel</Button>
-          <Button type="button" disabled={lifecycleRequestBusy} onClick={() => void submitLifecycleRequest()}>
-            {lifecycleRequestBusy ? "Submitting…" : "Submit request"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <LifecycleActionDialog
+      target={lifecycleRequest
+        ? { kind: lifecycleRequest.kind, name: lifecycleRequest.label, mpaName: "mpaName" in lifecycleRequest ? lifecycleRequest.mpaName : undefined }
+        : null}
+      direct={isAdmin}
+      reason={lifecycleRequestReason}
+      onReasonChange={(value) => { setLifecycleRequestReason(value); setLifecycleRequestError(null); }}
+      busy={lifecycleRequestBusy}
+      error={lifecycleRequestError}
+      visibility={lifecycleVisibility}
+      acknowledged={lifecycleAcknowledged}
+      onAcknowledgedChange={setLifecycleAcknowledged}
+      onConfirm={() => void submitLifecycleRequest()}
+      onCancel={() => setLifecycleRequest(null)}
+    />
   );
   const componentMetadataDialog = readOnlyMpa ? (
     <SpatialComponentMetadataDialog
@@ -1828,6 +1853,7 @@ export function MapEditor() {
                       mpaId: selectedForPanel.id,
                       componentId: selectedWorkspaceComponent.id,
                       label: selectedWorkspaceComponent.name || "Component",
+                      mpaName: selectedForPanel.name,
                     });
                   }
                 }}

@@ -37,8 +37,8 @@ export interface MpaWorkspaceActions {
    */
   metadata: { label: string } | null;
   metadataUnavailableReason?: string;
-  /** Request archive or reactivation; offered to Admins and Staff, always as an approval request. */
-  lifecycle: { kind: "mpa-archive" | "mpa-reactivate"; label: string } | null;
+  /** Archive or reactivate: done directly by an Admin (`direct`), requested for approval by Staff. */
+  lifecycle: { kind: "mpa-archive" | "mpa-reactivate"; label: string; direct: boolean } | null;
   /** Add (Admin) or propose (Staff) a component; null with a reason when the MPA is not active. */
   addComponent: { label: string } | null;
   addComponentUnavailableReason?: string;
@@ -51,7 +51,7 @@ export type BoundaryRevisionAction =
 export interface ComponentWorkspaceActions {
   revision: BoundaryRevisionAction | null;
   metadata: { label: string } | null;
-  lifecycle: { kind: "component-retire" | "component-reactivate"; label: string } | null;
+  lifecycle: { kind: "component-retire" | "component-reactivate"; label: string; direct: boolean } | null;
   /** Why nothing (or only lifecycle) is offered for this component. */
   note?: string;
 }
@@ -72,8 +72,8 @@ export function mpaWorkspaceActions(role: WorkspaceRole, mpa: WorkspaceMpaState)
     metadata: archived ? null : { label: role.isAdmin ? "Edit MPA metadata" : "Propose metadata change" },
     metadataUnavailableReason: archived ? ARCHIVED_REASON : undefined,
     lifecycle: archived
-      ? { kind: "mpa-reactivate", label: "Request reactivation" }
-      : { kind: "mpa-archive", label: "Request archive" },
+      ? { kind: "mpa-reactivate", label: role.isAdmin ? "Reactivate MPA" : "Request reactivation", direct: role.isAdmin }
+      : { kind: "mpa-archive", label: role.isAdmin ? "Archive MPA" : "Request archive", direct: role.isAdmin },
     addComponent: isEditableMpa(mpa) ? { label: role.isAdmin ? "Add component" : "Propose new component" } : null,
     addComponentUnavailableReason: isEditableMpa(mpa)
       ? undefined
@@ -102,7 +102,7 @@ export function componentWorkspaceActions(
     return {
       revision: null,
       metadata: null,
-      lifecycle: { kind: "component-reactivate", label: "Request reactivation" },
+      lifecycle: { kind: "component-reactivate", label: role.isAdmin ? "Reactivate component" : "Request component reactivation", direct: role.isAdmin },
       note: "Retired components are read-only.",
     };
   }
@@ -131,6 +131,6 @@ export function componentWorkspaceActions(
   return {
     revision,
     metadata: { label: role.isAdmin ? "Edit component" : "Propose component change" },
-    lifecycle: { kind: "component-retire", label: "Request retirement" },
+    lifecycle: { kind: "component-retire", label: role.isAdmin ? "Retire component" : "Request retirement", direct: role.isAdmin },
   };
 }

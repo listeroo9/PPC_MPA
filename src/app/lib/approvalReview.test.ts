@@ -165,13 +165,15 @@ test("ordinance create and new-MPA summaries cover every proposed part", () => {
 });
 
 test("public-map impact preview covers new top-level components, moves to top level and reactivation only", () => {
-  const preview = (requestType: "mpa_component" | "mpa", action: "create" | "update" | "reactivate", proposedPayload: unknown, previousSnapshot: unknown = {}) =>
+  const preview = (requestType: "mpa_component" | "mpa", action: "create" | "update" | "reactivate" | "retire", proposedPayload: unknown, previousSnapshot: unknown = {}) =>
     mayHideFromPublicMap({ requestType, action, proposedPayload, previousSnapshot });
   assert.equal(preview("mpa_component", "create", { name: "Top" }), true);
   assert.equal(preview("mpa_component", "create", { name: "Nested", parent_component_id: "p-1" }), false);
   assert.equal(preview("mpa_component", "update", { parent_component_id: null }, { component: { parent_component_id: "p-1" } }), true);
   assert.equal(preview("mpa_component", "update", { name: "Renamed" }, { component: { parent_component_id: "p-1" } }), false);
   assert.equal(preview("mpa_component", "reactivate", {}, { parent_component_id: null }), true);
+  assert.equal(preview("mpa_component", "retire", {}, { parent_component_id: null }), true, "retiring a top-level component (Phase 2E-H)");
+  assert.equal(preview("mpa_component", "retire", {}, { parent_component_id: "p-1" }), false, "retiring a nested component cannot hide the MPA");
   assert.equal(preview("mpa", "update", { name: "x" }), false);
 });
 

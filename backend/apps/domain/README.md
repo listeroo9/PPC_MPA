@@ -96,13 +96,71 @@ uses separate database connections and removes its committed fixture records.
 
 The approval service persists only the allowlisted boundary update, MPA
 archive/reactivate, and component retire/reactivate workflows. It reloads the
-reviewer role and account state, prevents self-review, locks requests and
-affected targets, revalidates current domain state, and applies the entity
-transition, typed result, request finalization, audit entry, and notification
-inside one transaction. Rejections leave domain state unchanged except for a
+reviewer role and account state (the reviewer must be an active Admin), locks
+requests and affected targets, revalidates current domain state, and applies the
+entity transition, typed result, request finalization, audit entry, and
+notification inside one transaction. It does **not** prevent self-review: since
+migration 010 an Admin may approve or reject a request they submitted (the
+requester/reviewer inequality constraint was dropped and role authorization is
+enforced by the service). A self-approved request is therefore not independent
+review, and the audit entry records both ids (`requester_id`, `reviewer_id`).
+Staff can never decide requests. Self-approval is regression-tested for boundary
+and lifecycle requests. Rejections leave domain state unchanged except for a
 proposed boundary version, which becomes rejected; current boundary versions
 are preserved. The API explicitly rejects unsupported operations and
 arbitrary proposed-payload changes.
+
+## Phase 2E-H lifecycle commands (direct Admin vs approval-routed)
+
+MPA archive/reactivate and component retire/reactivate have one authoritative
+implementation, `services/lifecycle_commands.py`
+(`apply_mpa_lifecycle`, `apply_component_lifecycle`). It owns locking, the
+transition and stale-state checks (`lifecycle.validate_*_transition`: valid
+transition, no active children on retire, active parent and boundary
+containment on reactivate, MPA must be active for component changes) and the
+archival metadata: `archived_by` / `retired_by` is always the actor who applied
+the change (the approving Admin for a Staff request, the acting Admin for a
+direct operation). The commands run in the caller's transaction and write no
+audit rows or notifications themselves.
+
+Two routes call them:
+
+- **Admin, direct.** `POST /api/v1/mpas/<id>/archive/` and `/reactivate/`,
+  `POST /api/v1/components/<id>/retire/` and `/reactivate/` (`IsAdmin`; the
+  service re-checks an active Admin on the reloaded user). Archive and retire
+  require a non-blank `reason`; reactivation's is optional. Errors: 400 rule
+  violation (e.g. active children, inactive parent, containment), 403 not an
+  Admin, 404 missing target, 409 stale state or unacknowledged visibility. No
+  `approval_requests` row and no notification is created. The `AuditLog` entry
+  (`mpa_archived`, `mpa_reactivated`, `component_retired`,
+  `component_reactivated`) records actor, target, reason, previous and new
+  snapshots and `route: "direct_admin"`, `independent_review: false`. A direct
+  operation is never presented as reviewed.
+- **Staff (or any requester), approval-routed.** `POST /api/v1/approvals/` as
+  before; an Admin approves through `approve_request`, whose handlers call the
+  same commands. Existing audit (`approval_request_approved`) and requester
+  notification behaviour is unchanged. Pending requests are never cancelled or
+  rewritten when the target changes state first; approval fails with the stale
+  conflict (`stale_mpa_request` / `stale_component_request`).
+
+Consequences, identical for both routes: an archived MPA leaves the public map
+and the Researcher `mpas` and `spatial` datasets (other research datasets keep
+the records, flagged `research_mpa_available: false`); a retired component is
+excluded from public and Researcher spatial output; reactivation restores the
+existing current verified boundary and never creates or publishes one. The
+public cache is invalidated on commit.
+
+**Public-visibility acknowledgement.** Retiring a component (and reactivating
+one, or creating/moving a top-level component) that would remove an otherwise
+public MPA from the public map, for example the last active top-level
+component, is refused with `unacknowledged_public_visibility_conflict` unless
+the request carries `public_visibility_acknowledgement: {mpa_id}` naming that
+MPA (direct request body, or the approval decision body). An acknowledgement is
+refused when nothing would be hidden. An acknowledged impact is audited
+(`public_visibility_impact_acknowledged` for direct changes, `public_visibility`
+in the approval audit metadata). The wording lives in
+`approvals/visibility.py` (`VISIBILITY_CONSEQUENCE`). An explicit MPA archive
+needs no acknowledgement; the UI shows an effect summary instead.
 
 Phase 2B adds a proposal framework (`services/approvals/proposals.py`) for
 requests that carry a change payload. An operation registered for one

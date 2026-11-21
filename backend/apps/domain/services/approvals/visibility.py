@@ -20,7 +20,20 @@ from apps.domain.services.publication import project_public_mpa
 from .errors import ApprovalRequestConflict, workflow_error
 
 # Target-only workflows whose approval can hide a public MPA.
-LEGACY_VISIBILITY_CHECKED = frozenset({("mpa_component", "reactivate")})
+# Retiring the last active top-level component leaves the MPA without a top-level component, which the
+# publication policy hides (publication.project_public_mpa), so it needs the same acknowledgement as
+# reactivation (Phase 2E-H).
+LEGACY_VISIBILITY_CHECKED = frozenset({("mpa_component", "reactivate"), ("mpa_component", "retire")})
+
+# How a lifecycle action hides the MPA. Without an entry, the wording describes a component that lacks a
+# published boundary (the reactivation and new-component case).
+VISIBILITY_CONSEQUENCE = {
+    ("mpa_component", "retire"): (
+        "because it would no longer have any active top-level component with a published boundary. "
+        "Reactivate a component to restore it"
+    ),
+}
+_DEFAULT_CONSEQUENCE = "until the affected component has a published boundary"
 
 
 def mpa_is_publicly_visible(mpa_id):
@@ -53,7 +66,9 @@ def refuse_unexpected_acknowledgement(acknowledgement):
         )
 
 
-def evaluate_public_visibility_impact(*, mpa_id, was_visible, acknowledgement, verb="Approving this request"):
+def evaluate_public_visibility_impact(
+    *, mpa_id, was_visible, acknowledgement, verb="Approving this request", consequence=None
+):
     """Compare post-change visibility with ``was_visible`` and enforce acknowledgement.
 
     Must run after the change is applied, inside the same transaction, so a
@@ -71,7 +86,7 @@ def evaluate_public_visibility_impact(*, mpa_id, was_visible, acknowledgement, v
             ApprovalRequestConflict,
             "unacknowledged_public_visibility_conflict",
             f"{verb} removes {mpa_name or 'the MPA'} from the public map "
-            "until the affected component has a published boundary. Acknowledge that "
+            f"{consequence or _DEFAULT_CONSEQUENCE}. Acknowledge that "
             "MPA explicitly to continue.",
             mpa_id=str(mpa_id),
             mpa_name=mpa_name,
@@ -85,7 +100,9 @@ def evaluate_public_visibility_impact(*, mpa_id, was_visible, acknowledgement, v
     }
 
 
-def apply_with_public_visibility_check(*, mpa_id, acknowledgement, apply, actor):
+def apply_with_public_visibility_check(
+    *, mpa_id, acknowledgement, apply, actor, verb="Saving this change", consequence=None
+):
     """Run a direct Admin change under the same public-visibility rule as approvals.
 
     The change and the before/after visibility check share one transaction, so
@@ -107,7 +124,8 @@ def apply_with_public_visibility_check(*, mpa_id, acknowledgement, apply, actor)
             mpa_id=mpa_id,
             was_visible=was_visible,
             acknowledgement=acknowledgement,
-            verb="Saving this change",
+            verb=verb,
+            consequence=consequence,
         )
         if impact is not None:
             AuditLog.objects.create(

@@ -407,6 +407,18 @@ export async function updateMpaFields(
   return dto;
 }
 
+/** Admin-only direct lifecycle changes (Phase 2E-H). Staff request the same changes through `submitApprovalRequest`. */
+export async function archiveMpa(id: string, reason: string): Promise<void> {
+  if (!id.trim()) throw new ApiError("An MPA ID is required.", { code: "INVALID_MPA_ID" });
+  if (!reason.trim()) throw new ApiError("A reason is required to archive an MPA.", { code: "LIFECYCLE_REASON_REQUIRED" });
+  await api.post<unknown>(`/mpas/${encodeURIComponent(id)}/archive/`, { reason: reason.trim() });
+}
+
+export async function reactivateMpa(id: string, reason?: string): Promise<void> {
+  if (!id.trim()) throw new ApiError("An MPA ID is required.", { code: "INVALID_MPA_ID" });
+  await api.post<unknown>(`/mpas/${encodeURIComponent(id)}/reactivate/`, reason?.trim() ? { reason: reason.trim() } : {});
+}
+
 export async function updateMpa(
   id: string,
   input: MpaMetadataInput,
