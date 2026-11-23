@@ -31,16 +31,16 @@ const ENTRIES = [
  * `colorMode` says what the fills mean: the classification swatches, or the Management Effectiveness states (with the note that only reviewed
  * assessments are shown). The legend never describes fills with the wrong key.
  */
-export function MapLegend({ showRecorded, showClassification = false, colorMode = "classification", showComponentTypes = false, defaultOpen = false, className }: { showRecorded: boolean; showClassification?: boolean; colorMode?: MapColorMode; /** Add the key to the component-type symbols drawn beside map names. */ showComponentTypes?: boolean; defaultOpen?: boolean; className?: string }) {
+export function MapLegend({ showRecorded, showClassification = false, colorMode = "classification", showComponentTypes = false, defaultOpen = false, className, glassWhenClosed = false }: { glassWhenClosed?: boolean; showRecorded: boolean; showClassification?: boolean; colorMode?: MapColorMode; /** Add the key to the component-type symbols drawn beside map names. */ showComponentTypes?: boolean; defaultOpen?: boolean; className?: string }) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
   const entries = ENTRIES.filter((entry) => showRecorded || entry.key === "current" || entry.key === "selected");
   return (
-    <div data-map-obstacle="" className={cn("flex min-h-0 w-fit max-w-[15rem] flex-col rounded-lg border border-line bg-surface text-sm text-fg shadow-[var(--shadow-2)]", className)}>
+    <div data-map-obstacle="" data-glass-map-control={glassWhenClosed && !open ? "" : undefined} className={cn("flex min-h-0 w-fit max-w-[15rem] flex-col rounded-lg border border-line bg-surface text-sm text-fg shadow-[var(--shadow-2)]", className)}>
       <button
         type="button"
         aria-expanded={open}
-        aria-controls={panelId}
+        aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}
         className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-3 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11"
       >

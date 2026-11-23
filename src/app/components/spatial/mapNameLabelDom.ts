@@ -37,6 +37,28 @@ export function buildNameLabel(label: PlacedLabel, options: { type?: string; sel
   return element;
 }
 
+/**
+ * The thin leader line of an exterior component label: a 1.5px rule from the anchor INSIDE the component (with a small end dot, drawn by CSS) out
+ * to the label's edge. Positions are layer pixels, so it moves with the map exactly like the name labels. Decorative: non-interactive, hidden from
+ * assistive technology with the rest of the label pane.
+ */
+export function buildLeaderLine(line: { x1: number; y1: number; x2: number; y2: number }, componentId?: string): HTMLElement {
+  const element = document.createElement("div");
+  element.className = "spatial-name-leader";
+  if (componentId) element.dataset.for = componentId;
+  const dot = document.createElement("i");
+  dot.className = "spatial-name-leader__dot";
+  element.appendChild(dot);
+  // anchored at the component end; extends toward the label
+  const dx = line.x1 - line.x2;
+  const dy = line.y1 - line.y2;
+  element.style.left = `${Math.round(line.x2 * 10) / 10}px`;
+  element.style.top = `${Math.round(line.y2 * 10) / 10}px`;
+  element.style.width = `${Math.round(Math.hypot(dx, dy) * 10) / 10}px`;
+  element.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  return element;
+}
+
 /** A small, keyboard-reachable list for overlapping boundaries that cannot be told apart reliably. */
 export function buildChooser(options: PickCandidate[], mpaName: (candidate: PickCandidate) => string, onPick: (candidate: PickCandidate) => void): HTMLElement {
   const root = document.createElement("div");

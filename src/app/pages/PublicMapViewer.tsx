@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
@@ -15,13 +15,17 @@ import {
 import { SimpleMapView } from '../components/SimpleMapView';
 import { SpatialWorkspace, SPATIAL_COMPASS_CLASS } from '../components/spatial/SpatialWorkspace';
 import { MapLegend } from '../components/spatial/MapLegend';
-import { MapColorModeSelector, type MapColorMode } from '../components/spatial/MapColorModeSelector';
-import { useEffectivenessAssessments } from '../components/spatial/useEffectivenessAssessments';
-import type { BasemapStyle } from '../components/spatial/BasemapToggle';
+import { MapColorModeSelector } from '../components/spatial/MapColorModeSelector';
 import { PublicHeader } from '../components/public/PublicHeader';
 import { PublicMpaList } from '../components/public/PublicMpaList';
+import { PublicPhoneSheet, usePhoneSheet } from '../components/public/PublicPhoneSheet';
+import { getExplicitMpaSpatialComponent } from '../lib/mpaComponentMap';
+import { componentLabelFromDisplayOrder, getMpaSpatialComponents } from '../lib/mpaSpatialComponents';
+import { spatialComponentTypeLabel } from '../lib/spatialComponentTypes';
 import { InlineAlert } from '../components/ds/InlineAlert';
-import { usePublicMpas } from '../hooks/usePublicMpas';
+import { usePublicMapController } from '../hooks/usePublicMapController';
+import { PHONE_MAP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { PublicPhoneChrome } from '../components/public/PublicPhoneChrome';
 import { usePublicSystemSettings } from '../lib/systemSettings';
 import type { SystemSettings } from '../lib/systemSettings';
 import type { MPA, Ordinance, OrdinanceRelationship } from '../data/mockData';
@@ -29,7 +33,7 @@ import { toPublicOrdinanceView } from '../lib/publicOrdinanceView';
 import { cleanPenaltyText } from '../lib/ordinanceImport';
 import { listPublicLatestMeatAssessments, type PublicMeatAssessmentProjection } from '../api/meat';
 import { getPublicMpaIncidentSummary, type PublicIncidentSummary } from '../api/incidents';
-import { getPublicEffectivenessStyle, getPublicMeatEffectivenessFromProjections } from '../lib/publicMeatEffectiveness';
+import { getPublicMeatEffectivenessFromProjections } from '../lib/publicMeatEffectiveness';
 import { loadOrdinanceIconLibrary } from '../lib/ordinanceIconLibrary';
 import { formatArea } from '../lib/formatArea';
 import {
@@ -579,73 +583,49 @@ export default function PublicMapViewer() {
   const { isAuthenticated, user, logout } = useAuth();
   const { settings, loading: publicSettingsLoading, error: publicSettingsError } = usePublicSystemSettings();
   const navigate = useNavigate();
-  const [selectedMpa, setSelectedMpa] = useState<MPA | null>(null);
-  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
-  const [publicBasemapOverride, setPublicBasemapOverride] = useState<BasemapStyle>();
-  const [colorMode, setColorMode] = useState<MapColorMode>('classification');
-  const [showIncidents, setShowIncidents] = useState(false);
   const [detailsScrollRequest, setDetailsScrollRequest] = useState<{ target: 'permitted' | 'prohibited'; nonce: number } | null>(null);
-  const [query, setQuery] = useState('');
-  const [fitAllRequest, setFitAllRequest] = useState(0);
-  const [focusMpaId, setFocusMpaId] = useState<string | null>(null);
-  const [focusComponentRequest, setFocusComponentRequest] = useState<{ mpaId: string; componentId: string; nonce: number } | null>(null);
-  const [selectionPulseToken, setSelectionPulseToken] = useState(0);
-  const [mapSelectionRequest, setMapSelectionRequest] = useState(0);
   const ordinances: Ordinance[] = [];
   const relationships: OrdinanceRelationship[] = [];
-  const { mpas: publishedMpas, loading: publicMpasLoading, error: publicMpaError, retry: retryPublicMpas } = usePublicMpas();
-  const basemap: BasemapStyle = publicBasemapOverride ?? settings.publicMap.defaultBasemap;
-  // Management Effectiveness colouring: one load of the reviewed-only public projections feeds the polygons, the legend and the list. Until it
-  // has loaded (or if it fails) everything stays on the MPA classification colours, so the three can never disagree.
-  const effectiveness = useEffectivenessAssessments(colorMode === 'effectiveness');
+  // Everything about WHAT is shown (data, search, selection, camera requests, colours, basemap, incidents) lives in the controller, so the
+  // desktop workspace and any later phone layout share one copy. This page only composes it with the details content and the header.
+  const {
+    publishedMpas, loading: publicMpasLoading, error: publicMpaError, retry: retryPublicMpas,
+    query, setQuery, matches,
+    selectedMpa, selectedComponentId, selectMpa, selectComponent, selectMpaFromMap, selectComponentFromMap, dismissSelection, mapSelectionRequest,
+    focusMpaId, focusMpaNonce, focusMpa, focusComponentRequest, fitAllRequest, requestFitAll, selectionPulseToken, refocusSelection,
+    colorMode, setColorMode, effectiveMode, effectiveness, effectivenessFor,
+    basemap, setBasemap,
+    showIncidents, toggleIncidents,
+  } = usePublicMapController({ defaultBasemap: settings.publicMap.defaultBasemap });
   const effectivenessAssessments = effectiveness.assessments;
-  const effectiveMode: MapColorMode = colorMode === 'effectiveness' && effectivenessAssessments ? 'effectiveness' : 'classification';
+  // Phone presentation (Phase 2F-I-C): only the controls around the map change. The workspace, the single map element and every handler
+  // below are the same at every size, so the Leaflet map is never remounted by a viewport change. the sheet state below is UI-only.
+  const phone = useMediaQuery(PHONE_MAP_QUERY);
+  // Phase 2F-I-D: presentation state of the phone bottom sheet (position and list/summary view). Selection itself stays in the controller.
+  const sheet = usePhoneSheet();
+  // Leaving the phone layout while the modal full details are open closes them (the tablet layout has its own details sheet); coming back lands on the half sheet, never on a surprise dialog.
+  const { position: sheetPosition, setPosition: setSheetPosition } = sheet;
+  // After a MEANINGFUL sheet transition (reaching half by the visitor's own action) or a settled resize, the map checks that the selection is still
+  // visible above the sheet. It never tracks the sheet's height continuously, and a transition that comes with a new selection is left to that
+  // selection's own focus request.
+  const [visibleRequest, setVisibleRequest] = useState(0);
+  useEffect(() => { if (!phone && sheetPosition === 'full') setSheetPosition('half'); }, [phone, sheetPosition, setSheetPosition]);
+  const sheetTransitionRef = useRef<{ position: string; key: string }>({ position: sheetPosition, key: '' });
+  const selectionKey = `${selectedMpa?.id ?? ''}|${selectedComponentId ?? ''}|${focusMpaNonce}|${focusComponentRequest?.nonce ?? 0}`;
   useEffect(() => {
-    if (effectiveness.error) setColorMode('classification');
-  }, [effectiveness.error]);
-  const effectivenessFor = useMemo(
-    () => (effectivenessAssessments ? (mpaId: string) => getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections(effectivenessAssessments, mpaId)) : undefined),
-    [effectivenessAssessments],
-  );
+    const previous = sheetTransitionRef.current;
+    sheetTransitionRef.current = { position: sheetPosition, key: selectionKey };
+    if (phone && selectedMpa && sheetPosition === 'half' && previous.position !== 'half' && previous.key === selectionKey) setVisibleRequest((value) => value + 1);
+  }, [sheetPosition, selectionKey, phone, selectedMpa]);
+  useEffect(() => {
+    if (!phone || !selectedMpa) return;
+    let timer: number | undefined;
+    const onResize = () => { window.clearTimeout(timer); timer = window.setTimeout(() => setVisibleRequest((value) => value + 1), 400); };
+    window.addEventListener('resize', onResize);
+    return () => { window.removeEventListener('resize', onResize); window.clearTimeout(timer); };
+  }, [phone, selectedMpa]);
 
-  const matches = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    return normalized ? publishedMpas.filter((mpa) => `${mpa.name} ${mpa.barangay}`.toLowerCase().includes(normalized)) : publishedMpas;
-  }, [publishedMpas, query]);
-
-  const selectMpa = (mpa: MPA) => {
-    setSelectedMpa(mpa);
-    setSelectedComponentId(null);
-    setFocusComponentRequest(null);
-    setFocusMpaId(mpa.id);
-  };
-  const selectComponent = (mpa: MPA, componentId: string) => {
-    setSelectedMpa(mpa);
-    setSelectedComponentId(componentId);
-    setFocusMpaId(null);
-    setFocusComponentRequest((previous) => ({
-      mpaId: mpa.id,
-      componentId,
-      nonce: (previous?.nonce || 0) + 1,
-    }));
-    setSelectionPulseToken((token) => token + 1);
-  };
-  // A click or tap on a boundary selects exactly like the list does, and below 1280px also opens the details sheet (see SpatialWorkspace).
-  const selectMpaFromMap = (mpa: MPA) => {
-    selectMpa(mpa);
-    setMapSelectionRequest((value) => value + 1);
-  };
-  const selectComponentFromMap = (mpa: MPA, componentId: string) => {
-    selectComponent(mpa, componentId);
-    setMapSelectionRequest((value) => value + 1);
-  };
-  const dismissSelection = () => {
-    setSelectedMpa(null);
-    setSelectedComponentId(null);
-    setFocusMpaId(null);
-    setFocusComponentRequest(null);
-  };
   const jumpToOrdinanceSection = (target: 'permitted' | 'prohibited') => {
     setDetailsScrollRequest({ target, nonce: Date.now() });
   };
@@ -698,6 +678,84 @@ export default function PublicMapViewer() {
     </DropdownMenu>
   ) : null;
 
+  // A selection (list or map) updates the controller and, in the same batch, asks the sheet for its summary, so the camera request and the
+  // sheet's final height are applied in one commit. Dragging, panning, colour mode, basemap and the like never touch the sheet.
+  const selectPhoneMpaFromMap = (mpa: MPA) => { selectMpaFromMap(mpa); focusMpa(mpa); sheet.showSummary(); };
+  const selectPhoneComponentFromMap = (mpa: MPA, componentId: string) => { selectComponentFromMap(mpa, componentId); sheet.showSummary(); };
+  const selectPhoneMpaFromList = (mpa: MPA) => { selectMpa(mpa); focusMpa(mpa); sheet.showSummary(); };
+  const selectedComponentName = selectedMpa && selectedComponentId ? getExplicitMpaSpatialComponent(selectedMpa, selectedComponentId)?.name : undefined;
+
+  // The letters on the map (a component whose name has no room keeps its letter) are explained right here, at the same zoom: letter, full official
+  // name, tap to select and frame that component. Same letters as the details list.
+  const phoneComponents = selectedMpa
+    ? getMpaSpatialComponents(selectedMpa).filter((component) => !component.compatibility && component.status !== "retired")
+    : [];
+  const phoneSummary = selectedMpa ? (
+    <div className="space-y-2 p-3 text-sm">
+      <p className="break-words text-base font-semibold leading-snug text-fg">{selectedMpa.name}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline">{typeLabel(selectedMpa.managementType ?? selectedMpa.type)}</Badge>
+        <span className="text-fg-secondary">{selectedMpa.barangay}, Puerto Princesa City</span>
+      </div>
+      {phoneComponents.length >= 2 && (
+        <div>
+          <h3 className="mb-1 mt-1 text-xs font-medium text-fg-secondary">Boundary components ({phoneComponents.length})</h3>
+          <ul aria-label="Boundary components" className="divide-y divide-line rounded-md border border-line">
+            {phoneComponents.map((component) => {
+              const letter = componentLabelFromDisplayOrder(component.displayOrder);
+              const name = component.name?.trim() || (component.componentType ? spatialComponentTypeLabel(component.componentType) : "") || "Unnamed boundary area";
+              const selected = selectedComponentId === component.id;
+              return (
+                <li key={component.id}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => selectComponent(selectedMpa, component.id)}
+                    className={`flex min-h-11 w-full items-start gap-2 px-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${selected ? 'bg-selected' : 'hover:bg-hover'}`}
+                  >
+                    <span aria-hidden="true" className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-xs font-semibold text-fg">{letter}</span>
+                    <span className="min-w-0 break-words text-sm text-fg">{letter && <span className="sr-only">{`Component ${letter}: `}</span>}{name}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {selectedComponentName && <p className="break-words text-fg"><span className="text-xs font-medium text-fg-secondary">Selected component: </span>{selectedComponentName}</p>}
+      <p className="text-fg"><span className="text-xs font-medium text-fg-secondary">Calculated GIS area: </span>{Number.isFinite(selectedMpa.area) ? `${formatArea(selectedMpa.area)} ha` : "Not available"}</p>
+      <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={refocusSelection}>
+        <LocateFixed aria-hidden="true" />{selectedComponentId ? "Zoom to component" : "Zoom to MPA"}
+      </Button>
+    </div>
+  ) : null;
+
+  // The list is drawn in up to two places on tablets (the peek panel and the hidden wide-screen aside), so each copy's search field gets its own id.
+  const renderMpaList = (placement: "panel" | "aside" | "sheet") => {
+    const searchId = placement === "panel" ? "public-map-search-panel" : "public-map-search";
+    return (
+  <div>
+    {!phone && (
+      <div className="space-y-1.5 border-b border-line p-4">
+        <Label htmlFor={searchId} className="text-xs font-medium text-fg-secondary">Search public MPAs</Label>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
+          <Input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name or barangay" className="pl-8" />
+        </div>
+      </div>
+    )}
+    <PublicMpaList
+      mpas={matches}
+      selectedId={selectedMpa?.id ?? null}
+      loading={publicMpasLoading}
+      emptyMessage={query.trim() ? "No public MPAs match that search." : "No active MPAs are published on the map yet."}
+      onSelect={phone ? selectPhoneMpaFromList : selectMpa}
+      effectivenessFor={effectiveMode === 'effectiveness' ? effectivenessFor : undefined}
+    />
+  </div>
+    );
+  };
+
   const detailPanel = selectedMpa && selectedResolution && settings.publicMap.showMpaInformation ? (
     <div className="divide-y divide-line">
       <div className="space-y-3 p-4">
@@ -707,10 +765,15 @@ export default function PublicMapViewer() {
             <p className="break-words text-base font-semibold leading-snug text-fg">{selectedMpa.name}</p>
             <p className="mt-1 text-sm text-fg-secondary">{selectedMpa.barangay}, Puerto Princesa City</p>
           </div>
-          <div className="flex shrink-0 gap-1">
-            <Button type="button" variant="secondary" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
-            <Button type="button" variant="ghost" size="icon" onClick={dismissSelection} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
-          </div>
+          {/* On the phone this panel sits in the full-details dialog, which already has its own close X and hides the map: a "zoom" here would
+              move the map behind the dialog (it looked like it did nothing) and a second X would clear the selection. The phone summary has Zoom to MPA
+              and Exit selection instead. */}
+          {!phone && (
+            <div className="flex shrink-0 gap-1">
+              <Button type="button" variant="secondary" size="icon" onClick={refocusSelection} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
+              <Button type="button" variant="ghost" size="icon" onClick={dismissSelection} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
+            </div>
+          )}
         </div>
         <dl className="grid gap-3 text-sm">
           <div>
@@ -765,20 +828,31 @@ export default function PublicMapViewer() {
           </>
         )}
       />
-      <main id="main" className="mx-auto w-full max-w-[1600px] px-4 pb-[calc(1rem+var(--safe-bottom))] pt-4 sm:px-6">
+      <main id="main" className={phone ? "mx-auto w-full max-w-[1600px] px-2 pb-[calc(0.5rem+var(--safe-bottom))] pt-2" : "mx-auto w-full max-w-[1600px] px-4 pb-[calc(1rem+var(--safe-bottom))] pt-4 sm:px-6"}>
         <SpatialWorkspace
           title="Public map"
           description="Explore published marine protected areas. This map is read-only."
-          pageActions={(
+          compact={phone}
+          pageActions={phone ? (
+            <PublicPhoneChrome
+              query={query}
+              onQueryChange={setQuery}
+              onSearchActive={sheet.showList}
+              colorMode={colorMode}
+              onColorModeChange={setColorMode}
+              showIncidents={showIncidents}
+              onToggleIncidents={toggleIncidents}
+            />
+          ) : (
             <>
               <MapColorModeSelector value={colorMode} onChange={setColorMode} />
-              <Button type="button" variant="secondary" aria-pressed={showIncidents} className={toggleClass(showIncidents)} onClick={() => setShowIncidents((value) => !value)}>
+              <Button type="button" variant="secondary" aria-pressed={showIncidents} className={toggleClass(showIncidents)} onClick={toggleIncidents}>
                 <ShieldAlert aria-hidden="true" />Approved incidents
               </Button>
             </>
           )}
           mapAction={(
-            <Button type="button" variant="secondary" aria-label="Fit all public MPAs" disabled={publishedMpas.length === 0} className="shadow-[var(--shadow-2)]" onClick={() => setFitAllRequest((value) => value + 1)}>
+            <Button type="button" variant="secondary" aria-label="Fit all public MPAs" disabled={publishedMpas.length === 0} data-glass-map-control={phone ? "" : undefined} className={phone ? "min-h-11 text-fg shadow-none" : "shadow-[var(--shadow-2)]"} onClick={requestFitAll}>
               <LocateFixed aria-hidden="true" />Fit all
             </Button>
           )}
@@ -802,14 +876,16 @@ export default function PublicMapViewer() {
           map={(
             <SimpleMapView
               mpas={publishedMpas}
-              onMpaSelect={selectMpaFromMap}
-              onComponentSelect={selectComponentFromMap}
+              onMpaSelect={phone ? selectPhoneMpaFromMap : selectMpaFromMap}
+              onComponentSelect={phone ? selectPhoneComponentFromMap : selectComponentFromMap}
               nameLabels
               mapLabel="Map of published marine protected areas"
               selectedMpaId={selectedMpa?.id}
               selectedComponentId={selectedComponentId}
               selectionPulseToken={selectionPulseToken}
               focusMpaId={focusMpaId}
+              focusMpaNonce={focusMpaNonce}
+              ensureVisibleRequest={phone ? visibleRequest : undefined}
               focusComponentRequest={focusComponentRequest}
               fitAllRequest={fitAllRequest || undefined}
               frameInitially
@@ -819,38 +895,39 @@ export default function PublicMapViewer() {
               effectivenessAssessments={effectivenessAssessments}
               showIncidentOverlay={showIncidents}
               componentLabelMode="selected-multi"
-              compassClassName={SPATIAL_COMPASS_CLASS}
+              compassClassName={phone ? "z-[1000] right-3 top-3" : SPATIAL_COMPASS_CLASS}
+              hideZoomControl={phone}
+              keepViewOnClear={phone}
+              externalComponentLabels
               publicSettings
               baseMapStyle={basemap}
-              onBaseMapStyleChange={setPublicBasemapOverride}
+              onBaseMapStyleChange={setBasemap}
                 />
           )}
           basemap={basemap}
-          onBasemapChange={setPublicBasemapOverride}
+          onBasemapChange={setBasemap}
           legend={(
-            <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes />
+            <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes glassWhenClosed={phone} />
           )}
           listTitle="Protected areas"
           listCount={matches.length}
-          list={(
-            <div>
-              <div className="space-y-1.5 border-b border-line p-4">
-                <Label htmlFor="public-map-search" className="text-xs font-medium text-fg-secondary">Search public MPAs</Label>
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
-                  <Input id="public-map-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name or barangay" className="pl-8" />
-                </div>
-              </div>
-              <PublicMpaList
-                mpas={matches}
-                selectedId={selectedMpa?.id ?? null}
-                loading={publicMpasLoading}
-                emptyMessage={query.trim() ? "No public MPAs match that search." : "No active MPAs are published on the map yet."}
-                onSelect={selectMpa}
-                effectivenessFor={effectiveMode === 'effectiveness' ? effectivenessFor : undefined}
-              />
-            </div>
-          )}
+          list={renderMpaList}
+          phoneSheet={phone ? (
+            <PublicPhoneSheet
+              position={sheet.position}
+              view={sheet.view}
+              onPosition={sheet.setPosition}
+              onBackToList={sheet.backToList}
+              onClearSelection={dismissSelection}
+              listTitle="Protected areas"
+              listCount={matches.length}
+              selectedName={selectedMpa?.name}
+              list={renderMpaList("sheet")}
+              summary={phoneSummary}
+              details={detailPanel}
+              detailsTitle="Selected MPA"
+            />
+          ) : undefined}
           selectedLabel={selectedMpa?.name}
           detailTitle="Selected MPA"
           detail={detailPanel}

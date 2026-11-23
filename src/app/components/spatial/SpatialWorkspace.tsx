@@ -34,7 +34,8 @@ export interface SpatialWorkspaceProps {
   mapStatus?: ReactNode;
   listTitle: string;
   listCount: number;
-  list: ReactNode;
+  /** The MPA list. A function form receives where it is drawn, so a presentation that renders it in both the narrow panel and the wide aside can give each copy its own element ids. */
+  list: ReactNode | ((placement: "panel" | "aside") => ReactNode);
   /** Selected-feature panel. Absent when nothing is selected. */
   detail?: ReactNode | ((api: DetailApi) => ReactNode);
   detailTitle?: string;
@@ -46,6 +47,18 @@ export interface SpatialWorkspaceProps {
   detailOpenRequest?: number;
   selectedLabel?: string;
   className?: string;
+  /**
+   * Phase 2F-I-C, opt-in and public-map only: the phone, map-first presentation. The page heading and description stay for assistive
+   * technology but are not drawn, the page actions take the full width, the map's minimum height is lower, and Expand map is not
+   * offered (the map is already the dominant surface). The map element and every handler are the same as without it.
+   */
+  compact?: boolean;
+  /**
+   * Phase 2F-I-D, opt-in and public-map only: the phone bottom sheet. Used only together with `compact`; it REPLACES the peek bar, the list
+   * panel and the modal details sheet (their state stays here but is never rendered). The slot is measured like the peek bar, so the legend
+   * and attribution keep clear of it, and it carries `data-map-bottom-obstruction` so the map's camera requests leave room for it.
+   */
+  phoneSheet?: ReactNode;
 }
 
 /**
@@ -57,9 +70,11 @@ export interface SpatialWorkspaceProps {
  * toggle, then the compass. Bottom-left: legend. Bottom-right: the attribution, untouched.
  */
 export function SpatialWorkspace(props: SpatialWorkspaceProps) {
-  const { title, description, pageActions, mapAction, alerts, map, basemap, onBasemapChange, legend, mapStatus, listTitle, listCount, list, detail, detailTitle, detailOpenRequest, selectedLabel, className } = props;
+  const { title, description, pageActions, mapAction, alerts, map, basemap, onBasemapChange, legend, mapStatus, listTitle, listCount, list, detail, detailTitle, detailOpenRequest, selectedLabel, className, compact = false, phoneSheet } = props;
+  const renderList = (placement: "panel" | "aside") => (typeof list === "function" ? list(placement) : list);
+  const sheetMode = compact && phoneSheet !== undefined;
   const frameRef = useRef<HTMLDivElement>(null);
-  const height = useFillViewport(frameRef, 360);
+  const height = useFillViewport(frameRef, compact ? 200 : 360);
   const [listOpen, setListOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   // Phase 2F-H1: below 1280px the map can take the whole screen (same Leaflet instance, same state; only the frame's layout changes).
@@ -85,6 +100,8 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
     document.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("resize", leave); document.removeEventListener("keydown", onKey); };
   }, [expanded]);
+  // A tablet that becomes a phone while Expand map is active leaves expanded mode (the phone presentation has no Expand map).
+  useEffect(() => { if (compact) setExpanded(false); }, [compact]);
   useExpandedBoundary(frameRef, expanded);
   const toggleExpanded = (next: boolean) => { focusAfterToggleRef.current = true; setExpanded(next); };
   // Choosing an MPA collapses the phone list so the map and its selection are visible again.
@@ -100,14 +117,16 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [sheetMode]);
 
   const renderDetail = (api: DetailApi) => (typeof detail === "function" ? detail(api) : detail);
   const hasDetail = Boolean(detail);
   const detailsButtonRef = useRef<HTMLButtonElement>(null);
   const openedFromMapRef = useRef(false);
+  // The phone sheet owns details; a stale modal flag must not pop a second sheet open when the viewport grows back to a tablet.
+  useEffect(() => { if (sheetMode) setDetailOpen(false); }, [sheetMode]);
   useEffect(() => {
-    if (!detailOpenRequest || !hasDetail) return;
+    if (!detailOpenRequest || !hasDetail || sheetMode) return;
     if (window.matchMedia?.("(max-width: 1279px)").matches) {
       openedFromMapRef.current = true;
       setDetailOpen(true);
@@ -119,14 +138,14 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
       {/* Page chrome (title, description, actions, alerts): the part of a map page that may move with the navigation direction (see
           `[data-page-chrome]` in motion.css). It is a SIBLING of the map frame below, so no transform ever sits above Leaflet; the route
           surface itself stays opacity-only for map pages. */}
-      <div data-page-chrome="" className="flex flex-col gap-2 sm:gap-3" {...(expanded ? { inert: "" } : {})}>
-        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 sm:gap-y-3">
-          <div className="min-w-0">
+      <div data-page-chrome="" className={cn("flex flex-col gap-2", !compact && "sm:gap-3")} {...(expanded ? { inert: "" } : {})}>
+        <header className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2", !compact && "sm:gap-y-3")}>
+          <div className={cn("min-w-0", compact && "sr-only")}>
             <h1 className="text-lg font-semibold leading-snug text-fg sm:text-2xl">{title}</h1>
             {/* Phase 2F-H1: on phones the description is one line so the map keeps the space; the full text returns from 640px. */}
             <p className="mt-0.5 line-clamp-1 text-sm text-fg-secondary sm:mt-1 sm:line-clamp-none">{description}</p>
           </div>
-          {pageActions && <div className="flex flex-wrap items-center gap-2">{pageActions}</div>}
+          {pageActions && <div className={cn("flex flex-wrap items-center gap-2", compact && "w-full")}>{pageActions}</div>}
         </header>
         {alerts}
       </div>
@@ -134,7 +153,7 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
         ref={frameRef}
         data-expanded={expanded ? "" : undefined}
         style={{ height: expanded ? undefined : height, ["--spatial-attribution-offset" as string]: `${peekHeight}px`, ["--spatial-peek" as string]: `${peekHeight}px` }}
-        className={cn("relative isolate flex overflow-clip border border-line bg-surface", expanded ? "fixed inset-0 z-40 h-dvh flex-col overscroll-contain rounded-none border-0" : "min-h-[22rem] rounded-lg sm:min-h-[26rem]")}
+        className={cn("relative isolate flex overflow-clip border border-line bg-surface", expanded ? "fixed inset-0 z-40 h-dvh flex-col overscroll-contain rounded-none border-0" : compact ? "min-h-[12rem] rounded-lg" : "min-h-[22rem] rounded-lg sm:min-h-[26rem]")}
       >
         {expanded && (
           /* Row 1: Exit + Approved incidents; row 2: the colour selector at full width. Nothing scrolls sideways. `contents` lets the
@@ -155,9 +174,9 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
           {map}
           <div className="pointer-events-none absolute inset-0 z-[1000]">
             {mapAction && (
-              <div data-map-obstacle="" className="pointer-events-auto absolute left-3 top-[5.875rem] pointer-coarse:top-[6.8rem]">{mapAction}</div>
+              <div data-map-obstacle="" className={cn("pointer-events-auto absolute left-3 top-[5.875rem] pointer-coarse:top-[6.8rem]", sheetMode && "top-3 pointer-coarse:top-3")}>{mapAction}</div>
             )}
-            {!expanded && (
+            {!expanded && !compact && (
               <Button
                 ref={expandButtonRef}
                 type="button"
@@ -171,21 +190,28 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
                 <Maximize2 aria-hidden="true" />
               </Button>
             )}
-            <BasemapToggle value={basemap} onChange={onBasemapChange} className="pointer-events-auto absolute right-3 top-3" />
-            <div data-map-obstacle="" className="pointer-events-auto absolute bottom-[calc(var(--spatial-peek)+0.75rem)] left-3 flex max-h-[calc(100%-var(--spatial-peek)-11.5rem)] flex-col xl:bottom-3 xl:max-h-[calc(100%-11.5rem)]">{legend}</div>
+            {/* the phone map has no Street/Satellite switch (the chosen or default basemap stays); tablet and desktop keep it */}
+            {!sheetMode && <BasemapToggle value={basemap} onChange={onBasemapChange} className="pointer-events-auto absolute right-3 top-3" />}
+            <div data-map-obstacle="" className={cn("pointer-events-auto absolute bottom-[calc(var(--spatial-peek)+0.75rem)] left-3 flex flex-col xl:bottom-3 xl:max-h-[calc(100%-11.5rem)]", "max-h-[calc(100%-var(--spatial-peek)-11.5rem)]", compact && "bottom-[calc(var(--spatial-peek)+1.25rem)] [@media(max-height:500px)]:max-h-[calc(100%-var(--spatial-peek)-0.75rem)]")}>{legend}</div>
             {mapStatus && <div data-map-obstacle="" className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2">{mapStatus}</div>}
           </div>
 
+          {/* Phone bottom sheet (public map): measured like the peek bar, never both. */}
+          {sheetMode && (
+            <div ref={peekRef} data-map-obstacle="" data-map-bottom-obstruction="" className="absolute inset-x-0 bottom-0 z-[1001]">{phoneSheet}</div>
+          )}
+
           {/* < 1280px: peek bar + non-modal list panel; details open as a modal sheet. */}
+          {!sheetMode && (
           <div ref={peekRef} data-map-obstacle="" className="absolute inset-x-0 bottom-0 z-[1001] xl:hidden">
             {listOpen && (
-              <div id="spatial-list-panel" className="max-h-[calc(60dvh-3.5rem)] overflow-y-auto overscroll-contain border-t border-line bg-surface">{list}</div>
+              <div id="spatial-list-panel" className="max-h-[calc(60dvh-3.5rem)] overflow-y-auto overscroll-contain border-t border-line bg-surface">{renderList("panel")}</div>
             )}
             <div className="flex min-h-14 items-center gap-3 border-t border-line bg-surface px-4 pb-[var(--safe-bottom)]">
               <button
                 type="button"
                 aria-expanded={listOpen}
-                aria-controls="spatial-list-panel"
+                aria-controls={listOpen ? "spatial-list-panel" : undefined}
                 onClick={() => setListOpen((value) => !value)}
                 className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-md text-left text-sm font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
@@ -200,12 +226,14 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
               )}
             </div>
           </div>
+          )}
         </div>
 
+        {!sheetMode && (
         <aside aria-label="MPA list and selection details" className="hidden w-80 shrink-0 flex-col border-l border-line bg-surface xl:flex 2xl:w-96">
           <div className={cn("flex min-h-0 flex-col", hasDetail ? "max-h-[38%] shrink-0" : "flex-1")}>
             <h2 className="shrink-0 border-b border-line px-4 py-3 text-sm font-semibold text-fg">{listTitle} ({listCount})</h2>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{list}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{renderList("aside")}</div>
           </div>
           {!hasDetail && <p className="shrink-0 border-t border-line px-4 py-3 text-sm text-fg-secondary">Select an MPA on the map or in the list to see its components and boundary details.</p>}
           {hasDetail && (
@@ -215,9 +243,10 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
             </div>
           )}
         </aside>
+        )}
       </div>
 
-      <Sheet open={detailOpen && hasDetail} onOpenChange={setDetailOpen}>
+      <Sheet open={detailOpen && hasDetail && !sheetMode} onOpenChange={setDetailOpen}>
         <SheetContent
           side="bottom"
           // opened by a tap on the map there is no control to give focus back to: hand it to the "Details" button, which is always there below 1280px

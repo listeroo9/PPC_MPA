@@ -65,12 +65,15 @@ test("empty public response remains empty without any browser-domain fallback", 
 });
 
 test("the public map page uses the public MPA hook rather than the private context list", () => {
-  for (const filename of ["../pages/PublicMapViewer.tsx"]) {
+  // Phase 2F-I-B: the page reads the published list through its controller, which is what calls the public hook
+  for (const filename of ["../pages/PublicMapViewer.tsx", "../hooks/usePublicMapController.ts"]) {
     const source = readFileSync(new URL(filename, import.meta.url), "utf8");
-    assert.match(source, /usePublicMpas/);
-    assert.doesNotMatch(source, /useMpa\(|getPublicMpaProjections/);
-    assert.match(source, /<SimpleMapView[\s\S]*?mpas=\{publishedMpas\}/);
+    assert.doesNotMatch(source, /useMpa\(|getPublicMpaProjections/, filename);
   }
   const viewer = readFileSync(new URL("../pages/PublicMapViewer.tsx", import.meta.url), "utf8");
-  assert.match(viewer, /publishedMpas\.filter/);
+  const controller = readFileSync(new URL("../hooks/usePublicMapController.ts", import.meta.url), "utf8");
+  assert.match(controller, /usePublicMpas/);
+  assert.match(viewer, /usePublicMapController/);
+  assert.match(viewer, /<SimpleMapView[\s\S]*?mpas=\{publishedMpas\}/);
+  assert.match(controller, /publishedMpas\.filter/);
 });

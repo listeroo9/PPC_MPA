@@ -257,11 +257,34 @@ path.mpa-component-path--selected {
 }
 
 .spatial-name-label__text {
+  /* a long component name may break onto two centred lines (lib/mapLabels.ts decides); the newline in the text is the break */
+  white-space: pre; /* keeps the explicit line break, never soft-wraps */
+  text-align: center;
   /* a solid halo from every side (text-shadow works in every browser; -webkit-text-stroke would paint over the glyphs) */
   text-shadow:
     -1px -1px 0 var(--map-label-halo), 1px -1px 0 var(--map-label-halo), -1px 1px 0 var(--map-label-halo), 1px 1px 0 var(--map-label-halo),
     0 -1.5px 0 var(--map-label-halo), 0 1.5px 0 var(--map-label-halo), -1.5px 0 0 var(--map-label-halo), 1.5px 0 0 var(--map-label-halo),
     0 0 4px var(--map-label-halo);
+}
+
+/* Exterior component labels (phone public map): a thin rule from inside the component out to its name, with a small dot at the component end. */
+.spatial-name-leader {
+  position: absolute;
+  height: 0;
+  border-top: 1.5px solid var(--map-label-ink);
+  transform-origin: 0 0;
+  pointer-events: none;
+  opacity: 0.92;
+  filter: drop-shadow(0 0 1px var(--map-label-halo)) drop-shadow(0 0 1px var(--map-label-halo));
+}
+.spatial-name-leader__dot {
+  position: absolute;
+  left: -3px;
+  top: -4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--map-label-ink);
 }
 
 .spatial-name-label--mpa {

@@ -30,9 +30,9 @@ test("the boundary summary separates lifecycle flags and never invents an area",
 test("the workspace is token-only, never hides attribution, and the phone panel is non-modal", () => {
   const workspace = read("./SpatialWorkspace.tsx");
   assert.match(workspace, /aria-expanded=\{listOpen\}/);
-  assert.match(workspace, /aria-controls="spatial-list-panel"/);
+  assert.match(workspace, /aria-controls=\{listOpen \? "spatial-list-panel" : undefined\}/);
   assert.match(workspace, /pb-\[var\(--safe-bottom\)\]/);
-  assert.match(workspace, /<Sheet open=\{detailOpen && hasDetail\}/);
+  assert.match(workspace, /<Sheet open=\{detailOpen && hasDetail && !sheetMode\}/);
   assert.match(workspace, /closeSheet: \(\) => setDetailOpen\(false\)/, "details can dismiss the sheet before another modal opens");
   assert.match(workspace, /left-3[\s\S]*right-3[\s\S]*bottom-3/, "one 12px inset system for map overlays");
   assert.doesNotMatch(workspace, /100vh|viewport-fit|calc\(100vh/);

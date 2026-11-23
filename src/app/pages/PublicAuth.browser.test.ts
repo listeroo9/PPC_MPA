@@ -325,11 +325,18 @@ test("public map: read-only workspace, letters only for a selected multi-compone
       await page.getByRole("region", { name: "Map workspace" }).waitFor();
       const list = page.getByRole("list", { name: "Marine protected areas" });
       const desktop = size.width >= 1280;
+      // Phase 2F-I-D: phones (the 390 portrait and the landscape phone) use the bottom sheet instead of the peek bar and modal sheet
+      const phone = size.name === "390" || size.name === "landscape";
+      const phoneSheet = page.locator("[data-phone-sheet]");
       if (desktop) await list.waitFor();
       // phones and tablets: the list lives in the peek panel, so open it on demand
       const choose = async (name: RegExp) => {
-        if (!desktop) {
-          const peek = page.locator('button[aria-controls="spatial-list-panel"]');
+        if (phone) {
+          const back = phoneSheet.getByRole("button", { name: "Back to list" });
+          if (await back.count()) await back.click();
+          else if ((await phoneSheet.getAttribute("data-position")) === "collapsed") await phoneSheet.getByRole("button").first().click();
+        } else if (!desktop) {
+          const peek = page.locator('div.absolute.inset-x-0.bottom-0 button[aria-expanded]').first();
           if ((await peek.getAttribute("aria-expanded")) !== "true") await peek.click();
         }
         await list.getByRole("button", { name }).click();
@@ -368,8 +375,14 @@ test("public map: read-only workspace, letters only for a selected multi-compone
         await list.getByRole("button", { name: /Alpha Reserve/ }).waitFor();
         assert.equal(await list.getByRole("button").count(), 1);
         await page.getByLabel("Search public MPAs").fill("");
+      } else if (phone) {
+        const strip = phoneSheet.getByRole("button").first();
+        await strip.click();
+        assert.equal(await strip.getAttribute("aria-expanded"), "true");
+        assert.equal(await page.getByRole("dialog").count(), 0, `${size.name}: the sheet's list is non-modal`);
+        await strip.click();
       } else {
-        const peek = page.locator('button[aria-controls="spatial-list-panel"]');
+        const peek = page.locator('div.absolute.inset-x-0.bottom-0 button[aria-expanded]').first();
         await peek.click();
         assert.equal(await peek.getAttribute("aria-expanded"), "true");
         assert.equal(await page.getByRole("dialog").count(), 0, `${size.name}: the list is non-modal`);
@@ -387,13 +400,17 @@ test("public map: read-only workspace, letters only for a selected multi-compone
 
       // controls
       await page.getByRole("button", { name: "Fit all public MPAs" }).click();
+      // Phase 2F-I-G: phones have no Street/Satellite switch
+      if (phone) assert.equal(await page.getByRole("button", { name: "Satellite" }).count(), 0, `${size.name}: no basemap switch on phones`);
+      else {
       await page.getByRole("button", { name: "Satellite" }).click();
       assert.equal(await page.getByRole("button", { name: "Satellite" }).getAttribute("aria-pressed"), "true");
+      }
       if (size.name === "1440") {
         const satellite = await tilesSettled(page);
         assert.match(satellite.host ?? "", /arcgisonline/, "Satellite tiles load and settle once");
       }
-      await page.getByRole("button", { name: "Street" }).click();
+      if (!phone) await page.getByRole("button", { name: "Street" }).click();
       if (size.name === "1440") assert.match((await tilesSettled(page)).host ?? "", /openstreetmap/, "Street settles again after switching back");
       // one map-colour selector (the old independent Effectiveness toggle is gone)
       const colourMode = page.getByRole("group", { name: "Map colours" });
@@ -426,7 +443,7 @@ test("public map: read-only workspace, letters only for a selected multi-compone
         if (process.env.UI6_SHOTS) { await detail.getByLabel("Search public MPAs").fill("").catch(() => undefined); }
       } else {
         await choose(/Alpha Reserve/);
-        await page.getByRole("button", { name: "Details" }).click();
+        await page.getByRole("button", { name: phone ? "Full details" : "Details" }).click();
         const sheet = page.getByRole("dialog");
         await sheet.waitFor();
         await sheet.getByText("Calculated GIS area", { exact: true }).first().waitFor();

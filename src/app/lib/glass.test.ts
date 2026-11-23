@@ -117,3 +117,41 @@ test("depth surfaces over the marine wallpaper (app chrome and [data-glass-depth
     assert.equal(/data-glass-depth/.test(read(new URL(`../${dense}`, import.meta.url))), false, `${dense} is not a depth surface`);
   }
 });
+
+test("Phase 2F-I-G map-control glass: an attribute hook for small phone map chips, translucent but readable over white and black, opaque when transparency is reduced", () => {
+  const start = css.indexOf("--glass-mapctl-fill");
+  assert.ok(start > 0, "the map-control tokens exist");
+  const blocks = [...css.matchAll(/\[data-theme="(dark|light)"\]\s*\{([^}]*--glass-mapctl-fill[^}]*)\}/g)];
+  assert.equal(blocks.length >= 2, true, "dark and light both define the map-control tokens");
+  const worst = (rgba: string, backdrop: number[]) => {
+    const m = /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(rgba)!;
+    const a = Number(m[4]);
+    return [1, 2, 3].map((i) => Math.round(Number(m[i]) * a + backdrop[i - 1] * (1 - a)));
+  };
+  const seen = new Set<string>();
+  for (const [, theme, body] of blocks) {
+    seen.add(theme);
+    const fill = /--glass-mapctl-fill:\s*(rgba\([^)]*\))/.exec(body)![1];
+    const alpha = Number(/, ([\d.]+)\)/.exec(fill)![1]);
+    assert.ok(alpha >= 0.6 && alpha <= 0.85, `${theme}: fill ${alpha} is translucent yet never a transparent text surface`);
+    assert.ok(Number(/--glass-mapctl-blur:\s*(\d+)px/.exec(body)![1]) <= 6, `${theme}: the blur stays small`);
+    assert.match(body, /--glass-mapctl-solid:\s*#[0-9a-fA-F]{6}/, `${theme}: opaque fallback colour`);
+    // the worst backdrop for each theme's text: white behind dark glass (white text), black behind light glass (dark text)
+    if (theme === "dark") assert.ok(contrast([255, 255, 255], worst(fill, [255, 255, 255])) >= 4.5, `dark glass over white: ${contrast([255, 255, 255], worst(fill, [255, 255, 255])).toFixed(2)}`);
+    else assert.ok(contrast([15, 42, 60], worst(fill, [0, 0, 0])) >= 4.5, `light glass over black: ${contrast([15, 42, 60], worst(fill, [0, 0, 0])).toFixed(2)}`);
+  }
+  assert.deepEqual([...seen].sort(), ["dark", "light"]);
+  assert.match(css, /@media \(prefers-reduced-transparency: reduce\), \(forced-colors: active\) \{\s*\[data-glass-map-control\][\s\S]*?backdrop-filter: none/, "reduced transparency and forced colours fall back to the opaque surface");
+  assert.deepEqual([...css.matchAll(/^\s*\.(glass-[a-z]+) \{/gm)].map((m) => m[1]), ["glass-soft", "glass-strong", "glass-overlay"], "still exactly three .glass-* variants");
+  // used only by the phone Fit all and the closed Legend button
+  const used: string[] = [];
+  const walk = (dir: URL) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const child = new URL(entry.name + (entry.isDirectory() ? "/" : ""), dir);
+      if (entry.isDirectory()) { if (entry.name !== "node_modules") walk(child); }
+      else if (/\.tsx$/.test(entry.name) && !/\.test\./.test(entry.name) && /data-glass-map-control/.test(read(child))) used.push(child.pathname.split("/src/app/")[1] ?? child.pathname);
+    }
+  };
+  walk(new URL("../", import.meta.url));
+  assert.deepEqual(used.sort(), ["components/spatial/MapLegend.tsx", "pages/PublicMapViewer.tsx"]);
+});

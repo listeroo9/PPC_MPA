@@ -2,9 +2,9 @@ import { cn } from "../ui/utils";
 
 export type MapColorMode = "classification" | "effectiveness";
 
-const OPTIONS: Array<{ value: MapColorMode; label: string }> = [
-  { value: "classification", label: "MPA Classification" },
-  { value: "effectiveness", label: "Management Effectiveness" },
+const OPTIONS: Array<{ value: MapColorMode; label: string; short: string }> = [
+  { value: "classification", label: "MPA Classification", short: "Classification" },
+  { value: "effectiveness", label: "Management Effectiveness", short: "Effectiveness" },
 ];
 
 /**
@@ -12,7 +12,7 @@ const OPTIONS: Array<{ value: MapColorMode; label: string }> = [
  * second control competing for the same job. Same segmented look as the Street / Satellite control (BasemapToggle); each segment is a
  * toggle button with `aria-pressed`. It is independent of the basemap choice.
  */
-export function MapColorModeSelector({ value, onChange, className }: { value: MapColorMode; onChange: (mode: MapColorMode) => void; className?: string }) {
+export function MapColorModeSelector({ value, onChange, className, compact = false }: { value: MapColorMode; onChange: (mode: MapColorMode) => void; className?: string; /** Phone presentation: one-line short words on screen, the full names for assistive technology (the visible words are part of them). */ compact?: boolean }) {
   return (
     <div role="group" aria-label="Map colours" className={cn("inline-flex max-w-full overflow-hidden rounded-lg border border-line bg-surface", className)}>
       {OPTIONS.map((option) => (
@@ -26,7 +26,7 @@ export function MapColorModeSelector({ value, onChange, className }: { value: Ma
             value === option.value ? "bg-selected text-fg" : "text-fg-secondary hover:bg-hover hover:text-fg",
           )}
         >
-          {option.label}
+          {compact ? <><span aria-hidden="true">{option.short}</span><span className="sr-only">{option.label}</span></> : option.label}
         </button>
       ))}
     </div>

@@ -243,7 +243,8 @@ test("the mode selector is a labelled keyboard group; axe is clean in both modes
     for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [390, 844, "dark"], [390, 844, "light"]] as const) {
       const { page, close } = await openMap(browser, base, { scenario: "mixed", theme, width, height });
       const group = page.getByRole("group", { name: "Map colours" });
-      assert.deepEqual(await group.getByRole("button").allInnerTexts(), ["MPA Classification", "Management Effectiveness"]);
+      // the phone selector draws short words and keeps the full names for assistive technology, so compare what is announced (text that is not aria-hidden)
+      assert.deepEqual(await group.getByRole("button").evaluateAll((buttons) => buttons.map((button) => [...button.childNodes].filter((node) => !(node instanceof HTMLElement && node.getAttribute("aria-hidden") === "true")).map((node) => node.textContent).join("").trim())), ["MPA Classification", "Management Effectiveness"]);
       await modeButton(page, "Management Effectiveness").focus();
       await page.keyboard.press("Enter");
       await page.locator(".mpa-effectiveness").first().waitFor({ state: "attached" });
@@ -279,7 +280,8 @@ test("phones: the legend, the selector and the list fit at 390px and 320px, the 
       });
       assert.ok(geometry.overflow <= 0, `${width}px: no horizontal overflow`);
       assert.ok(geometry.legend && geometry.legend.l >= 0 && geometry.legend.r <= geometry.vw + 1, `${width}px: the legend fits the screen`);
-      assert.ok(geometry.legend!.t >= geometry.zoom!.b - 1 || geometry.legend!.l >= geometry.zoom!.r - 1, `${width}px: the legend does not cover the zoom control`);
+      // Phase 2F-I-G: the phone map has no zoom buttons; the legend still must not cover Fit all (top-left) or the compass
+      assert.equal(geometry.zoom, null, `${width}px: no zoom buttons on phones`);
       // the group is reachable and its segments wrap rather than leave the screen
       const selector = await page.getByRole("group", { name: "Map colours" }).evaluate((el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, vw: document.documentElement.clientWidth }; });
       assert.ok(selector.l >= 0 && selector.r <= selector.vw + 1, `${width}px: the selector fits`);

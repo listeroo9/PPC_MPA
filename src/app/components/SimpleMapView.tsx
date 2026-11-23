@@ -30,10 +30,10 @@ import {
   type MpaComponentRole,
 } from "../lib/mpaClassificationStyle.ts";
 import { InlineAlert } from "./ds/InlineAlert";
-import { distinctComponentName, labelAnchorForGeometry, maxAutomaticLabels, placeLabels, type LabelCandidate, type LabelRect } from "../lib/mapLabels";
+import { distinctComponentName, horizontalHalfChord, labelAnchorForGeometry, labelSpotsForGeometry, maxAutomaticLabels, placeExternalLabels, placeLabels, type ComponentOutline, type ExternalLabelCandidate, type LabelCandidate, type LabelRect } from "../lib/mapLabels";
 import { measurePick, resolvePick, type PickCandidate, type PixelPoint } from "../lib/mapSelection";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
-import { buildChooser, buildNameLabel } from "./spatial/mapNameLabelDom";
+import { buildChooser, buildLeaderLine, buildNameLabel } from "./spatial/mapNameLabelDom";
 import type { MpaSpatialGeometry } from "../data/mockData";
 import { ESRI_IMAGERY_ATTRIBUTION, ESRI_IMAGERY_TILE_URL, OSM_ATTRIBUTION, OSM_TILE_URL } from "../lib/mapTiles";
 
@@ -57,6 +57,13 @@ interface SimpleMapViewProps {
   selectedComponentId?: string | null;
   selectionPulseToken?: number;
   focusMpaId?: string | null;
+  /** Bumped to ask for the MPA focus again when `focusMpaId` itself did not change (re-selecting the same MPA, or reopening a covered selection). */
+  focusMpaNonce?: number;
+  /**
+   * Bumped (by the phone bottom sheet) after a meaningful sheet transition. The map then checks whether the selection is still adequately
+   * visible above the sheet and, only if it is not, pans (never zooms) the minimum needed. No selection, or an adequately visible one: no movement.
+   */
+  ensureVisibleRequest?: number;
   focusComponentRequest?: { mpaId: string; componentId: string; nonce: number } | null;
   fitAllRequest?: number;
   /**
@@ -81,6 +88,13 @@ interface SimpleMapViewProps {
   onBaseMapStyleChange?: (style: "street" | "satellite") => void;
   interactive?: boolean;
   hideZoomControl?: boolean;
+  /** Phone public map: when the selection is cleared the camera stays where the visitor left it (default: fly back to the view from before the selection). */
+  keepViewOnClear?: boolean;
+  /**
+   * Phone public map: a component whose name does not fit inside its polygon gets its name just OUTSIDE it, joined by a thin leader line that
+   * ends inside the component (never crossing another component, label or leader). Off elsewhere: the other maps keep their labels as they were.
+   */
+  externalComponentLabels?: boolean;
   /**
    * `all` (default, public map): every component letter is drawn. `selected-multi` (authenticated maps): letters are only
    * drawn for the SELECTED MPA and only when it has two or more component boundaries, because a single boundary has
@@ -102,7 +116,7 @@ interface SimpleMapViewProps {
 interface LabelSource {
   mpaId: string;
   mpaName: string;
-  components: Array<{ id: string; name: string; type?: string; role: MpaComponentRole; geometry: MpaSpatialGeometry }>;
+  components: Array<{ id: string; name: string; type?: string; role: MpaComponentRole; geometry: MpaSpatialGeometry; parentId?: string }>;
 }
 
 interface ComponentLayerOptions extends L.PolylineOptions {
@@ -172,6 +186,19 @@ export function PublicMpaTypeLegend({ className = "" }: { className?: string }) 
   );
 }
 
+/**
+ * Phase 2F-I-D: how many pixels of the map's bottom edge a phone bottom sheet currently covers. The sheet marks its wrapper with
+ * `data-map-bottom-obstruction`; it is read from the DOM at the moment a camera request is answered, so focus always uses the sheet's final
+ * height and a later height change never moves the camera by itself. Zero when there is no such element (desktop, tablet, other pages).
+ */
+function bottomObstruction(map: L.Map): number {
+  const frame = map.getContainer().closest("[data-map-frame]");
+  const sheet = frame?.querySelector("[data-map-bottom-obstruction]");
+  if (!sheet) return 0;
+  const covered = map.getContainer().getBoundingClientRect().bottom - sheet.getBoundingClientRect().top;
+  return Math.max(0, Math.min(Math.round(covered), Math.round(map.getSize().y * 0.7)));
+}
+
 function SimpleMapViewComponent({
   mpas,
   onCoordinateClick,
@@ -181,6 +208,8 @@ function SimpleMapViewComponent({
   selectedComponentId,
   selectionPulseToken = 0,
   focusMpaId,
+  focusMpaNonce,
+  ensureVisibleRequest,
   focusComponentRequest,
   fitAllRequest,
   frameInitially = false,
@@ -196,6 +225,8 @@ function SimpleMapViewComponent({
   onBaseMapStyleChange,
   interactive = true,
   hideZoomControl = false,
+  keepViewOnClear = false,
+  externalComponentLabels = false,
   componentLabelMode = "all",
   compassClassName,
   nameLabels = false,
@@ -235,6 +266,9 @@ function SimpleMapViewComponent({
   const labelFrameRef = useRef<number | null>(null);
   const placedComponentIdsRef = useRef<Set<string>>(new Set());
   const markerComponentRef = useRef<WeakMap<L.Marker, string>>(new WeakMap());
+  /** Where each component letter chip sits by default, the rectangles taken by the last label pass (names and controls), so a chip can avoid them. */
+  const markerHomeRef = useRef<WeakMap<L.Marker, L.LatLng>>(new WeakMap());
+  const labelTakenRef = useRef<LabelRect[]>([]);
   const scheduleLabelsRef = useRef<() => void>(() => undefined);
   const computeLabelsRef = useRef<() => void>(() => undefined);
   const pickAtRef = useRef<(latlng: L.LatLng) => void>(() => undefined);
@@ -468,7 +502,7 @@ function SimpleMapViewComponent({
         }
         record.area += approximateRingArea(ring);
         if (feature.componentId && feature.component && !labelSource.components.some((entry) => entry.id === feature.componentId)) {
-          labelSource.components.push({ id: feature.componentId, name: feature.component.name || mpa.name, type: feature.component.componentType, role, geometry: feature.component.geometry });
+          labelSource.components.push({ id: feature.componentId, name: feature.component.name || mpa.name, type: feature.component.componentType, role, geometry: feature.component.geometry, parentId: feature.parentComponentId || undefined });
         }
         const layerOptions: ComponentLayerOptions = {
           ...getMpaComponentPolygonStyle({ classificationColor: color, strokeBase: effectivenessStyle?.strokeBase, boundaryStatus, role }),
@@ -527,6 +561,7 @@ function SimpleMapViewComponent({
               }),
             });
             markerComponentRef.current.set(marker, feature.componentId);
+            markerHomeRef.current.set(marker, anchor);
             if (componentLabelMode === "all") marker.addTo(componentLabelLayerRef.current!);
             else labelMarkersByMpaRef.current.set(mpa.id, [...(labelMarkersByMpaRef.current.get(mpa.id) ?? []), marker]);
           }
@@ -563,6 +598,8 @@ function SimpleMapViewComponent({
           emphasized,
         }));
         layer.getElement()?.classList.toggle("mpa-component-path--selected", selectedPart);
+        layer.getElement()?.setAttribute("data-component-id", record.componentId ?? "");
+        layer.getElement()?.classList.toggle("mpa-component-path--in-selection", selectedGroup);
       });
       drawOrder.push({ record, emphasis: selectedPart || hoveredPart ? 2 : emphasized ? 1 : 0 });
     });
@@ -587,9 +624,41 @@ function SimpleMapViewComponent({
     const markers = selectedMpaIdRef.current ? labelMarkersByMpaRef.current.get(selectedMpaIdRef.current) ?? [] : [];
     // With name labels on, a component whose NAME is drawn does not also get a letter chip (no duplicate marker); a component whose name had no
     // room keeps its letter, which is how the details list ("A", "B", ...) still maps to the map.
+    // A chip never sits on a drawn name, a control or another chip: it keeps its default spot when that is clear, otherwise takes another clear
+    // spot inside its own polygon, and when there is none it stays at its default spot (the letter is how the details list maps to the map).
+    const map = mapRef.current;
+    const taken: LabelRect[] = nameLabelsRef.current ? [...labelTakenRef.current] : [];
+    const view = map ? map.getSize() : null;
+    const hits = (rect: LabelRect) => taken.some((other) => !(rect.x2 + 2 <= other.x1 || rect.x1 - 2 >= other.x2 || rect.y2 + 2 <= other.y1 || rect.y1 - 2 >= other.y2));
     if (markers.length >= 2) markers.forEach((marker) => {
       const componentId = markerComponentRef.current.get(marker);
       if (nameLabelsRef.current && componentId && placedComponentIdsRef.current.has(componentId)) return;
+      const home = markerHomeRef.current.get(marker);
+      if (!map || !view || !home || !nameLabelsRef.current) { marker.addTo(group); return; }
+      const geometry = labelSourcesRef.current.flatMap((source) => source.components).find((component) => component.id === componentId)?.geometry;
+      const options = [home, ...(geometry ? labelSpotsForGeometry(geometry).map((spot) => L.latLng(spot.lat, spot.lng)) : [])];
+      // Phone map: when nothing inside the polygon is clear, a chip may sit just OUTSIDE it, in the nearest clear spot (still beside its component)
+      if (externalComponentLabels) {
+        const centre = map.latLngToContainerPoint(home);
+        for (const radius of [24, 36, 50]) for (let step = 0; step < 8; step += 1) {
+          const angle = (step * Math.PI) / 4 - Math.PI / 2;
+          options.push(map.containerPointToLatLng(L.point(centre.x + Math.cos(angle) * radius, centre.y + Math.sin(angle) * radius)));
+        }
+      }
+      const overlapArea = (rect: LabelRect) => taken.reduce((sum, other) => sum + Math.max(0, Math.min(rect.x2, other.x2) - Math.max(rect.x1, other.x1)) * Math.max(0, Math.min(rect.y2, other.y2) - Math.max(rect.y1, other.y1)), 0);
+      let best: { option: L.LatLng; rect: LabelRect; area: number } | null = null;
+      for (const option of options) {
+        const point = map.latLngToContainerPoint(option);
+        const rect: LabelRect = { x1: point.x - 15, y1: point.y - 13, x2: point.x + 15, y2: point.y + 13 };
+        const offscreen = rect.x2 < 0 || rect.x1 > view.x || rect.y2 < 0 || rect.y1 > view.y;
+        const area = offscreen ? 0 : hits(rect) ? Math.max(1, overlapArea(rect)) : 0;
+        if (area === 0) { best = { option, rect, area }; break; }
+        if (!best || area < best.area) best = { option, rect, area };
+      }
+      // A clear spot wins. When its polygon has none: on the phone map (which has the sheet's letter key and exterior names) the chip is left off
+      // rather than drawn over a name; elsewhere it takes the spot that covers the least (it is how the details list maps to the map).
+      if (best && best.area > 0 && externalComponentLabels) return;
+      if (best) { marker.setLatLng(best.option); taken.push(best.rect); }
       marker.addTo(group);
     });
   };
@@ -635,7 +704,7 @@ function SimpleMapViewComponent({
     const result = resolvePick(candidates, coarse ? 16 : 8);
     if (result.kind === "select") select(result.candidate);
     else if (result.kind === "choose") {
-      L.popup({ closeButton: true, autoPan: true, className: "spatial-pick-popup", minWidth: 220, maxWidth: 320 })
+      L.popup({ closeButton: true, autoPan: true, autoPanPaddingTopLeft: [5, 5], autoPanPaddingBottomRight: [5, 5 + bottomObstruction(map)], className: "spatial-pick-popup", minWidth: 220, maxWidth: 320 })
         .setLatLng(latlng)
         .setContent(buildChooser(result.options, (option) => records.get(`${option.mpaId}:${option.componentId ?? ""}`)?.mpa.name ?? "", (option) => { map.closePopup(); select(option); }))
         .openOn(map);
@@ -676,7 +745,31 @@ function SimpleMapViewComponent({
       const selectedComponent = selectedComponentIdRef.current;
       const view: LabelRect = { x1: 0, y1: 0, x2: size.x, y2: size.y };
       const candidates: LabelCandidate[] = [];
+      const externalCandidates: ExternalLabelCandidate[] = [];
+      const outlines: ComponentOutline[] = [];
       const meta = new Map<string, { type?: string; selected: boolean }>();
+      const componentPixelBounds = (box: [number, number, number, number]): LabelRect => {
+        const a = map.latLngToContainerPoint([box[1], box[0]]);
+        const b = map.latLngToContainerPoint([box[3], box[2]]);
+        return { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) };
+      };
+      // Real horizontal room at a spot for a one-line label (rows at the label's top, middle and bottom), in pixels.
+      const rowHeight = Math.round(12 * 1.3) + 4;
+      const pxPerDegreeLng = (lat: number, lng: number) => Math.abs(map.latLngToContainerPoint([lat, lng + 0.001]).x - map.latLngToContainerPoint([lat, lng]).x) / 0.001;
+      const componentSpots = (geometry: MpaSpatialGeometry) => labelSpotsForGeometry(geometry).slice(0, 7).map((spot) => {
+        const point = map.latLngToContainerPoint([spot.lat, spot.lng]);
+        if (point.x < -40 || point.y < -40 || point.x > size.x + 40 || point.y > size.y + 40) return null;
+        const widths = [0, -rowHeight / 2, rowHeight / 2].map((dy) => {
+          const rowLat = map.containerPointToLatLng([point.x, point.y + dy]).lat;
+          return horizontalHalfChord(geometry, spot.lng, rowLat) * 2 * pxPerDegreeLng(rowLat, spot.lng);
+        });
+        // the same for a two-line label, whose rows are taller
+        const rows2 = [0, -rowHeight, rowHeight].map((dy) => {
+          const rowLat = map.containerPointToLatLng([point.x, point.y + dy]).lat;
+          return horizontalHalfChord(geometry, spot.lng, rowLat) * 2 * pxPerDegreeLng(rowLat, spot.lng);
+        });
+        return { x: point.x, y: point.y, fitWidth: Math.min(...widths), fitWidth2: Math.min(...rows2) };
+      }).filter((spot): spot is { x: number; y: number; fitWidth: number; fitWidth2: number } => spot !== null);
       const radiusPx = (lat: number, lng: number, radiusLat: number) => Math.abs(map.latLngToContainerPoint([lat + radiusLat, lng]).y - map.latLngToContainerPoint([lat, lng]).y);
       for (const source of labelSourcesRef.current) {
         const anchors = source.components.map((component) => ({ component, anchor: labelAnchorForGeometry(component.geometry) })).filter((entry): entry is { component: LabelSource["components"][number]; anchor: NonNullable<ReturnType<typeof labelAnchorForGeometry>> } => entry.anchor !== null);
@@ -705,15 +798,55 @@ function SimpleMapViewComponent({
             const isSelectedComponent = component.id === selectedComponent;
             const id = `component:${component.id}`;
             meta.set(id, { type: component.type, selected: isSelectedComponent });
-            candidates.push({ id, kind: "component", text: distinctComponentName(component.name, source.mpaName) || component.name, priority: isSelectedComponent ? -2 : isSelectedMpa ? 0 : component.role === "child" ? 3 : 2, x: point.x, y: point.y, radiusPx: radiusPx(anchor.lat, anchor.lng, anchor.radiusLat), bounds: view, fontSize: 12, fontWeight: 500, glyphWidth: 14 });
+            candidates.push({ id, kind: "component", text: distinctComponentName(component.name, source.mpaName) || component.name, priority: isSelectedComponent ? -2 : isSelectedMpa ? (component.role === "child" ? 0 : 1) : component.role === "child" ? 3 : 2, x: point.x, y: point.y, radiusPx: radiusPx(anchor.lat, anchor.lng, anchor.radiusLat), bounds: isSelectedComponent ? componentPixelBounds(anchor.bounds) : view, outside: isSelectedComponent, fontSize: 12, fontWeight: 500, glyphWidth: 14, spots: componentSpots(component.geometry) });
+            if (externalComponentLabels) {
+              const ancestors = [component.id];
+              for (let parent = source.components.find((entry) => entry.id === component.id)?.parentId; parent && ancestors.length < 12; parent = source.components.find((entry) => entry.id === parent)?.parentId) ancestors.push(parent);
+              externalCandidates.push({ id, text: distinctComponentName(component.name, source.mpaName) || component.name, priority: isSelectedComponent ? -2 : isSelectedMpa ? (component.role === "child" ? 0 : 1) : component.role === "child" ? 3 : 2, x: point.x, y: point.y, radiusPx: radiusPx(anchor.lat, anchor.lng, anchor.radiusLat), fontSize: 12, fontWeight: 500, glyphWidth: 14, allowedIds: ancestors });
+            }
           }
         }
       }
       const context = document.createElement("canvas").getContext("2d");
       const family = getComputedStyle(container).fontFamily || "system-ui, sans-serif";
       const measure = (text: string, fontSize: number, fontWeight: number) => { if (!context) return text.length * fontSize * 0.6; context.font = `${fontWeight} ${fontSize}px ${family}`; return context.measureText(text).width; };
-      const placed = placeLabels(candidates, { width: size.x, height: size.y, obstacles, maxLabels: maxAutomaticLabels(size.x), measure });
+      const placed = placeLabels(candidates, { width: size.x, height: size.y, obstacles, maxLabels: Math.max(maxAutomaticLabels(size.x), Math.min(16, (labelSourcesRef.current.find((source) => source.mpaId === selectedMpa)?.components.length ?? 0) + 2)), measure });
+      // Components whose names did not fit inside: their names go just outside, on a leader line that ends inside the right component.
+      if (externalComponentLabels && externalCandidates.length > 0) {
+        const placedIds = new Set(placed.map((label) => label.id));
+        const pending = externalCandidates.filter((candidate) => !placedIds.has(candidate.id));
+        if (pending.length > 0) {
+          const scopeIds = new Set(pending.map((candidate) => candidate.id.slice("component:".length)));
+          for (const source of labelSourcesRef.current) {
+            if (!source.components.some((component) => scopeIds.has(component.id))) continue;
+            for (const component of source.components) {
+              const rings = component.geometry.polygons.filter((polygon) => polygon.exterior.length >= 3).map((polygon) => polygon.exterior.map(([lng, lat]) => { const point = map.latLngToContainerPoint([lat, lng]); return [point.x, point.y] as [number, number]; }));
+              if (rings.length === 0) continue;
+              const xs = rings.flat().map((point) => point[0]);
+              const ys = rings.flat().map((point) => point[1]);
+              outlines.push({ id: component.id, rings, bbox: { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) } });
+            }
+          }
+          const diagnostics = new Map<string, string>();
+          const external = placeExternalLabels(pending, { width: size.x, height: size.y, obstacles, taken: placed.map((label) => label.rect), outlines, measure, maxLabels: 14, diagnostics });
+          for (const label of external) {
+            const componentId = label.id.slice("component:".length);
+            const info = meta.get(label.id);
+            const layerPoint = map.containerPointToLayerPoint(L.point(label.x, label.y));
+            const from = map.containerPointToLayerPoint(L.point(label.leader!.x1, label.leader!.y1));
+            const to = map.containerPointToLayerPoint(L.point(label.leader!.x2, label.leader!.y2));
+            pane.appendChild(buildLeaderLine({ x1: from.x, y1: from.y, x2: to.x, y2: to.y }, componentId));
+            pane.appendChild(buildNameLabel(label, { type: info?.type, selected: Boolean(info?.selected), left: layerPoint.x, top: layerPoint.y }));
+            placedComponentIdsRef.current.add(componentId);
+          }
+          placed.push(...external);
+          // why a component stayed unlabelled (read by the tests and when inspecting the map; development builds only)
+          if (import.meta.env.DEV) pane.dataset.externalSkipped = JSON.stringify(Object.fromEntries([...diagnostics].map(([id, reason]) => [id.slice("component:".length), reason])));
+        }
+      }
+      labelTakenRef.current = [...obstacles, ...placed.map((label) => label.rect)];
       for (const label of placed) {
+        if (label.placement === "external") continue; // drawn above, together with its leader line
         const info = meta.get(label.id);
         const layerPoint = map.containerPointToLayerPoint(L.point(label.x, label.y));
         pane.appendChild(buildNameLabel(label, { type: info?.type, selected: Boolean(info?.selected), left: layerPoint.x, top: layerPoint.y }));
@@ -784,6 +917,20 @@ function SimpleMapViewComponent({
     if (!map.hasLayer(nextLayer)) nextLayer.addTo(map);
   }, [baseMap, interactive]);
 
+  // The zoom buttons can be hidden or shown after the map exists (the phone layout hides them; pinch, double tap, the keyboard, Fit all and the
+  // MPA focus buttons still zoom). The control is only ever added or removed, never the map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !interactive) return;
+    if (hideZoomControl) {
+      map.zoomControl?.remove();
+    } else if (!map.zoomControl) {
+      map.zoomControl = L.control.zoom().addTo(map);
+    } else if (!map.zoomControl.getContainer()?.isConnected) {
+      map.zoomControl.addTo(map);
+    }
+  }, [hideZoomControl, interactive]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -807,7 +954,7 @@ function SimpleMapViewComponent({
     if (!focusMpaId) {
       if (previousViewportRef.current) {
         const previousViewport = previousViewportRef.current;
-        map.flyTo(previousViewport.center, previousViewport.zoom, { duration: 0.35 });
+        if (!keepViewOnClear) map.flyTo(previousViewport.center, previousViewport.zoom, { duration: 0.35 });
         previousViewportRef.current = null;
       }
       previousFocusIdRef.current = null;
@@ -822,16 +969,17 @@ function SimpleMapViewComponent({
     const bounds = L.latLngBounds(mpaMapPositions(mpa));
     if (bounds.isValid()) {
       const isMobile = map.getSize().x < 768;
+      const covered = bottomObstruction(map);
       map.fitBounds(bounds, mpas
-        ? { padding: [32, 32], maxZoom: 15, animate: true }
+        ? (covered > 0 ? { paddingTopLeft: [32, 32], paddingBottomRight: [32, covered + 24], maxZoom: 15, animate: true } : { padding: [32, 32], maxZoom: 15, animate: true })
         : {
           paddingTopLeft: isMobile ? [40, 72] : [40, 40],
-          paddingBottomRight: isMobile ? [40, 190] : [40, 40],
+          paddingBottomRight: isMobile ? [40, bottomObstruction(map) > 0 ? bottomObstruction(map) + 24 : 190] : [40, 40],
           maxZoom: 13,
           animate: true,
         });
     }
-  }, [mapDisplayMpas, mpas, focusMpaId]);
+  }, [mapDisplayMpas, mpas, focusMpaId, focusMpaNonce]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -840,7 +988,7 @@ function SimpleMapViewComponent({
       if (focusMpaId) return;
       if (previousViewportRef.current) {
         const previousViewport = previousViewportRef.current;
-        map.flyTo(previousViewport.center, previousViewport.zoom, { duration: 0.35 });
+        if (!keepViewOnClear) map.flyTo(previousViewport.center, previousViewport.zoom, { duration: 0.35 });
         previousViewportRef.current = null;
       }
       previousFocusIdRef.current = null;
@@ -859,12 +1007,41 @@ function SimpleMapViewComponent({
       const isMobile = map.getSize().x < 768;
       map.fitBounds(bounds, {
         paddingTopLeft: isMobile ? [40, 72] : [40, 40],
-        paddingBottomRight: isMobile ? [40, 190] : [40, 40],
+        paddingBottomRight: isMobile ? [40, bottomObstruction(map) > 0 ? bottomObstruction(map) + 24 : 190] : [40, 40],
         maxZoom: 15,
         animate: true,
       });
     }
   }, [mapDisplayMpas, focusMpaId, focusComponentRequest]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ensureVisibleRequest) return;
+    const mpa = selectedMpaId ? mapDisplayMpas.find((candidate) => candidate.id === selectedMpaId) : undefined;
+    if (!mpa) return;
+    const component = selectedComponentId ? getExplicitMpaSpatialComponent(mpa, selectedComponentId) : undefined;
+    const bounds = L.latLngBounds(component ? componentFocusPositions(component) : mpaMapPositions(mpa));
+    if (!bounds.isValid()) return;
+    const size = map.getSize();
+    const covered = bottomObstruction(map);
+    const nw = map.latLngToContainerPoint(bounds.getNorthWest());
+    const se = map.latLngToContainerPoint(bounds.getSouthEast());
+    const centre = { x: (nw.x + se.x) / 2, y: (nw.y + se.y) / 2 };
+    const visibleTop = 8;
+    const visibleBottom = size.y - covered - 8;
+    const visibleHeight = visibleBottom - visibleTop;
+    if (visibleHeight < 40) return;
+    // A large target does not have to fit: it is adequately visible when its centre is in the open map area. A target that does fit
+    // must also keep at least a quarter of itself in view.
+    const width = Math.abs(se.x - nw.x);
+    const height = Math.abs(se.y - nw.y);
+    const overlap = Math.max(0, Math.min(Math.max(nw.y, se.y), visibleBottom) - Math.max(Math.min(nw.y, se.y), visibleTop));
+    const fits = height <= visibleHeight && width <= size.x;
+    const centreHidden = centre.y > visibleBottom - 12 || centre.y < visibleTop || centre.x < 0 || centre.x > size.x;
+    const mostlyHidden = fits && height > 0 && overlap / height < 0.25;
+    if (!centreHidden && !mostlyHidden) return;
+    map.panBy([Math.abs(centre.x - size.x / 2) > size.x / 2 ? centre.x - size.x / 2 : 0, centre.y - (visibleTop + visibleBottom) / 2], { animate: true, duration: 0.3 });
+  }, [ensureVisibleRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const initialFramedRef = useRef(false);
   const userMovedRef = useRef(false);

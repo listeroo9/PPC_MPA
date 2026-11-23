@@ -7,6 +7,7 @@ import {
   componentGlyphShape,
   labelAnchorForGeometry,
   maxAutomaticLabels,
+  placeExternalLabels,
   placeLabels,
   distinctComponentName,
   shortenLabel,
@@ -122,10 +123,10 @@ test("the density cap holds, and placement is deterministic regardless of input 
 });
 
 test("long names are shortened with an ellipsis (the full name stays in the details)", () => {
-  assert.equal(shortenLabel("Coral Reef Fish Sanctuary of Barangay Santa Lourdes and the Adjacent Seagrass Meadows", 28).endsWith("…"), true);
+  assert.equal(shortenLabel("Coral Reef Fish Sanctuary of Barangay Santa Lourdes and the Adjacent Seagrass Meadows", 48).endsWith("…"), true);
   assert.equal(shortenLabel("Buffer Zone", 28), "Buffer Zone");
   const [label] = placeLabels([candidate("Coral Reef Fish Sanctuary of Barangay Santa Lourdes and the Adjacent Seagrass Meadows", 400, 250, { radiusPx: 150 })], options);
-  assert.ok(label.text.length <= 28);
+  assert.ok(label.text.length <= 48 && label.text.endsWith("…"));
 });
 
 test("phones get fewer automatic labels than desktops", () => {
@@ -147,4 +148,96 @@ test("a component name does not repeat its MPA name on the map", () => {
   assert.equal(distinctComponentName("Napsanity Zone", "Napsan"), "Napsanity Zone", "no word-boundary, no stripping");
   assert.equal(distinctComponentName("Core Sanctuary", "Bay Reserve"), "Core Sanctuary");
   assert.equal(distinctComponentName("Bay Reserve", "Bay Reserve"), "", "an identical name adds nothing");
+});
+
+test("Phase 2F-I-H: a component name that does not fit on one line breaks onto two (at the most even space) when the polygon is tall enough for that", () => {
+  const spots = [{ x: 400, y: 250, fitWidth: 60, fitWidth2: 150 }];
+  const [label] = placeLabels([candidate("component:wrap", 400, 250, { kind: "component", text: "Core Sanctuary of the Marine Reserve", radiusPx: 30, spots })], options);
+  assert.ok(label, "the wrapped label is placed");
+  assert.match(label.text, /^[^\n]+\n[^\n]+$/, "two lines");
+  assert.equal(label.text.replace("\n", " "), "Core Sanctuary of the Marine Reserve", "nothing was cut or changed, only broken at a space");
+  assert.ok(label.height > 25, "a two-line box");
+});
+
+test("Phase 2F-I-H: a name that fits neither on one line nor on two is not forced in (no overlap, no partial label)", () => {
+  const spots = [{ x: 400, y: 250, fitWidth: 40, fitWidth2: 40 }];
+  assert.deepEqual(placeLabels([candidate("component:tiny", 400, 250, { kind: "component", text: "Core Sanctuary of the Marine Reserve", radiusPx: 20, spots })], options), []);
+});
+
+test("Phase 2F-I-H: the SELECTED component's name may sit just outside its polygon, so it is always named on the map", () => {
+  const bounds = { x1: 380, y1: 230, x2: 420, y2: 270 };
+  const spots = [{ x: 400, y: 250, fitWidth: 30, fitWidth2: 30 }];
+  const [label] = placeLabels([candidate("component:sel", 400, 250, { kind: "component", text: "Coral Reef Sanctuary", radiusPx: 15, spots, bounds, outside: true, priority: -2 })], options);
+  assert.ok(label && label.placement !== "inside", "placed beside the polygon");
+  const other = placeLabels([candidate("component:other", 400, 250, { kind: "component", text: "Coral Reef Sanctuary", radiusPx: 15, spots, bounds })], options);
+  assert.deepEqual(other, [], "an unselected component that does not fit is not drawn outside");
+});
+
+// ---- Phase 2F-I-I: exterior component labels with leader lines ----
+const rectOutline = (id: string, x1: number, y1: number, x2: number, y2: number) => ({ id, rings: [[[x1, y1], [x2, y1], [x2, y2], [x1, y2]] as Array<[number, number]>], bbox: { x1, y1, x2, y2 } });
+const ext = (id: string, x: number, y: number, text: string, extra: Partial<import("./mapLabels.ts").ExternalLabelCandidate> = {}) => ({ id: `component:${id}`, text, priority: 1, x, y, radiusPx: 10, fontSize: 12, fontWeight: 500, glyphWidth: 14, allowedIds: [id, "parent"], ...extra });
+const extOptions = (outlines: ReturnType<typeof rectOutline>[], extra: Record<string, unknown> = {}) => ({ width: 400, height: 400, obstacles: [] as LabelRect[], taken: [] as LabelRect[], outlines, measure, maxLabels: 20, ...extra });
+
+test("Phase 2F-I-I: an exterior label sits outside its small component, its leader ends INSIDE that component, and the label is fully inside the map", () => {
+  const outlines = [rectOutline("a", 190, 190, 210, 210)];
+  const [label] = placeExternalLabels([ext("a", 200, 200, "Martafe Reef Sanctuary")], extOptions(outlines));
+  assert.ok(label, "placed");
+  assert.equal(label.placement, "external");
+  assert.deepEqual([label.leader!.x2, label.leader!.y2], [200, 200], "the leader ends at the component's interior anchor");
+  assert.ok(label.rect.x1 >= 6 && label.rect.y1 >= 6 && label.rect.x2 <= 394 && label.rect.y2 <= 394, "inside the map");
+  assert.ok(label.leader!.x1 >= label.rect.x1 - 0.5 && label.leader!.x1 <= label.rect.x2 + 0.5 && label.leader!.y1 >= label.rect.y1 - 0.5 && label.leader!.y1 <= label.rect.y2 + 0.5, "the leader starts at the label's edge");
+});
+
+test("Phase 2F-I-I: a leader never passes over another component (only its own and its ancestors), and a label avoids covering other components when it can", () => {
+  // a is hemmed in on three sides by siblings, open to the right
+  const outlines = [
+    rectOutline("a", 190, 190, 210, 210), rectOutline("up", 150, 120, 250, 185), rectOutline("down", 150, 215, 250, 280), rectOutline("left", 120, 120, 185, 280),
+    rectOutline("parent", 100, 100, 300, 300),
+  ];
+  const [label] = placeExternalLabels([ext("a", 200, 200, "Core Sanctuary")], extOptions(outlines));
+  assert.ok(label, "placed");
+  const { leader } = label;
+  for (let i = 0; i <= 40; i += 1) {
+    const x = leader!.x1 + ((leader!.x2 - leader!.x1) * i) / 40;
+    const y = leader!.y1 + ((leader!.y2 - leader!.y1) * i) / 40;
+    for (const sibling of ["up", "down", "left"]) {
+      const o = outlines.find((item) => item.id === sibling)!;
+      assert.ok(!(x > o.bbox.x1 && x < o.bbox.x2 && y > o.bbox.y1 && y < o.bbox.y2), `the leader does not cross the ${sibling} component`);
+    }
+  }
+  const sibling = (name: string) => outlines.find((item) => item.id === name)!.bbox;
+  for (const name of ["up", "down", "left"]) assert.ok(label.rect.x2 <= sibling(name).x1 || label.rect.x1 >= sibling(name).x2 || label.rect.y2 <= sibling(name).y1 || label.rect.y1 >= sibling(name).y2, `the label does not cover the ${name} component`);
+});
+
+test("Phase 2F-I-I: when every route is blocked the component is NOT labelled, and the reason is reported", () => {
+  const walls = [rectOutline("a", 195, 195, 205, 205), rectOutline("wall", 0, 0, 400, 190), rectOutline("wall2", 0, 210, 400, 400), rectOutline("wall3", 0, 190, 190, 210), rectOutline("wall4", 210, 190, 400, 210)];
+  const diagnostics = new Map<string, string>();
+  const placed = placeExternalLabels([ext("a", 200, 200, "Hemmed In Reef")], extOptions(walls, { diagnostics }));
+  assert.deepEqual(placed, []);
+  assert.match(diagnostics.get("component:a") ?? "", /leaderPassesOverOtherComponent|coversOtherComponent|leaderCross|otherLabel|outsideMap/);
+});
+
+test("Phase 2F-I-I: several exterior labels never overlap each other, a control, or each other's leaders", () => {
+  const outlines = [rectOutline("a", 100, 150, 120, 170), rectOutline("b", 140, 150, 160, 170), rectOutline("c", 180, 150, 200, 170), rectOutline("parent", 80, 130, 240, 190)];
+  const obstacles: LabelRect[] = [{ x1: 0, y1: 0, x2: 70, y2: 60 }];
+  const labels = placeExternalLabels([ext("a", 110, 160, "Coral Reef Fish Sanctuary"), ext("b", 150, 160, "Mangrove Rehabilitation Area"), ext("c", 190, 160, "Seagrass Conservation Zone")], extOptions(outlines, { obstacles }));
+  assert.ok(labels.length >= 2, `${labels.length} placed`);
+  for (let i = 0; i < labels.length; i += 1) {
+    for (const obstacle of obstacles) assert.ok(labels[i].rect.x2 <= obstacle.x1 || labels[i].rect.x1 >= obstacle.x2 || labels[i].rect.y2 <= obstacle.y1 || labels[i].rect.y1 >= obstacle.y2, "clear of the control");
+    for (let j = i + 1; j < labels.length; j += 1) {
+      const a = labels[i].rect;
+      const b = labels[j].rect;
+      assert.ok(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2, "labels do not overlap");
+    }
+  }
+});
+
+test("Phase 2F-I-I: the full official name is kept (uncut) on two or three lines when that is possible, and placement is deterministic", () => {
+  const name = "Coral Reef Fish Sanctuary of Barangay Santa Lourdes and the Adjacent Seagrass Meadows";
+  const outlines = [rectOutline("a", 190, 190, 210, 210)];
+  const first = placeExternalLabels([ext("a", 200, 200, name)], extOptions(outlines));
+  const second = placeExternalLabels([ext("a", 200, 200, name)], extOptions(outlines));
+  assert.deepEqual(first, second, "same input, same output");
+  assert.equal(first[0].text.replace(/\n/g, " "), name, "nothing was cut or changed, only broken at spaces");
+  assert.ok(first[0].text.split("\n").length >= 2);
 });

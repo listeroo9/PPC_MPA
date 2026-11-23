@@ -116,3 +116,46 @@
     backdrop-filter: none;
   }
 }
+
+/*
+ * Map-control glass: [data-glass-map-control], Phase 2F-I-G. The small closed controls that float over a PHONE map (Fit all, the closed Legend
+ * button) are light, slightly see-through chips instead of solid blocks. It is an attribute hook, not a fourth .glass-* class, and it differs from
+ * the variants above on purpose: a chip is ~100 x 44px, so a 4px blur is cheap even on a phone (the "no blur on phones" rule exists for large
+ * surfaces), and the fill stays translucent (72-74%) rather than being raised to 94%. Text contrast is asserted over a WHITE and a BLACK backdrop
+ * (lib/glass.test.ts). Reduced transparency and forced colours: the opaque surface, no blur. Never applied to an expanded panel or to a surface
+ * that holds text content; the expanded Legend stays opaque.
+ * Unlayered so it wins over the Button/utility background; hover, press and disabled states are defined here for the same reason.
+ */
+[data-theme="dark"] {
+  --glass-mapctl-fill: rgba(13, 32, 48, 0.72);
+  --glass-mapctl-hover: rgba(22, 52, 73, 0.86);
+  --glass-mapctl-blur: 4px;
+  --glass-mapctl-solid: #0d2030;
+}
+:root[data-theme="light"],
+[data-theme="light"] {
+  --glass-mapctl-fill: rgba(248, 252, 254, 0.74);
+  --glass-mapctl-hover: rgba(255, 255, 255, 0.9);
+  --glass-mapctl-blur: 4px;
+  --glass-mapctl-solid: #f8fbfd;
+}
+[data-glass-map-control] {
+  background-color: var(--glass-mapctl-solid);
+  border: 1px solid var(--glass-border, var(--border-subtle));
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-glass-map-control] {
+    background-color: var(--glass-mapctl-fill);
+    -webkit-backdrop-filter: blur(var(--glass-mapctl-blur));
+    backdrop-filter: blur(var(--glass-mapctl-blur));
+  }
+  [data-glass-map-control]:is(:hover, :active):not(:disabled) { background-color: var(--glass-mapctl-hover); }
+}
+[data-glass-map-control]:disabled { opacity: 0.55; }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [data-glass-map-control], [data-glass-map-control]:is(:hover, :active):not(:disabled) {
+    background-color: var(--glass-mapctl-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
