@@ -25,6 +25,7 @@ from .services import (
     create_login_mfa_challenge,
     EMAIL_VERIFICATION_PURPOSE,
     issue_login_tokens,
+    record_successful_login,
     resend_login_mfa_challenge,
     revoke_refresh_token,
     rotate_refresh_token,
@@ -88,6 +89,7 @@ class LoginMfaVerifyView(APIView):
             )
 
         tokens = issue_login_tokens(user)
+        record_successful_login(user)
         return Response({**tokens, "user": CurrentUserSerializer(user).data})
 
 

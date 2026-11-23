@@ -1850,6 +1850,35 @@ class OperationalReadApiIntegrationTests(TestCase):
         self.assertEqual(record["mpaName"], "Read API MPA")
         self.assertEqual(record["status"], "success")
 
+    def test_audit_log_status_filter_separates_decisions_from_execution(self):
+        from apps.domain.models import AuditLog
+
+        for status in ("Success", "Failure", "approved", "rejected"):
+            AuditLog.objects.create(
+                audit_log_id=uuid.uuid4(), actor_user_id=self.admin_id,
+                action=f"filter_probe_{status}", status=status, module="Approvals",
+                created_at=timezone.now(),
+            )
+        self._authenticate(self.admin_id)
+
+        def actions(value):
+            response = self.client.get(f"/api/v1/audit-logs/?status={value}&search=filter_probe_")
+            self.assertEqual(response.status_code, 200)
+            return {item["action"] for item in response.data["results"]}
+
+        self.assertEqual(actions("success"), {"filter_probe_Success"})
+        self.assertEqual(actions("failed"), {"filter_probe_Failure"})
+        self.assertEqual(actions("approved"), {"filter_probe_approved"})
+        self.assertEqual(actions("rejected"), {"filter_probe_rejected"})
+        self.assertEqual(self.client.get("/api/v1/audit-logs/?status=bogus").status_code, 400)
+        response = self.client.get("/api/v1/audit-logs/?search=filter_probe_")
+        self.assertEqual(
+            {item["status"] for item in response.data["results"]},
+            {"Success", "Failure", "approved", "rejected"},
+        )
+        self._authenticate(self.staff_id)
+        self.assertEqual(self.client.get("/api/v1/audit-logs/?status=approved").status_code, 403)
+
     def test_operational_reads_require_admin_or_staff_and_mpa_writes_require_admin(self):
         self.assertEqual(
             self.client.get("/api/v1/mpas/").status_code,

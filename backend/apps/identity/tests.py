@@ -17,9 +17,18 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from apps.core.throttles import CacheFailureSafeScopedRateThrottle
-from apps.domain.models import AuditLog, Mpa, Notification, Role, User
+from apps.domain.models import AuditLog, Mpa, Notification, ProtectedAuthorityHolder, Role, User
 
 from .authentication import DomainUserJWTAuthentication
+from .authority_authorization import (
+    DELETE_SCOPE,
+    OPERATION_DELETE,
+    AuthorityAuthorization,
+    OPERATION_CREATE,
+    OPERATION_UPDATE,
+    create_scope,
+    update_scope,
+)
 from .account_services import IdentityOperationError, update_managed_user
 from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
 from .passwords import hash_password, verify_password
@@ -997,7 +1006,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
     def _create_user(self, role, name, status="active"):
         from django.utils import timezone
 
-        return User.objects.create(
+        user = User.objects.create(
             user_id=uuid.uuid4(),
             role=role,
             email=f"{name}-{uuid.uuid4().hex[:8]}@example.invalid",
@@ -1007,21 +1016,103 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             created_at=timezone.now(),
             updated_at=timezone.now(),
         )
-
-    def _login(self, user, password=None):
-        return self.client.post(
-            reverse("auth-login"),
-            {
-                "email": user.email,
-                "password": self.password if password is None else password,
+        # Production requires verified email ownership before a login-MFA challenge is sent.
+        UserEmailVerification.objects.update_or_create(
+            user_id=user.user_id,
+            defaults={
+                "email_verified": True,
+                "verified_email": user.email,
+                "email_verified_at": timezone.now(),
             },
-            format="json",
+        )
+        return user
+
+    # Synthetic, test-only OTP injected through the service's OTP generator hook; MFA stays enforced.
+    test_otp = "246810"
+
+    # --- Protected Authority fixtures -------------------------------------------------------------
+    # These tests exercise account-management BEHAVIOUR (sessions, notifications, last-admin rules, ...)
+    # for Admin-to-Admin operations that now need Protected Authority. The real gate (password + TOTP,
+    # holder states, fail-closed rules) is tested in test_authority_enforcement.py. Here an ACTIVE holder
+    # row is created (database rules still apply) and only the TOTP/password step is replaced by a double.
+    def _grant_authority(self, user):
+        from django.utils import timezone as tz
+
+        now = tz.now()
+        holder = ProtectedAuthorityHolder.objects.create(
+            holder_id=uuid.uuid4(), user=user, status="pending_enrollment", granted_how="recovery",
+            granted_at=now, created_at=now, updated_at=now,
+        )
+        from django.db import connection as db_connection
+
+        with db_connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE protected_authority_holders SET status = 'active', activated_at = now(), "
+                "totp_enrolled_at = now(), totp_secret_enc = %s WHERE holder_id = %s",
+                (b"fixture-not-a-real-secret", holder.holder_id),
+            )
+        return holder
+
+    def _enable_authority_gate(self, actor):
+        self._grant_authority(actor)
+
+        def fake(*, actor, operation, target_id, scope, current_password, code, now=None):
+            return AuthorityAuthorization(
+                actor_id=actor.user_id, operation=operation, target_id=target_id,
+                scope=tuple(scope), issued_at=timezone.now(),
+            )
+
+        patcher = patch("apps.identity.account_views.authorize_protected_operation", side_effect=fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _authorize_update(self, actor, target, role_code=None, status=None):
+        return AuthorityAuthorization(
+            actor_id=actor.user_id, operation=OPERATION_UPDATE, target_id=target.user_id,
+            scope=update_scope(target, role_code, status), issued_at=timezone.now(),
         )
 
+    def _login(self, user, password=None):
+        return self._login_email(
+            user.email,
+            self.password if password is None else password,
+        )
+
+    def _login_challenge_only(self, user):
+        """Start a login and leave its MFA challenge pending (no verification)."""
+        with patch(
+            "apps.identity.services._generate_otp_code",
+            return_value=self.test_otp,
+        ):
+            return self.client.post(
+                reverse("auth-login"),
+                {"email": user.email, "password": self.password},
+                format="json",
+            )
+
     def _login_email(self, email, password):
+        """Follow the real two-step flow: /auth/login/ then /auth/login/verify/.
+
+        Returns the verify response (tokens and user) when a login-MFA challenge was issued, and
+        otherwise the login response itself (for example 401 for bad credentials).
+        """
+        with patch(
+            "apps.identity.services._generate_otp_code",
+            return_value=self.test_otp,
+        ):
+            response = self.client.post(
+                reverse("auth-login"),
+                {"email": email, "password": password},
+                format="json",
+            )
+        if response.status_code != 200:
+            return response
+        body = response.json()
+        if body.get("purpose") != "login_mfa" or "challenge_id" not in body:
+            return response
         return self.client.post(
-            reverse("auth-login"),
-            {"email": email, "password": password},
+            reverse("auth-login-verify"),
+            {"challenge_id": body["challenge_id"], "otp": self.test_otp},
             format="json",
         )
 
@@ -1141,6 +1232,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
                     self.recovery_key if recovery_key is None else recovery_key
                 ),
                 "confirm_target": True,
+                "authority_code": "123456",
             },
             format="json",
         )
@@ -1183,16 +1275,58 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(inactive.status_code, 401)
         self.assertEqual(wrong_password.json(), unknown.json())
         self.assertEqual(wrong_password.json(), inactive.json())
-        case_insensitive_login = self.client.post(
-            reverse("auth-login"),
-            {"email": self.staff.email.upper(), "password": self.password},
-            format="json",
+        case_insensitive_login = self._login_email(
+            self.staff.email.upper(), self.password
         )
         self.assertEqual(case_insensitive_login.status_code, 200)
         self.assertEqual(
             case_insensitive_login.json()["user"]["id"],
             str(self.staff.user_id),
         )
+
+    def test_last_login_is_set_only_by_completed_mfa_login(self):
+        def last_login():
+            return User.objects.get(pk=self.staff.pk).last_login_at
+
+        self.assertIsNone(last_login())
+        # Wrong password: no challenge, no timestamp.
+        self.assertEqual(self._login(self.staff, password="wrong-password").status_code, 401)
+        self.assertIsNone(last_login())
+        # Challenge issued but not verified: no timestamp.
+        started = self._login_challenge_only(self.staff)
+        self.assertEqual(started.status_code, 200)
+        self.assertIsNone(last_login())
+        # Wrong OTP: no timestamp.
+        wrong = self.client.post(
+            reverse("auth-login-verify"),
+            {"challenge_id": started.json()["challenge_id"], "otp": "000000"},
+            format="json",
+        )
+        self.assertEqual(wrong.status_code, 401)
+        self.assertIsNone(last_login())
+        # Expired challenge: no timestamp.
+        LoginMfaChallenge.objects.filter(
+            challenge_id=started.json()["challenge_id"]
+        ).update(expires_at=timezone.now() - timedelta(seconds=1))
+        expired = self.client.post(
+            reverse("auth-login-verify"),
+            {"challenge_id": started.json()["challenge_id"], "otp": self.test_otp},
+            format="json",
+        )
+        self.assertEqual(expired.status_code, 401)
+        self.assertIsNone(last_login())
+        # Successful MFA login sets it; refresh does not move it.
+        completed = self._login(self.staff)
+        self.assertEqual(completed.status_code, 200)
+        stamped = last_login()
+        self.assertIsNotNone(stamped)
+        refreshed = self.client.post(
+            reverse("auth-refresh"),
+            {"refresh": completed.json()["refresh"]},
+            format="json",
+        )
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertEqual(last_login(), stamped)
 
     def test_me_requires_authentication_and_returns_only_safe_current_identity(self):
         anonymous = self.client.get(reverse("auth-me"))
@@ -1236,10 +1370,15 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             LoginView.throttle_classes,
         )
         cache.clear()
-        with patch.object(
-            ScopedRateThrottle,
-            "THROTTLE_RATES",
-            {"auth_login": "2/min", "auth_refresh": "20/min"},
+        with override_settings(
+            REST_FRAMEWORK={
+                **TEST_REST_FRAMEWORK,
+                "DEFAULT_THROTTLE_RATES": {
+                    **TEST_REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
+                    "auth_login": "2/min",
+                    "auth_refresh": "20/min",
+                },
+            }
         ):
             first = self.client.post(
                 reverse("auth-login"),
@@ -1259,6 +1398,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(first.status_code, 401)
         self.assertEqual(second.status_code, 401)
         self.assertEqual(third.status_code, 429)
+        self.assertIn("Retry-After", third)
 
     def test_existing_access_token_observes_account_disable_and_role_change(self):
         login = self._login(self.staff)
@@ -1399,6 +1539,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         )
 
     def test_admin_user_listing_creation_and_case_insensitive_email_uniqueness(self):
+        self._enable_authority_gate(self.admin)
         anonymous = self.client.get(reverse("managed-user-list-create"))
         self.assertEqual(anonymous.status_code, 401)
         staff_login = self._login(self.staff)
@@ -1474,6 +1615,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(invalid_status.status_code, 400)
 
     def test_admin_account_updates_revoke_sessions_and_send_role_notification(self):
+        self._enable_authority_gate(self.admin)
         target = self._create_user(self.staff_role, "managed-target")
         target_login = self._login(target)
         admin_login = self._login(self.admin)
@@ -1503,8 +1645,10 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(audit.metadata, {"previous_role": "staff", "new_role": "admin"})
 
+        pending_login = self._login_challenge_only(target)
+        self.assertEqual(pending_login.status_code, 200, pending_login.content)
         pending_challenge = LoginMfaChallenge.objects.get(
-            challenge_id=target_login.json()["challenge_id"]
+            challenge_id=pending_login.json()["challenge_id"]
         )
         changed_email = self.client.patch(
             detail_url,
@@ -1517,8 +1661,16 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         pending_challenge.refresh_from_db()
         self.assertIsNotNone(pending_challenge.invalidated_at)
 
+        # The email change reset verification; mark the new address verified so login reaches MFA.
+        target.refresh_from_db()
+        UserEmailVerification.objects.filter(user_id=target.user_id).update(
+            email_verified=True,
+            verified_email=target.email,
+            email_verified_at=timezone.now(),
+        )
         active_login = self._login(target)
         self.assertEqual(active_login.status_code, 200)
+        self.assertIn("access", active_login.json())
         status_session = RefreshTokenSession.objects.filter(
             user_id=target.user_id,
             revoked_at__isnull=True,
@@ -1566,22 +1718,27 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         )
 
     def test_last_active_admin_and_self_administration_safeguards(self):
+        self._enable_authority_gate(self.admin)
+        holder_admin = self._create_user(self.admin_role, "authority-holder")
+        self._grant_authority(holder_admin)
         with patch(
             "apps.identity.account_services._lock_active_admin_ids",
             return_value=[self.admin.user_id],
         ):
             with self.assertRaises(IdentityOperationError):
                 update_managed_user(
-                    actor=self.staff,
+                    actor=holder_admin,
                     user_id=self.admin.user_id,
                     role_code="staff",
+                    authorization=self._authorize_update(holder_admin, self.admin, role_code="staff"),
                 )
             for status in ("inactive", "suspended"):
                 with self.assertRaises(IdentityOperationError):
                     update_managed_user(
-                        actor=self.staff,
+                        actor=holder_admin,
                         user_id=self.admin.user_id,
                         status=status,
+                        authorization=self._authorize_update(holder_admin, self.admin, status=status),
                     )
 
         other_admin = self._create_user(self.admin_role, "second-admin")
@@ -1589,6 +1746,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             actor=self.admin,
             user_id=other_admin.user_id,
             role_code="staff",
+            authorization=self._authorize_update(self.admin, other_admin, role_code="staff"),
         )
         self.assertEqual(demoted.role_code, "staff")
         self.assertGreaterEqual(
@@ -1600,6 +1758,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             actor=self.admin,
             user_id=other_admin_for_status.user_id,
             status="suspended",
+            authorization=self._authorize_update(self.admin, other_admin_for_status, status="suspended"),
         )
         self.assertEqual(suspended_admin.status, "suspended")
 
@@ -1724,9 +1883,11 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertNotIn(temporary_password, str(audit.metadata))
 
         staff_login = self._login(self.staff, password=temporary_password)
+        self.assertTrue(staff_login.json()["user"]["mustChangePassword"])
         self._authenticate_client(staff_login.json()["access"])
         self.assertEqual(self.client.get(reverse("operational-mpa-list")).status_code, 401)
-        self.assertTrue(self.client.get(reverse("auth-me")).json()["mustChangePassword"])
+        # A must-change session may only reach change-password and logout (authentication.py allow-list).
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
         forced_change = self.client.post(
             reverse("auth-change-password"),
             {
@@ -1752,98 +1913,52 @@ class AuthenticationIntegrationTests(unittest.TestCase):
     @override_settings(
         EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
     )
-    def test_admin_to_admin_reset_requires_both_credentials_and_fails_closed(self):
+    def test_admin_to_admin_reset_no_longer_accepts_the_recovery_key_and_needs_authority(self):
         target = self._create_user(self.admin_role, "recovery-admin")
         original_hash = target.password_hash
         self._authenticate_client(self._login(self.admin).json()["access"])
-        reset_url = reverse(
-            "managed-user-password-reset",
-            kwargs={"user_id": target.user_id},
-        )
+        reset_url = reverse("managed-user-password-reset", kwargs={"user_id": target.user_id})
         base_payload = {
             "temporary_password": "recovery-password",
             "confirm_temporary_password": "recovery-password",
         }
-        rates = {
-            **ScopedRateThrottle.THROTTLE_RATES,
-            "admin_password_reset": "100/min",
-        }
-        with patch.object(ScopedRateThrottle, "THROTTLE_RATES", rates):
-            responses = [
-                self.client.post(
-                    reset_url,
-                    {**base_payload, "recovery_key": self.recovery_key},
-                    format="json",
-                ),
-                self.client.post(
-                    reset_url,
-                    {
-                        **base_payload,
-                        "current_password": "wrong-current-password",
-                        "recovery_key": self.recovery_key,
-                    },
-                    format="json",
-                ),
-                self.client.post(
-                    reset_url,
-                    {**base_payload, "current_password": self.password},
-                    format="json",
-                ),
-                self.client.post(
-                    reset_url,
-                    {
-                        **base_payload,
-                        "current_password": self.password,
-                        "recovery_key": "wrong-recovery-key",
-                    },
-                    format="json",
-                ),
-            ]
-        self.assertTrue(all(response.status_code == 400 for response in responses))
-        self.assertTrue(
-            all(
-                response.json() == {"detail": "Administrator verification failed."}
-                for response in responses
-            )
-        )
+        # The retired credentials are rejected outright, so a configured recovery key can never substitute.
+        for retired in ({"recovery_key": self.recovery_key}, {"current_password": self.password}):
+            response = self.client.post(reset_url, {**base_payload, **retired}, format="json")
+            self.assertEqual(response.status_code, 400)
+        # (Denial of an Admin without authority runs the real gate, which refuses to run inside this
+        # class's wrapping transaction; it is tested in test_authority_enforcement.py.)
         target.refresh_from_db()
         self.assertEqual(target.password_hash, original_hash)
         self.assertFalse(target.must_change_password)
 
     @override_settings(EMERGENCY_RECOVERY_KEY_HASH="")
-    def test_admin_to_admin_reset_fails_closed_without_recovery_key_hash(self):
+    def test_admin_reset_does_not_depend_on_the_recovery_key_configuration(self):
         target = self._create_user(self.admin_role, "missing-key-target")
         original_hash = target.password_hash
         self._authenticate_client(self._login(self.admin).json()["access"])
-        reset_url = reverse(
-            "managed-user-password-reset",
-            kwargs={"user_id": target.user_id},
-        )
-        for key_hash in ("", "malformed-encoded-recovery-hash"):
-            with override_settings(EMERGENCY_RECOVERY_KEY_HASH=key_hash):
-                response = self.client.post(
-                    reset_url,
-                    {
-                        "temporary_password": "recovery-password",
-                        "confirm_temporary_password": "recovery-password",
-                        "current_password": self.password,
-                        "recovery_key": self.recovery_key,
-                    },
-                    format="json",
-                )
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(
-                    response.json(),
-                    {"detail": "Administrator verification failed."},
-                )
+        reset_url = reverse("managed-user-password-reset", kwargs={"user_id": target.user_id})
+        payload = {
+            "temporary_password": "recovery-password",
+            "confirm_temporary_password": "recovery-password",
+            "authority_password": self.password,
+            "authority_code": "123456",
+        }
+        # With authority (double for the TOTP step; the real gate is tested in test_authority_enforcement)
+        # the reset works although no recovery key is configured, or the configured value is malformed.
+        self._enable_authority_gate(self.admin)
+        with override_settings(EMERGENCY_RECOVERY_KEY_HASH="malformed-encoded-recovery-hash"):
+            response = self.client.post(reset_url, payload, format="json")
+        self.assertEqual(response.status_code, 200, response.content)
         target.refresh_from_db()
-        self.assertEqual(target.password_hash, original_hash)
-        self.assertFalse(target.must_change_password)
+        self.assertTrue(target.must_change_password)
+        self.assertNotEqual(target.password_hash, original_hash)
 
     @override_settings(
         EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
     )
     def test_admin_to_admin_reset_allows_active_sessions_and_revokes_all_refresh_sessions(self):
+        self._enable_authority_gate(self.admin)
         target = self._create_user(self.admin_role, "recovery-admin")
         first_login = self._login(target)
         second_login = self._login(target)
@@ -1867,8 +1982,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             {
                 "temporary_password": temporary_password,
                 "confirm_temporary_password": temporary_password,
-                "current_password": self.password,
-                "recovery_key": self.recovery_key,
+                "authority_password": self.password,
+                "authority_code": "123456",
             },
             format="json",
         )
@@ -1884,10 +1999,10 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             ).exists()
         )
 
+        # Access tokens are bound to their refresh session, which the reset revoked (identity README).
         self._authenticate_client(first_login.json()["access"])
         profile = self.client.get(reverse("auth-me"))
-        self.assertEqual(profile.status_code, 200)
-        self.assertTrue(profile.json()["mustChangePassword"])
+        self.assertEqual(profile.status_code, 401)
         self.assertEqual(
             self.client.get(reverse("operational-mpa-list")).status_code,
             401,
@@ -1911,7 +2026,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             audit.metadata,
             {
                 "target_role": "Admin",
-                "recovery_authorized": True,
+                "authority_authorized": True,
                 "temporary_password_required": True,
             },
         )
@@ -1930,20 +2045,23 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             self.assertNotIn(secret, notice.message)
 
     def test_admin_password_reset_throttle_only_applies_to_admin_targets(self):
+        self._enable_authority_gate(self.admin)
         target_admin = self._create_user(self.admin_role, "throttled-admin")
         target_staff = self._create_user(self.staff_role, "unthrottled-staff")
         self._authenticate_client(self._login(self.admin).json()["access"])
         cache.clear()
         rates = {
-            **ScopedRateThrottle.THROTTLE_RATES,
+            **TEST_REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
             "admin_password_reset": "2/min",
         }
-        with patch.object(ScopedRateThrottle, "THROTTLE_RATES", rates):
+        with override_settings(
+            REST_FRAMEWORK={**TEST_REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}
+        ):
             payload = {
                 "temporary_password": "temporary-reset-password",
                 "confirm_temporary_password": "temporary-reset-password",
-                "current_password": "wrong-current-password",
-                "recovery_key": "wrong-recovery-key",
+                "authority_password": "wrong-current-password",
+                "authority_code": "000000",
             }
             admin_url = reverse(
                 "managed-user-password-reset",
@@ -1952,9 +2070,10 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             first = self.client.post(admin_url, payload, format="json")
             second = self.client.post(admin_url, payload, format="json")
             limited = self.client.post(admin_url, payload, format="json")
-            self.assertEqual(first.status_code, 400)
-            self.assertEqual(second.status_code, 400)
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(second.status_code, 200)
             self.assertEqual(limited.status_code, 429)
+            self.assertIn("Retry-After", limited)
 
             staff_url = reverse(
                 "managed-user-password-reset",
@@ -1977,8 +2096,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         payload = {
             "temporary_password": "temporary-reset-password",
             "confirm_temporary_password": "temporary-reset-password",
-            "current_password": self.password,
-            "recovery_key": self.recovery_key,
+            "authority_password": self.password,
+            "authority_code": "123456",
         }
         self_target_url = reverse(
             "managed-user-password-reset",
@@ -2025,6 +2144,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         },
     )
     def test_emergency_recovery_suspends_target_revokes_sessions_and_forces_password_change(self):
+        self._enable_authority_gate(self.admin)
         target = self._create_user(self.admin_role, "emergency-target")
         observer_admin = self._create_user(self.admin_role, "emergency-observer")
         target_first_login = self._login(target)
@@ -2176,8 +2296,9 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
         target_login = self._login(target, temporary_password)
         self.assertEqual(target_login.status_code, 200)
+        self.assertTrue(target_login.json()["user"]["mustChangePassword"])
         self._authenticate_client(target_login.json()["access"])
-        self.assertTrue(self.client.get(reverse("auth-me")).json()["mustChangePassword"])
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
         self.assertEqual(
             self.client.get(reverse("operational-mpa-list")).status_code,
             401,
@@ -2243,6 +2364,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
     )
     def test_emergency_recovery_uses_generic_credential_errors_and_audits_without_secrets(self):
+        self._enable_authority_gate(self.admin)
         target = self._create_user(self.admin_role, "emergency-credential-target")
         self._authenticate_client(self._login(self.admin).json()["access"])
         wrong_password = self._emergency_recover(target, current_password="wrong-password")
@@ -2323,6 +2445,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         EMERGENCY_RECOVERY_KEY_HASH=hash_password("integration-test-only-recovery-key")
     )
     def test_emergency_recovery_replay_is_rejected_and_throttle_is_scoped(self):
+        self._enable_authority_gate(self.admin)
         target = self._create_user(self.admin_role, "emergency-replay-target")
         self._authenticate_client(self._login(self.admin).json()["access"])
         first = self._emergency_recover(target)
@@ -2387,6 +2510,34 @@ class PermanentUserDeletionIntegrationTests(TestCase):
             updated_at=timezone.now(),
         )
 
+    # Deleting an Admin now needs Protected Authority. The real gate (password + TOTP, holder states,
+    # fail-closed rules) is tested in test_authority_enforcement.py; here an ACTIVE holder row exists (database
+    # rules still apply) and only the TOTP/password step is replaced by a double.
+    def _enable_authority_gate(self, actor):
+        now = timezone.now()
+        holder = ProtectedAuthorityHolder.objects.create(
+            holder_id=uuid.uuid4(), user=actor, status="pending_enrollment", granted_how="recovery",
+            granted_at=now, created_at=now, updated_at=now,
+        )
+        from django.db import connection as db_connection
+
+        with db_connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE protected_authority_holders SET status = 'active', activated_at = now(), "
+                "totp_enrolled_at = now(), totp_secret_enc = %s WHERE holder_id = %s",
+                (b"fixture-not-a-real-secret", holder.holder_id),
+            )
+
+        def fake(*, actor, operation, target_id, scope, current_password, code, now=None):
+            return AuthorityAuthorization(
+                actor_id=actor.user_id, operation=operation, target_id=target_id,
+                scope=tuple(scope), issued_at=timezone.now(),
+            )
+
+        patcher = patch("apps.identity.account_views.authorize_protected_operation", side_effect=fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _delete(self, target, password=None):
         return self.client.delete(
             reverse("managed-user-detail", kwargs={"user_id": target.user_id}),
@@ -2421,7 +2572,8 @@ class PermanentUserDeletionIntegrationTests(TestCase):
         response = self._delete(target)
 
         self.assertEqual(response.status_code, 204)
-        self.assertFalse(User.objects.filter(pk=target.pk).exists())
+        self.assertIsNotNone(User.objects.get(pk=target.pk).deleted_at)  # soft removal: the row stays for attribution
+
     def test_staff_and_restricted_admin_cannot_delete_accounts(self):
         target = self._create_user(self.staff_role, "delete-target")
         restricted_actors = (
@@ -2455,6 +2607,7 @@ class PermanentUserDeletionIntegrationTests(TestCase):
         self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
 
     def test_deleting_another_admin_preserves_the_acting_admin(self):
+        self._enable_authority_gate(self.admin)
         target = self._create_user(self.admin_role, "another-admin")
 
         response = self._delete(target)
@@ -2470,17 +2623,24 @@ class PermanentUserDeletionIntegrationTests(TestCase):
         )
 
     def test_last_active_admin_guard_blocks_deletion(self):
+        from .account_services import permanently_delete_managed_user
+
+        self._enable_authority_gate(self.admin)
         target = self._create_user(self.admin_role, "last-admin-target")
+        authorization = AuthorityAuthorization(
+            actor_id=self.admin.user_id, operation=OPERATION_DELETE, target_id=target.user_id,
+            scope=DELETE_SCOPE, issued_at=timezone.now(),
+        )
         with patch("apps.identity.account_services.User.objects.filter") as filter_users:
             filter_users.return_value.exclude.return_value.exists.return_value = False
-
-            response = self._delete(target)
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("last active usable Admin", response.json()["detail"])
+            with self.assertRaisesMessage(IdentityOperationError, "last active usable Admin"):
+                permanently_delete_managed_user(
+                    actor_id=self.admin.user_id, user_id=target.user_id,
+                    current_password=self.password, authorization=authorization,
+                )
         self.assertTrue(User.objects.filter(pk=target.pk).exists())
 
-    def test_domain_history_blocks_deletion_and_preserves_the_domain_row(self):
+    def test_domain_history_does_not_block_removal_and_is_preserved(self):
         target = self._create_user(self.staff_role, "domain-history-target")
         mpa = Mpa.objects.create(
             mpa_id=uuid.uuid4(),
@@ -2494,18 +2654,17 @@ class PermanentUserDeletionIntegrationTests(TestCase):
 
         response = self._delete(target)
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("domain history", response.json()["detail"])
-        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+        self.assertEqual(response.status_code, 204)
+        self.assertIsNotNone(User.objects.get(pk=target.pk).deleted_at)
         self.assertTrue(Mpa.objects.filter(pk=mpa.pk, created_by=target).exists())
 
-    def test_non_test_audit_history_blocks_deletion(self):
+    def test_audit_history_does_not_block_removal_and_is_preserved(self):
         target = self._create_user(
             self.staff_role,
             "real-history-target",
             email="staff.member@example.com",
         )
-        AuditLog.objects.create(
+        audit = AuditLog.objects.create(
             audit_log_id=uuid.uuid4(),
             actor_user=target,
             action="mpa_created",
@@ -2517,11 +2676,11 @@ class PermanentUserDeletionIntegrationTests(TestCase):
 
         response = self._delete(target)
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("audit history", response.json()["detail"])
-        self.assertTrue(User.objects.filter(pk=target.pk).exists())
+        self.assertEqual(response.status_code, 204)
+        self.assertIsNotNone(User.objects.get(pk=target.pk).deleted_at)
+        self.assertTrue(AuditLog.objects.filter(pk=audit.pk, actor_user=target).exists())
 
-    def test_safe_test_account_deletion_cleans_auth_and_test_only_history(self):
+    def test_removal_revokes_sessions_and_challenges_but_keeps_notifications_and_audit(self):
         target = self._create_user(
             self.staff_role,
             "mfa-delete-target",
@@ -2533,7 +2692,7 @@ class PermanentUserDeletionIntegrationTests(TestCase):
             user_id=target.user_id,
             expires_at=timezone.now() + timedelta(hours=1),
         )
-        LoginMfaChallenge.objects.create(
+        challenge = LoginMfaChallenge.objects.create(
             challenge_id=uuid.uuid4(),
             user_id=target.user_id,
             purpose="login_mfa",
@@ -2541,7 +2700,7 @@ class PermanentUserDeletionIntegrationTests(TestCase):
             expires_at=timezone.now() + timedelta(minutes=5),
         )
         UserEmailVerification.objects.create(user_id=target.user_id)
-        Notification.objects.create(
+        notification = Notification.objects.create(
             notification_id=uuid.uuid4(),
             recipient_user=target,
             notification_type="account_role_changed",
@@ -2550,7 +2709,7 @@ class PermanentUserDeletionIntegrationTests(TestCase):
             is_read=False,
             created_at=timezone.now(),
         )
-        AuditLog.objects.create(
+        audit = AuditLog.objects.create(
             audit_log_id=uuid.uuid4(),
             actor_user=self.admin,
             action="user_deactivated",
@@ -2566,18 +2725,14 @@ class PermanentUserDeletionIntegrationTests(TestCase):
         response = self._delete(target)
 
         self.assertEqual(response.status_code, 204)
-        self.assertFalse(User.objects.filter(pk=target.pk).exists())
-        self.assertFalse(RefreshTokenSession.objects.filter(user_id=target.user_id).exists())
-        self.assertFalse(LoginMfaChallenge.objects.filter(user_id=target.user_id).exists())
-        self.assertFalse(UserEmailVerification.objects.filter(user_id=target.user_id).exists())
-        self.assertFalse(Notification.objects.filter(recipient_user_id=target.user_id).exists())
-        self.assertFalse(
-            AuditLog.objects.filter(
-                entity_type="user",
-                entity_id=target.user_id,
-                action="user_deactivated",
-            ).exists()
-        )
+        removed = User.objects.get(pk=target.pk)
+        self.assertIsNotNone(removed.deleted_at)
+        self.assertIsNone(removed.password_hash)
+        self.assertFalse(RefreshTokenSession.objects.filter(user_id=target.user_id, revoked_at__isnull=True).exists())
+        challenge.refresh_from_db()
+        self.assertIsNotNone(challenge.invalidated_at)
+        self.assertTrue(Notification.objects.filter(pk=notification.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(pk=audit.pk).exists())
         deletion_audit = AuditLog.objects.get(
             action="user_permanently_deleted",
             entity_type="user",
@@ -2588,36 +2743,3 @@ class PermanentUserDeletionIntegrationTests(TestCase):
         access_client = APIClient()
         access_client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
         self.assertEqual(access_client.get(reverse("auth-me")).status_code, 401)
-
-    def test_phase13_verification_test_account_with_test_only_history_is_deletable(self):
-        test_accounts = (
-            "phase13c6-otp-e2e-20261103@verification.example.com",
-            "phase13c4-live-79d777075c4b@example.com",
-        )
-        for index, email in enumerate(test_accounts):
-            with self.subTest(email=email):
-                target = self._create_user(
-                    self.staff_role,
-                    f"phase13-target-{index}",
-                    email=email,
-                )
-                AuditLog.objects.create(
-                    audit_log_id=uuid.uuid4(),
-                    actor_user=self.admin,
-                    action="user_deactivated",
-                    entity_type="user",
-                    entity_id=target.user_id,
-                    status="Success",
-                    created_at=timezone.now(),
-                )
-                UserEmailVerification.objects.create(user_id=target.user_id)
-
-                response = self._delete(target)
-
-                self.assertEqual(response.status_code, 204)
-                self.assertFalse(User.objects.filter(pk=target.pk).exists())
-                self.assertFalse(
-                    UserEmailVerification.objects.filter(
-                        user_id=target.user_id
-                    ).exists()
-                )

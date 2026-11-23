@@ -11,6 +11,8 @@ interface MpaBoundaryComponentsSectionProps {
   mpa: MPA;
   ordinances: Ordinance[];
   selectedComponentId?: string | null;
+  /** Bumped on EVERY boundary click or tap on the map (even on the already selected component), so its card is revealed again. */
+  revealRequest?: number;
   onComponentSelect?: (componentId: string) => void;
   authenticatedDetails?: boolean;
 }
@@ -31,6 +33,7 @@ export function MpaBoundaryComponentsSection({
   mpa,
   ordinances,
   selectedComponentId,
+  revealRequest = 0,
   onComponentSelect,
   authenticatedDetails = false,
 }: MpaBoundaryComponentsSectionProps) {
@@ -41,13 +44,15 @@ export function MpaBoundaryComponentsSection({
   const retiredComponents = explicitComponents.filter((component) => component.status === "retired");
   const componentRowsRef = useRef(new Map<string, HTMLButtonElement>());
 
+  // Reveal the selected component's card in the (scrolling) details panel. It runs for a new selection AND for every further boundary click
+  // (revealRequest), and tries again after the accordion's expand animation, because a section the visitor collapsed has no rows until it opens.
   useEffect(() => {
     if (!selectedComponentId) return;
-    const row = componentRowsRef.current.get(selectedComponentId);
-    if (!row) return;
-    const frame = window.requestAnimationFrame(() => row.scrollIntoView({ behavior: "smooth", block: "nearest" }));
-    return () => window.cancelAnimationFrame(frame);
-  }, [selectedComponentId]);
+    const reveal = () => componentRowsRef.current.get(selectedComponentId)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const frame = window.requestAnimationFrame(reveal);
+    const afterExpand = window.setTimeout(reveal, 380);
+    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(afterExpand); };
+  }, [selectedComponentId, revealRequest]);
 
   if (activeComponents.length === 0 && (!authenticatedDetails || retiredComponents.length === 0)) return null;
 

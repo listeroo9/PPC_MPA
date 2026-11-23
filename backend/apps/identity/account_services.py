@@ -1,5 +1,4 @@
 import ipaddress
-import re
 import secrets
 import uuid
 
@@ -7,13 +6,26 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, get_hasher, identify_hasher
 from django.db import transaction
-from django.db.models import Q
 from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 
-from apps.domain.models import AuditLog, Notification, Role, User
+from apps.domain.models import AuditLog, Notification, ProtectedAuthorityHolder, Role, User
 from apps.domain.services.notifications import create_notification
 
+from .authority_authorization import (
+    DELETE_SCOPE,
+    EMERGENCY_RECOVERY_SCOPE,
+    OPERATION_CREATE,
+    OPERATION_DELETE,
+    OPERATION_EMERGENCY_RECOVERY,
+    OPERATION_PASSWORD_RESET,
+    OPERATION_UPDATE,
+    PASSWORD_RESET_SCOPE,
+    ProtectedOperationDenied,
+    create_scope,
+    require_authorization,
+    update_scope,
+)
 from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
 from .passwords import hash_password, verify_password
 from .services import (
@@ -33,41 +45,6 @@ class EmergencyRecoveryError(IdentityOperationError):
         self.reason = reason
 
 
-_TEST_ACCOUNT_AUDIT_ACTIONS = {
-    "admin_emergency_recovery",
-    "admin_password_reset",
-    "password_changed",
-    "password_reset_by_admin",
-    "user_activated",
-    "user_created",
-    "user_deactivated",
-    "user_email_changed",
-    "user_permanently_deleted",
-    "user_profile_updated",
-    "user_role_changed",
-    "user_suspended",
-}
-_TEST_ACCOUNT_NOTIFICATION_TYPES = {
-    "account_role_changed",
-    "admin_emergency_recovery",
-    "password_reset_by_admin",
-}
-
-
-def _is_synthetic_test_account(email):
-    local_part, _, domain = email.lower().partition("@")
-    if domain.endswith((".invalid", ".test")):
-        return True
-    return (
-        domain in {"example.com", "verification.example.com"}
-        and re.match(
-            r"^(?:mfa|phase\d+[a-z0-9]*|probe|test|x)[-_]",
-            local_part,
-        )
-        is not None
-    )
-
-
 def _domain_user_references(user_id):
     references = []
     for model in apps.get_models():
@@ -79,68 +56,6 @@ def _domain_user_references(user_id):
                 if count:
                     references.append(f"{model._meta.db_table}.{field.name}")
     return references
-
-
-def _foreign_key_history_exists(queryset, model, excluded_fields):
-    return any(
-        queryset.filter(**{f"{field.attname}__isnull": False}).exists()
-        for field in model._meta.fields
-        if field.many_to_one
-        and field.name not in excluded_fields
-        and getattr(getattr(field, "remote_field", None), "model", None) is not User
-    )
-
-
-def _assert_no_meaningful_user_history(target):
-    domain_references = _domain_user_references(target.user_id)
-    if domain_references:
-        raise IdentityOperationError(
-            "This account is linked to domain history and cannot be permanently deleted. Deactivate it instead."
-        )
-
-    synthetic_account = _is_synthetic_test_account(target.email)
-    notifications = Notification.objects.filter(recipient_user_id=target.user_id)
-    if notifications.exists():
-        has_non_test_notifications = notifications.exclude(
-            notification_type__in=_TEST_ACCOUNT_NOTIFICATION_TYPES
-        ).exists()
-        if (
-            not synthetic_account
-            or has_non_test_notifications
-            or _foreign_key_history_exists(
-                notifications,
-                Notification,
-                {"recipient_user"},
-            )
-        ):
-            raise IdentityOperationError(
-                "This account has notification history and cannot be permanently deleted. Deactivate it instead."
-            )
-
-    account_audits = AuditLog.objects.filter(
-        Q(actor_user_id=target.user_id)
-        | Q(entity_type="user", entity_id=target.user_id)
-    )
-    if not account_audits.exists():
-        return
-    if not synthetic_account or _foreign_key_history_exists(
-        account_audits,
-        AuditLog,
-        {"actor_user"},
-    ):
-        raise IdentityOperationError(
-            "This account has audit history and cannot be permanently deleted. Deactivate it instead."
-        )
-
-    safe_audit_rows = account_audits.filter(
-        entity_type="user",
-        entity_id=target.user_id,
-        action__in=_TEST_ACCOUNT_AUDIT_ACTIONS,
-    )
-    if account_audits.exclude(pk__in=safe_audit_rows.values("pk")).exists():
-        raise IdentityOperationError(
-            "This account has audit history that cannot be classified as test-only. Deactivate it instead."
-        )
 
 
 def _write_audit(*, actor, target, action, metadata=None):
@@ -171,7 +86,17 @@ def _validate_password(password):
         raise IdentityOperationError("Password must be at least 8 characters long.")
 
 
+def check_emergency_recovery_configured():
+    """Raise EmergencyRecoveryError unless a usable recovery-key hash is configured. Lets a caller refuse
+    BEFORE spending a one-time TOTP code on an operation that could not proceed anyway."""
+    _recovery_key_hash()
+
+
 def _verify_emergency_recovery_key(recovery_key):
+    return check_password(recovery_key, _recovery_key_hash())
+
+
+def _recovery_key_hash():
     encoded_hash = getattr(settings, "EMERGENCY_RECOVERY_KEY_HASH", "")
     if not encoded_hash:
         raise EmergencyRecoveryError(
@@ -190,7 +115,7 @@ def _verify_emergency_recovery_key(recovery_key):
             "Emergency recovery is unavailable.",
             "recovery_key_configuration_invalid",
         ) from None
-    return check_password(recovery_key, encoded_hash)
+    return encoded_hash
 
 
 def _write_emergency_recovery_audit(
@@ -253,6 +178,7 @@ def emergency_recover_admin(
     recovery_key,
     confirm_target,
     request_ip=None,
+    authorization=None,
 ):
     if not confirm_target:
         raise EmergencyRecoveryError(
@@ -265,7 +191,7 @@ def emergency_recover_admin(
         user.user_id: user
         for user in User.objects.select_for_update()
         .select_related("role")
-        .filter(pk__in={actor_id, target_id})
+        .filter(pk__in={actor_id, target_id}, deleted_at__isnull=True)
         .order_by("user_id")
     }
     actor = locked_users.get(actor_id)
@@ -308,6 +234,28 @@ def emergency_recover_admin(
             "The target Admin account is not eligible for emergency recovery.",
             "target_not_active",
         )
+    # A Protected Authority holder (active or pending) is never an emergency-recovery target, whoever asks.
+    # This is checked before authorization is considered; the database trigger is only the backstop.
+    if ProtectedAuthorityHolder.objects.filter(user_id=target.user_id).exclude(status="revoked").exists():
+        raise EmergencyRecoveryError(
+            "Emergency recovery cannot be used on a Protected Authority holder.",
+            "target_is_authority_holder",
+        )
+    # Protected Authority gate (authority_authorization.py): an active holder with a fresh, matching
+    # authorization, bound to this operation and this exact target. Fails closed; nothing has been changed yet.
+    try:
+        require_authorization(
+            authorization,
+            actor=actor,
+            operation=OPERATION_EMERGENCY_RECOVERY,
+            target_id=target.user_id,
+            scope=EMERGENCY_RECOVERY_SCOPE,
+        )
+    except ProtectedOperationDenied:
+        raise EmergencyRecoveryError(
+            "Emergency recovery requires Protected Authority verification.",
+            "authority_required",
+        ) from None
 
     now = timezone.now()
     temporary_password = secrets.token_urlsafe(24)
@@ -415,6 +363,7 @@ def change_my_password(
 
 
 @transaction.atomic
+@transaction.atomic
 def create_managed_user(
     *,
     actor,
@@ -423,6 +372,7 @@ def create_managed_user(
     role_code,
     initial_password,
     status="active",
+    authorization=None,
 ):
     email = normalize_email(email)
     display_name = display_name.strip()
@@ -435,8 +385,17 @@ def create_managed_user(
         raise IdentityOperationError("Role must be Admin or Staff.")
     if status not in {"active", "inactive", "suspended"}:
         raise IdentityOperationError("Select a valid account status.")
-    if User.objects.filter(email__iexact=email).exists():
-        raise IdentityOperationError("An account with this email already exists.")
+    # Creating an Admin is a Protected Authority operation (authority_authorization.py). Fails closed.
+    admin_scope = create_scope(role_code, email)
+    if admin_scope:
+        require_authorization(
+            authorization,
+            actor=actor,
+            operation=OPERATION_CREATE,
+            target_id=None,
+            scope=admin_scope,
+        )
+    _assert_email_available(email)
 
     try:
         role = Role.objects.get(role_code=role_code)
@@ -465,6 +424,21 @@ def create_managed_user(
     return target
 
 
+def _assert_email_available(email, *, exclude_pk=None):
+    """An address is never reused, even after its account was permanently removed (the historical record keeps it)."""
+    holders = User.objects.filter(email__iexact=email)
+    if exclude_pk is not None:
+        holders = holders.exclude(pk=exclude_pk)
+    match = holders.values_list("deleted_at", flat=True).first() if holders.exists() else False
+    if match is False:
+        return
+    if match is not None:
+        raise IdentityOperationError(
+            "This email address belonged to an account that was permanently removed and cannot be reused. Use a different address."
+        )
+    raise IdentityOperationError("An account with this email already exists.")
+
+
 def _lock_active_admin_ids():
     return list(
         User.objects.select_for_update(of=("self",))
@@ -474,12 +448,36 @@ def _lock_active_admin_ids():
     )
 
 
+def precheck_permanent_deletion(*, actor_id, user_id):
+    """Read-only look at the rules the deletion service will enforce, so a holder is not asked to spend a
+    one-time code on a deletion that cannot succeed. Raises ``User.DoesNotExist`` or
+    ``IdentityOperationError``; the service re-checks everything under locks."""
+    target = User.objects.select_related("role").defer("password_hash").get(pk=user_id, deleted_at__isnull=True)
+    if target.user_id == actor_id:
+        raise IdentityOperationError("You cannot permanently delete your own account.")
+    _refuse_authority_holder_deletion(target)
+    if target.role_code == "admin":
+        remaining = User.objects.filter(
+            status="active", must_change_password=False, role__role_code="admin"
+        ).exclude(pk=target.pk)
+        if not remaining.exists():
+            raise IdentityOperationError("The last active usable Admin account cannot be deleted.")
+
+
+def _refuse_authority_holder_deletion(target):
+    if ProtectedAuthorityHolder.objects.filter(user_id=target.user_id).exclude(status="revoked").exists():
+        raise IdentityOperationError(
+            "A Protected Authority holder cannot be permanently deleted; revoke the authority assignment first."
+        )
+
+
 @transaction.atomic
 def permanently_delete_managed_user(
     *,
     actor_id,
     user_id,
     current_password,
+    authorization=None,
 ):
     _lock_active_admin_ids()
     try:
@@ -488,7 +486,7 @@ def permanently_delete_managed_user(
             User.objects.select_for_update(of=("self",))
             .select_related("role")
             .defer("password_hash")
-            .get(pk=user_id)
+            .get(pk=user_id, deleted_at__isnull=True)
         )
     except User.DoesNotExist:
         raise
@@ -505,6 +503,16 @@ def permanently_delete_managed_user(
         raise IdentityOperationError("The current Admin password is incorrect.")
 
     if target.role_code == "admin":
+        # Deleting an Admin is a Protected Authority operation (authority_authorization.py); a holder is never
+        # deletable here. Checked before anything else about the target is revealed or changed.
+        _refuse_authority_holder_deletion(target)
+        require_authorization(
+            authorization,
+            actor=actor,
+            operation=OPERATION_DELETE,
+            target_id=target.user_id,
+            scope=DELETE_SCOPE,
+        )
         remaining_active_admins = User.objects.filter(
             status="active",
             must_change_password=False,
@@ -515,23 +523,18 @@ def permanently_delete_managed_user(
                 "The last active usable Admin account cannot be deleted."
             )
 
-    _assert_no_meaningful_user_history(target)
-
+    # Permanent removal is a SOFT delete: the row, its id, email and every historical reference (assessments, incidents,
+    # approvals, authorship, audit, notifications) stay, so attribution is never lost. The account just stops being a user.
     target_email = target.email
     target_role = target.role_code
     target_id = target.user_id
+    now = timezone.now()
 
-    if _is_synthetic_test_account(target_email):
-        AuditLog.objects.filter(
-            Q(actor_user_id=target_id)
-            | Q(entity_type="user", entity_id=target_id)
-        ).delete()
-        Notification.objects.filter(recipient_user_id=target_id).delete()
-
-    RefreshTokenSession.objects.filter(user_id=target_id).delete()
-    LoginMfaChallenge.objects.filter(user_id=target_id).delete()
-    UserEmailVerification.objects.filter(user_id=target_id).delete()
-    target.delete()
+    revoke_all_refresh_sessions(target_id, revoked_at=now)
+    invalidate_identity_challenges(target_id, at=now)
+    # status 'inactive' makes every existing status='active' check (login, OTP, refresh, tokens, notifications, Admin counts)
+    # refuse the account; password_hash is cleared as a second lock. migration 018 makes both permanent in SQL.
+    User.objects.filter(pk=target_id).update(status="inactive", deleted_at=now, password_hash=None)
 
     AuditLog.objects.create(
         audit_log_id=uuid.uuid4(),
@@ -542,9 +545,9 @@ def permanently_delete_managed_user(
         status="Success",
         module="Identity",
         target_label="User account",
-        details=f"Permanently deleted account {target_email}.",
-        metadata={"target_email": target_email, "target_role": target_role},
-        created_at=timezone.now(),
+        details=f"Permanently removed account {target_email}. Its historical records were kept.",
+        metadata={"target_email": target_email, "target_role": target_role, "soft_removed": True},
+        created_at=now,
     )
 
 
@@ -557,10 +560,11 @@ def update_managed_user(
     email=None,
     role_code=None,
     status=None,
+    authorization=None,
 ):
     active_admin_ids = _lock_active_admin_ids()
     try:
-        target = User.objects.select_for_update().select_related("role").get(pk=user_id)
+        target = User.objects.select_for_update().select_related("role").get(pk=user_id, deleted_at__isnull=True)
     except User.DoesNotExist:
         raise
 
@@ -572,8 +576,7 @@ def update_managed_user(
             raise IdentityOperationError("Display name cannot exceed 200 characters.")
     if email is not None:
         email = normalize_email(email)
-        if User.objects.filter(email__iexact=email).exclude(pk=target.pk).exists():
-            raise IdentityOperationError("An account with this email already exists.")
+        _assert_email_available(email, exclude_pk=target.pk)
     if role_code is not None and role_code not in {"admin", "staff"}:
         raise IdentityOperationError("Role must be Admin or Staff.")
     if status is not None and status not in {"active", "inactive", "suspended"}:
@@ -619,6 +622,28 @@ def update_managed_user(
             raise IdentityOperationError("You cannot change your own role.")
         if status_changed:
             raise IdentityOperationError("You cannot change your own account status.")
+
+    # Admin-to-Admin status/role changes and Staff promotion are Protected Authority operations. The scope
+    # is recomputed here from the LOCKED target row, so the gate cannot be skipped by a caller.
+    protected_scope = update_scope(target, role_code, status, email, actor.user_id)
+    if protected_scope:
+        require_authorization(
+            authorization,
+            actor=actor,
+            operation=OPERATION_UPDATE,
+            target_id=target.user_id,
+            scope=protected_scope,
+        )
+        # A Protected Authority holder must be revoked first; the database trigger is the backstop.
+        if (
+            "demote" in protected_scope
+            or "email" in protected_scope
+            or any(item.startswith("status:") and item != "status:active" for item in protected_scope)
+        ) and ProtectedAuthorityHolder.objects.filter(user_id=target.user_id).exclude(status="revoked").exists():
+            raise IdentityOperationError(
+                "A Protected Authority holder cannot be suspended, deactivated, demoted or have their email changed "
+                "by another administrator; revoke the authority assignment first."
+            )
 
     if (
         target.user_id in active_admin_ids
@@ -720,41 +745,35 @@ def reset_managed_user_password(
     user_id,
     temporary_password,
     confirm_temporary_password,
-    current_password=None,
-    recovery_key=None,
+    authorization=None,
 ):
     _validate_password(temporary_password)
     if temporary_password != confirm_temporary_password:
         raise IdentityOperationError("Temporary password confirmation does not match.")
     try:
-        target = User.objects.select_for_update().select_related("role").get(pk=user_id)
+        target = User.objects.select_for_update().select_related("role").get(pk=user_id, deleted_at__isnull=True)
     except User.DoesNotExist:
         raise
     if target.user_id == actor.user_id:
         raise IdentityOperationError("You cannot reset your own password through User Management.")
     is_admin_target = target.role_code == "admin"
     if is_admin_target:
-        if (
-            actor.role_code != "admin"
-            or actor.status != "active"
-            or actor.must_change_password
-        ):
-            raise IdentityOperationError("Administrator verification failed.")
-        password_is_valid = verify_password(
-            current_password or "",
-            actor.password_hash,
+        # Resetting another Admin's password is a Protected Authority operation (authority_authorization.py).
+        # It replaces the old recovery-key requirement on this routine path; Emergency Recover Admin is
+        # unchanged and still uses the recovery key. Fails closed, and never reaches the code below
+        # without a matching, fresh authorization and an active holder.
+        require_authorization(
+            authorization,
+            actor=actor,
+            operation=OPERATION_PASSWORD_RESET,
+            target_id=target.user_id,
+            scope=PASSWORD_RESET_SCOPE,
         )
-        try:
-            recovery_key_is_valid = _verify_emergency_recovery_key(
-                recovery_key or ""
-            )
-        except EmergencyRecoveryError:
+        if ProtectedAuthorityHolder.objects.filter(user_id=target.user_id).exclude(status="revoked").exists():
             raise IdentityOperationError(
-                "Administrator verification failed."
-            ) from None
-        if not password_is_valid or not recovery_key_is_valid:
-            raise IdentityOperationError("Administrator verification failed.")
-
+                "A Protected Authority holder's password cannot be reset by another administrator; "
+                "revoke the authority assignment first."
+            )
     target.password_hash = hash_password(temporary_password)
     target.must_change_password = True
     target.save(update_fields=["password_hash", "must_change_password"])
@@ -767,7 +786,7 @@ def reset_managed_user_password(
         metadata=(
             {
                 "target_role": "Admin",
-                "recovery_authorized": True,
+                "authority_authorized": True,
                 "temporary_password_required": True,
             }
             if is_admin_target

@@ -1,3 +1,4 @@
+from .authority import AuthorityRequest, ProtectedAuthorityHolder
 from .effectiveness import EffectivenessAssessment, MeatAssessmentResponse, MeatItem
 from .ecosystem import EcosystemRecord
 from .identity import Role, User
@@ -66,6 +67,8 @@ MAPPED_MODELS = (
     ResearchAccessGrant,
     ResearchAccessGrantItem,
     ResearchAccessGrantItemTarget,
+    ProtectedAuthorityHolder,
+    AuthorityRequest,
 )
 
 __all__ = [model.__name__ for model in MAPPED_MODELS] + ["MAPPED_MODELS"]

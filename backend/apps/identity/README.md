@@ -146,9 +146,10 @@ are deployment responsibilities; no provider credentials are committed.
   role, or status for Admins. Email changes clear verification.
 - `POST /api/v1/auth/users/{id}/reset-password/` resets another account's
   password for Admins. Staff resets require only the temporary password and
-  confirmation. Resetting another Admin additionally requires the acting
-  Admin's current password and the configured `EMERGENCY_RECOVERY_KEY_HASH`
-  secret, even when the target has active sessions. Both paths revoke target
+  confirmation. Resetting another Admin additionally requires Protected
+  Authority (the holder's `authority_password` + `authority_code`; see the
+  Protected Authority section below), even when the target has active
+  sessions. The recovery key is no longer used here. Both paths revoke target
   refresh sessions and require a password change before the target can use
   operational APIs. Access tokens are bound to their refresh session and stop
   working when that session is revoked. Normal reset does not suspend an Admin;
@@ -230,3 +231,147 @@ Admins create accounts through the protected account API. There is no default
 credential or automatic Admin account. Database-backed integration tests use
 transaction rollback so test accounts, audit rows, notifications, and refresh
 sessions are not retained.
+
+## Protected Authority for Admin-to-Admin operations (Phase 3E-3A, NOT yet released)
+
+These user-management operations require an active **Protected Authority holder** (not just `IsAdmin`):
+suspending, deactivating or reactivating an Admin; any role change involving Admin (demotion, Staff-to-Admin
+promotion); creating an Admin; changing **another** Admin's email; and resetting another Admin's password. The
+holder sends `authority_password` (their current password) and `authority_code` (a fresh authenticator code)
+in the same `PATCH /auth/users/{id}/`, `POST /auth/users/` or `POST /auth/users/{id}/reset-password/` body.
+Refusals return `403` with `code` `protected_authority_required` or `protected_authority_verification_failed`.
+Staff management, display-name edits and an Admin's own email are unchanged.
+
+**Permanent deletion of an Admin (Phase 3E-3D).** `DELETE /auth/users/{id}/` for an Admin target additionally
+needs an active holder: the existing `current_password` (verified as the holder's password) plus a fresh
+`authority_code`, bound to that exact target. Staff deletion is unchanged (current password only). An active or
+pending holder is never deletable (400), and the self-deletion rule and last-usable-Admin guard still apply after
+authorization. "Deletion" is a soft removal (migration 018, `users.deleted_at`; see the backend README): the row and all
+historical references stay, the account is inactive, passwordless and unusable, and a revoked former holder can be removed
+with its authority history kept. Only an active holder is told why a removal is impossible, and only then is a code spent,
+so a removal that cannot succeed never burns one.
+
+**Emergency Recover Admin (Phase 3E-3C).** `POST /auth/users/{id}/emergency-recover/` additionally requires an
+active holder: `current_password` (verified as the holder's password) plus a fresh `authority_code`, bound to
+that exact target. The Recovery Key and `confirm_target` requirements are unchanged, so with
+`EMERGENCY_RECOVERY_KEY_HASH` unset the endpoint stays unavailable (and no code is spent). An active or pending
+holder is never a valid target, whoever asks (400, audited as `target_is_authority_holder`); database
+protections can no longer surface as a server error.
+
+**Admin password reset no longer uses the recovery key (Phase 3E-3B).** The routine Admin-to-Admin reset
+authorizes with the holder's password + TOTP + active assignment. The former `current_password` and
+`recovery_key` fields are rejected on that route (400). `EMERGENCY_RECOVERY_KEY_HASH` now matters only for
+Emergency Recover Admin. Email change and reset keep their existing effects: refresh sessions and pending
+login challenges are invalidated, email verification is reset (email change), the target is forced to change
+the temporary password (reset), and no password, code or token is audited. An active or pending holder's
+account cannot be taken over through email change or reset by anyone; the assignment must be revoked first.
+
+- The gate fails closed: no holder, a pending or revoked assignment, an unset or malformed
+  `AUTHORITY_TOTP_ENCRYPTION_KEY`, a locked holder, a wrong password and a wrong or replayed code are all denied.
+  There is no fallback to plain `IsAdmin`.
+- Each authorization is bound to the actor, operation, target and exact change, expires after 120 seconds, and
+  is re-checked inside the account transaction (`authority_authorization.py`).
+- A holder cannot be suspended, deactivated or demoted until the assignment is revoked.
+
+**Deployment prerequisites.** Migration `017_protected_authority.sql` must be applied, a holder must be
+enrolled (`authority_enrollment`, no endpoint or bootstrap command exists yet), and
+`AUTHORITY_TOTP_ENCRYPTION_KEY` must be set. Until then Admin-to-Admin status, role and Admin-creation
+operations are denied (on a database without migration 017 they fail with a server error instead). The
+current React User Management screen does not send the credentials, so those actions will be refused until
+the authority UI exists. Do not deploy this change to a database that has not been migrated.
+
+### Bootstrapping the first Protected Authority holder (Phase 3E-4A)
+
+`python manage.py bootstrap_protected_authority` (server terminal only; `--dry-run` checks without writing)
+creates the FIRST **pending** assignment for an existing, active, usable Admin. It never activates authority and
+never creates a TOTP credential: the nominee must still complete enrollment (`authority_enrollment`) with their
+own password and authenticator.
+
+- The account is typed at a prompt (not an argument, so it never lands in shell history); the operator sees a
+  masked summary and must type `BOOTSTRAP`. It refuses non-interactive use, and there is no override flag.
+- It refuses when any active holder exists (use the transfer workflow instead) or while another pending
+  assignment is still valid (7 days). An expired pending **bootstrap** may be replaced: the old row is revoked and
+  kept, never deleted. Concurrent attempts are serialized (Admin row locks, then the authority advisory lock; the
+  database unique indexes are the final backstop); exactly one wins.
+- It fails closed if migration 017 is missing. Each outcome is audited (no actor, severity high, no credentials).
+- Nothing assigns authority automatically at startup, during migration, or through any API. The Recovery Key is not
+  involved.
+- **Deadline:** a bootstrap assignment must be enrolled within 7 days. Enrollment (begin, confirm and the final
+  activation, on server time) refuses an expired one; expiry only refuses, it never revokes or deletes. A later
+  bootstrap may replace it. The frontend enrollment screens are still missing.
+
+### Enrollment API (Phase 3E-4B)
+
+Admin JWT required; the account is always the signed-in user (no request field names a user). Under
+`/api/v1/auth/authority/enrollment/`:
+
+- `GET /` : `{pending, deadline}` for the caller's own enrollable assignment.
+- `POST /challenge/` `{current_password}` : emails an enrollment-specific code. It is stored as purpose
+  `authority_enrollment:<session digest>` in the existing challenge table, so it is bound to the account, the
+  signed-in session and the email address, is short lived, limited to a few attempts, consumed once, and can never
+  be used for login (or the reverse). A new code invalidates earlier ones; a resend cooldown applies.
+- `POST /begin/` `{current_password, challenge_id, email_code}` : consumes that code, then returns
+  `{secret, otpauthUri}` ONCE (stored only encrypted; never in a URL, log or audit row).
+- `POST /confirm/` `{current_password, authenticator_code}` : replay-protected TOTP check, then activation.
+
+Every response is `no-store`. Failures are generic (400), lockout and cooldown return 429 with `Retry-After`, and a
+missing `AUTHORITY_TOTP_ENCRYPTION_KEY` returns 503. Rate limits: `AUTHORITY_ENROLLMENT_CHALLENGE_RATE` (5/hour)
+and `AUTHORITY_ENROLLMENT_RATE` (20/hour), per signed-in user. A pending holder has no authority until `confirm`
+succeeds.
+
+### Adding another holder: nomination (Phase 3E-4C-A)
+
+Lifecycle: a holder **proposes** (`proposed`), another holder **cosigns** when two or more holders exist, the
+nominee **accepts** (`accepted`, which creates their `pending_enrollment` assignment, `granted_how = 'transfer'`),
+then the nominee completes the normal enrollment workflow (`active`; the request becomes `completed`). Cancelling,
+declining or letting it expire gives nobody authority.
+
+Routes under `/api/v1/auth/authority/nominations/` (Admin JWT; `no-store` responses):
+`GET /` (own nominations, or all open ones for a holder), `POST /` `{nominee_user_id, note?, authority_password,
+authority_code}`, `POST /{id}/cosign/` and `/{id}/cancel/` (holder credentials), `POST /{id}/accept/` and
+`/{id}/decline/` `{current_password}` (the signed-in nominee only).
+
+- Holder actions need password + fresh TOTP, bound to the operation, the nominee and the request, and are
+  re-checked in the service. Only holders learn why a nomination cannot proceed, and only then is a code spent.
+- With exactly one active holder the first may nominate the second alone. With two or more, acceptance is refused
+  until ANOTHER active holder (not the proposer, never the nominee) has cosigned; the count is taken at acceptance.
+- No self-nomination; the nominee must be an active, usable Admin without a live assignment; one open proposal
+  per nominee (database unique index, concurrent attempts serialize).
+- Deadlines: a proposal is valid 7 days; an accepted nominee must enroll within 3 days, enforced at every
+  enrollment step including final activation. Stale proposals are marked expired when observed; a stale pending
+  assignment is revoked (kept in history) when the nominee is nominated again. Activation of a transfer-origin
+  assignment also requires its accepted request to still be open.
+- Not implemented: revoking an active holder, voluntary step-down, institutional recovery, and any frontend.
+
+### Voluntary step-down (Phase 3E-4C-B)
+
+`POST /api/v1/auth/authority/step-down/` `{authority_password, authority_code, confirm: true}` lets an ACTIVE holder
+relinquish their OWN authority (no field names a user; nothing can revoke another holder). It is refused unless
+another active holder whose account is an active, usable Admin (not forced to change its password) would remain;
+pending, revoked and unusable holders do not count. The count is retaken inside the transaction under the authority
+advisory lock, so simultaneous step-downs cannot leave nobody. The assignment is revoked (kept in history, never
+reactivated); the Admin account itself is untouched and keeps its normal Admin permissions, but loses every protected
+operation immediately, and earlier authorizations stop working. Authority can only return through a new nomination and
+enrollment (a new row). Open nominations the holder proposed can no longer be accepted; an already accepted nominee may
+still finish enrolling. Refusals use `403` (verification) or `400` with a code such as `no_successor`.
+
+### Involuntary revocation (Phase 3E-4D-A)
+
+Ordinary institutional revocation of an ACTIVE holder by two independent holders. Routes under
+`/api/v1/auth/authority/revocations/` (Admin JWT; every action needs the holder's password + fresh authenticator code,
+bound to the operation, the target and the request): `GET /` (open proposals; visible to every active holder, the target
+included), `POST /` `{target_user_id, note?, authority_password, authority_code}`, `POST /{id}/approve/`,
+`POST /{id}/cancel/`.
+
+- Proposer and approver are two DIFFERENT usable active holders, neither being the target; the target cannot propose,
+  approve or cancel; only the proposer can cancel. Never one holder alone.
+- At least two usable non-target holders must exist to propose and again at approval (usable = active assignment on an
+  active Admin account not forced to change its password), so ordinary revocation can never remove the last usable
+  holder. With fewer, it is refused (`insufficient_holders`).
+- The approval records the cosign and revokes the target's assignment in the SAME transaction, after rechecking
+  everything under the project's lock order. Proposals last 3 days; expiry is processed when observed. One open
+  proposal per target; concurrent approvals revoke once.
+- The assignment is revoked (kept in history, never reactivated); the target's Admin account is untouched and keeps
+  ordinary Admin permissions, but loses every protected operation at once. The target is notified. No credentials are
+  audited.
+- There is no other way to revoke another holder. Break-glass and offline-custodian recovery are NOT implemented.

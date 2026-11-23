@@ -25,12 +25,27 @@ export interface ManagedUser {
   updatedAt: string;
 }
 
+/**
+ * Protected Authority credentials for Admin-to-Admin operations: the acting holder's own password and a fresh 6-digit authenticator
+ * code. Sent only when the dialog asked for them; never stored.
+ */
+export interface AuthorityCredentials {
+  password: string;
+  code: string;
+}
+
+function authorityBody(authority?: AuthorityCredentials) {
+  return authority ? { authority_password: authority.password, authority_code: authority.code } : {};
+}
+
 export interface CreateUserInput {
   displayName: string;
   email: string;
   role: AccountRole;
   initialPassword: string;
   status?: AccountStatus;
+  /** required by the backend when creating an Admin */
+  authority?: AuthorityCredentials;
 }
 
 export interface UpdateUserInput {
@@ -38,6 +53,8 @@ export interface UpdateUserInput {
   email?: string;
   role?: AccountRole;
   status?: AccountStatus;
+  /** required by the backend for protected changes to an Admin (role, status, email, promotion) */
+  authority?: AuthorityCredentials;
 }
 
 export interface ChangePasswordInput {
@@ -49,18 +66,23 @@ export interface ChangePasswordInput {
 export interface ResetPasswordInput {
   temporaryPassword: string;
   confirmTemporaryPassword: string;
-  currentPassword?: string;
-  recoveryKey?: string;
+  /** required by the backend when the target is another Admin */
+  authority?: AuthorityCredentials;
 }
 
 export interface EmergencyAdminRecoveryInput {
   currentPassword: string;
   recoveryKey: string;
   confirmTarget: boolean;
+  /** 6-digit authenticator code of the acting Protected Authority holder (the current password above doubles as the authority password) */
+  authorityCode?: string;
 }
 
 export interface DeleteUserInput {
+  /** the acting Admin's own password (also the Protected Authority password when the target is an Admin) */
   currentPassword: string;
+  /** the 6-digit authenticator code; required by the backend when the target is another Admin */
+  authorityCode?: string;
 }
 
 export interface EmergencyAdminRecoveryResult {
@@ -171,6 +193,7 @@ export async function createUser(input: CreateUserInput): Promise<ManagedUser> {
     role: input.role,
     initial_password: input.initialPassword,
     ...(input.status ? { status: input.status } : {}),
+    ...authorityBody(input.authority),
   });
 }
 
@@ -183,6 +206,7 @@ export async function updateUser(
     ...(input.email !== undefined ? { email: input.email } : {}),
     ...(input.role !== undefined ? { role: input.role } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
+    ...authorityBody(input.authority),
   });
 }
 
@@ -194,6 +218,7 @@ export async function permanentlyDeleteUser(
     `/auth/users/${encodeURIComponent(userId)}/`,
     {
       current_password: input.currentPassword,
+      ...(input.authorityCode ? { authority_code: input.authorityCode } : {}),
     },
   );
 }
@@ -221,10 +246,7 @@ export async function resetUserPassword(
     {
       temporary_password: input.temporaryPassword,
       confirm_temporary_password: input.confirmTemporaryPassword,
-      ...(input.currentPassword !== undefined
-        ? { current_password: input.currentPassword }
-        : {}),
-      ...(input.recoveryKey !== undefined ? { recovery_key: input.recoveryKey } : {}),
+      ...authorityBody(input.authority),
     },
   );
 }
@@ -239,6 +261,7 @@ export async function emergencyRecoverAdmin(
       current_password: input.currentPassword,
       recovery_key: input.recoveryKey,
       confirm_target: input.confirmTarget,
+      ...(input.authorityCode ? { authority_code: input.authorityCode } : {}),
     },
   );
 }

@@ -121,3 +121,43 @@ test("audit list maps the backend Failure status to Failed", async (t) => {
   const result = await listAuditLogs();
   assert.equal(result.results[0].status, "Failed");
 });
+
+function auditRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "audit-x", timestamp: "2026-11-02T03:00:00Z", user: "admin@example.invalid", role: "admin",
+    action: "a", target: null, mpaId: null, mpaName: null, details: null, status: "Success",
+    ipAddress: null, device: null, browser: null, severity: null, module: "Approvals", ...overrides,
+  };
+}
+
+test("audit list keeps approval decisions distinct from execution failures and never hides unknown statuses", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const statuses = ["Success", "success", "Failure", "failed", "approved", "rejected", "Quarantined"];
+  globalThis.fetch = async () => response({
+    count: statuses.length, next: null, previous: null,
+    results: statuses.map((status, i) => auditRow({ id: `audit-${i}`, status })),
+  });
+  const result = await listAuditLogs();
+  assert.deepEqual(result.results.map((r) => r.status), ["Success", "Success", "Failed", "Failed", "Approved", "Rejected", "Other"]);
+  assert.equal(result.results[6].rawStatus, "Quarantined");
+  assert.equal(result.results[4].rawStatus, "approved");
+});
+
+test("audit list still rejects genuinely malformed entries", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  for (const bad of [{ status: "" }, { status: null }, { status: 5 }, { id: 7 }, { module: 3 }]) {
+    globalThis.fetch = async () => response({ count: 1, next: null, previous: null, results: [auditRow(bad)] });
+    await assert.rejects(listAuditLogs(), /invalid audit log entry/);
+  }
+});
+
+test("audit list forwards approved and rejected status filters", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let seen = "";
+  globalThis.fetch = async (input) => { seen = String(input); return response({ count: 0, next: null, previous: null, results: [] }); };
+  await listAuditLogs({ status: "rejected" });
+  assert.match(seen, /status=rejected/);
+});

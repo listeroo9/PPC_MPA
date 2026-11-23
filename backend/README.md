@@ -68,8 +68,9 @@ developer-specific library path is committed.
 ## Admin password reset and Emergency Admin recovery
 
 Admin-to-Admin password resets through
-`POST /api/v1/auth/users/{user_id}/reset-password/` require the acting Admin's
-current password and the configured Admin Recovery Key. Active target sessions
+`POST /api/v1/auth/users/{user_id}/reset-password/` require Protected Authority
+(an active holder's `authority_password` and a fresh `authority_code`; see
+`apps/identity/README.md`). They no longer use the Admin Recovery Key. Active target sessions
 do not block a normal reset; all target refresh sessions are revoked and the
 target is forced to change the temporary password. Access tokens are bound to
 their refresh session, so revoking that session also invalidates the target's
@@ -77,8 +78,8 @@ already-issued access tokens on the next request. The target must sign in again
 with the temporary password, complete MFA, and change the password. Use
 Emergency Recovery when active compromise also requires account suspension.
 
-Admin-to-Admin password resets and the separate
-`POST /api/v1/auth/users/{user_id}/emergency-recover/` endpoint require
+The separate
+`POST /api/v1/auth/users/{user_id}/emergency-recover/` endpoint requires
 `EMERGENCY_RECOVERY_KEY_HASH` to contain a Django password hash produced with
 the currently configured password hasher. Generate and retain a key with at
 least 32 random bytes offline; never put the raw key in an environment file,
@@ -88,8 +89,11 @@ only that hash in protected configuration. The application does not generate
 or disclose the recovery key. Rotate it by replacing the hash and restarting
 every application worker.
 
-Emergency recovery requires a second active Admin's password and the recovery
-key, suspends the target, revokes all refresh sessions, and returns a generated
+Emergency recovery requires an active **Protected Authority holder** (their
+current password in `current_password` plus a fresh authenticator code in
+`authority_code`) AND the configured recovery key. It never targets an active
+or pending Protected Authority holder, and an unset or malformed recovery-key
+hash still makes it unavailable (checked before a code is spent). It suspends the target, revokes all refresh sessions, and returns a generated
 temporary password once to the acting Admin. The target remains suspended
 until an Admin independently verifies the owner and deliberately reactivates
 the account. Reactivation is blocked until the configured access-token lifetime
@@ -111,16 +115,17 @@ own current password. The endpoint never accepts or checks the target
 account's password; the confirmation dialog displays the target email, role,
 and status.
 
-Deletion is transactional and blocked for self-deletion, deletion of the last
-usable Admin, or accounts referenced by domain records such as MPAs, incidents,
-assessments, approvals, or system-setting ownership. Those accounts should be
-deactivated instead. Non-test notification and audit history also blocks
-deletion. For accounts on reserved `.invalid` or `.test` domains, account-only
-test notifications and account-management audit rows may be removed; other
-audit history still blocks deletion. Explicitly test-named identities under `example.com` and `verification.example.com`
-receive the same test-only treatment. Authentication sessions, MFA challenges,
-and email-verification state are removed for a successfully deleted account.
-The operation is recorded in the acting Admin's audit history.
+Permanent deletion is a **soft removal** (migration 018, `users.deleted_at`). The account keeps its row, `user_id`,
+email and role, and every historical reference to it (MPAs, ordinances, boundaries, assessments, incidents, approvals,
+audit logs, notifications, authority history) is untouched, so attribution is never lost and nothing cascades. The removal
+is transactional and still blocked for self-removal, the last usable Admin, and an active or pending Protected Authority
+holder. A removed account is set `inactive`, its password hash is cleared, its refresh sessions are revoked and its pending
+login/verification challenges are invalidated; it can no longer log in, refresh or use an existing access token. It is hidden
+from User Management (list and detail return 404), cannot be edited, reactivated, promoted, reset or removed again (404), and
+is excluded from active-user queries such as notification fan-out. SQL enforces the same rules: a removed account can never be
+`active` and `deleted_at`, status, role, email and password cannot change afterwards. Its email address stays reserved
+(`users.email` remains UNIQUE); creating or editing another account with it is refused. The removal is recorded in the acting
+Admin's audit history (`user_permanently_deleted`, `soft_removed: true`).
 
 Permanent deletion has a dedicated `3/min` throttle by default. Override the
 rate with `ADMIN_USER_DELETE_THROTTLE_RATE`.

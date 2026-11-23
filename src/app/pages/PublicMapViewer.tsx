@@ -257,6 +257,7 @@ export function PublicMpaDetails({
   scrollRequest,
   ordinances = [],
   selectedComponentId,
+  selectionRevealRequest = 0,
   onComponentSelect,
   authenticatedDetails = false,
 }: {
@@ -268,6 +269,8 @@ export function PublicMpaDetails({
   scrollRequest?: { target: 'permitted' | 'prohibited'; nonce: number } | null;
   ordinances?: Ordinance[];
   selectedComponentId?: string | null;
+  /** Bumped on every boundary click/tap on the map; re-opens and re-reveals the selected component's card. */
+  selectionRevealRequest?: number;
   onComponentSelect?: (componentId: string) => void;
   authenticatedDetails?: boolean;
 }) {
@@ -341,7 +344,7 @@ export function PublicMpaDetails({
   useEffect(() => {
     if (!selectedComponentId) return;
     setAccordionValue((prev) => (prev.includes('boundary-components') ? prev : [...prev, 'boundary-components']));
-  }, [selectedComponentId]);
+  }, [selectedComponentId, selectionRevealRequest]);
 
   useEffect(() => {
     if (!scrollRequest) return;
@@ -434,6 +437,7 @@ export function PublicMpaDetails({
           mpa={mpa}
           ordinances={ordinances}
           selectedComponentId={selectedComponentId}
+          revealRequest={selectionRevealRequest}
           onComponentSelect={onComponentSelect}
           authenticatedDetails={authenticatedDetails}
         />
@@ -803,6 +807,7 @@ export default function PublicMapViewer() {
         scrollRequest={detailsScrollRequest}
         ordinances={ordinances}
         selectedComponentId={selectedComponentId}
+        selectionRevealRequest={mapSelectionRequest}
         onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)}
       />
     </div>

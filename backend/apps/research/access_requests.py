@@ -479,7 +479,10 @@ def create_claim(*, actor, request_id, now=None):
         raise ResearchClientStateError("A claim can only be issued for an approved access request.")
     claims = ResearchApiClaim.objects.filter(request_id=request.request_id)
     if claims.filter(claimed_at__isnull=False).exists():
-        raise ResearchClientStateError("This access request has already been claimed.")
+        raise ResearchClientStateError(
+            "This access request has already been claimed, so a new claim link cannot be issued. If the researcher lost "
+            "the token, revoke the credential in Research API Access and ask them to submit a new request."
+        )
     grant = ResearchAccessGrant.objects.filter(request_id=request.request_id).first()
     if grant is None or grant.revoked_at is not None or grant.researcher_confirmation == CONFIRMATION_DECLINED:
         raise ResearchClientStateError(
@@ -761,7 +764,10 @@ def lookup_request_status(reference, raw_status_code):
     elif access == ACCESS_ENDED:
         next_step = "This access is no longer available. Submit a new request if you still need data."
     elif claimed:
-        next_step = "Your access was claimed. Use the API token you received when claiming."
+        next_step = (
+            "Your access was claimed. Use the API token you received when claiming. If you did not save it, it cannot be "
+            "shown again: ask the program office to revoke it, then submit a new request."
+        )
     elif confirmation == CONFIRMATION_PENDING:
         next_step = "Approved. Open the claim link from your email to review the records matched to your description."
     else:

@@ -185,6 +185,11 @@ def issue_login_tokens(user):
     return _create_token_pair(user)
 
 
+def record_successful_login(user):
+    """Stamp last_login_at once a login has fully completed (password, MFA and token issuance)."""
+    User.objects.filter(pk=user.pk).update(last_login_at=timezone.now())
+
+
 def authenticate_email_password(email, raw_password):
     email = email.strip()
     with transaction.atomic():

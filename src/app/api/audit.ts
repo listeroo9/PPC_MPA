@@ -8,6 +8,16 @@ import {
   type PaginationOptions,
 } from "./pagination.ts";
 
+export type AuditStatus = "Success" | "Failed" | "Approved" | "Rejected" | "Other";
+
+const STATUS_BY_VALUE: Record<string, AuditStatus> = {
+  success: "Success",
+  failed: "Failed",
+  failure: "Failed",
+  approved: "Approved",
+  rejected: "Rejected",
+};
+
 export type AuditLogEntry = {
   id: string;
   timestamp: string;
@@ -18,7 +28,13 @@ export type AuditLogEntry = {
   mpaId?: string;
   mpaName?: string;
   details?: string;
-  status: "Success" | "Failed";
+  /**
+   * Execution outcomes are Success/Failed. Approved/Rejected are business decisions recorded by the
+   * approval workflow (an authorised rejection is not a failure). Any other stored value is shown as
+   * "Other" with the original text in `rawStatus`, so no history is hidden.
+   */
+  status: AuditStatus;
+  rawStatus: string;
   ipAddress?: string;
   device?: string;
   browser?: string;
@@ -47,7 +63,7 @@ function mapAuditLog(value: unknown): AuditLogEntry {
     || !isNullableString(value.mpaName)
     || !isNullableString(value.details)
     || typeof value.status !== "string"
-    || !["success", "failed", "failure", "Success", "Failed", "Failure"].includes(value.status)
+    || value.status.trim() === ""
     || !isNullableString(value.ipAddress)
     || !isNullableString(value.device)
     || !isNullableString(value.browser)
@@ -68,7 +84,8 @@ function mapAuditLog(value: unknown): AuditLogEntry {
     mpaId: value.mpaId || undefined,
     mpaName: value.mpaName || undefined,
     details: value.details || undefined,
-    status: ["failed", "failure"].includes(value.status.toLowerCase()) ? "Failed" : "Success",
+    status: STATUS_BY_VALUE[value.status.trim().toLowerCase()] ?? "Other",
+    rawStatus: value.status,
     ipAddress: value.ipAddress || undefined,
     device: value.device || undefined,
     browser: value.browser || undefined,
@@ -79,7 +96,7 @@ function mapAuditLog(value: unknown): AuditLogEntry {
 
 export interface AuditLogListOptions extends PaginationOptions {
   search?: string;
-  status?: "success" | "failed";
+  status?: "success" | "failed" | "approved" | "rejected";
   user?: string;
   action?: string;
   module?: string;

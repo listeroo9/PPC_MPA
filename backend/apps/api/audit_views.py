@@ -17,7 +17,12 @@ class AuditLogListFilters(serializers.Serializer):
     )
     status = serializers.ChoiceField(
         required=False,
-        choices=(("success", "Success"), ("failed", "Failed")),
+        choices=(
+            ("success", "Success"),
+            ("failed", "Failed"),
+            ("approved", "Approved"),
+            ("rejected", "Rejected"),
+        ),
     )
     user = serializers.CharField(required=False, max_length=254)
     action = serializers.CharField(required=False, max_length=100)
@@ -67,8 +72,8 @@ class AuditLogListView(GenericAPIView):
                 | Q(target_label__icontains=query)
             )
         if values.get("status"):
-            if values["status"] == "success":
-                records = records.filter(status__iexact="success")
+            if values["status"] in {"success", "approved", "rejected"}:
+                records = records.filter(status__iexact=values["status"])
             else:
                 records = records.filter(
                     Q(status__iexact="failure") | Q(status__iexact="failed")

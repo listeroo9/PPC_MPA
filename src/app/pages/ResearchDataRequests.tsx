@@ -502,6 +502,11 @@ export default function ResearchDataRequests() {
                           <span className="block">{CLAIM_LABELS[detail.claim.state]}{detail.claim.claimsIssued > 1 ? ` · ${detail.claim.claimsIssued} links issued (older ones no longer work)` : ""}</span>
                           {detail.claim.state !== "claimed" && detail.claim.expiresAt && <span className="block text-xs text-fg-secondary">Expires {formatDateTime(detail.claim.expiresAt)}</span>}
                           {detail.claim.claimedAt && <span className="block text-xs text-fg-secondary">Claimed {formatDateTime(detail.claim.claimedAt)}</span>}
+                          {detail.claim.state === "claimed" && (
+                            <span className="block text-xs text-fg-secondary" data-lost-token-guidance>
+                              A completed claim cannot be re-issued. If the researcher says they lost the token, revoke this credential in Research API Access, then ask them to submit a new request.
+                            </span>
+                          )}
                           <span className="block text-xs text-fg-secondary">Claim email: {detail.claimEmail === "none" ? "not recorded" : detail.claimEmail}</span>
                         </span>
                       </DetailRow>

@@ -506,7 +506,7 @@ test("claim preview: temporary failures and throttling offer Retry with no claim
     assert.equal(await page.getByRole("button", { name: "Claim my access", exact: true }).count(), 0, "a plain claim is never offered when confirmation is required");
     assert.equal(calls.filter((call) => call.path.endsWith("/redeem/")).length, 0, "nothing redeemed by loading or retrying");
     assert.ok(calls.filter((call) => call.path.endsWith("/preview/")).every((call) => call.method === "POST" && JSON.stringify(call.body) === JSON.stringify({ claim: CLAIM }) && !call.query.includes("ppcc_")));
-    assert.equal(page.url().includes("ppcc_"), false);
+    assert.equal((new URL(page.url()).pathname + new URL(page.url()).search).includes("ppcc_"), false, "never in the path or query (only the fragment, which no server receives)");
     assert.equal((await page.content()).includes(CLAIM), false);
   } finally {
     await browser?.close();

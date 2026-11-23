@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { AuthoritySetupCard } from "../components/AuthoritySetupCard";
 import { PasswordChangeForm } from "../components/PasswordChangeForm";
 import { getMyProfile, updateMyProfile } from "../api/identity";
 import { getApiErrorMessage } from "../api/errors";
@@ -27,6 +28,7 @@ export function Profile() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+  const [setupFinished, setSetupFinished] = useState(false); // keeps the enrollment card (and its success message) up after the profile turns "active"
 
   useEffect(() => {
     let active = true;
@@ -88,6 +90,7 @@ export function Profile() {
                 <ShieldCheck className="mr-1 h-3.5 w-3.5" />{roleLabel(user.role)}
               </Badge>
               <Badge variant={user.status === "active" ? "outline" : "destructive"}>{user.status}</Badge>
+              {user.authority === "active" && <Badge variant="outline">Protected Authority</Badge>}
             </div>
           </div>
           <div className="text-left text-xs text-fg-muted sm:text-right">
@@ -96,6 +99,8 @@ export function Profile() {
           </div>
         </CardContent>
       </Card>
+
+      {user.role === "admin" && (user.authority === "pending" || setupFinished) && <AuthoritySetupCard onActivated={() => setSetupFinished(true)} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

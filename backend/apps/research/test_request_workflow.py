@@ -628,3 +628,61 @@ class NewPublicThrottleTests(WorkflowFixtures):
         self.assertEqual([r.status_code for r in previews], [400, 400, 429])
         catalog = [self.anon.get(f"{PUBLIC}catalog/") for _ in range(3)]
         self.assertEqual([r.status_code for r in catalog], [200, 200, 429])
+
+# ----------------------------------------------------------------- lost one-time token
+class LostTokenRecoveryTests(WorkflowFixtures):
+    """A researcher who never saw the token recovers through the EXISTING path (Admin revokes the credential, the researcher submits a
+    new request). There is no re-issue of a completed claim and no second disclosure of a token."""
+
+    def claim_new(self):
+        request, body = self.submitted([{"scope": "mpas:read", "target_mode": "all"}])
+        self.approve(request, [{"request_item_id": self.item_ids(request)["mpas:read"], "decision": "approved"}])
+        redeemed = self.public_post("claims/redeem/", {"claim": self.claim_secret()})
+        self.assertEqual(redeemed.status_code, 200, redeemed.content)
+        return request, body, redeemed.json()
+
+    def bearer(self, token):
+        api = APIClient()
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        return api
+
+    def test_lost_token_is_explained_and_recoverable_by_revoke_then_new_request(self):
+        request, body, redeemed = self.claim_new()
+        lookup = {"reference": body["reference"], "status_code": body["status_code"]}
+
+        status = self.public_post("requests/status/", lookup).json()
+        self.assertEqual((status["claimed"], status["access"]), (True, "active"))
+        for phrase in ("did not save it", "cannot be shown again", "revoke it", "submit a new request"):
+            self.assertIn(phrase, status["next_step"])
+
+        # the old claim link is dead and cannot be re-issued; the Admin is told the real remedy
+        self.assertEqual(self.public_post("claims/redeem/", {"claim": self.claim_secret()}).status_code, 400)
+        reissue = self.admin_api.post(f"{ADMIN}{request.pk}/reissue-claim/", {}, format="json")
+        self.assertEqual(reissue.status_code, 409)
+        self.assertIn("revoke the credential in Research API Access", reissue.json()["detail"])
+        self.assertIn("new request", reissue.json()["detail"])
+        self.assertEqual(ResearchApiClaim.objects.filter(request=request, claimed_at__isnull=False).count(), 1)
+
+        # existing recovery step 1: the Admin revokes the credential nobody holds
+        client = ResearchApiClient.objects.get(token_prefix=redeemed["client"]["token_prefix"])
+        revoked = self.admin_api.post(f"{CLIENTS}{client.research_client_id}/revoke/", {"reason": "Researcher lost the token"}, format="json")
+        self.assertEqual(revoked.status_code, 200, revoked.content)
+        ended = self.public_post("requests/status/", lookup).json()
+        self.assertEqual(ended["access"], "ended")
+        self.assertIn("Submit a new request", ended["next_step"])
+        self.assertIn(self.bearer(redeemed["credential"]).get("/api/v1/research/mpas/").status_code, (401, 403))
+
+        # existing recovery step 2: the same researcher (same email) submits a new request, which is approved and claimed normally
+        mail.outbox.clear()
+        request2, _ = self.submitted([{"scope": "mpas:read", "target_mode": "all"}])
+        self.assertNotEqual(request2.pk, request.pk)
+        self.assertEqual(request2.requester_email, request.requester_email)
+        self.approve(request2, [{"request_item_id": self.item_ids(request2)["mpas:read"], "decision": "approved"}])
+        second = self.public_post("claims/redeem/", {"claim": self.claim_secret()})
+        self.assertEqual(second.status_code, 200, second.content)
+        token = second.json()["credential"]
+        self.assertNotEqual(token, redeemed["credential"])
+        self.assertEqual(self.bearer(token).get("/api/v1/research/mpas/").status_code, 200)
+        # the replacement never reopens the first request, and each request issued exactly one credential
+        self.assertEqual(ResearchApiClient.objects.filter(contact_email=request.requester_email).count(), 2)
+        self.assertEqual(self.public_post("requests/status/", lookup).json()["access"], "ended")

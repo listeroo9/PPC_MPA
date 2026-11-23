@@ -18,7 +18,7 @@ import { NativeSelect } from "../components/ui/native-select";
 
 interface FilterState {
   searchTerm: string;
-  statusFilter: 'All' | 'Success' | 'Failed';
+  statusFilter: 'All' | 'Success' | 'Failed' | 'Approved' | 'Rejected';
   userFilter: string;
   actionFilter: string;
   moduleFilter: string;
@@ -75,7 +75,7 @@ export default function AuditLogs() {
       page,
       pageSize: size,
       search: filters.searchTerm,
-      status: filters.statusFilter === 'All' ? undefined : filters.statusFilter.toLowerCase() as 'success' | 'failed',
+      status: filters.statusFilter === 'All' ? undefined : filters.statusFilter.toLowerCase() as 'success' | 'failed' | 'approved' | 'rejected',
       user: filters.userFilter,
       action: filters.actionFilter,
       module: filters.moduleFilter,
@@ -122,11 +122,13 @@ export default function AuditLogs() {
           <NativeSelect
             id="statusFilter"
             value={filters.statusFilter}
-            onChange={(e) => updateFilter('statusFilter', e.target.value as 'All' | 'Success' | 'Failed')}
+            onChange={(e) => updateFilter('statusFilter', e.target.value as FilterState['statusFilter'])}
           >
             <option value="All">All Status</option>
             <option value="Success">Success</option>
             <option value="Failed">Failed</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
           </NativeSelect>
           <label className="sr-only" htmlFor="roleFilter">Filter role</label>
           <NativeSelect
@@ -202,7 +204,7 @@ export default function AuditLogs() {
                 <Td className="text-xs">{log.action}</Td>
                 <Td className="text-xs text-fg-secondary">{log.module || '—'}</Td>
                 <Td className="max-w-[18rem] truncate text-xs text-fg-secondary" title={log.target || undefined}>{log.target || '—'}</Td>
-                <Td><StatusBadge status={log.status} /></Td>
+                <Td><StatusBadge status={log.status} label={log.status === 'Other' ? log.rawStatus : undefined} /></Td>
                 <Td className="text-right">
                   <Button
                     type="button"
@@ -236,7 +238,7 @@ export default function AuditLogs() {
 
               <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-[calc(1.5rem+var(--safe-bottom))] pt-5">
                 <DetailBlock label="Action"><p className="text-base font-medium text-fg">{selectedLog.action}</p></DetailBlock>
-                <DetailBlock label="Status"><StatusBadge status={selectedLog.status} /></DetailBlock>
+                <DetailBlock label="Status"><StatusBadge status={selectedLog.status} label={selectedLog.status === 'Other' ? selectedLog.rawStatus : undefined} /></DetailBlock>
                 <DetailBlock label="User">
                   <p className="text-sm text-fg">{selectedLog.user}</p>
                   {selectedLog.role && <p className="mt-1 text-xs text-fg-muted">Role: {selectedLog.role}</p>}

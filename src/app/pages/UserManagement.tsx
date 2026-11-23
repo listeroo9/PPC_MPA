@@ -25,6 +25,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { AuthorityCredentialsFields } from "../components/AuthorityCredentialsFields";
 import { PasswordInput } from "../components/PasswordInput";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { getApiErrorMessage } from "../api/errors";
@@ -40,6 +41,7 @@ import {
   type AccountStatus,
   type ManagedUser,
 } from "../api/identity";
+import { accountOperationMessage, adminTargetNeedsAuthority, createNeedsAuthority, emergencyRecoveryMessage, isAuthorityCode, updateNeedsAuthority } from "../lib/adminAuthority";
 import { useAuth } from "../contexts/AuthContext";
 import { ListPagination } from "../components/ListPagination";
 import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
@@ -101,6 +103,7 @@ export default function UserManagement() {
   const [emergencyCurrentPassword, setEmergencyCurrentPassword] = useState("");
   const [emergencyRecoveryKey, setEmergencyRecoveryKey] = useState("");
   const [emergencyConfirmed, setEmergencyConfirmed] = useState(false);
+  const [emergencyCode, setEmergencyCode] = useState("");
   const [emergencyError, setEmergencyError] = useState("");
   const [discardEmergencyOpen, setDiscardEmergencyOpen] = useState(false);
   const [recoveryResult, setRecoveryResult] = useState<{
@@ -126,13 +129,19 @@ export default function UserManagement() {
   });
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [confirmTemporaryPassword, setConfirmTemporaryPassword] = useState("");
-  const [resetCurrentPassword, setResetCurrentPassword] = useState("");
-  const [resetRecoveryKey, setResetRecoveryKey] = useState("");
+  // Protected Authority credentials (password + 6-digit code) for Admin-to-Admin operations: one set, used by whichever dialog is open.
+  // React state only: cleared whenever every account dialog is closed and after any failed request.
+  const [authPassword, setAuthPassword] = useState("");
+  const [authCode, setAuthCode] = useState("");
+  const isHolder = currentUser?.authority === "active";
+  const clearAuthority = () => {
+    setAuthPassword("");
+    setAuthCode("");
+  };
   const clearPasswordResetState = () => {
     setTemporaryPassword("");
     setConfirmTemporaryPassword("");
-    setResetCurrentPassword("");
-    setResetRecoveryKey("");
+    clearAuthority();
   };
 
   const closePasswordReset = () => {
@@ -151,6 +160,7 @@ export default function UserManagement() {
     setEmergencyCurrentPassword("");
     setEmergencyRecoveryKey("");
     setEmergencyConfirmed(false);
+    setEmergencyCode("");
   };
 
   const closeEmergencyDialog = () => {
@@ -180,6 +190,17 @@ export default function UserManagement() {
 
   const reloadUsers = async () => { list.reload(); };
 
+  const anyAccountDialogOpen = addOpen || Boolean(editUser) || Boolean(resetTarget) || Boolean(deleteTarget);
+  useEffect(() => {
+    if (!anyAccountDialogOpen) { setAuthPassword(""); setAuthCode(""); }
+  }, [anyAccountDialogOpen]);
+
+  const createNeeds = createNeedsAuthority(newUser.role);
+  const editNeeds = editUser ? updateNeedsAuthority(editUser, editForm, currentUser?.id) : false;
+  const resetNeeds = resetTarget ? adminTargetNeedsAuthority(resetTarget, currentUser?.id) : false;
+  const deleteNeeds = deleteTarget ? adminTargetNeedsAuthority(deleteTarget, currentUser?.id) : false;
+  const AUTHORITY_INCOMPLETE = "Enter your password and the 6-digit code from your authenticator app.";
+
   const visibleUsers = users;
 
   const saveNewUser = async (event: FormEvent<HTMLFormElement>) => {
@@ -189,20 +210,27 @@ export default function UserManagement() {
       setFormError("Name, email, and initial password are required.");
       return;
     }
+    if (createNeeds && (!authPassword || !isAuthorityCode(authCode))) {
+      setFormError(AUTHORITY_INCOMPLETE);
+      return;
+    }
     setIsSaving(true);
     try {
       const created = await createUser({
         ...newUser,
         displayName: newUser.displayName.trim(),
         email: newUser.email.trim(),
+        ...(createNeeds ? { authority: { password: authPassword, code: authCode.trim() } } : {}),
       });
+      clearAuthority();
       setAddOpen(false);
       setNewUser({ displayName: "", email: "", role: "staff", status: "active", initialPassword: "" });
       await reloadUsers();
       setSelected(created);
       toast.success("Account created.");
     } catch (saveError) {
-      const message = getApiErrorMessage(saveError);
+      const message = accountOperationMessage(saveError);
+      if (createNeeds) clearAuthority(); // a code is single-use; ask for a fresh one
       setFormError(message);
       toast.error(message);
     } finally {
@@ -225,6 +253,10 @@ export default function UserManagement() {
     event.preventDefault();
     if (!editUser) return;
     setFormError("");
+    if (editNeeds && (!authPassword || !isAuthorityCode(authCode))) {
+      setFormError(AUTHORITY_INCOMPLETE);
+      return;
+    }
     setIsSaving(true);
     try {
       const updated = await updateUser(editUser.userId, {
@@ -232,7 +264,9 @@ export default function UserManagement() {
         email: editForm.email.trim(),
         role: editForm.role,
         status: editForm.status,
+        ...(editNeeds ? { authority: { password: authPassword, code: authCode.trim() } } : {}),
       });
+      clearAuthority();
       setEditUser(null);
       setSelected(updated);
       await reloadUsers();
@@ -242,7 +276,8 @@ export default function UserManagement() {
           : "Account updated. Email ownership verification is required before production MFA.",
       );
     } catch (saveError) {
-      const message = getApiErrorMessage(saveError);
+      const message = accountOperationMessage(saveError);
+      if (editNeeds) clearAuthority();
       setFormError(message);
       toast.error(message);
     } finally {
@@ -254,18 +289,24 @@ export default function UserManagement() {
     event.preventDefault();
     if (!deleteTarget) return;
     setDeleteError("");
+    if (deleteNeeds && !isAuthorityCode(authCode)) {
+      setDeleteError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
     setIsSaving(true);
     try {
       await permanentlyDeleteUser(deleteTarget.userId, {
         currentPassword: deleteCurrentPassword,
+        ...(deleteNeeds ? { authorityCode: authCode.trim() } : {}),
       });
       closeDeleteDialog();
       setSelected(null);
       await reloadUsers();
-      toast.success("Account permanently deleted.");
+      toast.success("Account removed. Its history was kept.");
     } catch (deleteError) {
       setDeleteCurrentPassword("");
-      const message = getApiErrorMessage(deleteError);
+      setAuthCode("");
+      const message = accountOperationMessage(deleteError);
       setDeleteError(message);
       toast.error(message);
     } finally {
@@ -285,29 +326,25 @@ export default function UserManagement() {
       setFormError("Temporary password confirmation does not match.");
       return;
     }
+    if (resetNeeds && (!authPassword || !isAuthorityCode(authCode))) {
+      setFormError(AUTHORITY_INCOMPLETE);
+      return;
+    }
     setIsSaving(true);
     try {
       const updated = await resetUserPassword(resetTarget.userId, {
         temporaryPassword,
         confirmTemporaryPassword,
-        ...(resetTarget.role === "admin"
-          ? {
-            currentPassword: resetCurrentPassword,
-            recoveryKey: resetRecoveryKey,
-          }
-          : {}),
+        ...(resetNeeds ? { authority: { password: authPassword, code: authCode.trim() } } : {}),
       });
       closePasswordReset();
       setSelected(updated);
       await reloadUsers();
       toast.success("Temporary password assigned. The account holder must change it after logging in.");
     } catch (resetError) {
-      const message = getApiErrorMessage(resetError);
+      const message = accountOperationMessage(resetError);
       setFormError(message);
-      if (resetTarget.role === "admin") {
-        setResetCurrentPassword("");
-        setResetRecoveryKey("");
-      }
+      if (resetNeeds) clearAuthority();
       toast.error(message);
     } finally {
       setIsSaving(false);
@@ -323,12 +360,17 @@ export default function UserManagement() {
       clearEmergencyCredentials();
       return;
     }
+    if (!isAuthorityCode(emergencyCode)) {
+      setEmergencyError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
     setIsSaving(true);
     try {
       const result = await emergencyRecoverAdmin(emergencyTarget.userId, {
         currentPassword: emergencyCurrentPassword,
         recoveryKey: emergencyRecoveryKey,
         confirmTarget: emergencyConfirmed,
+        authorityCode: emergencyCode.trim(),
       });
       closeEmergencyDialog();
       await reloadUsers();
@@ -340,7 +382,7 @@ export default function UserManagement() {
       setRecoveryAcknowledged(false);
       toast.success("Emergency recovery completed. The target account remains suspended.");
     } catch (recoveryError) {
-      setEmergencyError(getApiErrorMessage(recoveryError));
+      setEmergencyError(emergencyRecoveryMessage(recoveryError));
       clearEmergencyCredentials();
     } finally {
       setIsSaving(false);
@@ -520,8 +562,9 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="new-email">Email<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label htmlFor="initial-password">Initial password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-fg-muted">At least 8 characters.</p></div>
+            {createNeeds && <AuthorityCredentialsFields idPrefix="create" what="Creating an Admin account" isHolder={isHolder} password={authPassword} code={authCode} onPasswordChange={setAuthPassword} onCodeChange={setAuthCode} disabled={isSaving} />}
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
-            <DialogFooter><Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving || (createNeeds && !isHolder)}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -534,8 +577,9 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="edit-email">Email<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="edit-email" type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={editForm.role} disabled={editUser.userId === currentUser?.id} onValueChange={(role) => setEditForm({ ...editForm, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Status</Label><Select value={editForm.status} disabled={editUser.userId === currentUser?.id} onValueChange={(status) => setEditForm({ ...editForm, status: status as AccountStatus })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem><SelectItem value="suspended">Suspended</SelectItem></SelectContent></Select></div>
+            {editNeeds && <AuthorityCredentialsFields idPrefix="edit" what="This change to an Administrator account" isHolder={isHolder} password={authPassword} code={authCode} onPasswordChange={setAuthPassword} onCodeChange={setAuthCode} disabled={isSaving} />}
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
-            <DialogFooter><Button type="button" variant="secondary" onClick={() => setEditUser(null)}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Saving..." : "Save changes"}</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="secondary" onClick={() => setEditUser(null)}>Cancel</Button><Button type="submit" disabled={isSaving || (editNeeds && !isHolder)}>{isSaving ? "Saving..." : "Save changes"}</Button></DialogFooter>
           </form>}
         </DialogContent>
       </Dialog>
@@ -543,19 +587,16 @@ export default function UserManagement() {
       <Dialog open={Boolean(resetTarget)} onOpenChange={(open) => { if (!open) closePasswordReset(); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Reset account password</DialogTitle><DialogDescription>
-            {resetTarget?.role === "admin"
-              ? "Resetting another Administrator requires your current password and the Admin Recovery Key."
+            {resetNeeds
+              ? "Resetting another Administrator's password is a Protected Authority action. Set a temporary password, then confirm with your password and authenticator code."
               : `Set a temporary password for ${resetTarget?.displayName}. They must change it after logging in.`}
           </DialogDescription></DialogHeader>
           <form onSubmit={savePasswordReset} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
             <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="confirm-temporary-password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
-            {resetTarget?.role === "admin" && <>
-              <div className="space-y-2"><Label htmlFor="reset-current-admin-password">Current Admin password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="reset-current-admin-password" autoComplete="current-password" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetCurrentPassword} onChange={(event) => setResetCurrentPassword(event.target.value)} required /></div>
-              <div className="space-y-2"><Label htmlFor="reset-admin-recovery-key">Admin Recovery Key<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="reset-admin-recovery-key" autoComplete="off" visibilityLabel="recovery key" visibilityButtonClassName="text-fg-secondary hover:bg-hover hover:text-fg" value={resetRecoveryKey} onChange={(event) => setResetRecoveryKey(event.target.value)} required /></div>
-            </>}
+            {resetNeeds && <AuthorityCredentialsFields idPrefix="reset" what="Resetting an Administrator's password" isHolder={isHolder} password={authPassword} code={authCode} onPasswordChange={setAuthPassword} onCodeChange={setAuthCode} disabled={isSaving} />}
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
-            <DialogFooter><Button type="button" variant="secondary" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
+            <DialogFooter><Button type="button" variant="secondary" onClick={closePasswordReset}>Cancel</Button><Button type="submit" disabled={isSaving || (resetNeeds && !isHolder)}>{isSaving ? "Resetting..." : "Reset password"}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -602,6 +643,7 @@ export default function UserManagement() {
                 required
               />
             </div>
+            <AuthorityCredentialsFields idPrefix="emergency" what="Emergency recovery" isHolder={isHolder} password={emergencyCurrentPassword} code={emergencyCode} onPasswordChange={setEmergencyCurrentPassword} onCodeChange={setEmergencyCode} showPassword={false} disabled={isSaving} />
             <label className="flex items-start gap-2 text-sm text-danger">
               <Input
                 type="checkbox"
@@ -614,7 +656,7 @@ export default function UserManagement() {
             {emergencyError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{emergencyError}</p></InlineAlert>}
             <DialogFooter>
               <Button type="button" variant="secondary" onClick={requestEmergencyDialogClose}>Cancel</Button>
-              <Button type="submit" variant="destructive" disabled={isSaving || !emergencyConfirmed}>
+              <Button type="submit" variant="destructive" disabled={isSaving || !emergencyConfirmed || !isHolder}>
                 {isSaving ? "Recovering..." : "Suspend and recover Admin"}
               </Button>
             </DialogFooter>
@@ -632,9 +674,9 @@ export default function UserManagement() {
           <DialogHeader>
             <DialogTitle>Delete Account Permanently</DialogTitle>
             <DialogDescription>
-              You are about to permanently delete this account. This action cannot be undone.
-              Enter your own current Admin password to continue. Accounts with domain or meaningful
-              operational history cannot be deleted; deactivate those accounts instead.
+              This account will lose access permanently: it can no longer sign in and cannot be restored.
+              Everything it did (records, approvals, assessments, audit history) is kept and still shows who did it.
+              This cannot be undone. Enter your own current Admin password to continue.
             </DialogDescription>
           </DialogHeader>
           {deleteTarget && (
@@ -654,13 +696,14 @@ export default function UserManagement() {
                   required
                 />
               </div>
+              {deleteNeeds && <AuthorityCredentialsFields idPrefix="delete" what="Deleting an Administrator" isHolder={isHolder} password={deleteCurrentPassword} code={authCode} onPasswordChange={setDeleteCurrentPassword} onCodeChange={setAuthCode} showPassword={false} disabled={isSaving} />}
               {deleteError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{deleteError}</p></InlineAlert>}
               <DialogFooter>
                 <Button type="button" variant="secondary" onClick={closeDeleteDialog} disabled={isSaving}>Cancel</Button>
                 <Button
                   type="submit"
                   variant="destructive"
-                  disabled={isSaving || !deleteCurrentPassword}
+                  disabled={isSaving || !deleteCurrentPassword || (deleteNeeds && (!isHolder || !isAuthorityCode(authCode)))}
                 >
                   {isSaving ? "Deleting..." : "Permanently delete"}
                 </Button>

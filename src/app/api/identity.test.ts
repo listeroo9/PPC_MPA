@@ -140,13 +140,13 @@ test("identity API uses the shared client with typed account and password operat
   await resetUserPassword("admin-id", {
     temporaryPassword: "admin-temporary-password",
     confirmTemporaryPassword: "admin-temporary-password",
-    currentPassword: "acting-admin-password",
-    recoveryKey: "admin-recovery-key",
+    authority: { password: "acting-admin-password", code: "123456" },
   });
   const emergencyResult = await emergencyRecoverAdmin("target-admin-id", {
     currentPassword: "acting-admin-password",
     recoveryKey: "offline-recovery-key",
     confirmTarget: true,
+    authorityCode: "123456",
   });
 
   assert.deepEqual(calls.map(({ path, method }) => [path, method]), [
@@ -190,13 +190,14 @@ test("identity API uses the shared client with typed account and password operat
   assert.deepEqual(calls[11].body, {
     temporary_password: "admin-temporary-password",
     confirm_temporary_password: "admin-temporary-password",
-    current_password: "acting-admin-password",
-    recovery_key: "admin-recovery-key",
+    authority_password: "acting-admin-password",
+    authority_code: "123456",
   });
   assert.deepEqual(calls[12].body, {
     current_password: "acting-admin-password",
     recovery_key: "offline-recovery-key",
     confirm_target: true,
+    authority_code: "123456",
   });
   assert.equal(emergencyResult.temporary_password, "generated-once");
   assert.equal(storageValues.get("mpa_auth_refresh"), "refresh-token");
@@ -204,7 +205,7 @@ test("identity API uses the shared client with typed account and password operat
     [...storageValues.values()].some((value) =>
       value.includes("acting-admin-password")
       || value.includes("offline-recovery-key")
-      || value.includes("admin-recovery-key")
+      || value.includes("123456")
     ),
     false,
   );
@@ -219,4 +220,30 @@ test("emergency recovery action is restricted to another Admin", () => {
   assert.equal(canEmergencyRecoverAdmin(admin, { userId: "staff-1", role: "staff" }), false);
   assert.equal(canEmergencyRecoverAdmin({ id: "staff-1", role: "staff" }, targetAdmin), false);
   assert.equal(canEmergencyRecoverAdmin(null, targetAdmin), false);
+});
+
+test("Admin-to-Admin operations send Protected Authority credentials only when given", async () => {
+  const bodies: Array<{ method: string; body: unknown }> = [];
+  authTokenStore.setTokens("access-token", "refresh-token");
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    bodies.push({ method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return String(init?.method) === "DELETE" ? new Response(null, { status: 204 }) : jsonResponse({
+      userId: "u", email: "a@example.invalid", displayName: "A", emailVerified: true, emailVerifiedAt: null, role: "admin", status: "active",
+      lastLoginAt: null, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+    });
+  }) as typeof fetch;
+  const authority = { password: "holder-pw", code: "654321" };
+
+  await createUser({ displayName: "N", email: "n@example.invalid", role: "admin", initialPassword: "initial-pw", authority });
+  await updateUser("u", { role: "staff", authority });
+  await resetUserPassword("u", { temporaryPassword: "temp-pass-1", confirmTemporaryPassword: "temp-pass-1", authority });
+  await permanentlyDeleteUser("u", { currentPassword: "holder-pw", authorityCode: "654321" });
+  await permanentlyDeleteUser("staff", { currentPassword: "holder-pw" });
+
+  assert.deepEqual(bodies[0].body, { display_name: "N", email: "n@example.invalid", role: "admin", initial_password: "initial-pw", authority_password: "holder-pw", authority_code: "654321" });
+  assert.deepEqual(bodies[1].body, { role: "staff", authority_password: "holder-pw", authority_code: "654321" });
+  assert.deepEqual(bodies[2].body, { temporary_password: "temp-pass-1", confirm_temporary_password: "temp-pass-1", authority_password: "holder-pw", authority_code: "654321" });
+  assert.deepEqual(bodies[3].body, { current_password: "holder-pw", authority_code: "654321" });
+  assert.deepEqual(bodies[4].body, { current_password: "holder-pw" }, "Staff deletion is unchanged");
+  assert.equal([...storageValues.values()].some((value) => value.includes("holder-pw") || value.includes("654321")), false);
 });

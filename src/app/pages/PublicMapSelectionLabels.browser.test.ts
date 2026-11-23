@@ -73,7 +73,12 @@ const STRESS = Array.from({ length: 60 }, (_, i) => {
     ...[1, 2, 3, 4].map((k) => ({ id: 20000 + i * 10 + k, name: `Synthetic ${["reserve", "sanctuary", "reef", "island"][k - 1]} ${k} of ${i + 1}`, type: ["reserve", "sanctuary", "reef", "island"][k - 1], parent: 20000 + i * 10, order: k, geometry: polygon(ring(lng + 0.01 + (k % 2) * 0.04, lat + 0.01 + Math.floor(k / 2) * 0.035, 0.03, 0.025)) })),
   ]);
 });
-const SETS = { nested: NESTED, cross: CROSS, shapes: SHAPES, cluster: CLUSTER, stress: STRESS } as const;
+// a small child inside a large parent (like a real reserve's island zones): a few pixels of hand drift moves the pointer from the child onto the parent
+const DRIFT = [mpa(7, "Drift Reserve", "marine sanctuary", [
+  { id: 701, name: "Wide Parent Zone", type: "zone", order: 0, geometry: polygon(ring(118.40, 9.70, 0.20, 0.14)) },
+  { id: 702, name: "Tiny Child Reef", type: "reef", parent: 701, order: 1, geometry: polygon(ring(118.50, 9.76, 0.006, 0.005)) },
+])];
+const SETS = { nested: NESTED, cross: CROSS, shapes: SHAPES, cluster: CLUSTER, stress: STRESS, drift: DRIFT } as const;
 type SetName = keyof typeof SETS;
 
 const level = (name: string) => ({ management_level_achieved: name, total_cumulative_score: 40, overall_rating: "Good", management_focus_scores: {} });
@@ -1766,5 +1771,157 @@ test("Phase 2F-I-I overview names: at the normal selected-MPA zoom on a phone, c
       assert.deepEqual((await leaderReport(page, PARENT)).issues, [], `${width}: leader geometry on tablet and desktop`);
       await close();
     }
+  });
+});
+
+
+// ---- Phase 3E-4C-C: a boundary click must REVEAL its component in the desktop details panel --------------------------------------------
+// The phone shows "Selected component: X" in its summary; the desktop panel only highlights the card in "Boundary Components", which sits
+// below the fold of a scrolling panel. The card is scrolled into view when the selection changes, so a click on the same boundary again
+// (after the panel was scrolled away) or a click while the section was collapsed left the highlighted card out of sight.
+const selectedCard = (page: Page) => page.evaluate(() => {
+  const card = [...document.querySelectorAll("button[data-component-id][aria-pressed=true]")][0] as HTMLElement | undefined;
+  if (!card) return null;
+  let scroller: HTMLElement | null = card.parentElement;
+  while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
+  const r = card.getBoundingClientRect();
+  const sr = scroller?.getBoundingClientRect();
+  return { name: (card.querySelector("p, span, h3, h4")?.textContent ?? card.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60), visible: sr ? r.top >= sr.top - 1 && r.bottom <= sr.bottom + 1 : r.height > 0 };
+});
+const clickBoundary = async (page: Page, which: "core" | "fishEast" | "fishWest" | "reef") => {
+  await page.getByRole("button", { name: "Fit all public MPAs" }).click();
+  await page.waitForTimeout(1300);
+  const all = await boxes(page);
+  const fish = [all[2], all[3]].sort((a, b) => a.x - b.x);
+  const [box, fraction] = { core: [all[1], 0.06], fishEast: [fish[0], 0.12], fishWest: [fish[1], 0.88], reef: [all[4], 0.5] }[which] as [(typeof all)[number], number];
+  await page.mouse.click(box.x + box.w * fraction, box.y + box.h * 0.5);
+  await page.waitForTimeout(1100);
+};
+
+test("desktop: clicking a component boundary always reveals that component's details (also when re-clicked or the section was collapsed)", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, close } = await openMap(browser, base, { set: "nested", width: 1440, height: 900 });
+    // a first click selects and reveals the card
+    await clickBoundary(page, "fishWest");
+    assert.deepEqual(await selectedCard(page), { name: (await selectedCard(page))!.name, visible: true });
+    assert.match((await selectedCard(page))!.name, /Fish Sanctuary West/);
+    // the visitor scrolls the details panel away, then clicks the SAME boundary again: the card must come back into view
+    await page.evaluate(() => { const card = document.querySelector("button[data-component-id][aria-pressed=true]") as HTMLElement; let el: HTMLElement | null = card.parentElement; while (el && !(el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement; if (el) el.scrollTop = 0; });
+    assert.equal((await selectedCard(page))!.visible, false, "precondition: the panel was scrolled away from the selected card");
+    await clickBoundary(page, "fishWest");
+    assert.equal((await selectedCard(page))!.visible, true, "re-clicking the selected boundary reveals its card");
+    // another boundary updates the details
+    await clickBoundary(page, "core");
+    assert.match((await selectedCard(page))!.name, /Core Sanctuary/);
+    assert.equal((await selectedCard(page))!.visible, true);
+    // the section collapsed by the visitor: a boundary click expands it AND reveals the card (the scroll must wait for the expansion)
+    const header = page.getByRole("button", { name: /Boundary Components/ }).first();
+    await header.click();
+    await page.waitForTimeout(500);
+    assert.equal(await header.getAttribute("aria-expanded"), "false");
+    await clickBoundary(page, "fishEast");
+    assert.equal(await header.getAttribute("aria-expanded"), "true", "a boundary click opens the collapsed section");
+    assert.match((await selectedCard(page))!.name, /Fish Sanctuary East/);
+    assert.equal((await selectedCard(page))!.visible, true, "...and shows the clicked component's card");
+    // the same boundary again while collapsed again
+    await header.click();
+    await page.waitForTimeout(500);
+    await clickBoundary(page, "fishEast");
+    assert.equal(await header.getAttribute("aria-expanded"), "true");
+    assert.equal((await selectedCard(page))!.visible, true, "re-clicking the same boundary after collapsing still reveals it");
+    // selecting the parent MPA from the list still works and clears the component selection
+    await page.locator("ul[aria-label='Marine protected areas'] button").first().click();
+    await page.waitForTimeout(800);
+    assert.equal(await selectedCard(page), null, "selecting the MPA clears the component highlight");
+    await close();
+  });
+});
+
+test("phone: tapping a component boundary still shows its summary", { timeout: 120_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, close } = await openMap(browser, base, { set: "nested", width: 390, height: 844 });
+    const all = await boxes(page);
+    const reef = all[4];
+    await page.mouse.click(reef.cx, reef.cy);
+    await page.waitForTimeout(1000);
+    assert.equal(await page.getByText("Selected component: Reef Heart").count(), 1);
+    await close();
+  });
+});
+
+
+// ---- a real mouse press always moves a little: a click with a few pixels of drift is still a click -------------------------------------------
+// Leaflet treats a press that moves 3px or more between mousedown and mouseup as a drag and never produces the click, so on a laptop
+// trackpad or a hand-held mouse a boundary click often did nothing at all (no zoom, no highlight, no card), while a phone tap and the card
+// (an ordinary button) worked. The map tolerates a few more pixels for a fine pointer; a genuine drag still pans and never selects.
+test("desktop: a mouse click that drifts a few pixels still selects the boundary; a real drag still pans and selects nothing", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, close } = await openMap(browser, base, { set: "nested", width: 1440, height: 900 });
+    const aim = async () => {
+      await page.getByRole("button", { name: "Fit all public MPAs" }).click();
+      await page.waitForTimeout(1300);
+      const all = await boxes(page);
+      const core = all[1];
+      return { x: core.x + core.w * 0.06, y: core.y + core.h * 0.5, width: core.w };
+    };
+    const pressWithDrift = async (drift: number) => {
+      const target = await aim();
+      await page.mouse.move(target.x, target.y);
+      await page.waitForTimeout(200);
+      await page.mouse.down();
+      await page.waitForTimeout(40);
+      if (drift) await page.mouse.move(target.x + drift, target.y + Math.round(drift / 2), { steps: 3 });
+      await page.waitForTimeout(30);
+      await page.mouse.up();
+      await page.waitForTimeout(1500);
+      return target;
+    };
+    for (const drift of [0, 2, 4]) {
+      const before = await pressWithDrift(drift);
+      const state = await selection(page);
+      assert.equal(state.selectedPaths, 1, `a ${drift}px drift between press and release still selects a boundary`);
+      assert.ok(state.components.some((name) => /Core Sanctuary/.test(name)), `${drift}px drift: the clicked component's card is selected (${state.components.join("|")})`);
+      const zoomed = (await boxes(page)).find((b) => b.w > before.width * 1.2);
+      assert.ok(zoomed, `${drift}px drift: the map zoomed to the component`);
+      await page.getByRole("button", { name: "Dismiss selected MPA" }).click();
+      await page.waitForTimeout(400);
+    }
+    // a genuine drag (well beyond the tolerance) pans the map and selects nothing
+    const target = await aim();
+    await page.mouse.move(target.x, target.y);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 60, target.y + 20, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+    assert.equal((await selection(page)).selectedPaths, 0, "a real drag never selects");
+    await close();
+  });
+});
+
+
+test("desktop: a press on a small boundary whose release drifts onto its parent still selects the small boundary (the browser sends no click at all)", { timeout: 200_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, close } = await openMap(browser, base, { set: "drift", width: 1440, height: 900 });
+    for (const [label, drift] of [["no drift", 0], ["2px drift", 2], ["5px drift onto the parent", 5]] as const) {
+      await page.getByRole("button", { name: "Fit all public MPAs" }).click();
+      await page.waitForTimeout(1300);
+      const child = (await boxes(page)).at(-1)!;
+      const x = child.x + child.w - 2;
+      const y = child.y + child.h / 2;
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(200);
+      await page.mouse.down();
+      await page.waitForTimeout(40);
+      if (drift) await page.mouse.move(x + drift, y, { steps: 2 });
+      await page.waitForTimeout(40);
+      await page.mouse.up();
+      await page.waitForTimeout(1500);
+      const state = await selection(page);
+      assert.equal(state.selectedPaths, 1, `${label}: a boundary is selected and highlighted`);
+      assert.ok(state.components.some((name) => /Tiny Child Reef/.test(name)), `${label}: the boundary that was pressed is the one selected (${state.components.join("|")})`);
+      await page.getByRole("button", { name: "Dismiss selected MPA" }).click();
+      await page.waitForTimeout(400);
+    }
+    await close();
   });
 });

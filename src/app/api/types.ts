@@ -1,3 +1,6 @@
+/** Protected Authority state in the session payload: no enrollment, enrollment waiting, or active holder. */
+export type AuthorityState = "none" | "pending" | "active";
+
 export interface AuthUserResponse {
   id: string;
   email: string;
@@ -5,6 +8,7 @@ export interface AuthUserResponse {
   role: "Admin" | "Staff";
   status: "active" | "inactive" | "suspended";
   mustChangePassword: boolean;
+  authority?: AuthorityState;
 }
 
 export interface TokenPairResponse {
@@ -66,4 +70,5 @@ export interface AuthUser {
   role: "admin" | "staff";
   status: "active" | "inactive" | "suspended";
   mustChangePassword: boolean;
+  authority?: AuthorityState;
 }

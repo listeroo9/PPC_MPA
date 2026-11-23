@@ -1,8 +1,11 @@
+import os
 from pathlib import Path
 
 from django.conf import settings
 from django.db import connections
 from django.test.runner import DiscoverRunner
+
+from .test_database_guard import install_connection_guard, remove_connection_guard
 
 
 _SQL_SCHEMA_FILES = (
@@ -23,8 +26,12 @@ _SQL_SCHEMA_FILES = (
     "migrations/014_incident_stats_scope.sql",
     "migrations/015_ordinance_legal_lifecycle_actions.sql",
     "migrations/016_research_access_targets.sql",
+    "migrations/017_protected_authority.sql",
+    "migrations/018_user_soft_removal.sql",
 )
 _SQL_VALIDATION_FILES = (
+    "migrations/018_user_soft_removal_validation.sql",
+    "migrations/017_protected_authority_validation.sql",
     "migrations/016_research_access_targets_validation.sql",
     "migrations/015_ordinance_legal_lifecycle_actions_validation.sql",
     "migrations/014_incident_stats_scope_validation.sql",
@@ -73,10 +80,36 @@ _SQL_OWNED_TABLES = (
     "research_access_grants",
     "research_access_grant_items",
     "research_access_grant_item_targets",
+    "protected_authority_holders",
+    "authority_requests",
 )
 
 
+def _database_tests_enabled():
+    return os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"}
+
+
 class AuthoritativeSchemaDiscoverRunner(DiscoverRunner):
+    def setup_test_environment(self, **kwargs):
+        # Fail closed before anything is imported or provisioned: from here until teardown no
+        # connection to a non-test_ database can be opened (see test_database_guard.py).
+        install_connection_guard()
+        super().setup_test_environment(**kwargs)
+
+    def teardown_test_environment(self, **kwargs):
+        try:
+            super().teardown_test_environment(**kwargs)
+        finally:
+            remove_connection_guard()
+
+    def get_databases(self, suite):
+        databases = dict(super().get_databases(suite))
+        # A selection made only of plain unittest.TestCase classes declares no databases, so Django
+        # would skip creating test_<name>. When database tests are enabled, always provision it.
+        if _database_tests_enabled():
+            databases.setdefault("default", False)
+        return databases
+
     def setup_databases(self, **kwargs):
         aliases = kwargs.get("aliases")
         if aliases is not None and "default" not in aliases:

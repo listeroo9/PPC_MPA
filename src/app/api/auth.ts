@@ -46,6 +46,7 @@ export function mapAuthUser(response: AuthUserResponse): AuthUser {
     role: response.role === "Admin" ? "admin" : "staff",
     status: response.status,
     mustChangePassword: response.mustChangePassword,
+    authority: response.authority === "pending" || response.authority === "active" ? response.authority : "none",
   };
 }
 

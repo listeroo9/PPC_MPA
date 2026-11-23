@@ -96,31 +96,41 @@ test("recovery credentials and result are not written to browser storage", () =>
   assert.doesNotMatch(source, /console\.(?:log|info|warn|error)\s*\(/);
 });
 
-test("Admin reset asks for actor password and recovery key while Staff reset stays simple", () => {
+test("Admin reset asks for Protected Authority credentials while Staff reset stays simple", () => {
   const resetDialog = source.slice(
     source.indexOf("open={Boolean(resetTarget)}"),
     source.indexOf("open={Boolean(emergencyTarget)}"),
   );
-  assert.match(resetDialog, /Resetting another Administrator requires your current password and the Admin Recovery Key/);
-  assert.match(resetDialog, /resetTarget\?\.role === "admin"/);
-  assert.match(resetDialog, /id="reset-current-admin-password"/);
-  assert.match(resetDialog, /id="reset-admin-recovery-key"/);
-  assert.match(resetDialog, /visibilityLabel="recovery key"/);
-  assert.doesNotMatch(resetDialog, /no valid active session|offline|active refresh session/i);
+  assert.match(resetDialog, /Protected Authority action/);
+  assert.match(resetDialog, /\{resetNeeds && <AuthorityCredentialsFields idPrefix="reset"/);
+  assert.match(resetDialog, /disabled=\{isSaving \|\| \(resetNeeds && !isHolder\)\}/);
+  assert.match(resetDialog, /Set a temporary password for \$\{resetTarget\?\.displayName\}/, "Staff targets keep the simple wording");
+  assert.doesNotMatch(resetDialog, /recovery key|id="reset-current-admin-password"|id="reset-admin-recovery-key"/i);
   assert.match(source, /candidate\.userId === currentUser\?\.id/);
 });
 
-test("Admin reset credentials are transient and cleared after success or cancellation", () => {
-  assert.match(source, /const \[resetCurrentPassword, setResetCurrentPassword\] = useState\(""\)/);
-  assert.match(source, /const \[resetRecoveryKey, setResetRecoveryKey\] = useState\(""\)/);
-  assert.match(source, /const clearPasswordResetState = \(\) => \{\s*setTemporaryPassword\(""\);\s*setConfirmTemporaryPassword\(""\);\s*setResetCurrentPassword\(""\);\s*setResetRecoveryKey\(""\);/);
+test("Admin reset credentials are transient and cleared after success, failure or cancellation", () => {
+  assert.match(source, /const \[authPassword, setAuthPassword\] = useState\(""\)/);
+  assert.match(source, /const \[authCode, setAuthCode\] = useState\(""\)/);
+  assert.match(source, /const clearPasswordResetState = \(\) => \{\s*setTemporaryPassword\(""\);\s*setConfirmTemporaryPassword\(""\);\s*clearAuthority\(\);/);
   assert.match(source, /closePasswordReset\(\);\s*setSelected\(updated\)/);
-  assert.match(source, /if \(resetTarget\.role === "admin"\) \{\s*setResetCurrentPassword\(""\);\s*setResetRecoveryKey\(""\);/);
+  assert.match(source, /if \(resetNeeds\) clearAuthority\(\);/);
+  assert.match(source, /if \(!anyAccountDialogOpen\) \{ setAuthPassword\(""\); setAuthCode\(""\); \}/, "every close path clears the credentials");
   assert.match(source, /onOpenChange=\{\(open\) => \{ if \(!open\) closePasswordReset\(\); \}\}/);
   assert.doesNotMatch(source, /(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|set)\s*\(/);
 });
 
-test("permanent deletion shows target identity and requires only the acting Admin password", () => {
+test("Protected Authority fields appear only for actions that need them, and Staff operations add no extra step", () => {
+  assert.match(source, /\{createNeeds && <AuthorityCredentialsFields idPrefix="create"/);
+  assert.match(source, /\{editNeeds && <AuthorityCredentialsFields idPrefix="edit"/);
+  assert.match(source, /\{deleteNeeds && <AuthorityCredentialsFields idPrefix="delete"/);
+  assert.match(source, /\.\.\.\(createNeeds \? \{ authority:/);
+  assert.match(source, /\.\.\.\(editNeeds \? \{ authority:/);
+  assert.match(source, /\.\.\.\(resetNeeds \? \{ authority:/);
+  assert.match(source, /\.\.\.\(deleteNeeds \? \{ authorityCode:/);
+});
+
+test("permanent deletion shows target identity and asks for the acting Admin password (plus the authenticator code for Admin targets)", () => {
   const deleteDialog = source.slice(
     source.indexOf("open={Boolean(deleteTarget)}"),
     source.indexOf("<AlertDialog\n", source.indexOf("open={Boolean(deleteTarget)}")),
@@ -130,8 +140,8 @@ test("permanent deletion shows target identity and requires only the acting Admi
   assert.match(deleteDialog, /Role: \{roleLabel\(deleteTarget\.role\)\}/);
   assert.match(deleteDialog, /Status: \{statusLabel\(deleteTarget\.status\)\}/);
   assert.match(deleteDialog, /Enter your current Admin password/);
-  assert.match(source, /currentPassword: deleteCurrentPassword/);
-  assert.match(deleteDialog, /disabled=\{isSaving \|\| !deleteCurrentPassword\}/);
+  assert.match(source, /currentPassword: deleteCurrentPassword,\s*\.\.\.\(deleteNeeds \? \{ authorityCode: authCode\.trim\(\) \} : \{\}\)/);
+  assert.match(deleteDialog, /disabled=\{isSaving \|\| !deleteCurrentPassword \|\| \(deleteNeeds && \(!isHolder \|\| !isAuthorityCode\(authCode\)\)\)\}/);
   assert.doesNotMatch(deleteDialog, /type="email"|deleteConfirmation|exact email/i);
   assert.doesNotMatch(deleteDialog, /target.*password/i);
 });
@@ -156,4 +166,17 @@ test("permanent deletion refreshes the list on success and displays backend erro
 test("permanent deletion is unavailable for the acting user's own account", () => {
   assert.match(source, /disabled=\{selected\.userId === currentUser\?\.id\}/);
   assert.match(source, /You cannot delete your own account\./);
+});
+
+test("permanent deletion explains that access ends but history is kept, and no longer tells people to deactivate instead", () => {
+  const deleteDialog = source.slice(
+    source.indexOf("open={Boolean(deleteTarget)}"),
+    source.indexOf("<AlertDialog\n", source.indexOf("open={Boolean(deleteTarget)}")),
+  );
+  assert.match(deleteDialog, /lose access permanently/);
+  assert.match(deleteDialog, /can no longer sign in and cannot be restored/);
+  assert.match(deleteDialog, /is kept and still shows who did it/);
+  assert.match(deleteDialog, /<DialogTitle>Delete Account Permanently<\/DialogTitle>/, "the existing action and title are unchanged");
+  assert.doesNotMatch(deleteDialog, /deactivate those accounts instead|meaningful\s+operational history/);
+  assert.doesNotMatch(source, /Remove Account/, "no second removal button");
 });

@@ -31,6 +31,8 @@ class User(models.Model):
     must_change_password = models.BooleanField(default=False)
     status = models.CharField(max_length=16, choices=UserStatus.choices)
     last_login_at = models.DateTimeField(null=True, blank=True)
+    # Permanent removal (migration 018): the row and its id stay for historical attribution; the account is never operational again.
+    deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField()
     updated_at = models.DateTimeField()
 

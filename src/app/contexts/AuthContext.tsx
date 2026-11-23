@@ -13,6 +13,7 @@ import {
 import { ApiError } from "../api/errors";
 import { authTokenStore } from "../api/tokenStore";
 import type {
+  AuthorityState,
   AuthUser,
   EmailVerificationChallenge,
   LoginChallenge,
@@ -31,6 +32,8 @@ export interface User {
   avatar?: string;
   status: UserStatus;
   mustChangePassword: boolean;
+  /** Protected Authority: "pending" means an enrollment is waiting for this Admin to finish. */
+  authority?: AuthorityState;
 }
 
 interface AuthContextType {
@@ -63,6 +66,7 @@ function toUser(authUser: AuthUser): User {
     role: authUser.role,
     status: authUser.status,
     mustChangePassword: authUser.mustChangePassword,
+    authority: authUser.authority ?? "none",
   };
 }
 

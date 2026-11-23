@@ -35,7 +35,10 @@ import { Textarea } from "../components/ui/textarea";
  * Why this shape:
  * - The claim secret arrives in the URL FRAGMENT (`/research/claim#ppcc_…`), which
  *   browsers never send to any server, so it cannot reach access logs or Referer.
- * - It is read into memory, then immediately stripped from the address bar/history.
+ * - It is read into memory and the fragment is LEFT in the address bar, so refreshing the page, restoring a
+ *   closed tab, or copying the address bar all keep the claim usable. Nothing is consumed by viewing the page:
+ *   only the researcher pressing the button redeems it (the backend invalidates it after a successful claim or
+ *   when it expires). The fragment never reaches a server, and the page sends `no-referrer`.
  * - Nothing is redeemed on page load: the researcher must press the button. Email
  *   link scanners/prefetchers only fetch the URL (they do not run this page or click),
  *   so they cannot consume the claim.
@@ -45,10 +48,13 @@ import { Textarea } from "../components/ui/textarea";
 
 const CLAIM_PATTERN = /^ppcc_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$/;
 
-// The secret lives in MODULE MEMORY only (never localStorage/sessionStorage/URL). The fragment is
-// stripped from the address bar as soon as the page mounts, so a later remount of this component
-// (React StrictMode, hot reload, a layout swap while the app starts) must not lose it. A full page
-// reload does lose it, by design: the researcher simply opens the email link again.
+// Shown wherever a claim cannot be used. The page cannot tell "already claimed" from "expired" (the backend answers every failure
+// identically on purpose), so the guidance covers both and states the real recovery path: a claimed link is never re-issued.
+const LOST_TOKEN_STEPS = "If you already claimed this access but did not save your token, it cannot be shown again. Ask the program office to revoke it, then submit a new request.";
+
+// The secret lives in MODULE MEMORY only (never localStorage/sessionStorage). It is also still in the URL
+// FRAGMENT (see above), so a remount of this component (React StrictMode, hot reload, a layout swap while
+// the app starts) and a full page reload both re-read it from the address bar and keep the claim usable.
 let capturedSecret: string | null = null;
 // Leaving the page clears the secret after a short grace period. The grace period is cancelled if
 // the component immediately remounts (React StrictMode's simulated unmount/remount), so a real
@@ -71,7 +77,7 @@ function captureFragmentSecret(): string | null {
   return capturedSecret;
 }
 
-type Phase = "ready" | "redeeming" | "revealed" | "done" | "invalid" | "missing" | "declined";
+type Phase = "ready" | "redeeming" | "revealed" | "done" | "invalid" | "missing" | "declined" | "unconfirmed" | "lost";
 
 /**
  * The read-only preview (Phase 2C-E) shows what the claim grants BEFORE anything is redeemed:
@@ -106,14 +112,15 @@ export default function ResearchClaim() {
   const [preview, setPreview] = useState<PreviewState>({ status: "idle" });
   const [declineOpen, setDeclineOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   const redeeming = useRef(false);
   const pendingFragment = useRef(false);
 
   // A valid `#ppcc_…` fragment arriving while this page is already open (the route only changes the
   // hash, so React does not remount) starts a completely fresh claim session: the previous secret,
-  // result, error and copied state are dropped, the fragment is stripped, and nothing is redeemed
-  // until the researcher presses the button.
+  // result, error and copied state are dropped, and nothing is redeemed until the researcher presses
+  // the button. The new fragment stays in the address bar so refreshing keeps this claim usable.
   const adoptFragment = useRef(() => {});
   adoptFragment.current = () => {
     const raw = window.location.hash.replace(/^#/, "");
@@ -125,7 +132,6 @@ export default function ResearchClaim() {
       return;
     }
     capturedSecret = raw;
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setSecret(raw);
     setResult(null);
     setError(null);
@@ -171,10 +177,6 @@ export default function ResearchClaim() {
       clearTimeout(leaveTimer);
       leaveTimer = null;
     }
-    // Strip the fragment from the address bar and history entry straight away.
-    if (window.location.hash) {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
     const onHash = () => adoptFragment.current();
     window.addEventListener("hashchange", onHash);
     const meta = document.createElement("meta");
@@ -192,7 +194,44 @@ export default function ResearchClaim() {
     };
   }, []);
 
+  // Warn before the browser closes, reloads or leaves while the one-time token is on screen (also Back to a previous page). Only a
+  // warning: the guidance on the page and the Admin recovery path (revoke, then a new request) do not depend on it, and some
+  // interruptions (a lost connection, a dev-server restart) cannot be intercepted. This page has no in-app links by design.
+  useEffect(() => {
+    if (phase !== "revealed") return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [phase]);
+
   const confirmationRequired = preview.status === "ready" && preview.preview.confirmationRequired;
+
+  // After a failure with an UNKNOWN outcome (no answer, a server error, an unreadable reply) the backend may still have completed the claim.
+  // Never tell the researcher to just retry: ask the read-only preview whether the link is still unused.
+  const checkOutcome = async (value: string) => {
+    setChecking(true);
+    try {
+      const unused = await previewResearchClaim(value);
+      if (capturedSecret !== value) return;
+      setPreview({ status: "ready", preview: unused });
+      setError("Your connection was interrupted before the claim finished. We checked: your link has not been used yet, so you can claim again. If the next attempt says the claim is invalid, the first attempt did go through; follow the steps shown.");
+      setPhase("ready");
+    } catch (cause) {
+      if (capturedSecret !== value) return;
+      if (cause instanceof ApiError && cause.status === 400) {
+        // Used (or expired) now: the claim most likely completed without this page ever receiving the token.
+        clearCapturedSecret();
+        setSecret(null);
+        setPhase("lost");
+      }
+      // Anything else: still unknown. Stay on the "unconfirmed" screen, which offers "Check again" and never a blind retry.
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const redeem = async (acceptMatchedTargets = false) => {
     if (!secret) return;
@@ -216,10 +255,15 @@ export default function ResearchClaim() {
         clearCapturedSecret();
         setSecret(null);
         setPhase("invalid");
-      } else {
-        // Network problem or throttling: the claim may still be unused, so allow a retry.
+      } else if (cause instanceof ApiError && cause.status !== undefined && cause.status < 500) {
+        // Throttling (429) and other client errors are answered before anything is processed: nothing was consumed, so a retry is safe.
         setError(getApiErrorMessage(cause));
         setPhase("ready");
+      } else {
+        // No answer (connection lost, timeout, unreadable reply) or a server error: the claim may have been completed anyway.
+        setError(null);
+        setPhase("unconfirmed");
+        void checkOutcome(secret);
       }
     } finally {
       redeeming.current = false;
@@ -290,6 +334,29 @@ export default function ResearchClaim() {
           </InlineAlert>
         )}
 
+        {phase === "unconfirmed" && (
+          <section aria-labelledby="claim-unconfirmed" className="space-y-4 rounded-lg border border-line bg-surface p-5 sm:p-6" data-claim-unconfirmed>
+            <h2 id="claim-unconfirmed" className="text-lg font-semibold text-fg">We couldn&apos;t confirm your claim</h2>
+            <p role="status" className="text-[0.9375rem] leading-relaxed text-fg-secondary">
+              The connection was interrupted while claiming, so your access may or may not have been issued. Please don&apos;t press Claim again until we have checked.{" "}
+              {checking ? "Checking now…" : "We couldn't reach the server to check."}
+            </p>
+            <Button type="button" variant="secondary" loading={checking} disabled={checking} onClick={() => { if (secret) void checkOutcome(secret); }}>
+              {checking ? "Checking…" : "Check again"}
+            </Button>
+          </section>
+        )}
+
+        {phase === "lost" && (
+          <section aria-labelledby="claim-lost" className="space-y-4 rounded-lg border border-line bg-surface p-5 sm:p-6" data-claim-lost>
+            <InlineAlert tone="warning" role="alert" motion="enter">
+              <p id="claim-lost" className="font-semibold">Your claim appears to have gone through, but this page did not receive the token.</p>
+              <p>The token cannot be shown again. Ask the program office to revoke this access, then submit a new request.</p>
+            </InlineAlert>
+            <Button asChild variant="secondary"><Link to="/researchers/request">Submit a new request</Link></Button>
+          </section>
+        )}
+
         {(phase === "ready" || phase === "redeeming") && (
           <section aria-labelledby="claim-ready" className="space-y-5 rounded-lg border border-line bg-surface p-5 sm:p-6">
             <div className="space-y-2">
@@ -348,16 +415,21 @@ export default function ResearchClaim() {
         )}
 
         {phase === "invalid" && (
-          <InlineAlert tone="danger" role="alert" motion="enter">
-            <p>Invalid or expired claim. Contact the program office if you need a new link.</p>
-          </InlineAlert>
+          <section className="space-y-4" data-claim-invalid>
+            <InlineAlert tone="danger" role="alert" motion="enter">
+              <p className="font-semibold">Invalid or expired claim.</p>
+              <p>This link can&apos;t be used. It may have expired, been replaced by a newer link, or already been claimed.</p>
+              <p>{LOST_TOKEN_STEPS} If you have not claimed it yet, contact the program office for a new link.</p>
+            </InlineAlert>
+            <Button asChild variant="secondary"><Link to="/researchers/request">Submit a new request</Link></Button>
+          </section>
         )}
 
         {phase === "revealed" && result && (
           <div className="space-y-5">
             <InlineAlert tone="warning">
               <p className="font-semibold">Copy your API token now. It will not be shown again.</p>
-              <p className="text-fg-secondary">Keep it somewhere safe, such as a password manager. Anyone who has it can download the data you were approved for.</p>
+              <p className="text-fg-secondary">Keep it somewhere safe, such as a password manager. Anyone who has it can download the data you were approved for. If this page closes or reloads before you have saved it, it cannot be shown again, and you would need the program office to revoke it and submit a new request.</p>
             </InlineAlert>
             <div className="space-y-2 rounded-lg border border-line-strong bg-surface p-5 sm:p-6">
               <Label htmlFor="research-claim-token">API token</Label>

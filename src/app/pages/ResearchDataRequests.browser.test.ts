@@ -270,7 +270,9 @@ test("Staff never sees Research Data Requests and is denied by direct URL", { ti
 });
 
 interface ClaimMock {
-  mode: "valid" | "invalid" | "throttle-then-valid";
+  // drop-*: the first redeem answer never arrives (connection reset). before-commit = the backend never saw it; after-commit = the backend
+  // completed the claim; and-offline = after commit, and the follow-up status checks cannot reach the server twice.
+  mode: "valid" | "invalid" | "throttle-then-valid" | "drop-before-commit" | "drop-after-commit" | "drop-and-offline";
 }
 
 async function openClaimPage(browser: Browser, mock: ClaimMock) {
@@ -278,12 +280,24 @@ async function openClaimPage(browser: Browser, mock: ClaimMock) {
   const page = await context.newPage();
   const redeemRequests: Array<{ url: string; body: Dto | undefined; hasAuth: boolean }> = [];
   let attempts = 0;
-  await page.route("**/api/v1/**", async (route) => {
+  let consumed = false;
+  let previewBlackouts = 0;
+  // Context-level so additional tabs opened from the same browser context (refresh / restored tab tests) are served too.
+  await context.route("**/api/v1/**", async (route) => {
     const request: Request = route.request();
     const url = new URL(request.url());
     // Phase 2C-F: the claim button only appears after a successful read-only preview (no fallback). In
     // "invalid" mode the preview still succeeds and redeeming fails, as when a link expires in between.
     if (url.pathname === PREVIEW_PATH) {
+      if (previewBlackouts > 0) {
+        previewBlackouts -= 1;
+        await route.abort("connectionreset");
+        return;
+      }
+      if (consumed) {
+        await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ detail: "Invalid or expired claim.", code: "claim_invalid" }) });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -301,7 +315,17 @@ async function openClaimPage(browser: Browser, mock: ClaimMock) {
         body: request.postData() ? (JSON.parse(request.postData()!) as Dto) : undefined,
         hasAuth: Boolean(request.headers()["authorization"]),
       });
-      if (mock.mode === "invalid") {
+      if (mock.mode === "drop-before-commit" && attempts === 1) {
+        await route.abort("connectionreset");
+      } else if (mock.mode === "drop-after-commit" || mock.mode === "drop-and-offline") {
+        if (attempts === 1) {
+          consumed = true;
+          if (mock.mode === "drop-and-offline") previewBlackouts = 2;
+          await route.abort("connectionreset");
+        } else {
+          await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ detail: "Invalid or expired claim.", code: "claim_invalid" }) });
+        }
+      } else if (mock.mode === "invalid") {
         await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ detail: "Invalid or expired claim.", code: "claim_invalid" }) });
       } else if (mock.mode === "throttle-then-valid" && attempts === 1) {
         await route.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "30" }, body: JSON.stringify({ detail: "Request was throttled." }) });
@@ -320,14 +344,15 @@ async function openClaimPage(browser: Browser, mock: ClaimMock) {
 }
 
 async function storageHolds(page: Page, needle: string): Promise<boolean> {
+  // Browser STORAGE only (the address bar legitimately keeps the claim fragment; it has its own assertions).
   return page.evaluate((value) => [
-    window.location.href,
+    document.cookie,
     ...Object.keys(localStorage).map((key) => `${key}=${localStorage.getItem(key)}`),
     ...Object.keys(sessionStorage).map((key) => `${key}=${sessionStorage.getItem(key)}`),
   ].join("\n").includes(value), needle);
 }
 
-test("claim page: secret stays out of the URL/history, nothing redeems on load, token is shown once", { timeout: 90_000 }, async () => {
+test("claim page: secret stays out of storage and the page, nothing redeems on load, token is shown once", { timeout: 90_000 }, async () => {
   const { vite, base } = await startServer();
   let browser: Browser | undefined;
   try {
@@ -335,10 +360,10 @@ test("claim page: secret stays out of the URL/history, nothing redeems on load, 
     const { page, redeemRequests } = await openClaimPage(browser, { mode: "valid" });
     await page.goto(`${base}/research/claim#${SECRET}`);
     await page.getByRole("button", { name: "Claim my access" }).waitFor();
-    // The fragment is stripped from the address bar and history immediately.
-    assert.equal(page.url().includes("#"), false);
-    assert.equal(page.url().includes("ppcc_"), false);
-    assert.equal(await page.evaluate(() => window.location.hash), "");
+    // The fragment stays in the address bar (so a refresh keeps the claim usable). It is never part of the path or query
+    // and never sent to a server: the browser omits fragments from requests and the page sends no-referrer.
+    assert.equal(await page.evaluate(() => window.location.hash), `#${SECRET}`);
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, "/research/claim");
     assert.equal(await page.locator('meta[name="referrer"][content="no-referrer"]').count(), 1);
     // Link scanners/prefetchers that only load the page cannot consume the claim.
     await page.waitForTimeout(500);
@@ -366,6 +391,138 @@ test("claim page: secret stays out of the URL/history, nothing redeems on load, 
   }
 });
 
+test("claim page: refreshing, restoring a closed tab or reopening the address bar keeps an unclaimed link usable", { timeout: 120_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const { page, redeemRequests } = await openClaimPage(browser, { mode: "valid" });
+    const claimButton = page.getByRole("button", { name: "Claim my access" });
+    await page.goto(`${base}/research/claim#${SECRET}`);
+    await claimButton.waitFor();
+
+    // Refresh (twice) without pressing Claim: still usable, nothing redeemed.
+    for (let index = 0; index < 2; index += 1) {
+      await page.reload();
+      await claimButton.waitFor();
+      assert.equal(await page.evaluate(() => window.location.hash), `#${SECRET}`);
+    }
+    assert.equal(redeemRequests.length, 0, "viewing or refreshing never redeems");
+
+    // The address bar copied into a new tab (what 'reopen closed tab' restores) and the original link again.
+    const addressBarUrl = page.url();
+    await page.close();
+    const restored = await (await page.context().newPage());
+    await restored.goto(addressBarUrl);
+    await restored.getByRole("button", { name: "Claim my access" }).waitFor();
+    const second = await restored.context().newPage();
+    await second.goto(`${base}/research/claim#${SECRET}`);
+    await second.getByRole("button", { name: "Claim my access" }).waitFor();
+    await restored.reload();
+    await restored.getByRole("button", { name: "Claim my access" }).waitFor();
+    assert.equal(redeemRequests.length, 0, "opening the link in several tabs never redeems");
+    assert.equal(await storageHolds(restored, SECRET), false, "the secret is never written to storage");
+    assert.equal((await restored.content()).includes(SECRET), false, "the secret is never rendered");
+
+    // Only the button redeems, and only once with this secret.
+    await second.getByRole("button", { name: "Claim my access" }).click();
+    await second.getByText("Copy your API token now. It will not be shown again.").waitFor();
+    assert.equal(redeemRequests.length, 1);
+    assert.deepEqual(redeemRequests[0].body, { claim: SECRET });
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+test("claim page: an unsaved token warns before the page reloads or goes Back, and the warning ends with Done", { timeout: 120_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const { page } = await openClaimPage(browser, { mode: "valid" });
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => { dialogs.push(dialog.type()); void dialog.accept(); });
+    await page.goto("about:blank");
+    await page.goto(`${base}/research/claim#${SECRET}`);
+    await page.getByRole("button", { name: "Claim my access" }).click();
+    await page.getByText("Copy your API token now. It will not be shown again.").waitFor();
+    assert.match(await page.locator("main, body").first().innerText(), /If this page closes or reloads before you have saved it, it cannot be shown again/);
+
+    // 1. reload with the token on screen: the browser's leave-page prompt is requested
+    await page.reload();
+    assert.deepEqual(dialogs, ["beforeunload"], "the browser asks before a reload while the token is unsaved");
+
+    // 2. Back to the previous page (a different document) asks first too
+    dialogs.length = 0;
+    await page.getByRole("button", { name: "Claim my access" }).click();
+    await page.getByText("Copy your API token now. It will not be shown again.").waitFor();
+    await page.goBack();
+    assert.deepEqual(dialogs, ["beforeunload"], "the browser asks before leaving through Back while the token is unsaved");
+    await page.goto(`${base}/research/claim#${SECRET}`);
+    await page.getByRole("button", { name: "Claim my access" }).click();
+    await page.getByText("Copy your API token now. It will not be shown again.").waitFor();
+
+    // 3. after Done there is no warning any more
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByText("The token can no longer be shown here.").waitFor();
+    dialogs.length = 0;
+    await page.reload();
+    assert.deepEqual(dialogs, [], "no prompt once the researcher confirmed it is saved");
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
+test("claim page: after an uncertain network failure it checks the claim first and never invites a blind retry", { timeout: 150_000 }, async () => {
+  const { vite, base } = await startServer();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ headless: true });
+
+    // The answer never arrived and the backend never saw the request: the check says "unused", so one more attempt is safe.
+    const before = await openClaimPage(browser, { mode: "drop-before-commit" });
+    await before.page.goto(`${base}/research/claim#${SECRET}`);
+    await before.page.getByRole("button", { name: "Claim my access" }).click();
+    await before.page.getByText("We checked: your link has not been used yet").waitFor();
+    await before.page.getByRole("button", { name: "Claim my access" }).click();
+    await before.page.getByText("Copy your API token now. It will not be shown again.").waitFor();
+    assert.equal(before.redeemRequests.length, 2);
+
+    // The backend completed the claim but the answer was lost: the check says "used", so the page explains the real recovery path.
+    const after = await openClaimPage(browser, { mode: "drop-after-commit" });
+    await after.page.goto(`${base}/research/claim#${SECRET}`);
+    await after.page.getByRole("button", { name: "Claim my access" }).click();
+    await after.page.locator("[data-claim-lost]").waitFor();
+    const lost = await after.page.locator("[data-claim-lost]").innerText();
+    assert.match(lost, /appears to have gone through, but this page did not receive the token/);
+    assert.match(lost, /cannot be shown again[\s\S]*revoke this access[\s\S]*submit a new request/i);
+    assert.equal(await after.page.getByRole("button", { name: "Claim my access" }).count(), 0, "no blind retry is offered");
+    assert.equal(await after.page.getByRole("link", { name: "Submit a new request" }).count(), 1);
+    assert.equal(after.redeemRequests.length, 1, "the claim was attempted exactly once");
+
+    // The follow-up check itself cannot reach the server: the page stays honest and offers only "Check again".
+    const offline = await openClaimPage(browser, { mode: "drop-and-offline" });
+    await offline.page.goto(`${base}/research/claim#${SECRET}`);
+    await offline.page.getByRole("button", { name: "Claim my access" }).click();
+    await offline.page.locator("[data-claim-unconfirmed]").waitFor();
+    assert.match(await offline.page.locator("[data-claim-unconfirmed]").innerText(), /don't press Claim again until we have checked/);
+    assert.equal(await offline.page.getByRole("button", { name: "Claim my access" }).count(), 0);
+    await offline.page.getByRole("button", { name: "Check again" }).waitFor();
+    await offline.page.getByRole("button", { name: "Check again" }).click();
+    await offline.page.locator("[data-claim-lost]").waitFor({ timeout: 20_000 }).catch(async () => {
+      // the second blackout may still be active: one more check reaches the server
+      await offline.page.getByRole("button", { name: "Check again" }).click();
+      await offline.page.locator("[data-claim-lost]").waitFor();
+    });
+    assert.equal(offline.redeemRequests.length, 1, "still exactly one claim attempt");
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+});
+
 test("claim page: invalid claim is generic; missing fragment is explained; throttling allows a retry", { timeout: 120_000 }, async () => {
   const { vite, base } = await startServer();
   let browser: Browser | undefined;
@@ -378,6 +535,9 @@ test("claim page: invalid claim is generic; missing fragment is explained; throt
     const alert = invalid.page.getByRole("alert");
     await alert.waitFor();
     assert.match(await alert.innerText(), /Invalid or expired claim\./);
+    assert.match(await alert.innerText(), /did not save your token[\s\S]*cannot be shown again[\s\S]*revoke it[\s\S]*submit a new request/i, "explains the real recovery path");
+    assert.doesNotMatch(await alert.innerText(), /^Invalid or expired claim\. Contact the program office if you need a new link\.$/);
+    assert.equal(await invalid.page.getByRole("link", { name: "Submit a new request" }).count(), 1);
     assert.equal(await invalid.page.getByLabel("API token").count(), 0);
     assert.equal(await invalid.page.getByRole("button", { name: "Claim my access" }).count(), 0);
 
@@ -476,8 +636,7 @@ test("claim page: a second claim link opened in the same tab (hash-only, no remo
     await page.getByRole("button", { name: "Claim my access" }).waitFor();
     assert.equal(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), true, "the SPA was not reloaded");
     assert.equal(await page.getByLabel("API token").count(), 0, "the previous token/result is gone");
-    assert.equal(page.url().includes("#"), false, "fragment stripped from the URL");
-    assert.equal(await page.evaluate(() => window.location.hash), "");
+    assert.equal(await page.evaluate(() => window.location.hash), `#${SECRET_B}`, "the new link's fragment stays so a refresh keeps it usable");
     assert.equal(await storageHolds(page, SECRET_B), false);
     await page.waitForTimeout(500);
     assert.equal(redeemRequests.length, 1, "nothing redeems until the button is pressed");
@@ -492,7 +651,7 @@ test("claim page: a second claim link opened in the same tab (hash-only, no remo
     // A third link (set from inside the page) also starts fresh, and a stale secret is not reusable.
     await page.evaluate((hash) => { window.location.hash = hash; }, SECRET_C);
     await page.getByRole("button", { name: "Claim my access" }).waitFor();
-    assert.equal(page.url().includes("#"), false);
+    assert.equal(await page.evaluate(() => window.location.hash), `#${SECRET_C}`);
     assert.equal(await page.getByLabel("API token").count(), 0);
     assert.equal(redeemRequests.length, 2, "still no automatic redemption");
 

@@ -366,7 +366,7 @@ test("claim page previews matched records, never redeems on load, and accepts or
       await page.waitForTimeout(300);
       assert.equal(calls.filter((call) => call.path.endsWith("/redeem/")).length, 0, "nothing redeems on load");
       assert.deepEqual(calls.find((call) => call.path.endsWith("/preview/"))?.body, { claim: CLAIM });
-      assert.equal(page.url().includes("ppcc_"), false);
+      assert.equal((new URL(page.url()).pathname + new URL(page.url()).search).includes("ppcc_"), false, "never in the path or query (only the fragment, which no server receives)");
       if (choice === "accept") await assertNoAxeFindings(page, "claim preview with accept/decline");
       if (choice === "accept") {
         await page.getByRole("button", { name: "Accept matched records and claim my access" }).click();

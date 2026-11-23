@@ -2,8 +2,9 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.conf import settings
 from django.core.cache import cache
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework.settings import api_settings
@@ -34,9 +35,20 @@ class ApplicationThrottleTests(SimpleTestCase):
     def tearDown(self):
         cache.clear()
 
+    @staticmethod
+    def _rates(**overrides):
+        """Throttle rates are read from settings.REST_FRAMEWORK first (core/throttles.py), so tests set them there."""
+        configured = settings.REST_FRAMEWORK
+        return override_settings(
+            REST_FRAMEWORK={
+                **configured,
+                "DEFAULT_THROTTLE_RATES": {**configured["DEFAULT_THROTTLE_RATES"], **overrides},
+            }
+        )
+
     def test_normal_anonymous_request_succeeds_and_limit_returns_retry_after(self):
         with (
-            patch.object(AnonRateThrottle, "THROTTLE_RATES", {"anon": "2/min"}),
+            self._rates(**{"anon": "2/min"}),
             patch(
                 "apps.api.system_settings._ensure_default_settings",
                 return_value={"publicMap": {}},
@@ -57,11 +69,7 @@ class ApplicationThrottleTests(SimpleTestCase):
         other_user = self._user()
         self.client.force_authenticate(user=user)
 
-        with patch.object(
-            AuthenticatedUserRateThrottle,
-            "THROTTLE_RATES",
-            {"user": "2/min"},
-        ):
+        with self._rates(user="2/min"):
             first = self.client.get(reverse("auth-me"))
             second = self.client.get(reverse("auth-me"))
             limited = self.client.get(reverse("auth-me"))
@@ -81,12 +89,7 @@ class ApplicationThrottleTests(SimpleTestCase):
 
     def test_public_mpa_has_anonymous_and_stricter_gis_limits(self):
         with (
-            patch.object(AnonRateThrottle, "THROTTLE_RATES", {"anon": "10/min"}),
-            patch.object(
-                PublicGisRateThrottle,
-                "THROTTLE_RATES",
-                {"public_gis": "2/min"},
-            ),
+            self._rates(anon="10/min", public_gis="2/min"),
             patch(
                 "apps.api.public_mpa_views.get_public_system_settings",
                 return_value={"publicMap": {"showMpaInformation": True}},
@@ -120,7 +123,7 @@ class ApplicationThrottleTests(SimpleTestCase):
             0,
         )
         with (
-            patch.object(AnonRateThrottle, "THROTTLE_RATES", {"anon": "1/min"}),
+            self._rates(**{"anon": "1/min"}),
             patch(
                 "apps.api.system_settings._ensure_default_settings",
                 return_value={"publicMap": {}},
@@ -146,7 +149,7 @@ class ApplicationThrottleTests(SimpleTestCase):
         self.assertEqual(separate_ip.status_code, 200)
 
     def test_health_endpoint_is_unthrottled_for_platform_checks(self):
-        with patch.object(AnonRateThrottle, "THROTTLE_RATES", {"anon": "1/min"}):
+        with self._rates(**{"anon": "1/min"}):
             responses = [self.client.get(reverse("health")) for _ in range(3)]
 
         self.assertEqual(
@@ -169,9 +172,9 @@ class ApplicationThrottleTests(SimpleTestCase):
 
         rates = {"auth_login": "2/min", "auth_refresh": "2/min"}
         with (
-            patch.object(ScopedRateThrottle, "THROTTLE_RATES", rates),
+            self._rates(**rates),
             patch(
-                "apps.identity.views.authenticate_email_password",
+                "apps.identity.views.create_login_mfa_challenge",
                 side_effect=InvalidCredentials,
             ) as authenticate,
         ):
@@ -192,7 +195,7 @@ class ApplicationThrottleTests(SimpleTestCase):
 
         cache.clear()
         with (
-            patch.object(ScopedRateThrottle, "THROTTLE_RATES", rates),
+            self._rates(**rates),
             patch(
                 "apps.identity.views.rotate_refresh_token",
                 side_effect=InvalidRefreshToken,

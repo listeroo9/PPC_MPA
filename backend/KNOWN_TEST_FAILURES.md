@@ -64,3 +64,24 @@ Symptom: limits never trigger (200 != 429).
   `KeyError: 0` (expects a bare list; the endpoint is paginated).
 - MeatAssessmentWorkflowIntegrationTests.test_staff_owned_lifecycle_and_public_projection:
   expects `[]`, receives a paginated `{"count": 0, ...}` object.
+
+## Update 2026-11-23 (Phases 3E-0A/0B/0C): verified status of the identity and throttling groups
+
+The original records above are kept as written. Verified results on the isolated `test_` database
+(`RUN_DATABASE_TESTS=true manage.py test apps.identity.tests.AuthenticationIntegrationTests apps.api.test_throttling --noinput`):
+36 tests, all passing.
+
+- **`apps.identity.tests.AuthenticationIntegrationTests` (26 documented): resolved.** Cause was stale test
+  infrastructure: the `_login` helper expected tokens from `/auth/login/`, which now issues an MFA challenge, and
+  fixtures had no verified-email state. The helper now completes `/auth/login/verify/` with a synthetic OTP injected
+  through `apps.identity.services._generate_otp_code`; fixtures record a verified email. A few expectations were updated
+  to documented behavior (must-change-password sessions can reach only change-password and logout; the access token of
+  a session revoked by an Admin reset is rejected).
+- **One genuine production defect was found and fixed (Phase 3E-0C):** a completed MFA login never set
+  `users.last_login_at` (only the unused `authenticate_email_password` did). `record_successful_login` now runs in
+  `LoginMfaVerifyView` after tokens are issued; a new test covers the non-updating cases.
+- **`apps.api.test_throttling.ApplicationThrottleTests` (5 documented): resolved.** The tests patched class-level
+  `THROTTLE_RATES`, but `CacheFailureSafeThrottleMixin.get_rate` reads `settings.REST_FRAMEWORK` first. Tests now set
+  rates through `override_settings`.
+- **Not re-verified:** the three `apps.api.tests` failures listed above, and the rest of the 34 originally recorded
+  (these groups were not run in these phases).

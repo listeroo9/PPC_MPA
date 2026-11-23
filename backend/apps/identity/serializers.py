@@ -29,6 +29,13 @@ class CurrentUserSerializer(serializers.Serializer):
     mustChangePassword = serializers.BooleanField(
         source="must_change_password", read_only=True
     )
+    # Protected Authority state for the signed-in account: "none", "pending" (enrollment waiting) or "active".
+    authority = serializers.SerializerMethodField()
+
+    def get_authority(self, user):
+        from .authority_enrollment import authority_state
+
+        return authority_state(user.pk)
 
 
 class LoginMfaChallengeSerializer(serializers.Serializer):

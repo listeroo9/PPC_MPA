@@ -50,6 +50,8 @@ if os.name == "nt":
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
 EMERGENCY_RECOVERY_KEY_HASH = os.getenv("EMERGENCY_RECOVERY_KEY_HASH", "").strip()
+# Fernet key(s) for protected-authority TOTP secrets. Optional at startup; the crypto fails closed without a valid key.
+AUTHORITY_TOTP_ENCRYPTION_KEY = os.getenv("AUTHORITY_TOTP_ENCRYPTION_KEY", "").strip()
 DEBUG = parse_bool("DJANGO_DEBUG", os.getenv("DJANGO_DEBUG"), default=False)
 if not DEBUG:
     validate_production_environment(os.environ)
@@ -205,6 +207,11 @@ REST_FRAMEWORK = {
             "ADMIN_PASSWORD_RESET_THROTTLE_RATE", "3/min"
         ),
         "admin_user_delete": os.getenv("ADMIN_USER_DELETE_THROTTLE_RATE", "3/min"),
+        # Protected Authority enrollment (per signed-in user): emailing a code, and begin/confirm attempts.
+        "authority_enrollment_challenge": os.getenv("AUTHORITY_ENROLLMENT_CHALLENGE_RATE", "5/hour"),
+        "authority_enrollment": os.getenv("AUTHORITY_ENROLLMENT_RATE", "20/hour"),
+        # Protected Authority nomination, cosign, cancel, accept and decline (per signed-in user).
+        "authority_nomination": os.getenv("AUTHORITY_NOMINATION_RATE", "30/hour"),
     },
 }
 

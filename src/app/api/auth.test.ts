@@ -306,6 +306,14 @@ test("current-user mapping preserves the mandatory password-change state", async
   assert.equal((await getCurrentUser()).mustChangePassword, true);
 });
 
+test("current-user mapping carries the Protected Authority state and defaults to none", async () => {
+  authTokenStore.setTokens("access", "refresh");
+  for (const [sent, expected] of [["pending", "pending"], ["active", "active"], ["none", "none"], [undefined, "none"], ["weird", "none"]] as const) {
+    globalThis.fetch = (async () => jsonResponse({ ...userResponse("Admin"), ...(sent === undefined ? {} : { authority: sent }) })) as typeof fetch;
+    assert.equal((await getCurrentUser()).authority, expected);
+  }
+});
+
 test("password login requires an MFA challenge and rejects invalid credentials", async (t) => {
   await t.test("Staff challenge", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) =>

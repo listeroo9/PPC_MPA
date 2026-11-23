@@ -48,6 +48,9 @@ function isAuthenticatedGeometryEligible(mpa: MPA): boolean {
   return mpa.status === "active" && hasValidPublishedPolygon(mpa);
 }
 
+/** Pixels a mouse or trackpad press may drift and still be a click (Leaflet's default is 3). */
+const MOUSE_CLICK_TOLERANCE_PX = 8;
+
 interface SimpleMapViewProps {
   mpas?: MPA[];
   onCoordinateClick?: (lat: number, lng: number) => void;
@@ -272,6 +275,9 @@ function SimpleMapViewComponent({
   const scheduleLabelsRef = useRef<() => void>(() => undefined);
   const computeLabelsRef = useRef<() => void>(() => undefined);
   const pickAtRef = useRef<(latlng: L.LatLng) => void>(() => undefined);
+  // where the last mouse press happened: a click that follows it means THAT point (the release may have drifted onto a neighbour)
+  const lastPressRef = useRef<{ point: L.Point; latlng: L.LatLng; at: number } | null>(null);
+  const intendedLatLngRef = useRef((event: L.LeafletMouseEvent): L.LatLng => event.latlng);
   const obstacleObserverRef = useRef<ResizeObserver | null>(null);
   const observedObstaclesRef = useRef<Set<Element>>(new Set());
   const nameLabelsRef = useRef(nameLabels);
@@ -314,6 +320,10 @@ function SimpleMapViewComponent({
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
+    // A press that moves Leaflet's default 3px between mousedown and mouseup counts as a DRAG and never produces a click. A real mouse or
+    // trackpad press always drifts a little, so boundary clicks (and the pick tolerance below) were being swallowed on laptops while phone
+    // taps (their own tap handler) and ordinary buttons worked. Fine pointers get a more forgiving click; a real drag still pans.
+    const finePointer = !window.matchMedia?.("(pointer: coarse)").matches;
     const map = L.map(mapContainerRef.current, {
       dragging: interactive,
       scrollWheelZoom: interactive,
@@ -329,6 +339,9 @@ function SimpleMapViewComponent({
       worldCopyJump: false,
       minZoom: 3,
     }).setView([settings.map.defaultCenter.lat, settings.map.defaultCenter.lng], settings.map.defaultZoom);
+    // The drag threshold lives on the map pane's Draggable (not a documented Map option), so set it there.
+    const paneDraggable = (map.dragging as unknown as { _draggable?: { options: { clickTolerance: number } } })._draggable;
+    if (finePointer && paneDraggable) paneDraggable.options.clickTolerance = MOUSE_CLICK_TOLERANCE_PX;
 
     const street = L.tileLayer(OSM_TILE_URL, {
       attribution:
@@ -375,8 +388,41 @@ function SimpleMapViewComponent({
         const { lat, lng } = e.latlng;
         callback(lat, lng);
       } else if (onMpaSelectRef.current || onComponentSelectRef.current) {
-        pickAtRef.current(e.latlng);
+        pickAtRef.current(intendedLatLngRef.current(e));
       }
+    });
+
+    // A browser only sends `click` when the press and the release land on the SAME element. On a small or thin boundary (an island zone inside a
+    // large reserve) a few pixels of hand drift between mousedown and mouseup moves the pointer onto the parent polygon, so NO click is sent and the
+    // boundary silently does nothing, while a phone tap (no drift) and an ordinary button (a big target) work. When a short press ends without any
+    // click, select what was under the pointer when it was PRESSED. A real click, a drag, a shift-drag and the coordinate-capture mode are untouched.
+    const container = map.getContainer();
+    let press: { point: L.Point; latlng: L.LatLng; at: number } | null = null;
+    let lastClickAt = 0;
+    container.addEventListener("click", () => { lastClickAt = performance.now(); }, true);
+    intendedLatLngRef.current = (event: L.LeafletMouseEvent) => {
+      const down = lastPressRef.current;
+      if (!down || performance.now() - down.at > 1500) return event.latlng;
+      const here = map.mouseEventToContainerPoint(event.originalEvent as MouseEvent);
+      return Math.abs(here.x - down.point.x) + Math.abs(here.y - down.point.y) <= MOUSE_CLICK_TOLERANCE_PX ? down.latlng : event.latlng;
+    };
+    map.on("mousedown", (e: L.LeafletMouseEvent) => {
+      const original = e.originalEvent as MouseEvent;
+      press = original.button === 0 && !original.shiftKey ? { point: map.mouseEventToContainerPoint(original), latlng: e.latlng, at: performance.now() } : null;
+      lastPressRef.current = press;
+    });
+    map.on("mouseup", (e: L.LeafletMouseEvent) => {
+      const start = press;
+      press = null;
+      if (!start || onCoordinateClickRef.current || !(onMpaSelectRef.current || onComponentSelectRef.current)) return;
+      const end = map.mouseEventToContainerPoint(e.originalEvent as MouseEvent);
+      if (Math.abs(end.x - start.point.x) + Math.abs(end.y - start.point.y) > MOUSE_CLICK_TOLERANCE_PX) return;
+      // the browser's own click (if any) follows the mouseup immediately; only when none arrived is the press treated as the click
+      window.setTimeout(() => {
+        if (lastClickAt >= start.at || mapRef.current !== map) return;
+        const dragged = (map.dragging as unknown as { moved?: () => boolean }).moved?.() ?? false;
+        if (!dragged) pickAtRef.current(start.latlng);
+      }, 40);
     });
 
     return () => {
@@ -524,7 +570,7 @@ function SimpleMapViewComponent({
           // -> a small chooser), not just whichever path the browser reports. stopPropagation keeps the map-level miss handler out of it.
           polygon.on("click", (event: L.LeafletMouseEvent) => {
             L.DomEvent.stopPropagation(event);
-            pickAtRef.current(event.latlng);
+            pickAtRef.current(intendedLatLngRef.current(event));
           });
           if (feature.componentId && onComponentSelectRef.current) {
             polygon.on("mouseover", () => {
