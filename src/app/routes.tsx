@@ -1,43 +1,48 @@
 import { Suspense, lazy } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
-import { RootLayout } from "./layouts/RootLayout";
 import { PublicRouteLayout } from "./layouts/PublicRouteLayout";
 import { installPageTransition } from "./lib/pageTransition";
-import { AuthenticatedMap } from "./pages/AuthenticatedMap";
-import { EcosystemInventory } from "./pages/EcosystemInventory";
-import { ManagementEffectiveness } from "./pages/ManagementEffectiveness";
-import { BackendOrdinances } from "./pages/BackendOrdinances";
 import { Login } from "./pages/Login";
-import { Profile } from "./pages/Profile";
 import { AccessDenied } from "./pages/AccessDenied";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import AdminApprovals from "./pages/AdminApprovals";
-import FieldIncidentLog from "./pages/FieldIncidentLog";
-import FieldIncidentManagement from "./pages/FieldIncidentManagement";
-import UserManagement from "./pages/UserManagement";
-import SystemSettings from "./pages/SystemSettings";
-import AuditLogs from "./pages/AuditLogs";
-import ResearchApiAccess from "./pages/ResearchApiAccess";
-import ResearchDataRequests from "./pages/ResearchDataRequests";
-import ResearchClaim from "./pages/ResearchClaim";
-import ResearcherPortal from "./pages/ResearcherPortal";
-import ResearcherRequestAccess from "./pages/ResearcherRequestAccess";
-import ResearcherDataAccess from "./pages/ResearcherDataAccess";
-import ResearcherRequestStatus from "./pages/ResearcherRequestStatus";
-import ResearcherApiGuide from "./pages/ResearcherApiGuide";
 import Landing from "./pages/Landing";
-import StaffNotifications from "./pages/StaffNotifications";
 import NotFound from "./pages/NotFound";
 import { RequiredPasswordChange } from "./pages/RequiredPasswordChange";
 import { RouteFallback } from "./components/ds/RouteFallback";
 import { ChunkErrorBoundary } from "./components/ChunkErrorBoundary";
+import { preloadForPath, routeLoaders } from "./lib/routeChunks";
 
-// Route-level code splitting for the heaviest screens (map editor, public map, reports, dashboard charts). The
-// shell wraps the dashboard <Outlet/> in <Suspense>; the public map, which has no shell, is wrapped here.
-const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
-const MapEditor = lazy(() => import("./pages/MapEditor").then((module) => ({ default: module.MapEditor })));
-const Reports = lazy(() => import("./pages/Reports").then((module) => ({ default: module.Reports })));
-const PublicMapViewer = lazy(() => import("./pages/PublicMapViewer"));
+// Route-level code splitting (loaders and preloading live in lib/routeChunks.ts). Only the entry pages (Landing, Login, access denied, not found,
+// the forced password change) are part of the main bundle; every other page, and the dashboard shell, is its own chunk. The dashboard shell
+// wraps its <Outlet/> in <Suspense>, the public/auth layout does the same, and the public map (no shell) is wrapped below.
+const RootLayout = lazy(routeLoaders.rootLayout);
+const Dashboard = lazy(routeLoaders.dashboard);
+const AuthenticatedMap = lazy(routeLoaders.authenticatedMap);
+const MapEditor = lazy(routeLoaders.mapEditor);
+const EcosystemInventory = lazy(routeLoaders.ecosystem);
+const ManagementEffectiveness = lazy(routeLoaders.effectiveness);
+const Reports = lazy(routeLoaders.reports);
+const BackendOrdinances = lazy(routeLoaders.ordinances);
+const AdminApprovals = lazy(routeLoaders.adminApprovals);
+const FieldIncidentLog = lazy(routeLoaders.fieldIncidentLog);
+const FieldIncidentManagement = lazy(routeLoaders.fieldIncidents);
+const StaffNotifications = lazy(routeLoaders.notifications);
+const UserManagement = lazy(routeLoaders.userManagement);
+const SystemSettings = lazy(routeLoaders.systemSettings);
+const AuditLogs = lazy(routeLoaders.auditLogs);
+const ResearchApiAccess = lazy(routeLoaders.researchApiAccess);
+const ResearchDataRequests = lazy(routeLoaders.researchDataRequests);
+const Profile = lazy(routeLoaders.profile);
+const PublicMapViewer = lazy(routeLoaders.publicMap);
+const ResearcherPortal = lazy(routeLoaders.researcherPortal);
+const ResearcherRequestAccess = lazy(routeLoaders.researcherRequest);
+const ResearcherDataAccess = lazy(routeLoaders.researcherData);
+const ResearcherRequestStatus = lazy(routeLoaders.researcherStatus);
+const ResearcherApiGuide = lazy(routeLoaders.researcherGuide);
+const ResearchClaim = lazy(routeLoaders.researchClaim);
+
+// A direct load (or refresh) of a lazy route starts that route's chunk now, in parallel with the session check, instead of after it.
+if (typeof window !== "undefined") preloadForPath(window.location.pathname);
 
 // Pages that hold a Leaflet map (or a media background) declare `handle.pageMotion: "fade"`: they open and close with opacity only.
 export const router = installPageTransition(createBrowserRouter([
@@ -95,7 +100,7 @@ export const router = installPageTransition(createBrowserRouter([
     path: "/dashboard",
     element: (
       <ProtectedRoute>
-        <RootLayout />
+        <ChunkErrorBoundary><Suspense fallback={<RouteFallback />}><RootLayout /></Suspense></ChunkErrorBoundary>
       </ProtectedRoute>
     ),
     children: [

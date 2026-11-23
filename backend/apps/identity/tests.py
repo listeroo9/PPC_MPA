@@ -1560,7 +1560,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
                     "display_name": f"New {role.title()}",
                     "email": f"New-{role}@Example.invalid",
                     "role": role,
-                    "initial_password": "temporary-password",
+                    "initial_password": "Temporary-Password-1!",
                 },
                 format="json",
             )
@@ -1572,7 +1572,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             self.assertNotIn("password_hash", response.content.decode())
             created = User.objects.get(pk=response.json()["userId"])
             self.assertEqual(created.email, f"new-{role}@example.invalid")
-            self.assertTrue(verify_password("temporary-password", created.password_hash))
+            self.assertTrue(verify_password("Temporary-Password-1!", created.password_hash))
             verification_state = __import__(
                 "apps.identity.models",
                 fromlist=["UserEmailVerification"],
@@ -1585,7 +1585,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
                 "display_name": "Duplicate",
                 "email": "NEW-STAFF@EXAMPLE.INVALID",
                 "role": "staff",
-                "initial_password": "temporary-password",
+                "initial_password": "Temporary-Password-1!",
             },
             format="json",
         )
@@ -1595,7 +1595,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
                 "display_name": "Invalid Role",
                 "email": "invalid-role@example.invalid",
                 "role": "auditor",
-                "initial_password": "temporary-password",
+                "initial_password": "Temporary-Password-1!",
             },
             format="json",
         )
@@ -1606,7 +1606,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
                 "email": "invalid-status@example.invalid",
                 "role": "staff",
                 "status": "deleted",
-                "initial_password": "temporary-password",
+                "initial_password": "Temporary-Password-1!",
             },
             format="json",
         )
@@ -1780,8 +1780,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
                     kwargs={"user_id": self.admin.user_id},
                 ),
                 {
-                    "temporary_password": "reset-password",
-                    "confirm_temporary_password": "reset-password",
+                    "temporary_password": "Reset-Password-1!",
+                    "confirm_temporary_password": "Reset-Password-1!",
                 },
                 format="json",
             ).status_code,
@@ -1795,8 +1795,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             reverse("auth-change-password"),
             {
                 "current_password": "wrong-password",
-                "new_password": "new-password-value",
-                "confirm_new_password": "new-password-value",
+                "new_password": "New-Password-Value-1!",
+                "confirm_new_password": "New-Password-Value-1!",
             },
             format="json",
         )
@@ -1804,7 +1804,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             reverse("auth-change-password"),
             {
                 "current_password": self.password,
-                "new_password": "new-password-value",
+                "new_password": "New-Password-Value-1!",
                 "confirm_new_password": "other-password-value",
             },
             format="json",
@@ -1816,15 +1816,15 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             reverse("auth-change-password"),
             {
                 "current_password": self.password,
-                "new_password": "new-password-value",
-                "confirm_new_password": "new-password-value",
+                "new_password": "New-Password-Value-1!",
+                "confirm_new_password": "New-Password-Value-1!",
             },
             format="json",
         )
         self.assertEqual(changed.status_code, 200)
         self.assertFalse(changed.json()["mustChangePassword"])
         self.staff.refresh_from_db()
-        self.assertTrue(verify_password("new-password-value", self.staff.password_hash))
+        self.assertTrue(verify_password("New-Password-Value-1!", self.staff.password_hash))
         self.assertFalse(verify_password(self.password, self.staff.password_hash))
         self.assertFalse(
             RefreshTokenSession.objects.filter(
@@ -1836,9 +1836,9 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             entity_id=self.staff.user_id,
             action="password_changed",
         )
-        self.assertNotIn("new-password-value", str(audit.metadata))
+        self.assertNotIn("New-Password-Value-1!", str(audit.metadata))
         self.assertNotIn(self.password, str(audit.metadata))
-        self.assertEqual(self._login(self.staff, password="new-password-value").status_code, 200)
+        self.assertEqual(self._login(self.staff, password="New-Password-Value-1!").status_code, 200)
 
     def test_admin_password_reset_forces_change_revokes_sessions_and_notifies_target(self):
         self._login(self.staff)
@@ -1849,7 +1849,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             "managed-user-password-reset",
             kwargs={"user_id": self.staff.user_id},
         )
-        temporary_password = "temporary-new-password"
+        temporary_password = "Temporary-New-Password-1!"
         response = self.client.post(
             reset_url,
             {
@@ -1892,8 +1892,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             reverse("auth-change-password"),
             {
                 "current_password": temporary_password,
-                "new_password": "permanent-new-password",
-                "confirm_new_password": "permanent-new-password",
+                "new_password": "Permanent-New-Password-1!",
+                "confirm_new_password": "Permanent-New-Password-1!",
             },
             format="json",
         )
@@ -1906,7 +1906,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             ).exists()
         )
         self.assertEqual(
-            self._login(self.staff, password="permanent-new-password").status_code,
+            self._login(self.staff, password="Permanent-New-Password-1!").status_code,
             200,
         )
 
@@ -1919,8 +1919,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self._authenticate_client(self._login(self.admin).json()["access"])
         reset_url = reverse("managed-user-password-reset", kwargs={"user_id": target.user_id})
         base_payload = {
-            "temporary_password": "recovery-password",
-            "confirm_temporary_password": "recovery-password",
+            "temporary_password": "Recovery-Password-1!",
+            "confirm_temporary_password": "Recovery-Password-1!",
         }
         # The retired credentials are rejected outright, so a configured recovery key can never substitute.
         for retired in ({"recovery_key": self.recovery_key}, {"current_password": self.password}):
@@ -1939,8 +1939,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self._authenticate_client(self._login(self.admin).json()["access"])
         reset_url = reverse("managed-user-password-reset", kwargs={"user_id": target.user_id})
         payload = {
-            "temporary_password": "recovery-password",
-            "confirm_temporary_password": "recovery-password",
+            "temporary_password": "Recovery-Password-1!",
+            "confirm_temporary_password": "Recovery-Password-1!",
             "authority_password": self.password,
             "authority_code": "123456",
         }
@@ -1973,7 +1973,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             2,
         )
         self._authenticate_client(self._login(self.admin).json()["access"])
-        temporary_password = "recovery-password"
+        temporary_password = "Recovery-Password-1!"
         response = self.client.post(
             reverse(
                 "managed-user-password-reset",
@@ -2058,8 +2058,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             REST_FRAMEWORK={**TEST_REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}
         ):
             payload = {
-                "temporary_password": "temporary-reset-password",
-                "confirm_temporary_password": "temporary-reset-password",
+                "temporary_password": "Temporary-Reset-Password-1!",
+                "confirm_temporary_password": "Temporary-Reset-Password-1!",
                 "authority_password": "wrong-current-password",
                 "authority_code": "000000",
             }
@@ -2082,8 +2082,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             staff_reset = self.client.post(
                 staff_url,
                 {
-                    "temporary_password": "temporary-reset-password",
-                    "confirm_temporary_password": "temporary-reset-password",
+                    "temporary_password": "Temporary-Reset-Password-1!",
+                    "confirm_temporary_password": "Temporary-Reset-Password-1!",
                 },
                 format="json",
             )
@@ -2094,8 +2094,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
     )
     def test_admin_password_reset_rejects_self_staff_actor_and_anonymous_actor(self):
         payload = {
-            "temporary_password": "temporary-reset-password",
-            "confirm_temporary_password": "temporary-reset-password",
+            "temporary_password": "Temporary-Reset-Password-1!",
+            "confirm_temporary_password": "Temporary-Reset-Password-1!",
             "authority_password": self.password,
             "authority_code": "123456",
         }
@@ -2117,8 +2117,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         anonymous = self.client.post(
             staff_target_url,
             {
-                "temporary_password": "temporary-reset-password",
-                "confirm_temporary_password": "temporary-reset-password",
+                "temporary_password": "Temporary-Reset-Password-1!",
+                "confirm_temporary_password": "Temporary-Reset-Password-1!",
             },
             format="json",
         )
@@ -2128,8 +2128,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         staff_actor = self.client.post(
             staff_target_url,
             {
-                "temporary_password": "temporary-reset-password",
-                "confirm_temporary_password": "temporary-reset-password",
+                "temporary_password": "Temporary-Reset-Password-1!",
+                "confirm_temporary_password": "Temporary-Reset-Password-1!",
             },
             format="json",
         )
@@ -2307,8 +2307,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
             reverse("auth-change-password"),
             {
                 "current_password": temporary_password,
-                "new_password": "emergency-new-password",
-                "confirm_new_password": "emergency-new-password",
+                "new_password": "Emergency-New-Password-1!",
+                "confirm_new_password": "Emergency-New-Password-1!",
             },
             format="json",
         )

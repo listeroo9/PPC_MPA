@@ -53,7 +53,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { useAuth } from "../contexts/AuthContext";
 import { useOrdinances } from "../contexts/OrdinanceContext";
 import { useMpa } from "../contexts/MpaContext";
-import { useSpatial } from "../contexts/SpatialContext";
+import { useSpatial, useSpatialDemand } from "../contexts/SpatialContext";
 import type { Ordinance } from "../data/mockData";
 import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import { toast } from "sonner";
@@ -143,6 +143,7 @@ export function BackendOrdinances() {
   const [editorSourceDocuments, setEditorSourceDocuments] = useState<OrdinanceSourceDocument[]>([]);
   const { allMpas, isLoadingMpas, mpaError, refreshMpas } = useMpa();
   const { spatialMpas } = useSpatial();
+  useSpatialDemand();
   const navigate = useNavigate();
   const {
     ordinances,

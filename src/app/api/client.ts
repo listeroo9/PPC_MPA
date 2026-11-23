@@ -135,15 +135,22 @@ export class ApiClient {
 
     if (response.status === 401 && accessToken && retryAfterRefresh) {
       let refreshed: TokenPairResponse;
-      try {
-        refreshed = await this.refreshTokens();
-      } catch (error) {
-        if (!isDefinitiveRefreshFailure(error)) throw error;
-        this.expireSession();
-        throw new ApiError("Your session has expired. Please log in again.", {
-          status: 401,
-          code: "SESSION_EXPIRED",
-        });
+      const currentAccess = this.tokens.getAccessToken();
+      if (currentAccess && currentAccess !== accessToken) {
+        // Another request already refreshed the session while this one was in flight (the old access token stops working at the
+        // rotation). Retry with the new token instead of rotating the refresh token a second time.
+        refreshed = { access: currentAccess, refresh: this.tokens.getRefreshToken() || "" };
+      } else {
+        try {
+          refreshed = await this.refreshTokens();
+        } catch (error) {
+          if (!isDefinitiveRefreshFailure(error)) throw error;
+          this.expireSession();
+          throw new ApiError("Your session has expired. Please log in again.", {
+            status: 401,
+            code: "SESSION_EXPIRED",
+          });
+        }
       }
       const retryHeaders = new Headers(headers);
       retryHeaders.set("Authorization", `Bearer ${refreshed.access}`);

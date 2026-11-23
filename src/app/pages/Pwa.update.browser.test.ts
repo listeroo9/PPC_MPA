@@ -172,7 +172,8 @@ function assertCachesAreSafe(cached: Record<string, string[]>, allowed: string[]
     for (const path of paths) {
       const ok = name.startsWith("mpa-shell-") ? path === "/offline.html" : allowed.includes(path);
       assert.ok(ok, `${label}: ${path} must not be in ${name}`);
-      assert.doesNotMatch(path, /\/api\/|\/auth|\/research|\/incidents|\/approvals|\/users|\/audit|token|otp/i, `${label}: private-looking URL cached`);
+      // Hashed static code chunks are named after their module (incidents-<hash>.js, researchClients-<hash>.js): their NAME is not a private URL.
+      if (!path.startsWith("/assets/")) assert.doesNotMatch(path, /\/api\/|\/auth|\/research|\/incidents|\/approvals|\/users|\/audit|token|otp/i, `${label}: private-looking URL cached`);
     }
   }
 }

@@ -564,3 +564,33 @@ test("non-JSON server responses surface a typed API error", async () => {
     error instanceof ApiError && error.code === "INVALID_RESPONSE",
   );
 });
+
+test("a request that was in flight while another one refreshed the session retries with the new token and does not rotate again", async () => {
+  const tokenStore = new AuthTokenStore(storage);
+  tokenStore.setTokens("access-one", "refresh-one");
+  let refreshCalls = 0;
+  const seenTokens: string[] = [];
+  let releaseSlow: (() => void) | undefined;
+  const slowGate = new Promise<void>((resolve) => { releaseSlow = resolve; });
+  const client = new ApiClient("http://api.test/api/v1", async (input, init) => {
+    const url = String(input);
+    const authorization = new Headers(init?.headers).get("Authorization") ?? "";
+    if (url.endsWith("/auth/refresh/")) {
+      refreshCalls += 1;
+      return jsonResponse({ access: "access-two", refresh: "refresh-two" });
+    }
+    seenTokens.push(`${url.split("/").filter(Boolean).pop()}:${authorization.replace("Bearer ", "")}`);
+    if (url.endsWith("/slow/")) await slowGate; // answered only after the refresh below has finished
+    // the old access token stops working at the rotation, exactly as on the real backend
+    return authorization === "Bearer access-one" ? jsonResponse({ detail: "expired" }, 401) : jsonResponse({ ok: true });
+  }, tokenStore);
+
+  const slow = client.get("/slow/");              // sent with access-one, will answer 401 late
+  await Promise.resolve();
+  await client.get("/fast/");                      // gets a 401, refreshes once (refresh-one -> refresh-two)
+  releaseSlow?.();
+  assert.deepEqual(await slow, { ok: true });
+  assert.equal(refreshCalls, 1, "the late 401 must not trigger a second rotation");
+  assert.equal(tokenStore.getRefreshToken(), "refresh-two");
+  assert.ok(seenTokens.includes("slow:access-two"), "the late request was retried with the already-refreshed token");
+});

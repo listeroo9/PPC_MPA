@@ -187,6 +187,17 @@ Expired/revoked refresh-session rows are retained for auditability in this
 foundation; production operations should add a bounded retention/cleanup policy
 before sustained use.
 
+Refresh-token replay protection (no schema change). All refresh tokens of one login form a family: the first token's `jti` is the
+family id and each rotation is `<family>.<random>`; legacy plain `jti`s are their own family. A rotated token is always refused and
+never yields credentials. If a rotated token (one with a newer token in its family) is presented more than
+`REFRESH_REPLAY_GRACE_SECONDS` (default 10) after rotation, the whole family is revoked (the login's current refresh token and, through
+the session binding, its access tokens) and `event=refresh_replay_detected` is logged. Inside the window it is only refused, because a
+duplicated browser tab or a retry after a lost response looks identical. Other logins of the same user are never touched. Tokens
+revoked by logout, password change or deactivation have no successor and are not treated as replay; expired tokens fail at decode and
+are never theft. Limitations: a stolen token replayed inside the window is refused but not escalated; a duplicated tab (browsers copy
+`sessionStorage`) that acts after the window signs that login out in all its tabs (the user logs in again); replay of a token issued
+before this change is detected only after its first rotation.
+
 Login and refresh have configurable scoped throttles (default 5/minute and
 20/minute). The default Django cache is process-local; deployments with multiple
 workers must configure a shared cache for effective cluster-wide throttling.

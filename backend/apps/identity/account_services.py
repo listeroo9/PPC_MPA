@@ -27,6 +27,7 @@ from .authority_authorization import (
     update_scope,
 )
 from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
+from .password_policy import password_problems
 from .passwords import hash_password, verify_password
 from .services import (
     invalidate_identity_challenges,
@@ -82,8 +83,10 @@ def revoke_all_refresh_sessions(user_id, *, revoked_at=None):
 
 
 def _validate_password(password):
-    if len(password) < 8:
-        raise IdentityOperationError("Password must be at least 8 characters long.")
+    """Policy for a NEW password only (create / Admin reset / self-service change); never used to check an existing one."""
+    problems = password_problems(password)
+    if problems:
+        raise IdentityOperationError(" ".join(problems))
 
 
 def check_emergency_recovery_configured():

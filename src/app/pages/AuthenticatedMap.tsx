@@ -16,7 +16,7 @@ import { Label } from "../components/ui/label";
 import { SimpleMapView } from "../components/SimpleMapView";
 import { BackendSpatialDetails } from "../components/BackendSpatialDetails";
 import { useMpa } from "../contexts/MpaContext";
-import { useSpatial } from "../contexts/SpatialContext";
+import { useSpatial, useSpatialDemand } from "../contexts/SpatialContext";
 import { MPA } from "../data/mockData";
 import { useSystemSettings } from "../lib/systemSettings";
 import { PublicMpaDetails } from "./PublicMapViewer";
@@ -34,6 +34,7 @@ const EMPTY_LEGAL_RESOLUTION: CurrentOrdinanceResolution = { status: "no-active-
 export function AuthenticatedMap() {
   const { searchMpas, getMpaById } = useMpa();
   const { spatialMpas, componentLoading, componentErrors, boundaryErrors } = useSpatial();
+  useSpatialDemand();
   const settings = useSystemSettings();
   const [selectedMpa, setSelectedMpa] = useState<MPA | null>(null);
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);

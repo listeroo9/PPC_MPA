@@ -41,6 +41,7 @@ import {
   type AccountStatus,
   type ManagedUser,
 } from "../api/identity";
+import { PASSWORD_HINT, passwordProblems } from "../lib/passwordPolicy";
 import { accountOperationMessage, adminTargetNeedsAuthority, createNeedsAuthority, emergencyRecoveryMessage, isAuthorityCode, updateNeedsAuthority } from "../lib/adminAuthority";
 import { useAuth } from "../contexts/AuthContext";
 import { ListPagination } from "../components/ListPagination";
@@ -210,6 +211,11 @@ export default function UserManagement() {
       setFormError("Name, email, and initial password are required.");
       return;
     }
+    const initialPasswordProblems = passwordProblems(newUser.initialPassword);
+    if (initialPasswordProblems.length > 0) {
+      setFormError(initialPasswordProblems.join(" "));
+      return;
+    }
     if (createNeeds && (!authPassword || !isAuthorityCode(authCode))) {
       setFormError(AUTHORITY_INCOMPLETE);
       return;
@@ -318,8 +324,9 @@ export default function UserManagement() {
     event.preventDefault();
     if (!resetTarget) return;
     setFormError("");
-    if (temporaryPassword.length < 8) {
-      setFormError("Temporary password must be at least 8 characters long.");
+    const temporaryPasswordProblems = passwordProblems(temporaryPassword);
+    if (temporaryPasswordProblems.length > 0) {
+      setFormError(temporaryPasswordProblems.join(" "));
       return;
     }
     if (temporaryPassword !== confirmTemporaryPassword) {
@@ -561,7 +568,7 @@ export default function UserManagement() {
             <div className="space-y-2"><Label htmlFor="new-display-name">Display name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="new-display-name" value={newUser.displayName} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} maxLength={200} required /></div>
             <div className="space-y-2"><Label htmlFor="new-email">Email<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><Input id="new-email" type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} maxLength={320} required /></div>
             <div className="space-y-2"><Label>Role</Label><Select value={newUser.role} onValueChange={(role) => setNewUser({ ...newUser, role: role as AccountRole })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="admin">Admin</SelectItem><SelectItem value="staff">Staff</SelectItem></SelectContent></Select></div>
-            <div className="space-y-2"><Label htmlFor="initial-password">Initial password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} minLength={8} required /><p className="text-xs text-fg-muted">At least 8 characters.</p></div>
+            <div className="space-y-2"><Label htmlFor="initial-password">Initial password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="initial-password" autoComplete="new-password" value={newUser.initialPassword} onChange={(event) => setNewUser({ ...newUser, initialPassword: event.target.value })} aria-describedby="initial-password-hint" minLength={8} required /><p id="initial-password-hint" className="text-xs text-fg-muted">{PASSWORD_HINT}</p></div>
             {createNeeds && <AuthorityCredentialsFields idPrefix="create" what="Creating an Admin account" isHolder={isHolder} password={authPassword} code={authCode} onPasswordChange={setAuthPassword} onCodeChange={setAuthCode} disabled={isSaving} />}
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}
             <DialogFooter><Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>Cancel</Button><Button type="submit" disabled={isSaving || (createNeeds && !isHolder)}>{isSaving ? "Creating..." : "Create account"}</Button></DialogFooter>
@@ -592,7 +599,7 @@ export default function UserManagement() {
               : `Set a temporary password for ${resetTarget?.displayName}. They must change it after logging in.`}
           </DialogDescription></DialogHeader>
           <form onSubmit={savePasswordReset} className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} minLength={8} required /></div>
+            <div className="space-y-2"><Label htmlFor="temporary-password">Temporary password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="temporary-password" autoComplete="new-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} aria-describedby="temporary-password-hint" minLength={8} required /><p id="temporary-password-hint" className="text-xs text-fg-muted">{PASSWORD_HINT}</p></div>
             <div className="space-y-2"><Label htmlFor="confirm-temporary-password">Confirm temporary password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label><PasswordInput id="confirm-temporary-password" autoComplete="new-password" value={confirmTemporaryPassword} onChange={(event) => setConfirmTemporaryPassword(event.target.value)} minLength={8} required /></div>
             {resetNeeds && <AuthorityCredentialsFields idPrefix="reset" what="Resetting an Administrator's password" isHolder={isHolder} password={authPassword} code={authCode} onPasswordChange={setAuthPassword} onCodeChange={setAuthCode} disabled={isSaving} />}
             {formError && <InlineAlert tone="danger" role="alert" motion="enter"><p>{formError}</p></InlineAlert>}

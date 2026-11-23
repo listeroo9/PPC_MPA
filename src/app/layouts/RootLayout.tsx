@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { RouteStage, RouteTransition } from "../components/ds/RouteTransition";
 import { skipNextExit } from "../lib/pageTransition";
+import { preloadDashboardWhenIdle } from "../lib/routeChunks";
 import { hasSeenWelcome, markWelcomeSeen } from "../lib/welcomeSession";
 import { WelcomeOverlay } from "../components/WelcomeOverlay";
 import { Bell, CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
@@ -40,6 +41,8 @@ function readCollapsed(): boolean {
 
 export function RootLayout() {
   const location = useLocation();
+  // Once the shell is up, warm every dashboard page chunk when idle so moving between modules never waits on a download.
+  useEffect(() => preloadDashboardWhenIdle(), []);
   const navigate = useNavigate();
   const { user, isAuthenticated, logout } = useAuth();
   const systemSettings = useSystemSettings(true);

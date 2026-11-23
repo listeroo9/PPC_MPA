@@ -247,6 +247,11 @@ MFA_MAX_ATTEMPTS = positive_int_setting(
     "MFA_MAX_ATTEMPTS",
     5,
 )
+# Refresh-token replay protection (apps/identity/services.py). Presenting an already-rotated refresh token is ALWAYS refused and never
+# issues credentials. Within this window after the rotation it is treated as legitimate concurrency (a duplicated tab, a retry after a
+# lost response) and nothing else happens; after it, the login that token belonged to (its whole refresh family) is revoked.
+REFRESH_REPLAY_GRACE_SECONDS = positive_int_setting("REFRESH_REPLAY_GRACE_SECONDS", 10)
+
 MFA_RESEND_COOLDOWN_SECONDS = positive_int_setting(
     "MFA_RESEND_COOLDOWN_SECONDS",
     60,
@@ -311,6 +316,13 @@ PUBLIC_SYSTEM_SETTINGS_CACHE_SECONDS = positive_int_setting(
     "PUBLIC_SYSTEM_SETTINGS_CACHE_SECONDS",
     60,
 )
+
+# New passwords only (see apps/identity/password_policy.py): length 8-64, a number, a special character, and not a common password.
+# These validators are never run at login, so existing accounts and passwords are unaffected.
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "apps.identity.password_policy.PasswordPolicyValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+]
 
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"

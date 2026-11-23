@@ -286,6 +286,7 @@ test("content: the real logo, the configured system name, the exact quote in the
     await allAnimationsRunning(page);
     assert.equal(await page.locator("[data-startup-logo]").evaluate((img) => (img as HTMLImageElement).getAttribute("src")?.includes("logo") ?? false), true, "the real project logo");
     assert.equal(await page.locator("[data-startup-logo]").getAttribute("alt"), "", "decorative logo");
+    await page.waitForFunction((name) => document.querySelector("header span.truncate")?.textContent?.trim() === name, NAME); // the (delayed) settings have arrived before the scene is jumped ahead
     await sceneAt(page, 2800);
     assert.equal((await page.locator("[data-startup-name]").textContent())?.trim(), NAME, "the configured public system name");
     assert.equal((await page.locator("header span.truncate").first().textContent())?.trim(), NAME, "the same source as the public header");
@@ -547,6 +548,7 @@ test("accessibility: a labelled dialog with the system name, nothing behind it r
       const { context, page } = await open(browser, base, "/", { theme, settingsDelay: 150 });
       await scene(page).waitFor();
       await allAnimationsRunning(page);
+      await page.waitForFunction((name) => document.querySelector("header span.truncate")?.textContent?.trim() === name, NAME); // the (delayed) settings have arrived before the scene is jumped ahead
       await sceneAt(page, 2900);
       assert.equal(await scene(page).getAttribute("role"), "dialog");
       assert.equal(await scene(page).getAttribute("aria-modal"), "true");

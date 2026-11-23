@@ -40,8 +40,16 @@ export function apiErrorFromResponse(
   retryAfter?: string | null,
 ): ApiError {
   const retryAfterSeconds = parseRetryAfter(retryAfter);
-  if (body && typeof body === "object" && "detail" in body && typeof body.detail === "string") {
-    return new ApiError(body.detail, {
+  // A serializer-level `{"detail": "..."}` reaches the client as `{"detail": ["..."]}`; show its text rather than a generic message.
+  const detailText = body && typeof body === "object" && "detail" in body
+    ? typeof body.detail === "string"
+      ? body.detail
+      : Array.isArray(body.detail) && body.detail.length > 0 && body.detail.every((item: unknown) => typeof item === "string")
+        ? (body.detail as string[]).join(" ")
+        : null
+    : null;
+  if (detailText !== null) {
+    return new ApiError(detailText, {
       status,
       code: `HTTP_${status}`,
       details: body,

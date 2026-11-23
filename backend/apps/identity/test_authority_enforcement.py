@@ -149,7 +149,7 @@ class ProtectedAdminOperationTests(SimpleTestCase):
             ("patch", self.detail(self.target_staff), {"role": "admin"}),
             ("post", reverse("managed-user-list-create"), {
                 "display_name": "New Admin", "email": "enf-newadmin@example.invalid", "role": "admin",
-                "initial_password": "synthetic-initial-password",
+                "initial_password": "Synthetic-Initial-1!",
             }),
         )
         for method, url, payload in attempts:
@@ -170,7 +170,7 @@ class ProtectedAdminOperationTests(SimpleTestCase):
         api = self.api_for(self.ordinary)
         created = api.post(reverse("managed-user-list-create"), {
             "display_name": "New Staff", "email": "enf-newstaff@example.invalid", "role": "staff",
-            "initial_password": "synthetic-initial-password",
+            "initial_password": "Synthetic-Initial-1!",
         }, format="json")
         self.assertEqual(created.status_code, 201, created.content)
         for status in ("suspended", "active", "inactive"):
@@ -202,7 +202,7 @@ class ProtectedAdminOperationTests(SimpleTestCase):
         self.assertEqual(demoted.status_code, 200, demoted.content)
         created = api.post(reverse("managed-user-list-create"), {
             "display_name": "Brand New Admin", "email": "enf-brandnew@example.invalid", "role": "admin",
-            "initial_password": "synthetic-initial-password", **self.creds(self.holder_user),
+            "initial_password": "Synthetic-Initial-1!", **self.creds(self.holder_user),
         }, format="json")
         self.assertEqual(created.status_code, 201, created.content)
         self.assertEqual(created.json()["role"], "admin")
@@ -408,7 +408,7 @@ class ProtectedAdminOperationTests(SimpleTestCase):
             self.assertEqual(response.status_code, 400, payload)
         created = api.post(reverse("managed-user-list-create"), {
             "display_name": "X", "email": "enf-x@example.invalid", "role": "staff",
-            "initial_password": "synthetic-initial-password", "protected_authority": True,
+            "initial_password": "Synthetic-Initial-1!", "protected_authority": True,
         }, format="json")
         self.assertEqual(created.status_code, 400)
         self.assertEqual(ProtectedAuthorityHolder.objects.count(), 1)  # only the fixture holder exists
@@ -444,7 +444,7 @@ class ProtectedAdminOperationTests(SimpleTestCase):
         self.assertFalse(ProtectedAuthorityHolder.objects.exists())
 
     # ------------------------------------------------------------------ Phase 3E-3B: email and password
-    NEW_PASSWORD = "synthetic-temporary-password"
+    NEW_PASSWORD = "Synthetic-Temporary-1!"
 
     def reset_url(self, target):
         return reverse("managed-user-password-reset", kwargs={"user_id": target.user_id})

@@ -23,3 +23,15 @@ test("includes HTTP status when an error response has no usable detail", () => {
 
   assert.equal(error.message, "The server returned an error (HTTP 500). Please try again later.");
 });
+
+test("shows a serializer-level detail that arrives as a list of messages (for example password rules)", () => {
+  const error = apiErrorFromResponse(400, { detail: ["Password must include at least one number.", "This password is too common."] });
+
+  assert.equal(error.message, "Password must include at least one number. This password is too common.");
+  assert.equal(error.status, 400);
+});
+
+test("a list detail that is empty or not text keeps the generic message", () => {
+  assert.equal(apiErrorFromResponse(400, { detail: [] }).message, "The request could not be completed (HTTP 400). Check the information and try again.");
+  assert.equal(apiErrorFromResponse(400, { detail: [{ nested: true }] }).message, "The request could not be completed (HTTP 400). Check the information and try again.");
+});

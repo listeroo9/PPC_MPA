@@ -203,8 +203,13 @@ Start the API from `backend\`:
 
 ```powershell
 python manage.py check
-python manage.py runserver
+python manage.py runserver 127.0.0.1:8000
 ```
+
+Ordinary development binds the loopback interface only, so Django's DEBUG pages
+are not reachable from other devices. Use the LAN procedure below only
+intentionally. `DJANGO_DEBUG` defaults to false; the debug pages exist only when
+`DJANGO_DEBUG=true` is set explicitly (local `backend/.env`).
 
 `GET /api/v1/health/` is a liveness endpoint and returns only a stable service
 status. It intentionally does not probe or expose database details.
@@ -229,8 +234,12 @@ From the repository root, start the backend in one PowerShell terminal:
 ```powershell
 Set-Location backend
 $env:DEV_LAN_HOST = "<LAPTOP_LAN_IP>"
-.\.venv\Scripts\python.exe manage.py runserver 0.0.0.0:8000
+.\.venv\Scripts\python.exe manage.py runserver "${env:DEV_LAN_HOST}:8000"
 ```
+
+This binds only the laptop's LAN address (not every interface, and not
+loopback-only). Stop the server when the presentation ends; DEBUG pages are
+visible to anything on that network while it runs.
 
 In another terminal, start Vite with an API URL that points to the laptop, not
 the phone's `localhost`:

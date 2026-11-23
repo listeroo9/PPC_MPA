@@ -11,7 +11,7 @@ import { MPA, MpaSpatialComponent, type Ordinance } from "../data/mockData";
 import { useAuth } from "../contexts/AuthContext";
 import { loadSystemSettings } from "../lib/systemSettings";
 import { useMpa, MpaRequestAction, MpaBoundaryRequest } from "../contexts/MpaContext";
-import { useSpatial } from "../contexts/SpatialContext";
+import { useSpatial, useSpatialDemand } from "../contexts/SpatialContext";
 import { useApprovals } from "../contexts/ApprovalContext";
 import { useEcosystems } from "../contexts/EcosystemContext";
 import { ordinanceRuleCacheKey, useOrdinances } from "../contexts/OrdinanceContext";
@@ -409,6 +409,7 @@ export function MapEditor() {
     getBoundaryDetail,
     getComponentDetail,
   } = useSpatial();
+  useSpatialDemand();
   const mapSpatialMpas = isAdmin ? adminSpatialMpas : spatialMpas;
   const {
     records: ecosystemRecords,

@@ -1,7 +1,7 @@
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone as datetime_timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
@@ -161,8 +161,20 @@ def _set_password_hash(user_id, raw_password):
     User.objects.filter(pk=user_id).update(password_hash=make_password(raw_password))
 
 
-def _create_token_pair(user):
+def _refresh_family(jti):
+    """The login a refresh session belongs to. A login's tokens share one family: the first token's jti is the family id and every
+    rotation adds ``<family>.<random>``. Sessions issued before this scheme have a plain jti, which simply is their own family."""
+    return jti.partition(".")[0]
+
+
+def _family_sessions(family):
+    return RefreshTokenSession.objects.filter(Q(jti=family) | Q(jti__startswith=f"{family}."))
+
+
+def _create_token_pair(user, family=None):
     refresh = RefreshToken()
+    if family is not None:
+        refresh["jti"] = f"{family}.{uuid4().hex}"  # a rotation: same login (family), new token
     refresh["user_id"] = str(user.pk)
     refresh["token_type"] = "refresh"
 
@@ -547,27 +559,57 @@ def _decode_refresh_token(raw_token):
     return token, user_id, jti
 
 
+def _handle_rotated_token_reuse(session, now):
+    """A revoked refresh token was presented. Never issues credentials; this only decides whether the LOGIN must be revoked.
+
+    Only a token that was ROTATED (a newer token exists in its family) is evidence of replay: a token revoked by logout, a password
+    change or a deactivation has no successor and is simply refused. A rotated token presented within the grace window is treated as
+    legitimate concurrency (a duplicated tab, a retry after a lost response): refused, nothing else. After the window the whole
+    family (that login's current refresh token, and through it its access tokens) is revoked. Other logins of the same user are
+    never touched. Returns the number of sessions revoked.
+    """
+    family = _refresh_family(session.jti)
+    superseded = _family_sessions(family).exclude(pk=session.pk).filter(created_at__gte=session.created_at).exists()
+    if not superseded:
+        return 0
+    if now - session.revoked_at <= timedelta(seconds=settings.REFRESH_REPLAY_GRACE_SECONDS):
+        return 0
+    revoked = _family_sessions(family).filter(revoked_at__isnull=True).update(revoked_at=now)
+    logger.warning("event=refresh_replay_detected user=%s family=%s sessions_revoked=%s", session.user_id, family, revoked)
+    return revoked
+
+
 def rotate_refresh_token(raw_token):
+    pair = None
+    rejected = False
     with transaction.atomic():
-        token, user_id, jti = _decode_refresh_token(raw_token)
+        token, user_id, jti = _decode_refresh_token(raw_token)  # an expired or malformed token fails here: expiry is never "theft"
         try:
             user = User.objects.select_for_update().select_related("role").get(pk=user_id)
             session = RefreshTokenSession.objects.select_for_update().get(jti=jti)
         except (RefreshTokenSession.DoesNotExist, User.DoesNotExist) as exc:
             raise InvalidRefreshToken from exc
 
-        if (
-            session.revoked_at is not None
-            or session.expires_at <= timezone.now()
-            or session.user_id != user.pk
+        now = timezone.now()
+        if session.user_id != user.pk:
+            raise InvalidRefreshToken
+        if session.revoked_at is not None:
+            # Rejected, but the replay handling must COMMIT (it revokes the family), so the refusal is raised after the block.
+            _handle_rotated_token_reuse(session, now)
+            rejected = True
+        elif (
+            session.expires_at <= now
             or user.status != "active"
             or user.role_code not in _OPERATIONAL_ROLE_CODES
         ):
             raise InvalidRefreshToken
-
-        session.revoked_at = timezone.now()
-        session.save(update_fields=["revoked_at"])
-        return _create_token_pair(user)
+        else:
+            session.revoked_at = now
+            session.save(update_fields=["revoked_at"])
+            pair = _create_token_pair(user, family=_refresh_family(jti))
+    if rejected:
+        raise InvalidRefreshToken
+    return pair
 
 
 def revoke_refresh_token(raw_token, authenticated_user):

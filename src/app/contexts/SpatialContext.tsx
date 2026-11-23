@@ -42,6 +42,8 @@ interface SpatialContextValue {
   getComponentDetail: (componentId: string, signal?: AbortSignal) => Promise<SpatialComponentDetailDto>;
   getBoundaryDetail: (versionId: string, signal?: AbortSignal) => Promise<MpaBoundaryVersion>;
   invalidateSpatial: (mpaId: string) => void;
+  /** Asks the provider to load every MPA's components and current boundaries. Idempotent; see useSpatialDemand. */
+  requestSpatialLoad: () => void;
 }
 
 const SpatialContext = createContext<SpatialContextValue | undefined>(undefined);
@@ -90,6 +92,13 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
   const adminBoundarySequences = useRef(new Map<string, number>());
   const detailSequences = useRef(new Map<string, number>());
   const componentIdsByMpa = useRef(new Map<string, string[]>());
+  // Spatial data (a components request per MPA plus a boundary request per component) is only fetched once a page that draws or
+  // lists boundaries asks for it (useSpatialDemand). Other dashboard pages never pay for it. The demand lasts for the login.
+  const [spatialDemanded, setSpatialDemanded] = useState(false);
+  const requestSpatialLoad = useCallback(() => setSpatialDemanded(true), []);
+  useEffect(() => {
+    if (!user) setSpatialDemanded(false);
+  }, [user]);
 
   const refreshAdminDisplayBoundary = useCallback(async (componentId: string, signal?: AbortSignal) => {
     const sequence = (adminBoundarySequences.current.get(componentId) ?? 0) + 1;
@@ -371,6 +380,7 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
       componentIdsByMpa.current.clear();
       return;
     }
+    if (!spatialDemanded) return;
     const controller = new AbortController();
     const load = async () => {
       for (const mpa of allMpas) {
@@ -384,7 +394,7 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
     };
     void load();
     return () => controller.abort();
-  }, [allMpas, isLoadingMpas, mpaError, refreshComponents, user]);
+  }, [allMpas, isLoadingMpas, mpaError, refreshComponents, spatialDemanded, user]);
 
   const spatialMpas = useMemo(
     () => allMpas.map((mpa) => projectMpaWithSpatialData(
@@ -428,6 +438,7 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
     getComponentDetail,
     getBoundaryDetail,
     invalidateSpatial,
+    requestSpatialLoad,
   }), [
     spatialMpas,
     adminSpatialMpas,
@@ -451,9 +462,18 @@ export function SpatialProvider({ children }: { children: React.ReactNode }) {
     getComponentDetail,
     getBoundaryDetail,
     invalidateSpatial,
+    requestSpatialLoad,
   ]);
 
   return <SpatialContext.Provider value={value}>{children}</SpatialContext.Provider>;
+}
+
+/** For pages that need MPA components and boundaries (the maps, ordinance spatial details). Triggers the one-time load. */
+export function useSpatialDemand() {
+  const { requestSpatialLoad } = useSpatial();
+  useEffect(() => {
+    requestSpatialLoad();
+  }, [requestSpatialLoad]);
 }
 
 export function useSpatial() {

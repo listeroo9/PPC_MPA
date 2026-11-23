@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { changeMyPassword } from "../api/identity";
 import { getApiErrorMessage } from "../api/errors";
 import { useAuth } from "../contexts/AuthContext";
+import { PASSWORD_HINT, passwordProblems } from "../lib/passwordPolicy";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Label } from "./ui/label";
@@ -25,8 +26,9 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
-    if (newPassword.length < 8) {
-      setError("Password must be at least 8 characters long.");
+    const problems = passwordProblems(newPassword);
+    if (problems.length > 0) {
+      setError(problems.join(" "));
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -82,6 +84,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
             <Label htmlFor="new-password">New password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
             <PasswordInput
               id="new-password"
+              aria-describedby="new-password-hint"
               autoComplete="new-password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
@@ -91,6 +94,7 @@ export function PasswordChangeForm({ required = false }: PasswordChangeFormProps
               minLength={8}
               required
             />
+            <p id="new-password-hint" className="text-xs text-fg-muted">{PASSWORD_HINT}</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="confirm-new-password">Confirm new password<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>

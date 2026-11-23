@@ -2,7 +2,16 @@ from rest_framework import serializers
 
 from apps.domain.models import User
 
+from .password_policy import password_problems
 from .services import get_email_verification_details
+
+
+def reject_weak_password(password):
+    """A NEW password must meet the policy. Raised as `detail` (shown by the frontend) and BEFORE any Protected Authority
+    code is verified, so a weak password never spends a one-time authenticator code."""
+    problems = password_problems(password)
+    if problems:
+        raise serializers.ValidationError({"detail": " ".join(problems)})
 
 
 class StrictSerializer(serializers.Serializer):
@@ -41,14 +50,8 @@ class PasswordChangeSerializer(StrictSerializer):
         write_only=True,
     )
 
-    def validate_new_password(self, value):
-        if len(value) < 8:
-            raise serializers.ValidationError(
-                "Password must be at least 8 characters long."
-            )
-        return value
-
     def validate(self, attrs):
+        reject_weak_password(attrs["new_password"])
         if attrs["new_password"] != attrs["confirm_new_password"]:
             raise serializers.ValidationError(
                 {"confirm_new_password": "New password confirmation does not match."}
@@ -131,12 +134,10 @@ class ManagedUserCreateSerializer(AuthorityCredentialsMixin, StrictSerializer):
         default="active",
     )
 
-    def validate_initial_password(self, value):
-        if len(value) < 8:
-            raise serializers.ValidationError(
-                "Password must be at least 8 characters long."
-            )
-        return value
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        reject_weak_password(attrs["initial_password"])
+        return attrs
 
     def validate_email(self, value):
         return value.strip().lower()
@@ -189,14 +190,8 @@ class AdminPasswordResetSerializer(AuthorityCredentialsMixin, StrictSerializer):
     # Admin targets need Protected Authority credentials (authority_password + authority_code), sent in this
     # body. The former recovery_key / current_password fields are no longer accepted on this route.
 
-    def validate_temporary_password(self, value):
-        if len(value) < 8:
-            raise serializers.ValidationError(
-                "Password must be at least 8 characters long."
-            )
-        return value
-
     def validate(self, attrs):
+        reject_weak_password(attrs["temporary_password"])
         if attrs["temporary_password"] != attrs["confirm_temporary_password"]:
             raise serializers.ValidationError(
                 {"confirm_temporary_password": "Password confirmation does not match."}
