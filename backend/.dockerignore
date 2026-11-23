@@ -1,0 +1,27 @@
+# Keep secrets, local state and development artifacts out of the build context and the image.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.git/
+.gitignore
+.vscode/
+.idea/
+*.log
+*.sqlite3
+*.sql
+*.dump
+*.bak
+*.backup
+*.pgdump
+node_modules/
+KNOWN_TEST_FAILURES.md
+testNorm3.js
+testPunc.js
+testRegex.js
+Dockerfile
+.dockerignore

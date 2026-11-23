@@ -174,7 +174,7 @@ class MfaSecurityIntegrationTests(TestCase):
         self._login_challenge()
 
         message = self.mailbox[-1]
-        self.assertEqual(message.subject, "Your login verification code")
+        self.assertEqual(message.subject, "PPC MPA: Your sign-in verification code")
         self.assertEqual(message.from_email, settings.DEFAULT_FROM_EMAIL)
         self.assertEqual(message.to, [self.user.email])
         has_six_digit_code = bool(
@@ -184,10 +184,14 @@ class MfaSecurityIntegrationTests(TestCase):
             )
         )
         self.assertTrue(has_six_digit_code, "Login email omitted its six-digit code.")
-        self.assertTrue(
-            "This code expires soon." in message.body,
-            "Login email omitted its expiry notice.",
+        from apps.core.email_format import format_duration
+
+        self.assertIn(
+            f"This code expires in {format_duration(settings.MFA_OTP_TTL_SECONDS)}",
+            message.body,
+            "Login email omitted its configured expiry notice.",
         )
+        self.assertEqual(message.alternatives[0][1], "text/html", "Login email has no HTML alternative.")
 
     def _extract_otp(self):
         from django.core import mail
@@ -739,7 +743,7 @@ class MfaSecurityIntegrationTests(TestCase):
             self.assertNotIn("access", verification_body)
             self.assertNotIn("refresh", verification_body)
             self.assertEqual(RefreshTokenSession.objects.count(), 0)
-            self.assertEqual(mail.outbox[-1].subject, "Verify your email address")
+            self.assertEqual(mail.outbox[-1].subject, "PPC MPA: Verify your email address")
             self.assertEqual(mail.outbox[-1].from_email, settings.DEFAULT_FROM_EMAIL)
             self.assertIn("verifies ownership", mail.outbox[-1].body)
 

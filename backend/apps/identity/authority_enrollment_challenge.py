@@ -28,6 +28,7 @@ from django.contrib.auth.hashers import check_password
 from django.db import connection, transaction
 from django.utils import timezone
 
+from apps.core.email_format import subject as email_subject
 from apps.domain.models import User
 
 from .authority_totp import AuthorityTotpTransactionError
@@ -37,6 +38,7 @@ from .services import (
     _generate_otp_code,
     _hash_otp,
     _send_otp_email,
+    build_otp_email,
     normalize_email,
     prune_expired_login_mfa_challenges,
 )
@@ -106,13 +108,20 @@ def issue_enrollment_challenge(*, user, session_jti, now=None):
             ),
             max_attempts=settings.MFA_MAX_ATTEMPTS,
         )
+        text, html = build_otp_email(
+            heading="Protected Authority enrollment code",
+            intro="Use this code only if you started enrolling an authenticator for Protected Authority in PPC MPA. It works once.",
+            code_label="Your Protected Authority enrollment code is",
+            code=code,
+            expires_at=challenge.expires_at,
+            issued_at=now,
+            fallback_seconds=settings.MFA_OTP_TTL_SECONDS,
+            closing=["If you did not ask for it, do not share it and tell an administrator."],
+        )
         _send_otp_email(
-            subject="Your Protected Authority enrollment code",
-            message=(
-                f"Your Protected Authority enrollment code is: {code}\n"
-                "Use it only if you started enrolling an authenticator. It expires soon and works once. "
-                "If you did not ask for it, do not share it and tell an administrator."
-            ),
+            subject=email_subject("Protected Authority enrollment code"),
+            message=text,
+            html_message=html,
             recipient=locked.email,
             event="authority_enrollment_delivery_failed",
         )  # a delivery failure raises MfaEmailDeliveryFailed and rolls the challenge back

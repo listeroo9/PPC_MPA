@@ -58,6 +58,45 @@ placeholders in `.env.example` as production values. No provider SDK or
 provider-specific behavior is required. The health endpoint remains
 provider-independent and does not contact SMTP.
 
+#### Gmail SMTP example
+
+The existing SMTP architecture supports Gmail without code changes: STARTTLS on port 587 (or implicit TLS on 465),
+authentication with a Google **app password** (the account needs 2-Step Verification), a bounded timeout, and a sender
+address. Set these in Render's protected environment settings (placeholders shown; never commit real values):
+
+```text
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=true
+EMAIL_USE_SSL=false
+EMAIL_HOST_USER=<sending Gmail or Google Workspace address>
+EMAIL_HOST_PASSWORD=<Google app password>
+DEFAULT_FROM_EMAIL=PPC MPA <same address as EMAIL_HOST_USER>
+EMAIL_TIMEOUT=10
+```
+
+- Use the same address for `EMAIL_HOST_USER` and `DEFAULT_FROM_EMAIL`; Gmail rewrites or rejects other senders. A free Gmail
+  address cannot carry its own SPF/DKIM records (Google signs for its own domain); a custom domain on Google Workspace can.
+- Startup validation is unchanged: it still refuses a missing host, credential or sender, no encryption (or both modes), an
+  invalid sender and a timeout above 120 seconds.
+- Gmail enforces its own daily sending limits (see Google's current Workspace/Gmail documentation); this system sends only
+  one-time codes and a few research-access notices, but confirm the limit suits the expected sign-in volume.
+- **Render plan requirement:** [Render blocks outbound SMTP traffic on ports 25, 465 and 587 for free web services](https://render.com/changelog/free-web-services-will-no-longer-allow-outbound-traffic-to-smtp-ports);
+  a paid web service is needed for Gmail SMTP (confirm current plan details on Render's site before choosing a plan). Port 25
+  is blocked regardless. If SMTP cannot be used, an HTTP email API would need a separate, reviewed code change.
+- No real message is sent by the application at startup or by the health check; test delivery from a staging service with a
+  controlled mailbox before go-live.
+
+#### Email presentation
+
+Every email is built by `apps/core/email_format.py` and sent through the existing `send_mail` calls with a plain-text body and an
+HTML alternative. Subjects start with `PPC MPA:`. The HTML is one self-contained card (inline CSS, no images, fonts, scripts or
+tracking) that stacks on phones. One-time codes state their purpose, the real remaining validity period (taken from the code's
+actual expiry, so a capped resend is never overstated, and never rounded up: 90 seconds reads "1 minute 30 seconds") and the expiry clock time in Philippine time, with a do-not-share and an
+ignore-if-not-requested line. Timestamps shown to people use Asia/Manila with a visible label; storage and calculations stay in
+UTC. Links are built only from `FRONTEND_BASE_URL`; the researcher claim secret stays in the URL fragment.
+
 On Windows, GeoDjango may need native GIS DLLs discoverable. If automatic
 discovery fails, set `POSTGRES_GIS_BIN_DIR` to the installed PostgreSQL/PostGIS
 `bin` directory; settings will add it to this process's DLL search path and
@@ -542,6 +581,42 @@ development server or an ASGI server for production. The React frontend remains
 a separate static deployment and Django does not serve frontend assets,
 uploads, or the Django Admin.
 
+### Docker image on Render
+
+GeoDjango needs the GDAL and GEOS system libraries, and Render's native Python
+runtime cannot install system packages, so the backend is deployed as a
+**Docker** web service. `backend/Dockerfile` and `backend/.dockerignore` are the
+only supporting files; no Blueprint or other framework is involved.
+
+- **Image:** `python:3.13-slim-bookworm` (the Python version this README and
+  `requirements.txt` target) plus the Debian runtime packages `libgdal32`,
+  `libgeos-c1v5` and `libproj25`. No compiler is installed because every Python
+  dependency has a prebuilt wheel and `psycopg[binary]` bundles `libpq`.
+- **Build check:** the build fails if Python cannot load GDAL and GEOS, so a
+  successful build proves the libraries are present. The check uses no project
+  settings, secrets or database.
+- **Runtime user and start command:** a non-root user (uid 10001); the default
+  command is `gunicorn config.wsgi:application --config config/gunicorn_conf.py`,
+  which binds `0.0.0.0:$PORT` (Render supplies `PORT`). Leave Render's Docker
+  Command empty.
+- **Nothing secret is baked in.** `.dockerignore` excludes `.env*` (except
+  `.env.example`), virtual environments, bytecode, logs, SQL files, dumps and
+  backups. All configuration comes from Render's environment at runtime. The
+  production image runs with `DJANGO_DEBUG` unset, so it will not start without
+  the production variables listed below.
+- **Render service settings:** Language `Docker`; Root Directory `backend`;
+  Dockerfile Path `./Dockerfile`; Health Check Path `/api/v1/health/`; the
+  environment variables listed below. Create it in the same region as the
+  database and Key Value service.
+- **Shell and one-off commands** (for example `bootstrap_protected_authority`)
+  need a paid Render instance; the image contains `manage.py` for that purpose.
+- **Local check (optional, needs Docker):**
+  `docker build -t ppc-mpa-api backend`, then run it with the production
+  variables supplied through `--env-file` or `-e` from a file kept outside the
+  repository, and request `/api/v1/health/`.
+- **Not verified:** this image has not been built in this repository's
+  environment (no Docker was available) and has not run on Render.
+
 ### Start command and health check
 
 Set the Render Web Service start command to:
@@ -656,9 +731,10 @@ WhiteNoise or local persistent-media assumptions.
 ### Render deployment checklist
 
 1. Create a private-repository-backed Render Web Service in the same region as
-   its PostgreSQL and Key Value services; select a supported Python runtime.
-2. Verify the runtime's Python version satisfies `backend/requirements.txt`;
-   install from that file and use the Gunicorn WSGI start command above.
+   its PostgreSQL and Key Value services; select the Docker language (see
+   "Docker image on Render").
+2. Build from `backend/Dockerfile` with Root Directory `backend`; it installs
+   `backend/requirements.txt` and starts Gunicorn with the command above.
 3. Configure the Render health check to `/api/v1/health/`.
 4. Configure `DJANGO_DEBUG=false`, a new `DJANGO_SECRET_KEY`, the exact allowed
    API hostname, and explicit HTTPS CORS frontend origins.

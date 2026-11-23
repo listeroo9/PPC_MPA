@@ -14,6 +14,7 @@ from django.utils import timezone
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
+from apps.core.email_format import compose_email, format_duration, format_manila_time, subject as email_subject
 from apps.domain.models import User
 
 from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
@@ -251,29 +252,71 @@ def _hash_otp(raw_otp):
     return hash_login_otp(raw_otp)
 
 
-def _send_mfa_otp_email(user_email, otp_code):
+def otp_expiry_notice(expires_at, fallback_seconds, issued_at=None):
+    """'This code expires in 5 minutes, at ... Philippine Time.' from the code's REAL expiry (``expires_at``), so a resend that is
+    capped by the challenge's maximum lifetime never promises more time than exists. The period is measured from the moment the
+    code was issued (``issued_at``; the current time when omitted) and is never rounded up (see ``format_duration``).
+    Falls back to the configured period when no expiry is known."""
+    if expires_at is None:
+        return f"This code expires in {format_duration(fallback_seconds)}."
+    remaining = (expires_at - (issued_at or timezone.now())).total_seconds()
+    return f"This code expires in {format_duration(remaining)}, at {format_manila_time(expires_at)}."
+
+
+def build_otp_email(*, heading, intro, code_label, code, expires_at, fallback_seconds, closing=(), issued_at=None):
+    """Shared layout for every emailed one-time code: purpose, the code, the real expiry, a do-not-share warning and an ignore line."""
+    return compose_email(
+        heading=heading,
+        paragraphs=[intro],
+        code_label=code_label,
+        code=code,
+        notices=[
+            otp_expiry_notice(expires_at, fallback_seconds, issued_at),
+            "Do not share this code with anyone.",
+        ],
+        closing=[*closing, "If you did not request this code, you can ignore this email."],
+    )
+
+
+def _send_mfa_otp_email(user_email, otp_code, expires_at=None, issued_at=None):
+    text, html = build_otp_email(
+        heading="Your sign-in verification code",
+        intro="Use this code to finish signing in to PPC MPA.",
+        code_label="Your login verification code is",
+        code=otp_code,
+        expires_at=expires_at,
+        issued_at=issued_at,
+        fallback_seconds=settings.MFA_OTP_TTL_SECONDS,
+    )
     _send_otp_email(
-        subject="Your login verification code",
-        message=f"Your login verification code is: {otp_code}\nThis code expires soon.",
+        subject=email_subject("Your sign-in verification code"),
+        message=text,
+        html_message=html,
         recipient=user_email,
         event="mfa_email_delivery_failed",
     )
 
 
-def _send_email_verification_otp(user_email, otp_code):
+def _send_email_verification_otp(user_email, otp_code, expires_at=None, issued_at=None):
+    text, html = build_otp_email(
+        heading="Verify your email address",
+        intro="This code verifies ownership of this email address for your PPC MPA account.",
+        code_label="Your email verification code is",
+        code=otp_code,
+        expires_at=expires_at,
+        issued_at=issued_at,
+        fallback_seconds=settings.EMAIL_VERIFICATION_OTP_TTL_SECONDS,
+    )
     _send_otp_email(
-        subject="Verify your email address",
-        message=(
-            f"Your email verification code is: {otp_code}\n"
-            "This code verifies ownership of this email address. "
-            f"It expires in {settings.EMAIL_VERIFICATION_OTP_TTL_SECONDS} seconds."
-        ),
+        subject=email_subject("Verify your email address"),
+        message=text,
+        html_message=html,
         recipient=user_email,
         event="email_verification_delivery_failed",
     )
 
 
-def _send_otp_email(*, subject, message, recipient, event):
+def _send_otp_email(*, subject, message, recipient, event, html_message=None):
     try:
         sent_count = send_mail(
             subject=subject,
@@ -281,6 +324,7 @@ def _send_otp_email(*, subject, message, recipient, event):
             from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@localhost"),
             recipient_list=[recipient],
             fail_silently=False,
+            html_message=html_message,
         )
     except Exception as error:
         logger.error(
@@ -365,10 +409,10 @@ def create_login_mfa_challenge(email, raw_password, purpose=None):
             max_attempts=max_attempts,
         )
         if purpose == EMAIL_VERIFICATION_PURPOSE:
-            _send_email_verification_otp(user.email, otp_code)
+            _send_email_verification_otp(user.email, otp_code, challenge.expires_at, now)
             logger.info("event=email_verification_started")
         else:
-            _send_mfa_otp_email(user.email, otp_code)
+            _send_mfa_otp_email(user.email, otp_code, challenge.expires_at, now)
         return challenge
 
 
@@ -427,9 +471,9 @@ def resend_login_mfa_challenge(challenge_id, *, purpose=LOGIN_MFA_PURPOSE):
                 max_lifetime_expires_at,
             )
             if challenge.purpose == EMAIL_VERIFICATION_PURPOSE:
-                _send_email_verification_otp(user.email, otp_code)
+                _send_email_verification_otp(user.email, otp_code, expires_at, now)
             else:
-                _send_mfa_otp_email(user.email, otp_code)
+                _send_mfa_otp_email(user.email, otp_code, expires_at, now)
 
             challenge.otp_hash = _hash_otp(otp_code)
             challenge.expires_at = expires_at

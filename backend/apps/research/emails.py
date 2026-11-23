@@ -15,13 +15,13 @@ Security rules enforced here:
 """
 
 import logging
-from datetime import timezone as dt_timezone
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import send_mail
 from django.utils import timezone
 
+from apps.core.email_format import compose_email, format_manila_time, subject as email_subject
 from apps.domain.models import User
 from apps.domain.services.notifications import notify_active_admins
 
@@ -50,8 +50,8 @@ def claim_url(claim_secret):
     return f"{_base_url()}/research/claim#{claim_secret}"
 
 
-def _send(*, recipient, subject, message, event):
-    """Send one email; True on success. Never raises, never logs content."""
+def _send(*, recipient, subject, message, event, html_message=None):
+    """Send one email (plain text plus an HTML alternative); True on success. Never raises, never logs content."""
     try:
         sent = send_mail(
             subject=subject,
@@ -59,6 +59,7 @@ def _send(*, recipient, subject, message, event):
             from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@localhost"),
             recipient_list=[recipient],
             fail_silently=False,
+            html_message=html_message,
         )
     except Exception as error:  # noqa: BLE001 - delivery must not break the workflow
         logger.error("event=%s error_type=%s", event, type(error).__name__)
@@ -88,7 +89,8 @@ def _organization(request):
 
 
 def _format_time(value):
-    return value.astimezone(dt_timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    """Display only (Philippine time, labelled). Stored values and calculations stay in UTC."""
+    return format_manila_time(value)
 
 
 def notify_admins_new_request(request):
@@ -117,15 +119,19 @@ def notify_admins_new_request(request):
         logger.error("event=research_request_admin_email_failed error_type=%s", type(error).__name__)
         _record_delivery(request, kind="admin_new_request", sent=False, extra={"sent": 0, "failed": 0})
         return 0, 0
-    body = (
-        "A new research data access request was submitted.\n\n"
-        f"Requester: {request.requester_name}\n"
-        f"Organization: {_organization(request)}\n"
-        f"Requested access: {', '.join(request.requested_scopes)}\n"
-        f"Submitted: {_format_time(request.submitted_at)}\n\n"
-        "Review it here (Admin sign-in required):\n"
-        f"{link}\n\n"
-        "The requester's email address is unverified.\n"
+    body, html = compose_email(
+        heading="New research data access request",
+        paragraphs=["A new research data access request was submitted."],
+        details=[
+            ("Requester", request.requester_name),
+            ("Organization", _organization(request)),
+            ("Requested access", ", ".join(request.requested_scopes)),
+            ("Submitted", _format_time(request.submitted_at)),
+        ],
+        link_intro="Review it here (Admin sign-in required):",
+        link_url=link,
+        link_label="Review the request",
+        closing=["The requester's email address is unverified."],
     )
     recipients = list(
         User.objects.filter(status="active", role__role_code="admin")
@@ -135,7 +141,7 @@ def notify_admins_new_request(request):
     sent = sum(
         1
         for email in recipients
-        if _send(recipient=email, subject=title, message=body, event="research_request_admin_email_failed")
+        if _send(recipient=email, subject=email_subject(title), message=body, html_message=html, event="research_request_admin_email_failed")
     )
     failed = len(recipients) - sent
     _record_delivery(
@@ -186,23 +192,34 @@ def send_claim_email(request, claim, claim_secret):
         if _needs_confirmation(request)
         else ""
     )
-    body = (
-        f"Hello {request.requester_name},\n\n"
-        "Your research data access request was approved.\n\n"
-        f"Approved access: {granted}\n\n"
-        f"{confirmation}"
-        "Use this one-time link to claim your access. It can be used once and expires on "
-        f"{_format_time(claim.expires_at)}:\n\n"
-        f"{link}\n\n"
-        "Your API token is generated only when you complete the claim, is shown only on that page, "
-        f"and is then valid for {request.token_lifetime_days} day(s) from that moment. "
-        "Copy it when it appears; it cannot be shown again.\n\n"
-        "Do not share this link. Nobody from the program will ask you for it or for your API token.\n"
+    body, html = compose_email(
+        heading="Your research data access request was approved",
+        paragraphs=[
+            f"Hello {request.requester_name},",
+            "Your research data access request was approved.",
+            confirmation.strip(),
+        ],
+        details=[("Approved access", granted)],
+        link_intro=(
+            "Use this one-time link to claim your access. It can be used once and expires on "
+            f"{_format_time(claim.expires_at)}:"
+        ),
+        link_url=link,
+        link_label="Claim your access",
+        notices=[
+            "Do not share this link. Nobody from the program will ask you for it or for your API token.",
+        ],
+        closing=[
+            "Your API token is generated only when you complete the claim, is shown only on that page, "
+            f"and is then valid for {request.token_lifetime_days} day(s) from that moment. "
+            "Copy it when it appears and store it somewhere secure; it cannot be shown again.",
+        ],
     )
     sent = _send(
         recipient=request.requester_email,
-        subject="Your research data access request was approved",
+        subject=email_subject("Your research data access request was approved"),
         message=body,
+        html_message=html,
         event="research_claim_email_failed",
     )
     _record_delivery(request, kind="claim", sent=sent)
@@ -211,16 +228,19 @@ def send_claim_email(request, claim, claim_secret):
 
 def send_rejection_email(request):
     """Generic rejection email. Deliberately omits the Admin's internal note. True on success."""
-    body = (
-        f"Hello {request.requester_name},\n\n"
-        "Thank you for your interest in research data access. After review, your request "
-        "was not approved at this time.\n\n"
-        "If you believe this is a mistake or would like to discuss it, please contact the program office.\n"
+    body, html = compose_email(
+        heading="Update on your research data access request",
+        paragraphs=[
+            f"Hello {request.requester_name},",
+            "Thank you for your interest in research data access. After review, your request was not approved at this time.",
+        ],
+        closing=["If you believe this is a mistake or would like to discuss it, please contact the program office."],
     )
     sent = _send(
         recipient=request.requester_email,
-        subject="Update on your research data access request",
+        subject=email_subject("Update on your research data access request"),
         message=body,
+        html_message=html,
         event="research_rejection_email_failed",
     )
     _record_delivery(request, kind="rejection", sent=sent)

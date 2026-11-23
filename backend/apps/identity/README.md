@@ -291,6 +291,15 @@ operations are denied (on a database without migration 017 they fail with a serv
 current React User Management screen does not send the credentials, so those actions will be refused until
 the authority UI exists. Do not deploy this change to a database that has not been migrated.
 
+### Creating the first Admin of a new system
+
+`python manage.py create_first_admin` (interactive terminal only; no arguments) creates the very first Admin in an empty
+database, because every other Admin is created by a signed-in Admin with a Protected Authority holder. It refuses if any Admin
+row exists, runs in one transaction under an advisory lock (concurrent attempts cannot both succeed), validates the password
+with the existing new-password policy, stores only the standard hash, leaves the email **unverified** (first sign-in emails the
+normal ownership code), assigns **no** authority and writes one audit entry without sensitive values. It has no API and is not
+account management. Procedure: `database/FRESH_DATABASE_INITIALIZATION.md`. Code: `first_admin.py`; tests: `test_first_admin.py`.
+
 ### Bootstrapping the first Protected Authority holder (Phase 3E-4A)
 
 `python manage.py bootstrap_protected_authority` (server terminal only; `--dry-run` checks without writing)
