@@ -311,11 +311,11 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         {!revisionOnly && (
           <>
             <div className="space-y-1">
-              <Label htmlFor={`${component.id}-name`}>Component Name *</Label>
+              <Label htmlFor={`${component.id}-name`}>Component Name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <Input id={`${component.id}-name`} required className={inputClass} value={component.name} onChange={(event) => onChange(component.id, { name: event.target.value })} placeholder="e.g. North reef" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor={`${component.id}-type`}>Component Role / Zone Type *</Label>
+              <Label htmlFor={`${component.id}-type`}>Component Role / Zone Type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
               <NativeSelect id={`${component.id}-type`} required value={component.componentType} onChange={(event) => onChange(component.id, { componentType: event.target.value })} className={`${inputClass} w-full`}>
                 {!component.componentType && <option value="">Select a role / zone type</option>}
                 {existingTypeIsLegacy && <option value={component.componentType}>{component.componentType} (existing type)</option>}

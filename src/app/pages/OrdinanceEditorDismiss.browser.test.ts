@@ -237,7 +237,7 @@ test("editing an existing rule and the correction reason, then X, asks first and
   await withServer(async (browser, base) => {
     const { page, context } = await openStaff(browser, base);
     const editor = await openCorrection(page);
-    await editor.getByLabel("Reason for correction (required)").fill("testing");
+    await editor.getByLabel("Reason for correction").fill("testing");
     const description = editor.getByLabel(/^Description \/ condition/).first();
     await description.fill("Allowed in daylight, edited.");
     await editor.getByRole("button", { name: "Close" }).first().click();
@@ -245,10 +245,10 @@ test("editing an existing rule and the correction reason, then X, asks first and
     await confirm.waitFor();
     await confirm.getByRole("button", { name: "Keep Editing" }).click();
     await confirm.waitFor({ state: "detached" });
-    assert.equal(await editor.getByLabel("Reason for correction (required)").inputValue(), "testing");
+    assert.equal(await editor.getByLabel("Reason for correction").inputValue(), "testing");
     assert.equal(await description.inputValue(), "Allowed in daylight, edited.");
     // The form is still fully interactive after Keep Editing.
-    await editor.getByLabel("Reason for correction (required)").fill("testing again");
+    await editor.getByLabel("Reason for correction").fill("testing again");
     await editor.getByRole("button", { name: "Close" }).first().click();
     await confirm.waitFor();
     await confirm.getByRole("button", { name: "Discard and Return to View" }).click();

@@ -305,11 +305,11 @@ test("Staff ordinance proposals: correction with a verified source document, and
     await page.getByRole("menuitem", { name: "Propose correction" }).click();
     const editor = page.getByRole("dialog", { name: "Propose Ordinance correction" });
     await editor.waitFor();
-    const documentSelect = editor.getByLabel("Verified source document (optional)");
+    const documentSelect = editor.getByLabel("Verified source document");
     assert.deepEqual(await documentSelect.locator("option").allInnerTexts(), ["No source document", "ordinance-100.pdf (ordinance)"]);
     await documentSelect.selectOption("doc-verified");
     await editor.getByLabel(/Ordinance Title/).fill("B6 Map Ordinance (Corrected)");
-    await editor.getByLabel("Reason for correction (required)").fill("Title typo.");
+    await editor.getByLabel("Reason for correction").fill("Title typo.");
     await editor.getByRole("button", { name: "Submit proposal" }).click();
     await page.getByText("Ordinance correction proposed.").waitFor();
     const correction = proposals(sent).at(-1)!;
@@ -398,8 +398,8 @@ async function fillNewMpaForm(page: Page, name: string, ordinanceNumber = "B6-90
   await dialog.getByRole("textbox", { name: "Ordinance Title" }).fill("B6 Sanctuary Ordinance");
   await dialog.getByRole("textbox", { name: "Issuing Body" }).fill("City Council");
   const component = dialog.getByRole("article", { name: "Boundary component 1" });
-  await component.getByRole("textbox", { name: "Component Name *" }).fill("B6 Main Reserve");
-  await component.getByLabel("Component Role / Zone Type *").selectOption("reserve");
+  await component.getByRole("textbox", { name: "Component Name" }).fill("B6 Main Reserve");
+  await component.getByLabel("Component Role / Zone Type").selectOption("reserve");
   const points: Array<[string, string]> = [["9.7", "118.7"], ["9.7", "118.72"], ["9.71", "118.71"]];
   for (const [index, [lat, lng]] of points.entries()) {
     await component.getByRole("textbox", { name: `Point ${index + 1} latitude` }).fill(lat);
@@ -596,6 +596,7 @@ test("Staff propose an amendment, a replacement and a repeal of an existing ordi
       // Required citation and effective date: refused locally with the entries kept.
       await editor.getByRole("textbox", { name: "Ordinance Number" }).fill(`NEW-${action}`);
       await editor.getByLabel(/Ordinance Title/).fill(`Instrument ${action}`);
+      await editor.getByLabel(/Issuing Body/).fill("City Council");
       await editor.getByRole("button", { name: "Submit proposal" }).click();
       await editor.getByText(/Enter the written legal citation/).waitFor();
       assert.equal(await editor.getByLabel(/Ordinance Title/).inputValue(), `Instrument ${action}`);
@@ -609,7 +610,7 @@ test("Staff propose an amendment, a replacement and a repeal of an existing ordi
       assert.equal(proposals(sent).filter((item) => ["amend", "replace", "repeal"].includes(String(item.body.action))).length, ["amend", "replace", "repeal"].indexOf(action), "nothing is sent while it is incomplete");
 
       await editor.getByLabel(/Legal relationship effective date/).fill(action === "repeal" ? "2099-05-01" : "2024-01-01");
-      await editor.getByLabel("Relationship note (optional)").fill("Proposed by Staff.");
+      await editor.getByLabel("Relationship note").fill("Proposed by Staff.");
       await editor.getByRole("button", { name: "Submit proposal" }).click();
       await page.getByText(`Ordinance ${LEGAL_NOUN[action]} proposed.`).waitFor();
       await editor.waitFor({ state: "detached" });
@@ -644,7 +645,7 @@ test("a refused legal proposal keeps every entry and shows the backend's reason,
     await editor.getByLabel(/Issuing Body/).fill("City Council");
     await editor.getByLabel(/Written legal citation/).fill("Ordinance No. 55, Series of 2024");
     await editor.getByLabel(/Legal relationship effective date/).fill("2024-03-01");
-    await editor.getByLabel("Relationship note (optional)").fill("Keep this note.");
+    await editor.getByLabel("Relationship note").fill("Keep this note.");
     await editor.getByRole("button", { name: "Submit proposal" }).click();
     const alert = editor.getByRole("alert");
     await alert.waitFor();
@@ -654,7 +655,7 @@ test("a refused legal proposal keeps every entry and shows the backend's reason,
     assert.equal(await editor.getByLabel(/Ordinance Title/).inputValue(), "Refused instrument");
     assert.equal(await editor.getByLabel(/Written legal citation/).inputValue(), "Ordinance No. 55, Series of 2024");
     assert.equal(await editor.getByLabel(/Legal relationship effective date/).inputValue(), "2024-03-01");
-    assert.equal(await editor.getByLabel("Relationship note (optional)").inputValue(), "Keep this note.");
+    assert.equal(await editor.getByLabel("Relationship note").inputValue(), "Keep this note.");
     assert.equal(proposals(sent).filter((item) => item.body.action === "amend").length, 1, "the refused attempt reached /approvals/ once");
 
     await editor.getByRole("textbox", { name: "Ordinance Number" }).fill("NEW-amend-fixed");

@@ -273,20 +273,20 @@ function RuleList({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={`${uid}-${row.id}-name`} className="text-fg-secondary">{primaryLabel}{allowStructureChanges && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-                <Input id={`${uid}-${row.id}-name`} className="h-10 pointer-coarse:h-11" value={row.name} onChange={(event) => update(index, { name: event.target.value })} />
+                <Input id={`${uid}-${row.id}-name`} aria-required={allowStructureChanges || undefined} className="h-10 pointer-coarse:h-11" value={row.name} onChange={(event) => update(index, { name: event.target.value })} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={`${uid}-${row.id}-description`} className="text-fg-secondary">{group === "permittedActivities" ? "Description / condition" : group === "penalties" ? "Penalty description" : "Description"}{allowStructureChanges && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-                <Textarea id={`${uid}-${row.id}-description`} className="min-h-20" rows={3} value={row.description} onChange={(event) => update(index, { description: event.target.value })} />
+                <Textarea id={`${uid}-${row.id}-description`} aria-required={allowStructureChanges || undefined} className="min-h-20" rows={3} value={row.description} onChange={(event) => update(index, { description: event.target.value })} />
               </div>
               {group === "penalties" && (
                 <>
                   <div className="space-y-1.5">
-                    <Label htmlFor={`${uid}-${row.id}-amount`} className="text-fg-secondary">Penalty amount (optional)</Label>
+                    <Label htmlFor={`${uid}-${row.id}-amount`} className="text-fg-secondary">Penalty amount</Label>
                     <Input id={`${uid}-${row.id}-amount`} className="h-10 pointer-coarse:h-11" type="number" min="0" step="0.01" value={row.amount ?? ""} onChange={(event) => update(index, { amount: event.target.value === "" ? undefined : Number(event.target.value) })} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor={`${uid}-${row.id}-currency`} className="text-fg-secondary">Currency code <span className="font-normal text-fg-muted">(optional; needs an amount)</span></Label>
+                    <Label htmlFor={`${uid}-${row.id}-currency`} className="text-fg-secondary">Currency code <span className="font-normal text-fg-muted">(needs an amount)</span></Label>
                     <Input id={`${uid}-${row.id}-currency`} className="h-10 pointer-coarse:h-11" maxLength={3} value={row.penaltyCurrency || ""} onChange={(event) => update(index, { penaltyCurrency: event.target.value.toUpperCase() })} />
                   </div>
                 </>
@@ -332,7 +332,7 @@ function OrdinanceInformationSection({
     "Adoption Date": "ordinance-editor-adoption-date",
     "Approval Date": "ordinance-editor-approval-date",
   };
-  const requiredLabels = ["Ordinance Number", "Ordinance Title"];
+  const requiredLabels = ["Ordinance Number", "Ordinance Title", "Issuing Body"];
   const sourceReference = (
     <div className="space-y-1.5">
       <Label htmlFor="ordinance-related-legal-reference" className={labelClass}>
@@ -342,7 +342,7 @@ function OrdinanceInformationSection({
       </Label>
       {readOnly
         ? <p className={readonlyValueClass}>{ordinance.sourceReference || "Not recorded"}</p>
-        : <Input id="ordinance-related-legal-reference" className={inputClass} value={ordinance.sourceReference || ""} aria-describedby={legalProposal ? "ordinance-citation-note" : undefined} onChange={(event) => onChange?.({ sourceReference: event.target.value })} />}
+        : <Input id="ordinance-related-legal-reference" required={legalProposal} className={inputClass} value={ordinance.sourceReference || ""} aria-describedby={legalProposal ? "ordinance-citation-note" : undefined} onChange={(event) => onChange?.({ sourceReference: event.target.value })} />}
       {legalProposal && <p id="ordinance-citation-note" className="text-sm text-fg-muted" data-testid="citation-unverified-note">{CITATION_UNVERIFIED_NOTE}</p>}
       {mode === "correct" && <p className="text-sm text-fg-muted">A correction needs a source: this reference, or a verified source document chosen below.</p>}
     </div>
@@ -476,7 +476,7 @@ function SubjectAreaSection({
         <p><span className={labelClass}>Legal Action / Purpose:</span> <span className={valueClass}>{mode === "view" ? relationshipAction : modeAction[mode]}</span></p>
         {!readOnly && !legalProposal && (
           <div className="max-w-xl space-y-1.5">
-            <Label htmlFor="ordinance-editor-related-mpa" className={labelClass}>Related MPA (optional)</Label>
+            <Label htmlFor="ordinance-editor-related-mpa" className={labelClass}>Related MPA</Label>
             <Select
               disabled={mpaLoading || ["amend", "replace", "repeal"].includes(mode)}
               value={ordinance.mpaId || "none"}
@@ -817,8 +817,8 @@ export function OrdinanceRecordEditor({
   const legalProposal = proposal && isLegalLifecycleAction(mode);
   const save = () => {
     if (mode === "view") return;
-    if (!form.number.trim() || !form.title.trim()) {
-      fail("Ordinance number and title are required.");
+    if (!form.number.trim() || !form.title.trim() || !(form.issuingBody ?? "").trim()) {
+      fail("Ordinance number, title and issuing body are required.");
       return;
     }
     const selectedMpa = mpas.find((mpa) => mpa.id === form.mpaId);
@@ -931,6 +931,7 @@ export function OrdinanceRecordEditor({
             </DialogBody>
           ) : (
           <DialogBody className="manual-mpa-modal manual-mpa-dark space-y-8 px-4 sm:px-8">
+            <p className="text-sm text-fg-secondary" data-testid="required-fields-note"><span aria-hidden="true" className="text-danger">*</span> Required fields</p>
             {legalProposal && targetOrdinance && isLegalLifecycleAction(mode) && (
               <div role="note" data-testid="legal-proposal-banner" className="rounded-lg border border-info-line bg-info-bg p-3 text-fg">
                 {legalProposalBanner(mode, { number: targetOrdinance.number, title: targetOrdinance.title })}
@@ -985,11 +986,11 @@ export function OrdinanceRecordEditor({
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="ordinance-relationship-effective-date" className="text-fg-secondary">Legal relationship effective date{legalProposal && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-                    <Input id="ordinance-relationship-effective-date" type="date" className="h-10 pointer-coarse:h-11 [color-scheme:dark]" value={effectiveDate} aria-describedby={legalProposal ? "ordinance-effective-date-note" : undefined} onChange={(event) => setEffectiveDate(event.target.value)} />
+                    <Input id="ordinance-relationship-effective-date" required={legalProposal} type="date" className="h-10 pointer-coarse:h-11 [color-scheme:dark]" value={effectiveDate} aria-describedby={legalProposal ? "ordinance-effective-date-note" : undefined} onChange={(event) => setEffectiveDate(event.target.value)} />
                     {legalProposal && <p id="ordinance-effective-date-note" className="text-sm text-fg-muted">Required. A future date keeps the event scheduled until it takes effect.</p>}
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="ordinance-relationship-note" className="text-fg-secondary">Relationship note (optional)</Label>
+                    <Label htmlFor="ordinance-relationship-note" className="text-fg-secondary">Relationship note</Label>
                     <Textarea id="ordinance-relationship-note" rows={2} value={relationshipNote} onChange={(event) => setRelationshipNote(event.target.value)} />
                   </div>
                 </div>
@@ -999,11 +1000,11 @@ export function OrdinanceRecordEditor({
               <section aria-labelledby="ordinance-editor-correction" className="space-y-4">
                 <h3 id="ordinance-editor-correction" className="border-b border-line pb-2 text-base font-semibold text-fg">Correction</h3>
                 <div className="space-y-1.5">
-                  <Label htmlFor="ordinance-correction-reason" className="text-fg-secondary">Reason for correction (required)</Label>
+                  <Label htmlFor="ordinance-correction-reason" className="text-fg-secondary">Reason for correction<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
                   <Textarea id="ordinance-correction-reason" rows={2} required value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="ordinance-correction-source-document" className="text-fg-secondary">Verified source document (optional)</Label>
+                  <Label htmlFor="ordinance-correction-source-document" className="text-fg-secondary">Verified source document</Label>
                   <NativeSelect
                     id="ordinance-correction-source-document"
                     value={sourceDocumentId}

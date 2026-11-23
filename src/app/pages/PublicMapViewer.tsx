@@ -75,41 +75,87 @@ function PublicIncidentContact({
   const links = getPublicContactLinks(phone, email);
   const linkClass = "inline-flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line-strong bg-surface-raised px-3 text-sm text-fg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-brand";
 
+  const sectionHeading = "text-sm font-semibold text-fg";
+  const listClass = "mt-2 list-disc space-y-1 pl-5 text-sm leading-5 text-fg-secondary marker:text-fg-muted";
+
   return (
-    <section className="rounded-lg border border-line bg-surface p-4">
-      <h3 className="font-semibold text-fg">Report an Incident</h3>
-      <p className="mt-1 text-sm leading-5 text-fg-secondary">
-        This map does not submit reports. Contact the responsible office directly; staff can record reports through official channels.
+    <div className="space-y-5" data-testid="reporting-info">
+      <p className="text-sm leading-5 text-fg-secondary">
+        This map does not submit reports. Reports are handled by the responsible office through its official channels.
       </p>
-      {loading ? (
-        <p className="mt-3 text-sm text-fg-muted" role="status">Loading public contact details...</p>
-      ) : error ? (
-        <p className="mt-3 text-sm text-fg-muted" role="status">Public contact information is temporarily unavailable.</p>
-      ) : office || links.emailHref || links.phoneHref ? (
-        <>
-          {office && <p className="mt-3 text-sm font-medium text-fg">{office}</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {links.phoneHref && (
-              <a className={linkClass} href={links.phoneHref}>
-                <Phone className="size-4" aria-hidden="true" />
-                <span>{phone}</span>
-              </a>
-            )}
-            {links.emailHref && (
-              <a className={linkClass} href={links.emailHref}>
-                <Mail className="size-4 shrink-0" aria-hidden="true" />
-                <span className="break-all">{email}</span>
-              </a>
-            )}
-          </div>
-          <p className="mt-3 text-xs leading-5 text-fg-muted">
-            These are the public contact details configured for this system. Confirm they are current with the responsible office.
-          </p>
-        </>
-      ) : (
-        <p className="mt-3 text-sm text-fg-muted">Reporting contact information is not currently configured.</p>
-      )}
-    </section>
+
+      <section aria-labelledby="reporting-what">
+        <h3 id="reporting-what" className={sectionHeading}>What can be reported?</h3>
+        <ul className={listClass}>
+          <li>Suspected illegal fishing or other prohibited activities.</li>
+          <li>Damage to coral reefs, seagrass or mangroves.</li>
+          <li>Marine pollution or waste dumping.</li>
+          <li>Suspected violations of MPA regulations.</li>
+        </ul>
+        <p className="mt-2 text-xs leading-5 text-fg-muted">These examples are illustrative only. They are not a legal determination of what is or is not a violation.</p>
+      </section>
+
+      <section aria-labelledby="reporting-prepare">
+        <h3 id="reporting-prepare" className={sectionHeading}>Information to prepare</h3>
+        <p className="mt-1 text-sm leading-5 text-fg-secondary">Whatever you can share helps. You do not need every item to contact the office.</p>
+        <ul className={listClass}>
+          <li>MPA name, barangay, landmark or approximate location.</li>
+          <li>Date and time of the observation.</li>
+          <li>A description of what happened.</li>
+          <li>Photos or videos, only if they can be taken safely.</li>
+          <li>Your contact details for follow-up, when appropriate.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="reporting-how">
+        <h3 id="reporting-how" className={sectionHeading}>How to report</h3>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-5 text-fg-secondary marker:text-fg-muted">
+          <li>Contact the responsible office using the official channels below.</li>
+          <li>Describe the incident and give the details you have.</li>
+          <li>Follow the office's instructions for sending evidence or for any further action.</li>
+        </ol>
+        <div className="mt-3 rounded-lg border border-line bg-surface-raised p-3" data-testid="reporting-contact">
+          <h4 className="text-sm font-semibold text-fg">Responsible office</h4>
+          {loading ? (
+            <p className="mt-2 text-sm text-fg-muted" role="status">Loading public contact details...</p>
+          ) : error ? (
+            <p className="mt-2 text-sm text-fg-muted" role="status">Public contact information is temporarily unavailable.</p>
+          ) : office || links.emailHref || links.phoneHref ? (
+            <>
+              {office && <p className="mt-2 text-sm font-medium text-fg">{office}</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {links.phoneHref && (
+                  <a className={linkClass} href={links.phoneHref}>
+                    <Phone className="size-4" aria-hidden="true" />
+                    <span>{phone}</span>
+                  </a>
+                )}
+                {links.emailHref && (
+                  <a className={linkClass} href={links.emailHref}>
+                    <Mail className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="break-all">{email}</span>
+                  </a>
+                )}
+              </div>
+              <p className="mt-3 text-xs leading-5 text-fg-muted">
+                These are the public contact details configured for this system. Confirm they are current with the responsible office.
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-fg-muted">Reporting contact information is not currently configured.</p>
+          )}
+        </div>
+      </section>
+
+      <InlineAlert tone="warning">
+        <h3 id="reporting-safety" className="text-sm font-semibold">Stay safe</h3>
+        <ul className="list-disc space-y-1 pl-4 leading-5">
+          <li>Do not confront suspected violators.</li>
+          <li>Do not put yourself at risk to gather evidence.</li>
+          <li>If there is immediate danger, contact the appropriate emergency authorities.</li>
+        </ul>
+      </InlineAlert>
+    </div>
   );
 }
 
@@ -944,9 +990,9 @@ export default function PublicMapViewer() {
         <SheetContent side="right" className="w-full gap-0 border-line bg-surface p-0 pb-[var(--safe-bottom)] pr-[var(--safe-right)] sm:max-w-md">
           <SheetHeader className="border-b border-line text-left">
             <SheetTitle>Reporting Info</SheetTitle>
-            <SheetDescription>Contact the responsible office directly to report an incident.</SheetDescription>
+            <SheetDescription>What to report, what to prepare, and how to reach the responsible office.</SheetDescription>
           </SheetHeader>
-          <div className="p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" data-testid="reporting-info-scroll">
             <PublicIncidentContact settings={settings} loading={publicSettingsLoading} error={publicSettingsError} />
           </div>
         </SheetContent>

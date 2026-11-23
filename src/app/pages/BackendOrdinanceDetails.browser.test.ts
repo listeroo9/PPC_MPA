@@ -398,7 +398,7 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
     await registerDialog.getByRole("button", { name: "Register Ordinance", exact: true }).click();
     const saveError = registerDialog.getByTestId("ordinance-save-error");
     await saveError.waitFor();
-    assert.equal(await saveError.innerText(), "Ordinance number and title are required.");
+    assert.equal(await saveError.innerText(), "Ordinance number, title and issuing body are required.");
     assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-slot="dialog-footer"]') !== null || document.activeElement?.contains(document.querySelector('[data-testid="ordinance-save-error"]')) === true), true, "focus moves to the error so it is announced and visible");
     if (process.env.UI4B_SHOTS) await page.screenshot({ path: `${process.env.UI4B_SHOTS}/ordinance-editor-register-footer-error.png` });
     await registerDialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -501,7 +501,7 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       await correctionArea.getByText("Barangay A", { exact: true }).waitFor();
       await correctionArea.getByText("Coastal waters off Barangay A", { exact: true }).waitFor();
       await correctionArea.getByText("1.2 ha", { exact: true }).waitFor();
-      await dialog.getByLabel("Reason for correction (required)").waitFor();
+      await dialog.getByLabel("Reason for correction").waitFor();
       assert.equal(await page.getByRole("dialog").count(), 1);
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       await dialog.getByRole("heading", { name: "Ordinance details", exact: true }).waitFor();

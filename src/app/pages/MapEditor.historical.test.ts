@@ -695,8 +695,8 @@ test("MPA record opens read-only, edits in place, and preserves boundary approva
     assert.ok(await page.getByRole("button", { name: "Add component", exact: true }).isVisible());
     await page.getByRole("button", { name: "Add component", exact: true }).click();
     assert.ok(await page.getByRole("article", { name: "Boundary component 2" }).isVisible());
-    await page.getByRole("textbox", { name: "Component Name *" }).last().fill("New reserve");
-    await page.getByLabel("Component Role / Zone Type *").last().selectOption("reserve");
+    await page.getByRole("textbox", { name: "Component Name" }).last().fill("New reserve");
+    await page.getByLabel("Component Role / Zone Type").last().selectOption("reserve");
     const componentCreateResponse = page.waitForResponse((response) =>
       response.url().includes("/api/v1/mpas/mpa-1/components/")
       && response.request().method() === "POST",

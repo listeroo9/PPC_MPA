@@ -228,8 +228,8 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     assert.equal(await page.getByText("MPA Type / Zone Type", { exact: true }).count(), 0);
     assert.ok(await page.getByText("MPA-wide Ecosystem Summary", { exact: true }).isVisible());
     const firstComponent = page.getByRole("article", { name: "Boundary component 1" });
-    await firstComponent.getByRole("textbox", { name: "Component Name *" }).fill("Main reserve");
-    const firstComponentRole = firstComponent.getByLabel("Component Role / Zone Type *");
+    await firstComponent.getByRole("textbox", { name: "Component Name" }).fill("Main reserve");
+    const firstComponentRole = firstComponent.getByLabel("Component Role / Zone Type");
     assert.deepEqual(await firstComponentRole.locator("option").allTextContents(), [
       "Select a role / zone type",
       "Reserve",
@@ -279,8 +279,8 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
 
     await page.getByRole("button", { name: "Add component" }).click();
     const secondComponent = page.getByRole("article", { name: "Boundary component 2" });
-    await secondComponent.getByRole("textbox", { name: "Component Name *" }).fill("Sanctuary zone");
-    await secondComponent.getByLabel("Component Role / Zone Type *").selectOption("zone");
+    await secondComponent.getByRole("textbox", { name: "Component Name" }).fill("Sanctuary zone");
+    await secondComponent.getByLabel("Component Role / Zone Type").selectOption("zone");
     assert.equal(await page.getByRole("article", { name: /^Boundary component/ }).count(), 2);
     assert.ok(await secondComponent.getByLabel("Parent Boundary").isVisible());
     assert.ok(await secondComponent.getByLabel("Declared Component Area (ha)").isVisible());

@@ -288,8 +288,8 @@ test("UI-5 Map Editor workspace: responsive layout, empty state, and a failed Ma
     await dialog.getByRole("textbox", { name: "Ordinance Title" }).fill("Test ordinance");
     await dialog.getByRole("textbox", { name: "Issuing Body" }).fill("City Council");
     const component = dialog.getByRole("article", { name: "Boundary component 1" });
-    await component.getByRole("textbox", { name: "Component Name *" }).fill("Main reserve");
-    await component.getByLabel("Component Role / Zone Type *").selectOption("reserve");
+    await component.getByRole("textbox", { name: "Component Name" }).fill("Main reserve");
+    await component.getByLabel("Component Role / Zone Type").selectOption("reserve");
     const points: Array<[string, string]> = [["9.7", "118.7"], ["9.7", "118.72"], ["9.71", "118.71"]];
     for (const [index, [lat, lng]] of points.entries()) {
       await component.getByRole("textbox", { name: `Point ${index + 1} latitude` }).fill(lat);

@@ -898,7 +898,7 @@ export function ManualMpaEntryForm({
       <div className={`grid min-w-0 content-start gap-1.5 ${className}`}>
         {showValue
           ? <span className="text-sm font-medium text-fg-secondary">{label}</span>
-          : <Label htmlFor={id} className="text-sm font-medium text-fg">{label}{required === "none" ? null : required ? <span aria-hidden="true" className="ml-0.5 text-danger">*</span> : <span className="ml-1 font-normal text-fg-muted">(optional)</span>}</Label>}
+          : <Label htmlFor={id} className="text-sm font-medium text-fg">{label}{required === "none" ? null : required ? <span aria-hidden="true" className="ml-0.5 text-danger">*</span> : null}</Label>}
         {showValue ? readOnlyValue(value) : control}
         {error && <p id={`${id}-error`} className="text-sm text-danger">{error}</p>}
       </div>
@@ -999,7 +999,7 @@ export function ManualMpaEntryForm({
             {fieldRow("legal-status", legalBasisReadOnly ? "Recorded Legal Status" : "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, "none", "", form.legalStatus, legalBasisReadOnly)}
             {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", form.adoptionDate || "Not recorded", legalBasisReadOnly)}
             {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", form.approvalDate || "Not recorded", legalBasisReadOnly)}
-            {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Optional citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded", legalBasisReadOnly)}
           </div>
           {isViewMode && (
             <p className="mt-3 text-sm text-fg-secondary" data-testid="ordinance-link-note">
@@ -1283,7 +1283,7 @@ export function ManualMpaEntryForm({
                 </div> : <>
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
                     <Input aria-label={`Penalty ${index + 1} offense`} placeholder="Offense / violation" className={inputClass} value={row.offense} onChange={(event) => updatePenaltyRow(row.id, "offense", event.target.value)} />
-                    <Input aria-label={`Penalty ${index + 1} amount`} type="number" min="0" step="any" placeholder="Amount (optional)" className={inputClass} value={row.amount} onChange={(event) => updatePenaltyRow(row.id, "amount", event.target.value)} />
+                    <Input aria-label={`Penalty ${index + 1} amount`} type="number" min="0" step="any" placeholder="Amount" className={inputClass} value={row.amount} onChange={(event) => updatePenaltyRow(row.id, "amount", event.target.value)} />
                   </div>
                   <Input aria-label={`Penalty ${index + 1} description`} placeholder="Penalty / fine description" className={inputClass} value={row.description} onChange={(event) => updatePenaltyRow(row.id, "description", event.target.value)} />
                 </>}
