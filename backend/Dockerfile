@@ -17,8 +17,13 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Unprivileged runtime user. Render supplies PORT (normally 10000), which is above 1024.
+# Render's Shell/SSH support for Docker images (https://render.com/docs/ssh, "Docker-specific configuration") requires that the
+# running non-root user has shell access and a ~/.ssh directory with mode 0700. So the user gets a real home directory, a login
+# shell (not nologin) and an empty ~/.ssh owned by it. The image runs NO SSH server and exposes no port 22 (Render provides the SSH
+# transport), and no key, password or other secret is created here.
 RUN groupadd --system --gid 10001 app \
-    && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+    && useradd --system --uid 10001 --gid app --create-home --home-dir /home/app --shell /bin/bash app \
+    && install -d -m 0700 -o app -g app /home/app/.ssh
 
 WORKDIR /app
 

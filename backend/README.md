@@ -604,12 +604,22 @@ only supporting files; no Blueprint or other framework is involved.
   backups. All configuration comes from Render's environment at runtime. The
   production image runs with `DJANGO_DEBUG` unset, so it will not start without
   the production variables listed below.
-- **Render service settings:** Language `Docker`; Root Directory `backend`;
-  Dockerfile Path `./Dockerfile`; Health Check Path `/api/v1/health/`; the
-  environment variables listed below. Create it in the same region as the
-  database and Key Value service.
-- **Shell and one-off commands** (for example `bootstrap_protected_authority`)
-  need a paid Render instance; the image contains `manage.py` for that purpose.
+- **Render service settings:** Language `Docker`; Root Directory **empty**
+  (repository root); Dockerfile Path `./backend/Dockerfile`; Docker Build Context
+  Directory `./backend`; Docker Command empty; Health Check Path
+  `/api/v1/health/`; the environment variables listed below. Render's pages
+  disagree on whether these paths are relative to the repository root or to the
+  Root Directory; an empty Root Directory makes both readings identical. Create
+  the service in the same region as the database and Key Value service. The
+  full staging procedure is in `deploy/RENDER_STAGING_RUNBOOK.md`.
+- **Shell and one-off commands** (for example `create_first_admin` and
+  `bootstrap_protected_authority`) need a paid Render instance; the image
+  contains `manage.py` for that purpose. To meet Render's Docker Shell
+  requirements the non-root user `app` has a real home (`/home/app`), a login
+  shell (`/bin/bash`) and an empty `~/.ssh` (mode 0700); the image runs no SSH
+  server and exposes no port. Whether the Render Shell provides a real terminal
+  for the interactive commands is verified only after deployment (see
+  `deploy/RENDER_STAGING_CHECKLIST.md`, A1b and A8).
 - **Local check (optional, needs Docker):**
   `docker build -t ppc-mpa-api backend`, then run it with the production
   variables supplied through `--env-file` or `-e` from a file kept outside the
@@ -733,7 +743,7 @@ WhiteNoise or local persistent-media assumptions.
 1. Create a private-repository-backed Render Web Service in the same region as
    its PostgreSQL and Key Value services; select the Docker language (see
    "Docker image on Render").
-2. Build from `backend/Dockerfile` with Root Directory `backend`; it installs
+2. Build from `backend/Dockerfile` (Dockerfile Path `./backend/Dockerfile`, build context `./backend`); it installs
    `backend/requirements.txt` and starts Gunicorn with the command above.
 3. Configure the Render health check to `/api/v1/health/`.
 4. Configure `DJANGO_DEBUG=false`, a new `DJANGO_SECRET_KEY`, the exact allowed
