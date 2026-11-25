@@ -17,6 +17,7 @@ import { SpatialWorkspace, SPATIAL_COMPASS_CLASS } from '../components/spatial/S
 import { MapLegend } from '../components/spatial/MapLegend';
 import { MapColorModeSelector } from '../components/spatial/MapColorModeSelector';
 import { PublicHeader } from '../components/public/PublicHeader';
+import { LogoutConfirmDialog } from '../components/LogoutConfirmDialog';
 import { PublicMpaList } from '../components/public/PublicMpaList';
 import { PublicPhoneSheet, usePhoneSheet } from '../components/public/PublicPhoneSheet';
 import { getExplicitMpaSpatialComponent } from '../lib/mpaComponentMap';
@@ -631,6 +632,9 @@ export function PublicMpaDetails({
 
 export default function PublicMapViewer() {
   const { isAuthenticated, user, logout } = useAuth();
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const loggingOut = useRef(false);
   const { settings, loading: publicSettingsLoading, error: publicSettingsError } = usePublicSystemSettings();
   const navigate = useNavigate();
   const [contactOpen, setContactOpen] = useState(false);
@@ -702,6 +706,22 @@ export default function PublicMapViewer() {
     }
   };
 
+  const requestLogout = () => setLogoutOpen(true);
+  const cancelLogout = () => setLogoutOpen(false);
+  /** Confirmed: run the EXISTING handleLogout exactly once. The ref (not only state) blocks a second call in the same tick. */
+  const confirmLogout = async () => {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
+    setLogoutBusy(true);
+    try {
+      await handleLogout();
+    } finally {
+      loggingOut.current = false;
+      setLogoutBusy(false);
+      setLogoutOpen(false);
+    }
+  };
+
   const getInitials = (name: string) => name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
   const roleLabel = (role: string) => (role === 'admin' ? 'Admin' : 'Staff');
 
@@ -723,7 +743,7 @@ export default function PublicMapViewer() {
         <DropdownMenuItem onClick={() => navigate('/dashboard')}><LayoutDashboard className="mr-2 size-4" aria-hidden="true" />Dashboard</DropdownMenuItem>
         <DropdownMenuItem onClick={() => navigate('/dashboard/profile')}><UserIcon className="mr-2 size-4" aria-hidden="true" />Profile</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={handleLogout} className="text-danger"><LogOut className="mr-2 size-4" aria-hidden="true" />Log out</DropdownMenuItem>
+        <DropdownMenuItem onSelect={requestLogout} className="text-danger"><LogOut className="mr-2 size-4" aria-hidden="true" />Log out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   ) : null;
@@ -997,6 +1017,8 @@ export default function PublicMapViewer() {
           </div>
         </SheetContent>
       </Sheet>
+
+      <LogoutConfirmDialog open={logoutOpen} busy={logoutBusy} onCancel={cancelLogout} onConfirm={() => void confirmLogout()} returnFocusTo={() => document.querySelector<HTMLElement>('button[aria-label^="Account:"]')} />
     </div>
   );
 }

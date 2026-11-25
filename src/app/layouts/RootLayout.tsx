@@ -5,6 +5,7 @@ import { skipNextExit } from "../lib/pageTransition";
 import { preloadDashboardWhenIdle } from "../lib/routeChunks";
 import { hasSeenWelcome, markWelcomeSeen } from "../lib/welcomeSession";
 import { WelcomeOverlay } from "../components/WelcomeOverlay";
+import { LogoutConfirmDialog } from "../components/LogoutConfirmDialog";
 import { Bell, CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { toast } from "sonner";
 
@@ -54,6 +55,9 @@ export function RootLayout() {
   const meta = routeMeta(location.pathname, role);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const loggingOut = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readCollapsed);
   const mainRef = useRef<HTMLElement | null>(null);
   const drawerNavigated = useRef(false);
@@ -131,6 +135,25 @@ export function RootLayout() {
       toast.error("You were logged out on this device, but the server could not confirm session revocation.");
     } finally {
       navigate("/login", { replace: true });
+    }
+  };
+
+  const logoutOpener = useRef<"account" | "drawer">("account");
+  const requestLogout = (from: "account" | "drawer" = "account") => { logoutOpener.current = from; setLogoutOpen(true); };
+  /** Cancel/Escape hand focus back to the control that led here (the Log out item itself is gone by then). */
+  const logoutReturnFocus = () => document.querySelector<HTMLElement>(logoutOpener.current === "drawer" ? 'button[aria-label="Open navigation menu"]' : "[data-account-trigger]");
+  const cancelLogout = () => setLogoutOpen(false);
+  /** Confirmed: run the EXISTING handleLogout exactly once. The ref (not only state) blocks a second call in the same tick. */
+  const confirmLogout = async () => {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
+    setLogoutBusy(true);
+    try {
+      await handleLogout();
+    } finally {
+      loggingOut.current = false;
+      setLogoutBusy(false);
+      setLogoutOpen(false);
     }
   };
 
@@ -232,7 +255,7 @@ export function RootLayout() {
                         variant="secondary"
                         className="w-full gap-2 border-danger-line text-danger hover:bg-danger-bg hover:text-danger"
                         data-testid="mobile-signout-button"
-                        onClick={() => { void handleLogout(); setMobileMenuOpen(false); }}
+                        onClick={() => { setMobileMenuOpen(false); requestLogout("drawer"); }}
                       >
                         <LogOut aria-hidden="true" />
                         Log out
@@ -286,7 +309,7 @@ export function RootLayout() {
                     )}
                   </Link>
                   <ThemeToggle className="size-10 pointer-coarse:size-11" />
-                  <AccountMenu user={user} onSignOut={handleLogout} />
+                  <AccountMenu user={user} onSignOut={() => requestLogout("account")} />
                 </>
               ) : (
                 <Button onClick={() => navigate("/login")} variant="secondary" className="gap-2">
@@ -368,6 +391,7 @@ export function RootLayout() {
       </div>
       {/* The one-time Welcome: a layer above the (inert) shell, not a modal; the shell above keeps mounting and loading underneath. Toasts sit above it. */}
       {welcomeActive && user && <WelcomeOverlay name={user.name} role={user.role === "admin" ? "Admin" : "Staff"} systemName={systemSettings.systemInformation.name} onDone={finishWelcome} />}
+      <LogoutConfirmDialog open={logoutOpen} busy={logoutBusy} onCancel={cancelLogout} onConfirm={() => void confirmLogout()} returnFocusTo={logoutReturnFocus} />
     </TooltipProvider>
   );
 }

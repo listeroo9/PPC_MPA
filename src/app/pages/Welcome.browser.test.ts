@@ -287,6 +287,7 @@ test("Welcome: Staff gets the Staff greeting; logout then sign-in shows it again
     // logout -> the flag goes with the session -> the next sign-in shows the Welcome again
     await page.getByRole("button", { name: /Account:/ }).click();
     await page.getByRole("menuitem", { name: /Log out/ }).click();
+    await page.getByRole("alertdialog", { name: "Are you sure you want to log out?" }).getByRole("button", { name: "Log Out" }).click();
     await page.getByRole("heading", { level: 1, name: "Management Login" }).waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("mpa_welcome_seen")), null, "logout clears the flag with the tokens");
     await page.waitForFunction(() => document.getAnimations().length === 0);

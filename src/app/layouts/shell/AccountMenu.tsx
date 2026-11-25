@@ -32,6 +32,7 @@ export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => 
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          data-account-trigger=""
           className="flex min-h-10 items-center justify-center gap-2.5 rounded-lg p-1 transition-colors hover:bg-hover pointer-coarse:min-h-11 pointer-coarse:min-w-11 lg:pr-2"
         >
           <span className="sr-only">Account: {user.name} ({roleLabel(user.role)})</span>

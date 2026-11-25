@@ -154,6 +154,7 @@ test("authenticated navigation, Back/Forward and Logout: the title follows the p
     await titleIs(page, title("Management Effectiveness"));
     await page.getByRole("button", { name: /Account:/ }).click();
     await page.getByRole("menuitem", { name: /Log out/ }).click();
+    await page.getByRole("alertdialog", { name: "Are you sure you want to log out?" }).getByRole("button", { name: "Log Out" }).click();
     await page.getByRole("heading", { level: 1, name: "Management Login" }).waitFor();
     await titleIs(page, title("Management Login"));
     assert.equal(await page.title(), title("Management Login"), "the outgoing page's title did not survive the logout");
