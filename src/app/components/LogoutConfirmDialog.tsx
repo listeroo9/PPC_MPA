@@ -34,7 +34,7 @@ export function LogoutConfirmDialog({ open, busy = false, onCancel, onConfirm, r
       >
         <AlertDialogHeader>
           <AlertDialogTitle>Are you sure you want to log out?</AlertDialogTitle>
-          <AlertDialogDescription>You will need to sign in again to access your account.</AlertDialogDescription>
+          <AlertDialogDescription>You will need to Log in again to access your account.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
