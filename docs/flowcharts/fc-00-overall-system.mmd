@@ -1,0 +1,53 @@
+%% FC-0 Overall System Flowchart (parent diagram)
+%% Purpose: shows how each user group enters the PPC MPA system and which child flowchart
+%% describes each module. Double-bordered boxes are predefined processes (child diagrams).
+%% Admins review Staff proposals inside FC-2. Child diagrams FC-7 to FC-11 are in Batch 2.
+%% Invisible links (~~~) only stack the module boxes vertically to keep the page narrow.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: user opens the PPC MPA system"]) --> E{"Who is using the system?"}
+
+    E -->|"Admin or Staff"| L[["FC-1 Login and role-based access"]]
+    E -->|"Researcher"| RT{"Has a valid research token?"}
+    E -->|"Public visitor"| P[["FC-9 Public information access"]]
+
+    RT -->|"No"| R7[["FC-7 Research access request and credential issuance"]]
+    R7 -->|"Token issued"| R8[["FC-8 Research API authorization"]]
+    RT -->|"Yes"| R8
+    R8 --> END3(["End: data returned or access denied"])
+    P --> END2(["End: visitor leaves"])
+
+    L --> ROLE{"Authorized role?"}
+    ROLE -->|"Staff"| SD["Staff dashboard"]
+    ROLE -->|"Admin"| AD["Admin dashboard"]
+
+    subgraph OPS["Shared modules"]
+        M3[["FC-3 MPA and boundary management"]]
+        M4[["FC-4 Ordinance management"]]
+        M5[["FC-5 Field incident reporting and review"]]
+        M6[["FC-6 MEAT assessment"]]
+        M11[["FC-11 Ecosystem inventory"]]
+        M3 ~~~ M4 ~~~ M5 ~~~ M6 ~~~ M11
+    end
+
+    subgraph ADM["Admin only"]
+        UM["Manage user accounts, system settings and audit logs"]
+        R7A[["FC-7 Review research access requests"]]
+    end
+
+    SD --> OPS
+    AD --> OPS
+    AD --> ADM
+    OPS -->|"Staff changes to MPA, boundary and ordinance records"| F2[["FC-2 Staff proposal and Admin approval"]]
+    UM -->|"Actions on Admin accounts"| F10[["FC-10 Protected Authority check"]]
+
+    F2 --> END(["End: log out or session expires"])
+    F10 --> END
+    R7A --> END
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
+    class S,END,END2,END3 terminal
+    class E,RT,ROLE decision
+    class P,R7,R8,L,M3,M4,M5,M6,M11,F2,R7A,F10 subprocess

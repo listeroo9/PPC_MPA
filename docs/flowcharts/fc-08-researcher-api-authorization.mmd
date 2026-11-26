@@ -1,0 +1,38 @@
+%% FC-8 Researcher API Request Authorization (per request)
+%% Purpose: the checks applied to every Research API request before any data is returned.
+%% The API is read-only and scoped; it never gives unrestricted database access.
+%% Dashboard login tokens are never accepted here, and research credentials never open the
+%% dashboard. Checks run in the order shown. Requests that pass authentication are recorded
+%% in the research access log, including later refusals; the refusal reason is on each edge.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: research client sends a data request with its research credential"]) --> PL{"Credential sent only in the request header, not in the web address?"}
+    PL -->|"Yes"| IP{"Within the credential-attempt limit for this network address?"}
+    IP -->|"Yes"| AU{"Credential recognized, active, not expired, grant still usable?"}
+    AU -->|"Yes"| SC{"Credential holds the scope this dataset requires?"}
+    PL -->|"No: credential in web address"| R1["Refuse request"]
+    IP -->|"No: too many attempts"| R1
+    AU -->|"No: invalid or inactive credential"| R1
+    R1 --> E1(["End: request refused, no data returned"])
+
+    SC -->|"Yes"| RL{"Within this client's request rate limit?"}
+    RL -->|"Yes"| RO{"Read-only request?"}
+    RO -->|"Yes"| TG{"Dataset and requested MPA records covered by the grant?"}
+    TG -->|"Yes"| SEL["Select publishable records only: verified boundaries, reviewed MEAT, verified ecosystem records, anonymous incident statistics"]
+    SEL --> RET[/"Return data limited to granted datasets and MPA targets"/]
+
+    SC -->|"No: scope not granted"| R2["Refuse request; no data returned"]
+    RL -->|"No: rate limit reached"| R2
+    RO -->|"No: changes not allowed"| R2
+    TG -->|"No: outside granted records"| R2
+
+    RET --> LOG[("Record request in research access log")]
+    R2 --> LOG
+    LOG --> E2(["End"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    class S,E1,E2 terminal
+    class PL,IP,AU,SC,RL,RO,TG decision
+    class R1,R2 error

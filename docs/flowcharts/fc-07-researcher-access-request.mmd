@@ -1,0 +1,48 @@
+%% FC-7 Researcher Access Request and Credential Issuance
+%% Purpose: how a researcher without an account requests research data access, how an Admin
+%% decides, and how an approved grant is claimed as a time-limited research credential.
+%% The reference number and status code let the researcher check request status later.
+%% Credential values are shown once and never emailed; the claim link is emailed only to the
+%% requester. An Admin can also issue a credential directly (optional diagram FC-14).
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: researcher opens the Researcher Portal"]) --> REQ[/"Enter contact details, purpose, requested datasets and MPA targets"/]
+    REQ --> SAVE[("Save request as Pending; notify Admins")]
+    SAVE --> REF[/"Show reference number and one-time status code"/]
+    REF --> AR[/"Admin reviews the request"/]
+    AR --> DEC{"Admin decision?"}
+
+    DEC -->|"Reject"| RJ[("Request Rejected with internal note; generic notice emailed")]
+    RJ --> E1(["End: no access granted"])
+
+    DEC -->|"Approve"| GR[/"Grant datasets and targets, equal to or narrower than requested; set claim window and credential lifetime"/]
+    GR --> GRANT[("Create grant")]
+    GRANT --> CLAIM[("Create single-use claim link")]
+    CLAIM --> EM{"Claim email delivered?"}
+    EM -->|"No"| RI["Admin re-issues the claim link; earlier links invalidated"]
+    RI --> CLAIM
+    EM -->|"Yes"| OPEN[/"Researcher opens the claim page"/]
+    OPEN --> CH{"Researcher's choice?"}
+    CH -->|"Decline"| DCL[("Grant declined and revoked")]
+    DCL --> E2(["End: access declined"])
+
+    CH -->|"Redeem"| CV{"Claim valid: not expired, not used, grant still active?"}
+    CV -->|"No"| CI["Generic invalid-claim message"]
+    CI -.->|"Request still approved and unclaimed"| RI
+    CV -->|"Yes"| MT{"Admin matched specific MPA records needing confirmation?"}
+    MT -->|"Yes"| CF{"Researcher confirms the matched targets?"}
+    CF -->|"No"| CH
+    CF -->|"Yes"| ISS
+    MT -->|"No"| ISS[("Issue research credential with expiry date")]
+    ISS --> SHOW[/"Credential shown once to the researcher"/]
+    SHOW --> F8[["FC-8 Researcher API request authorization"]]
+    F8 --> E3(["End: data requests handled by FC-8"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
+    class S,E1,E2,E3 terminal
+    class DEC,EM,CH,CV,MT,CF decision
+    class CI error
+    class F8 subprocess

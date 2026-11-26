@@ -1,0 +1,42 @@
+%% FC-5 Field Incident Reporting and Review (environmental reporting, part 1)
+%% Purpose: Staff report field incidents, Admins review them, and approved incidents are
+%% tracked operationally. Review status (Draft, Pending Review, Returned, Approved) is separate
+%% from operational status (Open, Investigating, Resolved, Archived).
+%% There is no public reporting form. The public sees only per-MPA summaries of approved,
+%% non-archived incidents with a generalized location; researchers receive anonymous
+%% aggregate statistics only (FC-8).
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: Staff opens the field incident log"]) --> IN[/"Enter incident: MPA, violation type, narrative, date, severity, priority, source and location"/]
+    IN --> DR[("Save as Draft; only the reporting Staff may edit")]
+    DR --> SUB{"Submit for review?"}
+    SUB -->|"Not yet"| IN
+    SUB -->|"Yes"| V{"Required details complete and MPA active? Exact location needs coordinates; approximate needs a description"}
+    V -->|"No"| MIS["Show missing details"]
+    MIS --> IN
+    V -->|"Yes"| PR[("Review status: Pending Review")]
+    PR --> NA["Notify all Admins"]
+    NA --> AR[/"Admin reviews the report"/]
+    AR --> DEC{"Admin decision?"}
+
+    DEC -->|"Return"| FB[/"Enter feedback for the reporter"/]
+    FB --> RET[("Review status: Returned; reporter notified")]
+    RET -->|"Revise and resubmit"| IN
+
+    DEC -->|"Approve"| APP[("Review status: Approved; operational status Open; reporter notified")]
+
+    APP --> OP["Operational status (approved incidents only):<br/>Open to Investigating; Investigating to Open or Resolved;<br/>Resolved to Investigating or Open"]
+    OP --> CH{"Status change?"}
+    CH -->|"Allowed step, by Staff or Admin"| OP
+    CH -->|"Archive, by Admin only"| ARC[("Operational status: Archived (final)")]
+    OP --> PUB["Public summary per MPA: counts, recent items, general area within the MPA, dates only; no coordinates or reporter identity"]
+    PUB --> E1(["End: summary published"])
+    ARC --> HIDE["Removed from public summaries"]
+    HIDE --> E2(["End: incident archived"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    class S,E1,E2 terminal
+    class SUB,V,DEC,CH decision
+    class MIS error

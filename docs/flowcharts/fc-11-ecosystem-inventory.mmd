@@ -1,0 +1,47 @@
+%% FC-11 Ecosystem Inventory and Verification (environmental reporting, part 2)
+%% Purpose: Admins record ecosystem inventory data by hand and verify it; Staff can only view.
+%% Records are entered from documented sources; there is no automatic environmental sensing.
+%% Baseline records declare coverage; Monitoring records are dated observations.
+%% Verified records are locked and are the only ecosystem records available to researchers.
+%% An approved Staff MPA-record proposal (FC-2) can also create Unreviewed baseline records.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: Admin or Staff opens Ecosystem Inventory"]) --> ROLE{"Role?"}
+    ROLE -->|"Staff"| RO["View records (read-only)"]
+    RO --> E1(["End"])
+    ROLE -->|"Admin"| ACT{"Action?"}
+
+    ACT -->|"Add or edit"| ED{"Record currently Verified?"}
+    ACT -->|"Return to Unreviewed"| UN[("Mark Unreviewed; editable again")]
+    ED -->|"Yes"| LOCK["Editing blocked until returned to Unreviewed"]
+    ED -->|"No"| IN[/"Enter MPA, ecosystem type, record kind, area and unit, source and status"/]
+    IN --> KIND{"Record kind?"}
+    KIND -->|"Baseline"| CHK{"Required values valid?"}
+    KIND -->|"Monitoring"| OD{"Observation date given?"}
+    OD -->|"Yes"| CHK
+    CHK -->|"Yes"| SAVE[("Save as Unreviewed; audit log")]
+    OD -->|"No"| ERR["Show validation errors"]
+    CHK -->|"No"| ERR
+    ERR --> IN
+    SAVE --> E2(["End: record saved"])
+
+    ACT -->|"Verify"| Q{"Release checks pass? Supported kind, area in hectares, source given, monitoring date, not SIMULATED"}
+    Q -->|"No"| QE["Verification refused; reasons shown"]
+    Q -->|"Yes"| DUP{"Baseline already verified for this MPA and ecosystem type?"}
+    DUP -->|"Yes"| QE
+    QE --> E3(["End: record stays Unreviewed"])
+    DUP -->|"No, or Monitoring record"| VER[("Mark Verified; record locked")]
+    VER --> F8[["FC-8 Research API: verified ecosystem records only"]]
+    F8 --> E4(["End: record verified"])
+
+    LOCK -->|"Return to Unreviewed first"| UN
+    UN --> E5(["End: record unlocked"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
+    class S,E1,E2,E3,E4,E5 terminal
+    class ROLE,ACT,ED,KIND,OD,CHK,Q,DUP decision
+    class LOCK,ERR,QE error
+    class F8 subprocess

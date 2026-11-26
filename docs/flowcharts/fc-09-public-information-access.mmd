@@ -1,0 +1,52 @@
+%% FC-9 Public Information Access
+%% Purpose: what an unauthenticated visitor can see on the public website and map.
+%% The public service does not provide ordinance content, so the legal section shows no
+%% ordinance details, activities or penalties. There is no public incident submission;
+%% incidents appear only as per-MPA summaries without coordinates or reporter identity.
+%% Pending, rejected and unverified boundary versions are never published.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: visitor opens the public website"]) --> W{"First visit in this browser tab?"}
+    W -->|"Yes"| WEL["Play welcome introduction once"]
+    WEL --> LAND["Landing page"]
+    W -->|"No"| LAND
+    LAND --> MAP[/"Visitor opens the public map"/]
+    MAP --> LOAD["Load public settings and published MPA data"]
+
+    subgraph PUBR["Server publication rules"]
+        ACT{"MPA active?"}
+        BND{"Usable boundary for every main component?"}
+        VB["Use verified boundary version"]
+        LG["Use legacy recorded boundary as labelled fallback"]
+    end
+
+    LOAD --> ACT
+    ACT -->|"No"| HIDE["MPA not shown publicly"]
+    ACT -->|"Yes"| BND
+    BND -->|"Verified version"| VB
+    BND -->|"Legacy boundary only"| LG
+    BND -->|"None"| HIDE
+    HIDE --> E1(["End: MPA not published"])
+    VB --> SHOW["Show MPA on map, shaded by latest Reviewed MEAT rating where available"]
+    LG --> SHOW
+
+    SHOW --> SEL[/"Visitor selects an MPA"/]
+    SEL --> SET{"Section enabled in public settings?"}
+    SET -->|"No"| HS["Section hidden"]
+    SET -->|"Yes"| DET["Show overview, history and boundary components"]
+    DET --> MT{"Reviewed MEAT assessment exists?"}
+    MT -->|"Yes"| MS["Show latest Reviewed effectiveness summary"]
+    MT -->|"No"| MN["Show that no assessment is available"]
+    MS --> INC
+    MN --> INC
+    HS --> INC["Show approved, non-archived incident summary: counts and general area within the MPA"]
+    INC --> LEGAL["Legal section shows no ordinance details; not provided by the public service"]
+    LEGAL --> REP[/"Reporting guidance: official telephone and email contacts"/]
+    REP --> E2(["End: visitor leaves"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    class S,E1,E2 terminal
+    class W,ACT,BND,SET,MT decision
+    class HIDE error

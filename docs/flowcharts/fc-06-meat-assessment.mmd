@@ -1,0 +1,47 @@
+%% FC-6 MEAT Management-Effectiveness Assessment
+%% Purpose: Staff prepare and submit MEAT assessments; Admins return them for revision or
+%% confirm them as Reviewed; reviewed results are presented publicly and to researchers.
+%% Only the 48 item answers are stored. No final score is stored: the score and Management
+%% Level are recalculated by the server from the saved answers each time they are retrieved,
+%% using the MPA's current establishment date. The browser preview is advisory only.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: Staff opens Management Effectiveness"]) --> CR[/"Select active MPA and assessment date"/]
+    CR --> D[("Create Draft assessment (Staff only)")]
+    D --> ANS[/"Answer the 48 MEAT items"/]
+    ANS --> PREV["Browser previews score and Management Level"]
+    PREV --> SAVE[("Save answers; owner only, while Draft or Returned")]
+    SAVE --> RDY{"Submit now?"}
+    RDY -->|"Not yet"| ANS
+    RDY -->|"Yes"| SV{"Server check: all 48 items answered, MPA establishment date recorded, result calculable?"}
+    SV -->|"No"| ERR["Show missing items or data"]
+    ERR --> ANS
+    SV -->|"Yes"| SUBM[("Status: Submitted; editing locked; Admins notified")]
+
+    SUBM --> AR[/"Admin reviews answers and calculated result"/]
+    AR --> DEC{"Admin decision?"}
+    DEC -->|"Return"| RSN[/"Enter return reason"/]
+    RSN --> RET[("Status: Returned; Staff notified to revise and resubmit")]
+    RET --> ANS
+    DEC -->|"Mark Reviewed"| RV{"Server re-check: still complete and calculable?"}
+    RV -->|"No"| RVERR["Review refused; assessment stays Submitted"]
+    RVERR --> AR
+    RV -->|"Yes"| REV[("Status: Reviewed; reviewer and date recorded; Staff notified")]
+
+    REV --> RES["Score and Management Level calculated from saved answers whenever retrieved"]
+    RES --> LAT{"Latest Reviewed assessment for this MPA, by assessment date?"}
+    LAT -->|"Yes"| PUB["Shown on public map and effectiveness summary"]
+    LAT -->|"No"| OLD["Kept as earlier reviewed record"]
+    RES --> RS[["FC-8 Research API: all Reviewed assessments"]]
+    PUB --> E1(["End"])
+    OLD --> E1
+    RS --> E1
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
+    class S,E1 terminal
+    class RDY,SV,DEC,RV,LAT decision
+    class ERR,RVERR error
+    class RS subprocess

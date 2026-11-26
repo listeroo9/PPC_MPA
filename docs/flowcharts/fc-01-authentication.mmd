@@ -1,0 +1,58 @@
+%% FC-1 User Authentication and Role-Based Access
+%% Purpose: dashboard sign-in for Admin and Staff accounts: password check, email verification
+%% on first use, emailed one-time login code, forced password change, role routing,
+%% server-side authorization and session handling.
+%% Accounts are created by an Admin; there is no self-registration and no self-service
+%% password recovery (password resets are performed by an Admin).
+%% A saved session in the same browser tab is restored through the same silent token refresh.
+%% The two purposes of the emailed 6-digit code are shown as separate steps.
+%% Circled "A" is an on-page connector: every A returns the user to the login form.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: Admin or Staff opens the login page"]) --> IN[/"Enter email and password; accept terms"/]
+    A0(("A")) -->|"Return to login"| IN
+    IN --> CRED{"Valid credentials, active account, Admin or Staff role?"}
+    CRED -->|"No: generic error"| IN
+    CRED -->|"Yes"| EV{"Email address verified?"}
+
+    EV -->|"No"| VC["Email a 6-digit verification code"]
+    EV -->|"Yes"| LC["Email a 6-digit login code"]
+    VC --> CODE[/"Enter emailed code (resend after cooldown)"/]
+    LC --> CODE
+    CODE --> CV{"Code correct and not expired?"}
+    CV -->|"No"| ATT{"Code expired or attempts used up?"}
+    ATT -->|"No: try again"| CODE
+    ATT -->|"Yes: code cancelled"| A1(("A"))
+    CV -->|"Yes"| PUR{"Purpose of code?"}
+    PUR -->|"Email verification"| MV[("Mark email as verified; no session started")]
+    MV -->|"Log in again"| A2(("A"))
+    PUR -->|"Login one-time code"| TOK[("Start session: issue access and refresh tokens")]
+
+    TOK --> PWD{"Temporary password must be changed?"}
+    PWD -->|"Yes"| CHG[/"Enter current and new password"/]
+    CHG --> POL{"New password meets policy?"}
+    POL -->|"No"| CHG
+    POL -->|"Yes"| SAVE[("Save new password; end all sessions")]
+    SAVE -->|"Log in again"| A3(("A"))
+
+    PWD -->|"No"| ROLE{"Role?"}
+    ROLE -->|"Admin: Admin dashboard"| REQ{"Page or action allowed for this role? (enforced by server)"}
+    ROLE -->|"Staff: Staff dashboard"| REQ
+    REQ -->|"No"| DENY["Access denied; action refused"]
+    DENY --> REQ
+    REQ -->|"Yes"| SES{"Session still valid, or silently refreshed?"}
+    SES -->|"No: session expired"| A4(("A"))
+    SES -->|"Yes"| DO["Perform requested action"]
+    DO --> LO{"Log out?"}
+    LO -->|"No"| REQ
+    LO -->|"Yes"| OUT[("End session")]
+    OUT --> END(["End"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    classDef connector fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
+    class S,END terminal
+    class A0,A1,A2,A3,A4 connector
+    class CRED,EV,CV,ATT,PUR,PWD,POL,ROLE,REQ,SES,LO decision
+    class DENY error

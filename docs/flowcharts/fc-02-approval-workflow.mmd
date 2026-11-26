@@ -1,0 +1,42 @@
+%% FC-2 Staff Proposal and Admin Approval (shared sub-process)
+%% Purpose: the review queue used by FC-3 and FC-4 for proposed changes to MPA records,
+%% spatial components, component boundaries and ordinances.
+%% Admins may also act directly in FC-3 and FC-4 without this queue. An Admin may decide a
+%% request they submitted (self-review is permitted). Requests cannot be withdrawn; a
+%% rejected request is final, and trying again requires a new submission.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: Staff, or an Admin by choice, submits a change request"]) --> IN[/"Proposed change, target record and reason"/]
+    IN --> V{"Proposal valid? (checked without saving)"}
+    V -->|"No"| FIX["Show validation errors"]
+    FIX -->|"Revise"| IN
+    V -->|"Yes"| DUP{"Same action already pending for this record?"}
+    DUP -->|"Yes"| DREF["Refuse duplicate request"]
+    DREF --> E1(["End: existing request stays in queue"])
+    DUP -->|"No"| PEN[("Save request as Pending with snapshot of current record")]
+    PEN --> NOT["Notify all Admins"]
+    NOT --> REV[/"Admin reviews proposed and current values"/]
+    REV --> DEC{"Admin decision?"}
+
+    DEC -->|"Reject"| RR[/"Enter rejection reason"/]
+    RR --> REJ[("Mark request Rejected")]
+    REJ --> NR["Notify requester"]
+    NR --> E2(["End: change not applied; a new request is required to try again"])
+
+    DEC -->|"Approve"| CHK{"Record unchanged since submission and proposal still valid?"}
+    CHK -->|"No"| STALE["Approval refused; request remains Pending"]
+    STALE --> REV
+    CHK -->|"Yes"| VIS{"Would the change remove an MPA from the public map?"}
+    VIS -->|"Yes"| ACK{"Admin acknowledges the public impact?"}
+    ACK -->|"No"| STALE
+    ACK -->|"Yes"| APPLY[("Apply change; mark request Approved")]
+    VIS -->|"No"| APPLY
+    APPLY --> NA["Notify requester; write audit log"]
+    NA --> E3(["End: change applied"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    class S,E1,E2,E3 terminal
+    class V,DUP,DEC,CHK,VIS,ACK decision
+    class FIX,DREF,STALE error

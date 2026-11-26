@@ -1,0 +1,64 @@
+%% FC-10 Protected Authority: Enrollment and Step-Up Authorization
+%% Purpose: Protected Authority is an extra check held by selected Admins, not a user role.
+%% Holders re-enter their password and an authenticator-app code before sensitive actions
+%% on Admin accounts. Enrollment runs on the Profile page; protected actions run in User
+%% Management. Assigning the first holder is a terminal command, and nomination, step-down
+%% and revocation are backend functions with no dashboard screen.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    subgraph SETUP["A. Assignment (no screen)"]
+        S1(["Start: Protected Authority assignment"]) --> ORG{"First holder?"}
+        ORG -->|"Yes"| BS["Terminal command assigns the first holder"]
+        ORG -->|"No"| NOM["Nomination by existing holders (backend only)"]
+        BS --> PEND[("Pending enrollment with deadline")]
+        NOM --> PEND
+    end
+
+    subgraph ENR["B. Enrollment (Profile)"]
+        EP[/"Admin re-enters password"/]
+        PWOK{"Password correct and not locked out?"}
+        EC[/"Enter code sent by email"/]
+        ECOK{"Email code valid?"}
+        SEC[/"Authenticator secret shown once; Admin adds it to an authenticator app"/]
+        TC[/"Enter authenticator code"/]
+        TOK{"Code valid before the deadline?"}
+        ACT[("Protected Authority active")]
+    end
+
+    PEND --> EP
+    EP --> PWOK
+    PWOK -->|"No: attempt counted"| EP
+    PWOK -->|"Yes"| EC
+    EC --> ECOK
+    ECOK -->|"No"| EC
+    ECOK -->|"Yes"| SEC
+    SEC --> TC
+    TC --> TOK
+    TOK -->|"No: retry"| TC
+    TOK -->|"Yes"| ACT
+
+    subgraph STEP["C. Protected action"]
+        S2(["Start: Admin starts an action"]) --> PROT{"Action affects an Admin account? Create, role, status, email, password reset, delete, emergency recovery"}
+        PROT -->|"No"| NORM["Normal Admin authorization only"]
+        PROT -->|"Yes"| HOLD{"Actor is an active holder?"}
+        HOLD -->|"Yes"| CRED[/"Enter password and authenticator code"/]
+        CRED --> VAL{"Not locked out; password and code valid; code not reused?"}
+        VAL -->|"No"| FAIL["Count failed attempt; 5 failures lock for 15 minutes"]
+        VAL -->|"Yes"| BIND{"Same action and target, within 120 seconds, holder still active?"}
+        BIND -->|"Yes"| DO[("Apply action; write audit record")]
+        NORM --> DO
+        HOLD -->|"No"| DEN["Action refused; audit record written"]
+        FAIL --> DEN
+        BIND -->|"No"| DEN
+        DO --> END1(["End: action completed"])
+        DEN --> END2(["End: action refused"])
+    end
+
+    ACT -.->|"Enables"| HOLD
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    class S1,S2,END1,END2 terminal
+    class ORG,PWOK,ECOK,TOK,PROT,HOLD,VAL,BIND decision
+    class FAIL,DEN error
