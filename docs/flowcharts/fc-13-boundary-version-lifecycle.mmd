@@ -1,0 +1,40 @@
+%% FC-13 Boundary Version Lifecycle (supplementary; expands the boundary branch of FC-3)
+%% Purpose: the lifecycle status of a spatial component's boundary versions, the authoritative geometry source.
+%% A state diagram is used because the subject is one record moving between statuses; the actions that move it
+%% are drawn in FC-3 (editing) and FC-2 (approval). Each box shows the lifecycle status and, below it, the separate
+%% verification status. Geometry and parent-containment checks run when a draft is saved, submitted or applied, and
+%% again at approval; a failed check leaves the version where it was. Only one version per component is Current.
+%% A Draft cannot be discarded or rejected directly.
+%% Publication: the public map uses the Current version (or a legacy fallback, FC-9); the Researcher spatial API
+%% accepts only Current versions that are Verified.
+%%{init: {"theme": "neutral"}}%%
+stateDiagram-v2
+    direction TB
+    state entry <<choice>>
+    [*] --> entry : Admin or Staff enters a new or revised boundary
+    entry --> Draft : saved as a draft
+    entry --> Current : Admin applies it directly
+    Draft --> Pending : author or Admin submits it for approval
+    Draft --> Current : Admin applies the draft
+    Pending --> Current : Admin approves it (FC-2)
+    Pending --> Rejected : Admin rejects it (FC-2)
+    Current --> Historical : replaced by a newer Current version
+    Rejected --> [*]
+    Historical --> [*]
+
+    Draft : Draft
+    Draft : Verification not set
+    Draft : Not shown publicly
+    Draft : Author or Admin may edit it
+    Pending : Pending
+    Pending : Verification not set
+    Pending : Not shown publicly
+    Current : Current
+    Current : Verified
+    Current : One per component
+    Rejected : Rejected
+    Rejected : Verification Rejected
+    Rejected : Existing Current version kept
+    Historical : Historical
+    Historical : Verification kept
+    Historical : Retained as history

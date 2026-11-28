@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, isTemporaryApiFailure } from "../api/client";
 import {
   getCurrentUser,
   loginWithPassword,
@@ -20,6 +20,7 @@ import type {
   LoginMfaChallenge,
 } from "../api/types";
 import { hasRolePermission } from "../lib/authorization";
+import { nextSessionRestoreDelayMs, serverRequestedWaitMs } from "../lib/sessionRestore";
 
 export type UserRole = "admin" | "staff";
 export type UserStatus = "active" | "inactive" | "suspended";
@@ -36,11 +37,34 @@ export interface User {
   authority?: AuthorityState;
 }
 
+/**
+ * Restoring the saved session on page load. `unavailable`: the server could not be reached (or was failing/throttling) so the
+ * saved session is KEPT and retried (lib/sessionRestore.ts); `isLoading` stays true until the account is verified, so no
+ * protected screen renders in the meantime.
+ */
+export type SessionRestoreState =
+  | { phase: "idle" }
+  | { phase: "checking" }
+  | {
+    phase: "unavailable";
+    reason: "unreachable" | "busy";
+    /** An attempt is in flight. */
+    retrying: boolean;
+    /** When the next automatic (or deferred manual) attempt starts; null once automatic retries are exhausted. */
+    nextRetryAt: number | null;
+  };
+
+const RESTORE_IDLE: SessionRestoreState = { phase: "idle" };
+const RESTORE_CHECKING: SessionRestoreState = { phase: "checking" };
+
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   sessionExpired: boolean;
+  sessionRestore: SessionRestoreState;
+  /** Try the session restore again now (or as soon as a server-requested wait ends). No-op unless it is unavailable. */
+  retrySessionRestore: () => void;
   isAdmin: boolean;
   isStaff: boolean;
   login: (email: string, password: string) => Promise<LoginChallenge>;
@@ -74,6 +98,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [sessionRestore, setSessionRestore] = useState<SessionRestoreState>(
+    () => (authTokenStore.getRefreshToken() ? RESTORE_CHECKING : RESTORE_IDLE),
+  );
+  const restoreControls = useRef<{ retry: () => void; stop: () => void } | null>(null);
   const userRef = useRef<User | null>(null);
 
   const commitUser = useCallback((nextUser: User | null) => {
@@ -95,36 +123,107 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(LEGACY_AUTH_USER_KEY);
     localStorage.removeItem(LEGACY_USER_DIRECTORY_KEY);
     if (!authTokenStore.getRefreshToken()) {
+      setSessionRestore(RESTORE_IDLE);
       setIsLoading(false);
       return;
     }
 
     let active = true;
-    refreshAuthSession()
-      .then((authUser) => {
-        if (!active) return;
+    let inFlight = false;
+    let failures = 0;
+    let notBefore = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clearTimer = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
+    function stop() {
+      active = false;
+      clearTimer();
+      window.removeEventListener("online", retryNow);
+      restoreControls.current = null;
+    }
+    // Restored: the verified account. Refused for good: the saved session is cleared, exactly as before.
+    const settle = (authUser: AuthUser | null) => {
+      stop();
+      if (authUser) {
         commitUser(toUser(authUser));
         setSessionExpired(false);
-      })
-      .catch(() => {
+      } else {
         authTokenStore.clearTokens();
-        if (active) {
-          commitUser(null);
-          setSessionExpired(true);
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-
-    return () => {
-      active = false;
+        commitUser(null);
+        setSessionExpired(true);
+      }
+      setSessionRestore(RESTORE_IDLE);
+      setIsLoading(false);
     };
+    function attempt() {
+      if (!active || inFlight) return;
+      clearTimer();
+      inFlight = true;
+      if (failures > 0) {
+        setSessionRestore((current) => (current.phase === "unavailable" ? { ...current, retrying: true, nextRetryAt: null } : current));
+      }
+      // Once a refresh has succeeded its rotated refresh token and access token are kept, so a retry repeats only the account
+      // check: one restore never rotates the refresh token twice.
+      const restore = authTokenStore.getAccessToken() ? getCurrentUser() : refreshAuthSession();
+      restore.then(
+        (authUser) => {
+          if (active) settle(authUser);
+        },
+        (error: unknown) => {
+          if (!active) return;
+          inFlight = false;
+          // Only a temporary failure (no connection, 5xx, 429) keeps the session; anything else (refused refresh, revoked
+          // session, inactive account, unsupported role, malformed response) ends it.
+          if (!isTemporaryApiFailure(error) || !authTokenStore.getRefreshToken()) {
+            settle(null);
+            return;
+          }
+          failures += 1;
+          notBefore = Date.now() + serverRequestedWaitMs(error.retryAfterSeconds);
+          const delay = nextSessionRestoreDelayMs(failures, error.retryAfterSeconds);
+          if (delay !== null) timer = setTimeout(attempt, delay);
+          setSessionRestore({
+            phase: "unavailable",
+            reason: error.status === 429 ? "busy" : "unreachable",
+            retrying: false,
+            nextRetryAt: delay === null ? null : Date.now() + delay,
+          });
+        },
+      );
+    }
+    // Try again / back online: now, or when a server-requested wait ends (never earlier).
+    function retryNow() {
+      if (!active || inFlight || failures === 0) return;
+      const wait = notBefore - Date.now();
+      if (wait <= 0) {
+        attempt();
+        return;
+      }
+      clearTimer();
+      timer = setTimeout(attempt, wait);
+      setSessionRestore((current) => (current.phase === "unavailable" ? { ...current, nextRetryAt: notBefore } : current));
+    }
+
+    restoreControls.current = { retry: retryNow, stop };
+    window.addEventListener("online", retryNow);
+    setSessionRestore(RESTORE_CHECKING);
+    attempt();
+    return stop;
   }, [commitUser]);
+
+  /** Abandon a pending restore (a new sign-in or a local sign-out supersedes it). */
+  const endSessionRestore = () => {
+    restoreControls.current?.stop();
+    setSessionRestore(RESTORE_IDLE);
+    setIsLoading(false);
+  };
 
   const login = async (email: string, password: string): Promise<LoginChallenge> => {
     try {
       const challenge = await loginWithPassword(email, password);
+      endSessionRestore();
       authTokenStore.clearTokens();
       commitUser(null);
       setSessionExpired(false);
@@ -208,6 +307,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearLocalSession = (): void => {
+    endSessionRestore();
     authTokenStore.clearTokens();
     commitUser(null);
     setSessionExpired(false);
@@ -224,6 +324,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: Boolean(user),
         isLoading,
         sessionExpired,
+        sessionRestore,
+        retrySessionRestore: () => restoreControls.current?.retry(),
         isAdmin: user?.role === "admin",
         isStaff: user?.role === "staff",
         login,

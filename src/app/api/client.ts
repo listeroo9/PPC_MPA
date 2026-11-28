@@ -15,16 +15,25 @@ interface ApiRequestOptions extends RequestInit {
 
 type SessionExpiredHandler = () => void;
 
-function isDefinitiveRefreshFailure(error: unknown): error is ApiError {
+/**
+ * A failure that says nothing about the session: no connection, the server failing for now (5xx) or throttling (429).
+ * Credentials must survive it. This is the one rule for "temporary"; the definitive rule below excludes exactly these.
+ */
+export function isTemporaryApiFailure(error: unknown): error is ApiError {
   return error instanceof ApiError && (
+    error.code === "NETWORK_ERROR" ||
+    error.status === 429 ||
+    (error.status !== undefined && error.status >= 500)
+  );
+}
+
+/** The server (or the stored state) has refused the session for good: the tokens are cleared. */
+export function isDefinitiveRefreshFailure(error: unknown): error is ApiError {
+  if (isTemporaryApiFailure(error) || !(error instanceof ApiError)) return false;
+  return (
     error.code === "REFRESH_TOKEN_MISSING" ||
     error.code === "INVALID_TOKEN_RESPONSE" ||
-    (
-      error.status !== undefined &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 429
-    )
+    (error.status !== undefined && error.status >= 400 && error.status < 500)
   );
 }
 

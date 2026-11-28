@@ -1,0 +1,55 @@
+%% FC-12 Admin User Account Management (supplementary)
+%% Purpose: how an Admin creates, edits, resets, removes and emergency-recovers dashboard accounts in User Management.
+%% Staff-target actions need only the Admin's own checks. Creating or promoting an Admin, and changing another
+%% Admin's role, status, email or password, or removing an Admin, also require the FC-10 Protected Authority check.
+%% Display-name edits are never protected. Removal is a soft removal: the account becomes inactive and unusable,
+%% and its history is kept. Institutional recovery and offline custodians are not implemented and are not shown.
+%%{init: {"theme": "neutral"}}%%
+flowchart TD
+    S(["Start: Admin opens User Management"]) --> ACT{"Account action?"}
+    ACT -->|"Create"| IN1[/"Enter name, email, role, status and initial password"/]
+    ACT -->|"Edit"| IN2[/"Change display name, email, role or status"/]
+    ACT -->|"Reset password"| IN3[/"Enter and confirm a temporary password"/]
+    ACT -->|"Remove permanently"| IN4[/"Confirm the account and enter own current password"/]
+    ACT -->|"Emergency recover an Admin"| IN5[/"Confirm the target; enter own password, authenticator code and recovery key"/]
+
+    IN1 --> VAL{"Basic checks pass? Valid fields, password policy, unused email, not own role, status, password or account"}
+    IN2 --> VAL
+    IN3 --> VAL
+    IN4 --> VAL
+    VAL -->|"No"| ERR["Refuse; show the reason"]
+    VAL -->|"Yes"| ADM{"Creates or promotes an Admin, or changes or removes another Admin?"}
+    ADM -->|"No: Staff account"| APPLY
+    ADM -->|"Yes"| HOLD{"Would suspend, deactivate, demote, re-email, reset or remove a Protected Authority holder?"}
+    HOLD -->|"Yes"| ERR
+    HOLD -->|"No"| F10[["FC-10 Protected Authority check"]]
+    F10 --> PA{"Authorized for this action and account?"}
+    PA -->|"No"| ERR
+    PA -->|"Yes"| LAST{"Leaves no active usable Admin, or reactivates a recovered Admin before its deadline?"}
+    LAST -->|"No"| APPLY[("Save the change; write audit log")]
+    LAST -->|"Yes"| ERR
+    APPLY --> SIDE["End the account's sessions where required. Email change clears email verification; reset forces a new password at next login"]
+    SIDE --> F1[["FC-1 Login and role-based access at the next sign-in"]]
+    F1 --> E1(["End: account updated"])
+
+    IN5 --> EV{"Recovery key configured; own password and key valid; not own account?"}
+    EV -->|"No"| ERR
+    EV -->|"Yes"| ET{"Target is an active Admin and not a Protected Authority holder?"}
+    ET -->|"No"| ERR
+    ET -->|"Yes"| F10E[["FC-10 Protected Authority check"]]
+    F10E --> EA{"Authorized for this recovery?"}
+    EA -->|"No"| ERR
+    EA -->|"Yes"| SUS[("Suspend target; set temporary password; end its sessions; notify Admins; audit with reactivation deadline")]
+    SUS --> OUT[/"Temporary password shown once to the acting Admin"/]
+    OUT --> E2(["End: target stays suspended until another Admin reactivates it through Edit after the deadline"])
+
+    ERR --> E3(["End: no change; reason shown"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
+    classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
+    class S,E1,E2,E3 terminal
+    class ACT,VAL,ADM,HOLD,PA,LAST,EV,ET,EA decision
+    class ERR error
+    class F10,F10E,F1 subprocess
