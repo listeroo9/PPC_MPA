@@ -109,7 +109,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(nextUser);
   }, []);
 
+  // The session ended: refused here, or ended/replaced by another tab (logout, revocation, another account's login). A pending
+  // restore is abandoned too, so a tab never keeps retrying (or later resumes) a login that is gone.
   const handleSessionExpired = useCallback(() => {
+    restoreControls.current?.stop();
+    setSessionRestore(RESTORE_IDLE);
+    setIsLoading(false);
     commitUser(null);
     setSessionExpired(true);
   }, [commitUser]);

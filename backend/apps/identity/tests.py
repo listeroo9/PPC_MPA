@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import Q
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -33,7 +34,7 @@ from .account_services import IdentityOperationError, update_managed_user
 from .models import LoginMfaChallenge, RefreshTokenSession, UserEmailVerification
 from .passwords import hash_password, verify_password
 from .permissions import IsAdmin, IsAdminOrStaff, IsStaff
-from .services import generate_login_otp, hash_login_otp, mask_email_address
+from .services import generate_login_otp, hash_login_otp, issue_login_tokens, mask_email_address
 from .views import (
     EmailVerificationResendView,
     EmailVerificationVerifyView,
@@ -383,7 +384,8 @@ class MfaSecurityIntegrationTests(TestCase):
         )
         self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
 
-    def test_refresh_rotation_invalidates_the_previous_access_token(self):
+    def test_refresh_rotation_keeps_access_tokens_of_the_same_login_valid(self):
+        # Access tokens are bound to the LOGIN (refresh family): a rotation in one browser tab must not cut off the others.
         tokens = self._complete_mfa_login()
         rotated = self.client.post(
             reverse("auth-refresh"),
@@ -396,12 +398,12 @@ class MfaSecurityIntegrationTests(TestCase):
             {"refresh": tokens["refresh"]},
             format="json",
         )
-        self.assertEqual(rejected_old_refresh.status_code, 401)
+        self.assertEqual(rejected_old_refresh.status_code, 401, "a rotated refresh token is still refused")
 
         self.client.credentials(
             HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
         )
-        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
 
         self.client.credentials(
             HTTP_AUTHORIZATION=f"Bearer {rotated.json()['access']}",
@@ -413,6 +415,65 @@ class MfaSecurityIntegrationTests(TestCase):
             format="json",
         )
         self.assertEqual(accepted_new_refresh.status_code, 200)
+
+    def test_login_family_binding_is_restricted_to_the_same_user_and_a_well_formed_family(self):
+        tokens = self._complete_mfa_login()
+        family = AccessToken(tokens["access"])["session_jti"].partition(".")[0]
+        other_user_id = uuid.uuid4()
+        # a live session of the SAME family id but recorded for another user never authenticates this user
+        RefreshTokenSession.objects.filter(jti=family).update(user_id=other_user_id)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        RefreshTokenSession.objects.filter(jti=family).update(user_id=self.user.pk)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+
+        for malformed in ("", ".", f".{family}", "%", f"{family[:4]}%.x", f"{family}%", None, 123):
+            forged = AccessToken(tokens["access"])
+            forged["session_jti"] = malformed
+            self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {forged}")
+            self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401, repr(malformed))
+
+        # an unrelated family of this user (another login) does not keep a revoked login alive
+        self.client.credentials()
+        other_login = issue_login_tokens(self.user)
+        RefreshTokenSession.objects.filter(Q(jti=family) | Q(jti__startswith=f"{family}.")).update(revoked_at=timezone.now())
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {other_login['access']}")
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+
+    def test_logout_revokes_the_whole_login_even_with_an_already_rotated_refresh_token(self):
+        tokens = self._complete_mfa_login()
+        rotated = self.client.post(reverse("auth-refresh"), {"refresh": tokens["refresh"]}, format="json").json()
+        other_login = issue_login_tokens(self.user)
+
+        # a tab that still holds the pre-rotation refresh token logs out: the CURRENT token of the login is revoked too
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+        logged_out = self.client.post(reverse("auth-logout"), {"refresh": tokens["refresh"]}, format="json")
+        self.assertEqual(logged_out.status_code, 205, logged_out.content)
+
+        family = AccessToken(tokens["access"])["session_jti"].partition(".")[0]
+        self.assertFalse(
+            RefreshTokenSession.objects.filter(Q(jti=family) | Q(jti__startswith=f"{family}."), revoked_at__isnull=True).exists()
+        )
+        for access in (tokens["access"], rotated["access"]):
+            self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+            self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.client.credentials()
+        self.assertEqual(self.client.post(reverse("auth-refresh"), {"refresh": rotated["refresh"]}, format="json").status_code, 401)
+        # the user's other login is untouched
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {other_login['access']}")
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+
+    def test_logout_refuses_a_refresh_token_of_another_login(self):
+        first = self._complete_mfa_login()
+        second = issue_login_tokens(self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {first['access']}")
+        refused = self.client.post(reverse("auth-logout"), {"refresh": second["refresh"]}, format="json")
+        self.assertEqual(refused.status_code, 400)
+        for login in (first, second):
+            self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login['access']}")
+            self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
 
     def test_logout_invalidates_the_current_access_token(self):
         tokens = self._complete_mfa_login()

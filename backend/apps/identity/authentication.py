@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
@@ -8,6 +9,15 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.domain.models import User
 from .models import RefreshTokenSession
+
+
+def session_family(session_jti):
+    """The login (refresh-token family) an access token belongs to: the first token's jti; rotations are ``<family>.<random>``.
+    None for anything that is not a non-empty family id, so a malformed claim can never match a broader set of sessions."""
+    if not isinstance(session_jti, str):
+        return None
+    family = session_jti.partition(".")[0]
+    return family if family and family.isalnum() else None
 
 
 class DomainUserJWTAuthentication(BaseAuthentication):
@@ -40,9 +50,14 @@ class DomainUserJWTAuthentication(BaseAuthentication):
         except (TokenError, KeyError, UnicodeDecodeError, TypeError, ValueError, User.DoesNotExist) as exc:
             raise AuthenticationFailed("Invalid access token.") from exc
 
+        # An access token is bound to its LOGIN (refresh-token family), not to one refresh token: it stays valid while that login
+        # of THIS user still has a live (unrevoked, unexpired) refresh session. Rotation keeps exactly one live row per family, so
+        # this equals "the login is still signed in"; logout, password change, Admin reset, role/status change, emergency recovery,
+        # account removal and replay detection revoke the family (or all of the user's sessions) and end every tab of the login.
         session_jti = token.get("session_jti")
-        if not isinstance(session_jti, str) or not RefreshTokenSession.objects.filter(
-            jti=session_jti,
+        family = session_family(session_jti)
+        if family is None or not RefreshTokenSession.objects.filter(
+            Q(jti=family) | Q(jti__startswith=f"{family}."),
             user_id=user.pk,
             revoked_at__isnull=True,
             expires_at__gt=timezone.now(),

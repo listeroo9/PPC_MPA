@@ -68,12 +68,12 @@ async function openApp(browser: Browser, base: string, initial: Partial<MockApi>
   });
   // seed the saved session once (same-tab state), then open the protected screen
   await page.goto(`${base}/`);
-  await page.evaluate(({ key, value }) => sessionStorage.setItem(key, value), { key: REFRESH_TOKEN_STORAGE_KEY, value: SEEDED });
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: REFRESH_TOKEN_STORAGE_KEY, value: SEEDED });
   await page.goto(`${base}/dashboard`);
   return { page, context, api };
 }
 
-const storedRefresh = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), REFRESH_TOKEN_STORAGE_KEY);
+const storedRefresh = (page: Page) => page.evaluate((key) => localStorage.getItem(key), REFRESH_TOKEN_STORAGE_KEY);
 const path = (page: Page) => page.evaluate(() => location.pathname);
 async function assertNoProtectedContent(page: Page) {
   assert.equal(await page.locator("#app-main").count(), 0, "the dashboard shell must not render");

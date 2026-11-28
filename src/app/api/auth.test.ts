@@ -21,9 +21,16 @@ const storage = {
   removeItem: (key: string) => { storageValues.delete(key); },
 };
 
+const tabStorageValues = new Map<string, string>();
+const tabStorage = {
+  getItem: (key: string) => tabStorageValues.get(key) ?? null,
+  setItem: (key: string, value: string) => { tabStorageValues.set(key, value); },
+  removeItem: (key: string) => { tabStorageValues.delete(key); },
+};
+
 Object.defineProperty(globalThis, "window", {
   configurable: true,
-  value: { sessionStorage: storage },
+  value: { localStorage: storage, sessionStorage: tabStorage },
 });
 
 const defaultFetch = globalThis.fetch;
@@ -53,10 +60,11 @@ function userResponse(role: "Admin" | "Staff", status = "active") {
 afterEach(() => {
   authTokenStore.clearTokens();
   storageValues.clear();
+  tabStorageValues.clear();
   globalThis.fetch = defaultFetch;
 });
 
-test("token store keeps access in memory and refresh in tab-scoped storage", () => {
+test("token store keeps access in memory and the refresh token in persistent storage shared by tabs", () => {
   const firstTabStore = new AuthTokenStore(storage);
   firstTabStore.setTokens("access-one", "refresh-one");
 

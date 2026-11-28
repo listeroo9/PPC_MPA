@@ -964,7 +964,7 @@ test("data page: Ecosystems access check, multi-page JSON export unchanged, repe
     mock.total = 250;
     const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
     // A real Admin session must never be used or refreshed for researcher data calls.
-    await page.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "admin-refresh-token-must-not-be-used"));
+    await page.addInitScript(() => localStorage.setItem("mpa_auth_refresh", "admin-refresh-token-must-not-be-used"));
     const apiRequests: Array<{ url: string; method: string; auth: string | undefined; body: string | null }> = [];
     page.on("request", (request) => {
       if (request.url().startsWith(API)) apiRequests.push({ url: request.url(), method: request.method(), auth: request.headers()["authorization"], body: request.postData() });
@@ -1202,7 +1202,7 @@ test("data page: Incident Statistics access check, multi-page JSON export unchan
     const mock = newMock();
     mock.total = 1;
     const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
-    await page.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "admin-refresh-token-must-not-be-used"));
+    await page.addInitScript(() => localStorage.setItem("mpa_auth_refresh", "admin-refresh-token-must-not-be-used"));
     const apiRequests: Array<{ url: string; auth: string | undefined; body: string | null }> = [];
     page.on("request", (request) => {
       if (request.url().startsWith(API)) apiRequests.push({ url: request.url(), auth: request.headers()["authorization"], body: request.postData() });
@@ -1518,7 +1518,7 @@ test("data page: All available datasets builds one ZIP of what the token can rea
     const { page, consoleLines, downloads, offOrigin } = await openPortal(browser, mock);
     const apiRequests: Array<{ url: string; auth: string | undefined; body: string | null }> = [];
     page.on("request", (request) => { if (request.url().startsWith(API)) apiRequests.push({ url: request.url(), auth: request.headers()["authorization"], body: request.postData() }); });
-    await page.addInitScript(() => sessionStorage.setItem("mpa_auth_refresh", "admin-refresh-token-must-not-be-used"));
+    await page.addInitScript(() => localStorage.setItem("mpa_auth_refresh", "admin-refresh-token-must-not-be-used"));
     await page.goto(`${base}/researchers/data`);
     await page.locator("#rd-token").fill(TOKEN);
     await page.locator("#rd-dataset").selectOption("all");

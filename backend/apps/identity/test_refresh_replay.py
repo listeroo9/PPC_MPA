@@ -128,7 +128,7 @@ class RefreshReplayTests(SimpleTestCase):
         third = self.rotate(second["refresh"])
         self.assertEqual({jti_of(t["refresh"]).partition(".")[0] for t in (first, second, third)}, {root}, "all rotations belong to the login's family")
         self.assertEqual(self.me(third["access"]), 200)
-        self.assertEqual(self.me(first["access"]), 401, "the access token of a rotated session stops working (existing behavior)")
+        self.assertEqual(self.me(first["access"]), 200, "access tokens are bound to the login, so other tabs survive a rotation")
         self.assertEqual(self.family_rows(first["refresh"]).filter(revoked_at__isnull=True).count(), 1, "exactly one live token per login")
 
     # ------------------------------------------------------------------ 3 reuse is always refused

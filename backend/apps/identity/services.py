@@ -656,17 +656,30 @@ def rotate_refresh_token(raw_token):
     return pair
 
 
-def revoke_refresh_token(raw_token, authenticated_user):
+def revoke_refresh_token(raw_token, authenticated_user, *, access_session_jti=None):
+    """Logout: revoke the whole LOGIN (refresh-token family) the presented token belongs to.
+
+    The family is revoked even if the presented token was already rotated (another tab may have refreshed in between): logout only
+    ever removes access, and it is restricted to the authenticated user and, when given, to the login of the access token used.
+    The user row is locked first, exactly as ``rotate_refresh_token`` does, so a rotation running at the same time either finishes
+    before (and its successor is revoked here) or runs after (and finds its token revoked): a logout can never leave a live
+    successor behind."""
     with transaction.atomic():
         _token, user_id, jti = _decode_refresh_token(raw_token)
         if str(authenticated_user.pk) != str(user_id):
             raise InvalidRefreshToken
         try:
-            session = RefreshTokenSession.objects.select_for_update().get(jti=jti)
+            User.objects.select_for_update().get(pk=authenticated_user.pk)  # same lock order as rotate_refresh_token
+        except User.DoesNotExist as exc:
+            raise InvalidRefreshToken from exc
+        try:
+            session = RefreshTokenSession.objects.get(jti=jti)
         except RefreshTokenSession.DoesNotExist as exc:
             raise InvalidRefreshToken from exc
-        if session.user_id != authenticated_user.pk or session.revoked_at is not None:
+        if session.user_id != authenticated_user.pk:
             raise InvalidRefreshToken
-        session.revoked_at = timezone.now()
-        session.save(update_fields=["revoked_at"])
+        family = _refresh_family(jti)
+        if access_session_jti is not None and _refresh_family(str(access_session_jti)) != family:
+            raise InvalidRefreshToken
+        _family_sessions(family).filter(user_id=authenticated_user.pk, revoked_at__isnull=True).update(revoked_at=timezone.now())
         return True

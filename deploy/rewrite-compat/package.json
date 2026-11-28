@@ -1,0 +1,9 @@
+{
+  "name": "render-rewrite-compat-probe",
+  "private": true,
+  "version": "0.0.0",
+  "description": "THROWAWAY Phase D1 probe: Render static-site rewrite compatibility. No dependencies, synthetic data only.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node echo.mjs" }
+}

@@ -15,7 +15,7 @@ import { REFRESH_TOKEN_STORAGE_KEY } from "../api/tokenStore.ts";
  */
 
 const TITLE = "Are you sure you want to log out?";
-const DESCRIPTION = "You will need to sign in again to access your account.";
+const DESCRIPTION = "You will need to Log in again to access your account.";
 
 interface MockState {
   logoutCalls: number;
@@ -75,7 +75,7 @@ async function open(browser: Browser, base: string, path: string, options: { the
 
 const dialogOf = (page: Page) => page.getByRole("alertdialog", { name: TITLE });
 const accountButton = (page: Page) => page.getByRole("button", { name: /Account:/ });
-const storedRefresh = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), REFRESH_TOKEN_STORAGE_KEY);
+const storedRefresh = (page: Page) => page.evaluate((key) => localStorage.getItem(key), REFRESH_TOKEN_STORAGE_KEY);
 
 async function openFromAccountMenu(page: Page) {
   await accountButton(page).click();

@@ -236,6 +236,7 @@ class LogoutView(APIView):
             revoke_refresh_token(
                 serializer.validated_data["refresh"],
                 request.user,
+                access_session_jti=request.auth.get("session_jti") if request.auth is not None else None,
             )
         except InvalidRefreshToken:
             return Response(

@@ -4,7 +4,7 @@ import { REFRESH_TOKEN_STORAGE_KEY, WELCOME_SEEN_STORAGE_KEY } from "../api/toke
 
 /**
  * Seeds an already-authenticated browser session for tests that open an authenticated screen directly (the app restores the session from the
- * refresh token in sessionStorage, exactly like a same-tab refresh).
+ * refresh token in localStorage, exactly like reopening the app with a saved session).
  *
  * The one-time Welcome (components/WelcomeOverlay) shows on every FRESH authenticated entry and makes the shell inert while it is up. A screen
  * test is about the screen, so by default this marks the Welcome as already seen, the way a real user's session looks after the greeting:
@@ -28,7 +28,7 @@ export async function seedAuthenticatedSession(
   if (theme) await target.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, theme);
   await target.addInitScript(
     (seed) => {
-      sessionStorage.setItem(seed.refreshKey, seed.refreshToken);
+      localStorage.setItem(seed.refreshKey, seed.refreshToken);
       if (seed.welcome === "seen") sessionStorage.setItem(seed.welcomeKey, "1");
       else sessionStorage.removeItem(seed.welcomeKey);
     },
