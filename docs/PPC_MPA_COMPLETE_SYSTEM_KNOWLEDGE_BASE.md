@@ -6,8 +6,8 @@
 |---|---|
 | Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
 | Prepared | 2026-11-28 |
-| Referenced source code | Repository branch `backup/before-rollback`, commit `1fd7189` ("fix(auth): persist login sessions and coordinate cross-tab authentication", 2026-11-28 22:18 +08:00). This is also the remote head on GitHub |
-| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, build id `126a13ae990ef026`. Its JavaScript bundle contains the cross-tab authentication code introduced in `1fd7189` (checked 2026-11-28) |
+| Referenced source code | Repository branch `backup/before-rollback`, commit `7e2841e` (documentation) on top of `6796639` (public ordinance corrections, 2026-11-29). `7e2841e` is the remote head on GitHub (checked 2026-11-29). Sections not touched by these corrections still describe `1fd7189`, which is their parent |
+| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, build id `151de122638ffc3b` (checked 2026-11-29; previously `126a13ae990ef026`). Its bundle contains the `6796639` changes |
 | Deployed API | `https://ppc-mpa-api.onrender.com/api/v1` |
 | Method | Consolidated from the System Knowledge Reconstruction reports (Parts 1A, 1B, 2–7), the flowchart reports (FC-00 to FC-14), the authentication reports (Phases A–D and the final verification), repository documentation, and a re-check of the current source code. Where an older report and the current code disagree, the code is followed and the change is noted |
 
@@ -98,7 +98,7 @@ Not part of the system, and verified absent from the code:
 
 ### 1.4 Current status (2026-11-28)
 - **Implementation:** all modules above are implemented. Known partial implementations are listed in Section 24.
-- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend currently runs the authentication changes of `1fd7189` (verified (production, anonymous)).
+- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend and the API run the public ordinance corrections of `6796639` (verified (production, anonymous), 2026-11-29). The exact deployed API commit is not exposed and was not read from Render.
 - **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`.
 
 ---
@@ -515,8 +515,8 @@ Ordinances are **reviewed and entered by hand** by Admin or Staff users from the
 - **Retire/reactivate an ordinance:** backend endpoints exist, but no routed screen offers them.
 - **Ordinance sections:** stored in the backend only; dormant in the interface (Section 5.3).
 - **Icon Manager:** browse-only. Adding or editing icons shows "not available yet".
-- **Public map:** shows applicable ordinance information through `GET /api/v1/public/mpas/<id>/ordinance/` (Section 14). Verified locally; not yet deployed.
-- **Pictograms:** the ordinance dialog, the Admin map and the public map share `components/ds/ActivityIcon.tsx`. A missing or unknown icon key shows no image. Verified locally; not yet deployed.
+- **Public map:** shows applicable ordinance information through `GET /api/v1/public/mpas/<id>/ordinance/` (Section 14). Verified (local); verified (production, anonymous) 2026-11-29; developer-confirmed visually.
+- **Pictograms:** the ordinance dialog, the Admin map and the public map share `components/ds/ActivityIcon.tsx`. A missing or unknown icon key shows no image. Verified (local); developer-confirmed visually 2026-11-29.
 
 ---
 
@@ -553,7 +553,7 @@ Ordinances are **reviewed and entered by hand** by Admin or Staff users from the
 
 ## 9. Field Incident Reporting
 
-- **New Field Incident header:** the back button sits inside the page-header band, aligned with the form, with a clear gap above it (local change, not yet deployed).
+- **New Field Incident header:** the back button sits inside the page-header band, aligned with the form, with a clear gap above it. Verified (local); developer-confirmed visually 2026-11-29. **Deferred, minor:** in dark mode the native calendar icon of "Occurred at (if known)" is black on the dark input (poor contrast). Not a blocker.
 
 **Sources:** `pages/FieldIncidentLog.tsx` (Staff), `pages/FieldIncidentManagement.tsx` (Admin and Staff), `domain/services/incidents.py`.
 
@@ -592,7 +592,7 @@ Ordinances are **reviewed and entered by hand** by Admin or Staff users from the
 - **Verify:** release checks require a supported kind, area recorded in **hectares**, provenance (a source), a date for monitoring records, and a status that is **not `SIMULATED`**. Only one verified baseline is allowed per MPA and ecosystem type.
   - A verified record **can't be edited** (database trigger) until it is returned with "Return to unreviewed".
 - **Research eligibility:** only verified records are released through the Researcher API.
-- **Limitations:** values are entered manually; there is no environmental sensing. The **public map does not show ecosystem values**: the public projection has none, so the section reads "Ecosystem coverage is not published on this map." (local change, not yet deployed).
+- **Limitations:** values are entered manually; there is no environmental sensing. The **public map does not show ecosystem values**: the public projection has none, so the section reads "Ecosystem coverage is not published on this map." (deployed 2026-11-29; text confirmed in the production bundle).
 
 ---
 
@@ -910,9 +910,9 @@ Each logged row records client, method, path (no query string), status, scope, r
   - Responsible-office contact email and phone, from System Settings.
   - There is **no public reporting form**.
 - **Limitations:**
-  - **Ordinances:** the public map shows the governing ordinance and its permitted, prohibited, conditional, exception and penalty rules (rejected rules are hidden). Retired, not-yet-effective and undetermined instruments are withheld. Only the latest amendment is shown, separately and never merged. Implemented locally after `1fd7189`; not yet deployed.
+  - **Ordinances:** the public map shows the governing ordinance and its permitted, prohibited, conditional, exception and penalty rules (rejected rules are hidden). Retired, not-yet-effective and undetermined instruments are withheld. Only the latest amendment is shown, separately and never merged. Implemented in `6796639`; deployed (verified (production, anonymous), 2026-11-29).
   - **Area figures:** the Admin map calculates area on a sphere (Turf) and the public map on the WGS84 ellipsoid (PostGIS), so Admin figures are about 0.41% higher for the same geometry.
-  - **Ecosystems:** the public projection has no ecosystem values, so that section shows "Ecosystem coverage is not published on this map." (local change, not yet deployed).
+  - **Ecosystems:** the public projection has no ecosystem values, so that section shows "Ecosystem coverage is not published on this map." (deployed 2026-11-29; text confirmed in the production bundle).
   - **Ordinance eligibility:** only MPAs in the public MPA projection; any other id returns 404. States: `current`, `amended`, `none`, `repealed`, `replaced`, `not_yet_effective`, `undetermined`, `not_disclosed`. `publicMap.showOrdinanceInformation` hides all legal content at once. An unrecorded effectivity date is shown as unconfirmed. Responses are `private, no-store` and are never kept by the service worker.
   - **Declared area:** probably shows "Not recorded", because the public projection doesn't include `declared_area_ha` (inferred from the code).
 - **Separation from administration:** public pages call anonymous endpoints only. All management actions require login.
@@ -1088,7 +1088,7 @@ This section covers **software verification**. It is **not** the formal research
 | 2026-11-28 | Phase B (session restore) | Browser tests in real Chromium, against the mocked API and the live local backend | Local |
 | 2026-11-28 | Final authentication verification | **Full identity suite: 311 tests, OK**; LogoutConfirm 8/8; persistence and cross-tab scenarios against the local development backend | Isolated test database; local |
 
-**2026-11-29, public ordinance corrections (local only, not deployed):**
+**2026-11-29, public ordinance corrections: automated verification (local, before deployment):**
 - Full backend suite on the isolated test database: 1,147 tests with the same 4 problem tests as the original code (`1fd7189`: 1,119 tests). Three are the `apps.api.tests` failures recorded earlier. One is `ApplicationThrottleTests.test_authenticated_requests_are_limited_per_user_not_shared`, whose test class forbids the database query that `auth-me` now makes.
 - Frontend unit files: 111 pass; the same 8 fail as on the original code.
 - Real production build, real service worker and real Django in Chromium: the development database (anonymous, read-only) and a disposable test database (all legal states, Admin map, New Field Incident, disclosure setting).
@@ -1097,8 +1097,31 @@ This section covers **software verification**. It is **not** the formal research
 - **Final full backend suite (same day, after the throttling test correction):** 1,149 tests; only the three `apps.api.tests` problems below remain.
 - **Remaining historical failures:** the three `apps.api.tests` failures and the eight frontend unit files: `welcomeSession`, `authority`, `identity`, `researchClients`, `researchRequests`, `LogoutConfirmDialog`, `ManualMpaEntryForm` and `MapEditor.historical`.
 
+**2026-11-29, production state: anonymous checks (read-only, by the AI assistant):**
+- All 9 published MPAs return 200 with `private, no-store` and state `current`. The responses contain only the allow-listed fields.
+- Chicken Island: ordinance 340 with 4 permitted, 5 prohibited, 4 conditional and 4 penalty rules; all 5 prohibited rules have an icon.
+- Turtle Bay and Binunsalian Bay: an ordinance with no registered rules. No ordinance has an effectivity date.
+- Unknown MPA id: 404. `/ordinances/` and `/mpas/` without login: 401.
+- The bundle contains the new notices and the corrected incident wrapper; the old "no safe public ordinance projection" text is gone.
+- The disclosure setting is on. The order of deployment, and whether it was turned off first, were not observed.
+
+**2026-11-29, developer-confirmed manual visual review (not automated testing):** the developer inspected the corrected interfaces, supplied three desktop dark-mode screenshots, and closed the three reported issues:
+1. The Public Map shows ordinance information and activity pictograms.
+2. The authenticated View Map shows titles, descriptions, scopes and pictograms instead of icon file names.
+3. The New Field Incident header is placed correctly, without overlap.
+
+The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and areas match production.
+
 ### 19.3 Not yet verified
-- Public ordinance information, pictograms and the New Field Incident header in production.
+- Public ordinance corrections (`6796639`), on production:
+  - the legal accuracy of the 9 production ordinances against their official texts (no review is recorded);
+  - switching between MPAs, Do's/Don'ts, Retry and penalty display in the browser;
+  - turning `showOrdinanceInformation` off and on, and a public update after a real correction, approval, retirement or deletion;
+  - amended, repealed, replaced, future and undetermined states (no production record is in these states);
+  - New Field Incident and the two maps on phones and tablets and in Light mode;
+  - Staff repeal and replacement submission (verified locally only);
+  - login, reload, second tab, logout and throttling after this deployment;
+  - an installed PWA updating, and offline behaviour.
 - A full frontend browser regression after 2026-11-23 (only targeted suites were run; the full backend suite was run on 2026-11-29).
 - On production:
   - the full 7-day session;
@@ -1133,6 +1156,7 @@ This section covers **software verification**. It is **not** the formal research
   - 2026-11-24: services created and configured, production keys generated locally and entered in Render, PWA icon headers fixed.
   - **Developer-confirmed:** both services running, database initialized and validated, Gmail SMTP working, first Admin registered, Protected Authority active, PWA tested on multiple devices.
   - 2026-11-28: the authentication fixes (`52540ff`, `1fd7189`) were deployed. The frontend bundle was checked anonymously (12.12 lists the developer-confirmed behaviour).
+  - 2026-11-29: `6796639` and `7e2841e` were pushed and deployed by the developer. Both services were checked anonymously (Section 19).
 - **Out of date:** `deploy/RENDER_STAGING_RUNBOOK.md` still says "prepared, not executed". That status line was written before deployment and is out of date.
 - **Leftover files:** `deploy/rewrite-compat/` is a throwaway test harness from Phase D1 (the cookie architecture that was cancelled). It is not part of production.
 
@@ -1280,8 +1304,10 @@ This fits an Agile-style SDLC description: short iterations, continuous feedback
 |---|---|
 | Reports never include MEAT data (`Reports.tsx:127`) | Current implementation limitation |
 | Public map shows no ecosystem values, and only the latest amendment of an ordinance | Current implementation limitation |
-| Admin map area (sphere) is about 0.41% above the public and PostGIS area (ellipsoid) | Known inconsistency; correction deferred |
-| Public ordinance information, shared pictograms, the New Field Incident header and the ecosystem wording | Verified locally 2026-11-29; production verification pending |
+| Admin map area (sphere) is about 0.41% above the public and PostGIS area (ellipsoid) | Known inconsistency; GIS area standardization is a separate outstanding task |
+| Black calendar icon in "Occurred at (if known)" in dark mode | Minor deferred UI polish |
+| Other pages that use `space-y` around the page header may overlap it | Unverified; not measured |
+| Public ordinance information, shared pictograms, the New Field Incident header and the ecosystem wording | Verified (local); deployed; partly verified (production, anonymous); the three reported issues are developer-confirmed and closed. Remaining production checks: Section 19.3 |
 | Ordinance retire/reactivate has no screen; Icon Manager can't add or edit icons | Current implementation limitation |
 | Revising an existing boundary requires pasting GeoJSON text (typed coordinates only for new MPAs); no draft discard; approval requests can't be cancelled | Current implementation limitation |
 | Some System Settings toggles have no effect (notification preferences, assessment frequencies, "show conservation overview") | Current implementation limitation |
