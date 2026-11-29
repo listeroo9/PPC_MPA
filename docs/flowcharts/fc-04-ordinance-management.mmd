@@ -24,7 +24,7 @@ flowchart TD
     WHO -->|"Staff"| F2[["FC-2 Staff proposal and Admin approval"]]
     F2 -->|"Rejected"| E1(["End: not recorded"])
     F2 -->|"Approved"| SAVE
-    WHO -->|"Admin: apply directly"| SAVE[("Save ordinance, MPA links, rules and relationships; audit log")]
+    WHO -->|"Admin: apply directly"| SAVE[("Save ordinance, MPA links, rules and relationships; audit log; refresh public legal information")]
     SAVE --> EFF["Determine current legal effect from relationships and dates"]
     EFF --> E2(["End: ordinance recorded"])
 
@@ -41,9 +41,10 @@ flowchart TD
     BLK --> FD{"Admin confirms force delete with password?"}
     FD -->|"Yes"| FDEL[("Delete record with its links and history; snapshot kept in audit log")]
     FD -->|"No"| E3(["End: record kept"])
-    HD --> E4(["End: record removed"])
-    MG --> E4
-    FDEL --> E4
+    HD --> REF["Refresh public legal information"]
+    MG --> REF
+    FDEL --> REF
+    REF --> E4(["End: record removed"])
 
     classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
     classDef decision fill:#f5f5f5,stroke:#222,color:#000

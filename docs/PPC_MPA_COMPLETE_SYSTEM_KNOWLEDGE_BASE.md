@@ -1,0 +1,1323 @@
+# PPC MPA Complete System Knowledge Base
+
+**Puerto Princesa Marine Protected Area (MPA) Dynamic Management and Spatial Information System**
+
+| Item | Value |
+|---|---|
+| Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
+| Prepared | 2026-11-28 |
+| Referenced source code | Repository branch `backup/before-rollback`, commit `1fd7189` ("fix(auth): persist login sessions and coordinate cross-tab authentication", 2026-11-28 22:18 +08:00). This is also the remote head on GitHub |
+| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, build id `126a13ae990ef026`. Its JavaScript bundle contains the cross-tab authentication code introduced in `1fd7189` (checked 2026-11-28) |
+| Deployed API | `https://ppc-mpa-api.onrender.com/api/v1` |
+| Method | Consolidated from the System Knowledge Reconstruction reports (Parts 1A, 1B, 2–7), the flowchart reports (FC-00 to FC-14), the authentication reports (Phases A–D and the final verification), repository documentation, and a re-check of the current source code. Where an older report and the current code disagree, the code is followed and the change is noted |
+
+### How to read this document
+
+Every statement is one of the following. When it matters, the type is labelled.
+
+| Label | Meaning |
+|---|---|
+| **Implemented** | Read in the current source code |
+| **Verified (local)** | Confirmed by tests or browser runs in a local or disposable environment, not on production |
+| **Verified (production, anonymous)** | Confirmed by anonymous requests to the public production URLs |
+| **Developer-confirmed** | Reported by the developers from manual use of production; not independently tested by the AI assistant |
+| **Historical** | True at an earlier date; kept for development-history context |
+| **Unverified / unavailable** | Could not be confirmed from the code or records |
+
+Secrets, passwords, tokens, connection strings and personal account information are deliberately left out.
+
+---
+
+## Table of contents
+
+1. [System Overview](#1-system-overview)
+2. [Complete Technology Stack](#2-complete-technology-stack)
+3. [System Architecture](#3-system-architecture)
+4. [User Roles and Access Permissions](#4-user-roles-and-access-permissions)
+5. [Database Architecture and ERD](#5-database-architecture-and-erd)
+6. [MPA and Spatial Information Management](#6-mpa-and-spatial-information-management)
+7. [Ordinance and Legal Information Management](#7-ordinance-and-legal-information-management)
+8. [Administrative Approval and Notifications](#8-administrative-approval-and-notifications)
+9. [Field Incident Reporting](#9-field-incident-reporting)
+10. [Ecosystem Information Management](#10-ecosystem-information-management)
+11. [MPA MEAT Assessment](#11-mpa-meat-assessment)
+12. [Authentication and Account Security](#12-authentication-and-account-security)
+13. [Researcher API](#13-researcher-api)
+14. [Public Information Interface](#14-public-information-interface)
+15. [Frontend and PWA Implementation](#15-frontend-and-pwa-implementation)
+16. [Reports, Analytics and Data Exports](#16-reports-analytics-and-data-exports)
+17. [Security Architecture and Assessment](#17-security-architecture-and-assessment)
+18. [Performance Optimization](#18-performance-optimization)
+19. [Testing and Verification](#19-testing-and-verification)
+20. [Production Deployment](#20-production-deployment)
+21. [System Flowcharts](#21-system-flowcharts)
+22. [Development History and Methodology](#22-development-history-and-methodology)
+23. [Manuscript Accuracy Guidelines](#23-manuscript-accuracy-guidelines)
+24. [Known Limitations and Unverified Information](#24-known-limitations-and-unverified-information)
+25. [Knowledge-Verification Summary](#25-knowledge-verification-summary)
+
+---
+
+## 1. System Overview
+
+### 1.1 Identity and purpose
+- **Name:** Puerto Princesa Marine Protected Area (MPA) Dynamic Management and Spatial Information System. The code, emails and documentation shorten it to **"PPC MPA"**.
+- **Purpose:** one system of record for Puerto Princesa City's marine protected areas. It covers:
+  - the legal basis of each MPA (ordinances);
+  - authoritative spatial boundaries, kept as versions and verified;
+  - ecosystem inventories;
+  - MEAT management-effectiveness assessments;
+  - field enforcement incidents.
+
+  Changes from Staff go through Admin review. Approved information is published to the public. Approved data is shared with outside researchers through a controlled, read-only API.
+- **Operating environment:** the MPA management office. The production system names the organization "Puerto Princesa City Environment and Natural Resources Office" (from public System Settings). The system is a web application and an installable Progressive Web App, hosted on Render.
+- **Geographic coverage:** MPAs within Puerto Princesa City, Palawan, Philippines. On 2026-11-28 the public production map showed records under 18 distinct MPA and component names, including Chicken Island, Lacson Reef, Pambato Reef, Puntod Ilis, Santos Reef, Tabang Cove and Turtle Bay/Binunsalian Bay Marine Sanctuaries (verified (production, anonymous)). The repository's `Ordinance/` folder holds 21 city ordinance PDFs (O-192 of 2002 to O-902 of 2018) and one coordinate CSV for Ordinance 325. These are the manually reviewed source documents.
+- **Research objectives:** the research group's **four approved research objectives are not in the repository or in any record available to the AI assistant**. They must come from the research group's own manuscript. **Do not infer or invent them.**
+
+### 1.2 Implemented modules
+
+| Area | Module (interface name) |
+|---|---|
+| Public | Landing page; Public Map; Reporting Info (official contact guidance) |
+| Research access | Researcher Portal (request access, request status, claim, data download, API guide); Research Data Access API |
+| Spatial and legal | View Map; Map Editor (MPA records, components, boundaries); Ordinances |
+| Environmental and operational | Field Incident Log and Field Incident Management; Ecosystem Inventory; Management Effectiveness (MEAT) |
+| Governance | Admin Approvals; Notifications; Audit Logs |
+| Administration | User Management (with Protected Authority); System Settings; Research Data Requests; Research API Access; Analytics & Reports |
+| Account | Login with email OTP; Profile; forced password change |
+
+### 1.3 Scope boundaries
+Not part of the system, and verified absent from the code:
+- no self sign-up, no forgot-password email flow, no SMS or push;
+- no public incident submission;
+- no file or document upload (the API accepts JSON only);
+- no automated extraction or interpretation of ordinance documents;
+- no real-time environmental sensing;
+- no raw-incident access for researchers;
+- no researcher dashboard role.
+
+### 1.4 Current status (2026-11-28)
+- **Implementation:** all modules above are implemented. Known partial implementations are listed in Section 24.
+- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend currently runs the authentication changes of `1fd7189` (verified (production, anonymous)).
+- **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`.
+
+---
+
+## 2. Complete Technology Stack
+
+### 2.1 Frontend (repository root, `package.json`)
+
+| Technology | Version | Responsibility |
+|---|---|---|
+| React | 18.3.1 | UI library |
+| TypeScript | ~5.7.3 | Static typing |
+| Vite | 6.3.5 | Dev server and production build; custom PWA build plugin (`scripts/vitePwaBuild.ts`) |
+| Tailwind CSS (`@tailwindcss/vite`) | 4.1.12 | Utility styling, driven by design tokens in `src/styles/theme.css` |
+| Radix UI primitives (shadcn-style) | 1.x–2.x per package | Accessible dialogs, selects, tabs, menus and other controls (`src/app/components/ui`) |
+| React Router | 7.13.0 | Routing with lazy route chunks |
+| Leaflet | ^1.9.4 | Interactive maps (OpenStreetMap tiles) |
+| Turf | ^7.3.5 | Client-side geometry helpers (area preview, geometry checks) |
+| proj4 | ^2.20.8 | UTM Zone 51N (EPSG:32651) to WGS84 conversion of entered coordinates |
+| Recharts | 2.15.2 | Charts (Ecosystem, Reports) |
+| jsPDF | ^4.2.1 | PDF report generation in the browser |
+| fflate | 0.8.3 | In-browser `.xlsx` and ZIP creation for researcher downloads |
+| sonner | 2.0.3 | Toast notifications |
+| lucide-react | 0.487.0 | Icons |
+| react-hook-form, date-fns, cmdk, vaul, embla | — | Supporting UI utilities |
+| Fonts (`@fontsource-variable`) | — | Source Sans 3 (UI), Source Serif 4 (editorial Landing headings) |
+
+### 2.2 Backend (`backend/requirements.txt`)
+
+| Technology | Version | Responsibility |
+|---|---|---|
+| Python | 3.13 | Runtime |
+| Django | 5.2.18 | Web framework; GeoDjango for PostGIS |
+| Django REST Framework | 3.16.1 | REST API, permissions, throttling, pagination |
+| djangorestframework-simplejwt / PyJWT | 5.5.1 / 2.15.1 | JWT access and refresh tokens |
+| django-cors-headers | 4.9.0 | CORS allow-list |
+| psycopg (binary) | 3.3.6 | PostgreSQL driver |
+| redis | 6.4.0 | Shared cache and throttle counters (production) |
+| cryptography | 50.0.2 | Fernet encryption of Protected Authority TOTP secrets |
+| gunicorn | 23.0.0 | Production WSGI server |
+| python-dotenv | 1.2.4 | Local development `.env` loading (development only) |
+
+### 2.3 Data, geospatial, infrastructure and tooling
+
+| Area | Technology | Notes |
+|---|---|---|
+| Database | PostgreSQL 18 (production plan) with PostGIS and pgcrypto | SQL-owned schema (`database/`) |
+| Geometry | PostGIS `geometry(MULTIPOLYGON, 4326)` and `geometry(POINT, 4326)`; GiST indexes | Area = `ST_Area(geometry::geography) / 10000` hectares |
+| Cache / throttling | Render Key Value (Redis-compatible) via `CACHE_URL` | Required for production startup |
+| Email | Django SMTP backend with Gmail (STARTTLS 587 or SSL 465, Google app password) | Development uses the console backend |
+| Container | Docker `python:3.13-slim-bookworm` with GDAL, GEOS, PROJ | `backend/Dockerfile`; the build fails if GDAL or GEOS can't load |
+| Hosting | Render: Static Site (frontend), Docker Web Service (API), PostgreSQL, Key Value | Section 20 |
+| PWA | Web manifest, custom service worker (`src/sw/sw.template.js`), `version.json` update detection | No third-party PWA library |
+| Testing | Node `node:test` (TypeScript via `--experimental-strip-types`), Playwright ^1.60.0 (Chromium), `@axe-core/playwright` 4.14.0, Django test runner with an isolated `test_` database | Section 19 |
+| Diagrams | Mermaid 11.4.1 (rendered in Chromium) | `docs/flowcharts/` |
+
+---
+
+## 3. System Architecture
+
+### 3.1 Overview
+The frontend is a React single-page application that talks to a Django REST API over HTTPS using JSON. Requests carry a Bearer token in the `Authorization` header; there are no authentication cookies. The API reads and writes a PostgreSQL/PostGIS database whose schema is defined by SQL files. Redis holds throttle counters and the public response cache. Gmail SMTP delivers one-time codes and research-access emails.
+
+```
+Browser / installed PWA (React SPA, service worker)
+        │ HTTPS + JSON, Authorization: Bearer <JWT or research token>
+        ▼
+Django REST API (Gunicorn, Docker) ──► Redis (throttles, public cache)
+        │                          └─► Gmail SMTP (OTP, research emails)
+        ▼
+PostgreSQL + PostGIS (schema = database/ppc_mpa_schema.sql + migrations 001–018)
+```
+
+### 3.2 Frontend (`src/app/`)
+- **`routes.tsx`:** public, auth and researcher routes sit under `PublicRouteLayout`; dashboard routes sit under `/dashboard` inside `RootLayout`, which holds the sidebar, header, mobile drawer, skip link and logout confirmation.
+  - Route access is checked by `ProtectedRoute`. Admin also satisfies routes that require `staff`.
+  - All pages except the entry pages are lazy-loaded and preloaded when idle (`lib/routeChunks.ts`).
+- **`contexts/`:** `AuthContext`, `MpaContext`, `SpatialContext` (loads only on demand), `OrdinanceContext`, `ApprovalContext`, `EcosystemContext`.
+- **`api/`:** typed clients over one `ApiClient` (`api/client.ts`). It adds the Bearer token, checks response shapes, refreshes the session after a 401 (coordinated across tabs, Section 12), handles errors with `ApiError`, and supports `AbortSignal`.
+- **`lib/`:** pure logic with unit tests (coordinates, MEAT scoring, approvals, transitions and others).
+- **`components/ds/`:** the shared design-system pieces. **`components/ui/`:** the Radix primitives.
+- **`layouts/navigation.ts`:** the single source for menu groups and which role sees each item.
+
+### 3.3 Backend (`backend/`)
+
+| App | Responsibility |
+|---|---|
+| `apps/core` | Throttle base classes that refuse requests if the cache is down, cache configuration, request-size limits, middleware (cache policy, slow-request logging), health endpoint, `check_database` command |
+| `apps/domain` | Unmanaged ORM models for the SQL tables, `selectors/` (reads), `services/` (validation, lifecycle, approvals, publication, spatial, MEAT, incidents, ecosystems, ordinances) |
+| `apps/api` | Operational and public REST views and serializers |
+| `apps/identity` | Login, MFA, JWT sessions, account management, Protected Authority, first-Admin and bootstrap commands |
+| `apps/research` | Research credentials, requests, grants, claims and data endpoints |
+
+### 3.4 REST API namespaces (`backend/config/urls.py`)
+
+| Prefix | Purpose | Access |
+|---|---|---|
+| `/api/v1/health/` | Liveness (no database probe) | Public |
+| `/api/v1/auth/…` | Login, OTP, refresh, logout, me, password, accounts, Protected Authority | Mixed |
+| `/api/v1/…` | Operational modules (MPAs, components, boundaries, ordinances, approvals, incidents, MEAT, ecosystems, notifications, audit logs, settings) | Admin / Staff |
+| `/api/v1/public/…` | Public MPAs, per-MPA ordinance information, MEAT summaries, incident summaries, public settings | Anonymous |
+| `/api/v1/public/research-access/…` | Research request, status, catalog, claim preview, redeem and decline | Anonymous, throttled |
+| `/api/v1/admin/research-…` | Research credentials, grants, access requests | Admin |
+| `/api/v1/research/…` | Research data API (read-only) | Research token only |
+
+### 3.5 Spatial processing (who does what)
+- **Browser:**
+  - parses typed coordinates (DD, DMS, DDM);
+  - converts UTM 51N with proj4;
+  - builds one closed ring per component;
+  - shows an area preview;
+  - renders maps in Leaflet.
+- **Backend:**
+  - validates geometry (MultiPolygon, SRID 4326, valid, coordinates in range, at most 50,000 vertices);
+  - checks containment in the parent component (PostGIS);
+  - calculates area in hectares (`ST_Area(geometry::geography)/10000`);
+  - resolves which boundary is published;
+  - unions top-level components into the MPA extent.
+
+### 3.6 Authentication and authorization architecture
+Summary (full detail in Section 12):
+- **Dashboard sessions:** 10-minute JWT access tokens held in memory, and 7-day rotating refresh tokens held in `localStorage` (current design).
+- **Session tracking:** every refresh session is stored in `identity_refresh_token_sessions`.
+- **Authorization:** every protected request is checked on the server with `IsAdmin`, `IsStaff` or `IsAdminOrStaff`, which also require an active account with no pending password change.
+- **Protected Authority:** an extra password + authenticator-code check for Admin-to-Admin operations.
+- **Research API:** a completely separate token scheme (`ppcr_…`). Each scheme refuses the other's tokens.
+
+### 3.7 Public information architecture
+The public pages call anonymous endpoints only:
+- public MPA projection (cached for 600 s, invalidated when the data changes);
+- public settings (cached for 60 s);
+- latest reviewed MEAT per MPA;
+- approved incident summaries.
+
+The server decides what is eligible; Section 14 lists the rules.
+
+### 3.8 Researcher API architecture
+Two dimensions of access:
+- the **dataset**, given as a scope;
+- the **target records** within that dataset.
+
+Requests, approved grants, one-time claims and credentials are separate records, and every request is logged (Section 13).
+
+### 3.9 Production deployment architecture
+Render runs a Static Site for the frontend, a Docker Web Service (Gunicorn) for the API, PostgreSQL with PostGIS, and a Redis-compatible Key Value store. The browser calls the API across origins, with CORS limited to the frontend origin (Section 20).
+
+---
+
+## 4. User Roles and Access Permissions
+
+### 4.1 Roles and access mechanisms
+The database has **exactly two authenticated roles**: `admin` and `staff` (`identity/permissions.py`). Everyone else is either an anonymous visitor or an external research client.
+
+| Actor | Type | How access works | Capabilities |
+|---|---|---|---|
+| **Administrator (Admin)** | Authenticated role | Email + password, then an emailed 6-digit OTP | Everything Staff can do, plus:<br>• approve or reject requests<br>• apply changes directly (MPA records, boundaries, ordinances)<br>• approve or return incidents<br>• review or return MEAT assessments<br>• create, edit and verify ecosystem records<br>• user management, system settings, audit logs<br>• analytics and reports<br>• research requests and credentials |
+| **Staff** | Authenticated role | Same login | • read operational data<br>• submit change proposals for Admin approval<br>• create and submit field incident reports<br>• create, answer and submit MEAT assessments<br>• read-only ecosystem view; notifications; own profile |
+| **Public visitor** | Anonymous | No account | Landing page, public map (eligible MPAs and boundaries), latest reviewed MEAT summary, generalized approved-incident summaries, Reporting Info, Researcher Portal pages |
+| **Authorized researcher** | External API client, **not a role** | `ppcr_…` token from an approved, claimed request, or issued directly by an Admin | Read-only access to granted datasets and records; no dashboard access |
+| **Protected Authority holder** | **A status of an Admin, not a role** | The Admin enrolls an authenticator app (TOTP) | Required for Admin-to-Admin operations (Section 12.9) |
+
+### 4.2 Enforcement
+- The backend decides every permission; hiding things in the React interface is only for convenience. A Staff user calling an Admin endpoint gets **403**.
+- Every operational endpoint declares its permission class, for example:
+  - creating incidents and MEAT drafts is `IsStaff`;
+  - approving and reviewing them is `IsAdmin`;
+  - writing ecosystem records is `IsAdmin`.
+- An Admin may decide their own approval request. Migration 010 removed the rule that requester and reviewer must differ, and the audit log records both.
+- Researchers never receive database credentials. Their tokens can't access dashboard endpoints, and dashboard tokens can't access research endpoints.
+
+### 4.3 Role-specific navigation (`layouts/navigation.ts`)
+
+| Group | Item | Admin | Staff |
+|---|---|:-:|:-:|
+| Overview | Management Overview / **Staff Overview**; Notifications | ✓ | ✓ |
+| Field & Spatial | View Map (→ "Edit map" → Map Editor) | ✓ | ✓ |
+| | Field Incident Log | — (creating reports is refused for Admins) | ✓ |
+| | Field Incident Management | ✓ | ✓ |
+| Records & Assessment | Ordinances, Ecosystem Inventory, Management Effectiveness | ✓ | ✓ (Ecosystem read-only) |
+| Review & Reports | Admin Approvals, Analytics & Reports | ✓ | — |
+| Administration | User Management, System Settings, Audit Logs | ✓ | — |
+| Research Access | Research Data Requests, Research API Access | ✓ | — |
+
+Action buttons are labelled by role. The same action is a direct action for Admins and a proposal for Staff, for example "Edit MPA metadata" versus "Propose metadata change", or "Register Ordinance" versus "Propose Ordinance".
+
+---
+
+## 5. Database Architecture and ERD
+
+### 5.1 Schema authority
+- **SQL owns the schema:** `database/ppc_mpa_schema.sql` plus migrations `001`–`018`, each paired with a `*_validation.sql` script. Django models are `managed = False`.
+- **Django owns three tables only:** the identity tables in Section 5.6.
+- **Fresh database:** 43 public tables (38 SQL-owned domain tables, 3 `identity_*` tables, `django_migrations`, and PostGIS `spatial_ref_sys`). It starts with only the `admin`/`staff` roles and the 48 MEAT catalog items (`database/FRESH_DATABASE_INITIALIZATION.md`).
+- **Spatial types:** `geometry(MULTIPOLYGON, 4326)` for boundaries, `geometry(POINT, 4326)` for incident locations and legacy points; WGS84 (EPSG:4326). Geodesic area uses the `geography` cast. Entered UTM coordinates (EPSG:32651) are converted before storage.
+
+**Status labels used below:**
+- **Active:** read and written at runtime.
+- **Partial:** read (and sometimes deleted), but no current runtime path creates rows.
+- **Legacy:** kept only for compatibility.
+- **Reserved:** structure exists, but the values or paths are unused.
+
+### 5.2 MPAs and spatial tables
+
+| Table | Purpose and key fields | Status |
+|---|---|---|
+| `mpas` | MPA identity and attributes: name, `mpa_type`, sitio/barangay/municipality/province, **`declared_area_ha`** (legal value), `status` (`active/pending/review/archived`), archive fields, legacy `deleted_at` | **Active.** Only `active` and `archived` are produced at runtime. `deleted_at` is never set, only filtered |
+| `mpa_spatial_components` | Component hierarchy: `parent_component_id` (same-MPA foreign key), `component_type`, `display_order`, `status` (`active/retired`), `source_ordinance_id`. Legacy columns: `boundary`, `geometry_status`, `verification_status`, `ordinance_id` | **Active** (the legacy columns are never written) |
+| `mpa_component_boundary_versions` | **Authoritative boundary geometry.** `geometry`; `status` (`draft/pending/current/historical/rejected`); separate `verification_status`; verifier and note; `source_ordinance_id`, `effective_date`, `declared_area_ha`; `coordinate_source` JSON (original coordinate input). At most one `current` per component (partial unique index) | **Active** |
+| `mpa_geometries` | Original MPA-level geometry | **Legacy:** no runtime use; superseded by component versions (migration 001) |
+
+### 5.3 Ordinance tables
+
+| Table | Purpose | Status |
+|---|---|---|
+| `ordinances` | Legal instrument: number, title, issuing body, dates. **`legal_status`** (`active/amended/replaced/repealed`) is kept separate from **`lifecycle_status`** (`active/retired`). Also legacy `is_active` and `deleted_at` | **Active.** Deletion is a hard delete for erroneous, test or duplicate records |
+| `ordinance_mpas` | Many-to-many ordinance ↔ MPA links (`relationship_scope`, `is_primary`) | **Active** |
+| `ordinance_rules` | Rules: type (permitted, prohibited, conditional, penalty, …), label, description, penalty amount and currency, `icon_key`. Scope is the **entire MPA (NULL component)** or **one exact component**, with no parent/child inheritance | **Active** |
+| `ordinance_relationships` | `amends/replaces/repeals/references` between ordinances, with effective date and note | **Active** |
+| `ordinance_dates` | Dated roles (adoption, approval, …) | **Active** |
+| `ordinance_sections` | Section text | **Partial / dormant.** Backend storage and Admin API only. **No frontend creates or edits sections**, and they are excluded from the Researcher API. **Must not be described as an operational feature** |
+| `source_documents` | Document registry (storage key, metadata) | **Partial.** Read and deleted only; nothing creates rows. No upload exists; sources are recorded as **text references** |
+| `ordinance_declared_areas` | Declared areas cited by ordinances | **Partial** (read by the Researcher API; no runtime creator) |
+| `ordinance_spatial_sources`, `ordinance_spatial_points`, `ordinance_map_references` | Raw coordinate tables, points, map exhibits | **Dormant / legacy provenance** (only checked when deleting). New coordinate input is stored in `mpa_component_boundary_versions.coordinate_source` |
+
+### 5.4 Workflow, operational and settings tables
+
+| Table | Purpose | Status |
+|---|---|---|
+| `approval_requests` | Staff proposals and Admin decisions: typed target and result foreign keys, `proposed_payload`, snapshots, decision fields, `status` (`pending/approved/rejected`) | **Active.** The action value `delete` is reserved |
+| `notifications` | In-app notifications, with a deduplication key | **Active** |
+| `audit_logs` | Event history (actor, action, entity, status, severity, metadata, IP, device) | **Active** |
+| `system_settings` | One JSON document, key `mpa_system_settings` | **Active** |
+| `ecosystem_records` | Habitat records; `record_kind` `baseline/monitoring/NULL`; `verification_status` (only `unreviewed/verified` used) | **Active** |
+| `effectiveness_assessments` | **The MEAT assessment** header (status, evaluator, feedback, reviewer) | **Active.** No score columns: scores are calculated when read |
+| `meat_items` | The fixed 48-item MEAT 2011 catalog (seeded by migration 005) | **Active** (reference data) |
+| `meat_assessment_responses` | One answer per item per assessment (`actual_points`, remarks) | **Active** |
+| `field_incidents` | Incident reports: `review_status` (`draft/pending_review/approved/returned`) and operational `status` (`Open/Investigating/Resolved/Archived`) | **Active** |
+| `field_incident_analysis` | Rule-based keyword analysis, one row per incident | **Active** |
+
+### 5.5 Research tables (migrations 011, 012, 014, 016)
+
+| Table | Holds |
+|---|---|
+| `research_access_requests` | Anonymous request (unverified email), status, status-code hash |
+| `research_access_request_items` / `_item_targets` | **Requested** datasets (`selected/assisted/all`) and records |
+| `research_access_grants` / `_grant_items` / `_grant_item_targets` | **Approved** access, which can't be wider than the request; the confirmation state; revocations |
+| `research_api_claims` | One-time claim secret (stored as prefix + HMAC) |
+| `research_api_clients` | Credential: `token_prefix`, HMAC `token_hash`, optional `expires_at`, status, `grant_id` |
+| `research_api_access_logs` | One row per authenticated research request |
+
+All active.
+
+### 5.6 Identity and Protected Authority tables
+
+| Table | Owner | Purpose |
+|---|---|---|
+| `roles` | SQL | `admin`, `staff` |
+| `users` | SQL | Accounts: case-insensitive unique email, `password_hash`, `must_change_password`, `status` (`active/inactive/suspended`), `deleted_at` (soft removal, migration 018) |
+| `identity_refresh_token_sessions` | Django | One row per issued refresh token (`jti`, user, expiry, revocation). Rotations form a **login family** (`<family>.<random>`) |
+| `identity_user_email_verifications` | Django | Proven email ownership |
+| `identity_login_mfa_challenges` | Django | Hashed OTP challenges; `purpose` is `login_mfa`, `email_verification` or `authority_enrollment:<digest>` |
+| `protected_authority_holders` | SQL (017) | Authority assignments (`pending_enrollment/active/revoked`), Fernet-encrypted TOTP secret, lockout counters. The `recovery` origin is reserved |
+| `authority_requests` | SQL (017) | Nominations (`add`) and revocations (`revoke`). `transfer` and `recovery` are **reserved** |
+
+### 5.7 Integrity rules enforced in SQL (selection)
+- **Spatial:**
+  - same-MPA parent foreign keys;
+  - one current boundary version per component;
+  - geometry must be valid when a version is `current` or `verified`;
+  - provenance linked to boundaries can't be hard-deleted (003).
+- **Lifecycle:** archive and retire metadata must be consistent (002).
+- **Approvals:** request shape by type and action; decision consistency; finalized requests can't be deleted; one pending request per boundary version (004/015).
+- **Ecosystems:** monitoring records need a date; verified records must meet release quality, are unique per baseline, and can't be edited (003/013).
+- **Incidents:** operational-status and coordinate-range checks (006).
+- **Accounts:** case-insensitive email uniqueness (007); a removed account can never change again (018).
+- **Research access (016 triggers):** grants are a subset of the request and can't be widened; grants freeze once a claim exists; a credential can't use a pending, declined or revoked grant.
+- **Protected Authority (017):** append-only assignments, the holder must remain an active Admin, and a commit with zero active holders is refused.
+
+### 5.8 Migration history
+
+| # | Change |
+|---|---|
+| 001 | Component boundary versions become the authoritative geometry; component status and ordering; same-MPA parent foreign key |
+| 002 | MPA archive, component retirement and ordinance lifecycle; legal status separated from administrative status |
+| 003 | Provenance alignment; ecosystem `record_kind`; delete guards on boundary provenance |
+| 004 | Typed approval targets and results, decision rules, notification deduplication, audit link to approvals |
+| 005 | MEAT 2011 catalog (48 items) |
+| 006 | Field incident review workflow |
+| 007 | Case-insensitive unique email; `must_change_password` |
+| 008 | Structured rule labels and penalties |
+| 009 | Manual MPA entry fields; `coordinate_source` on boundary versions |
+| 010 | Admin self-review allowed (requester ≠ reviewer removed) |
+| 011 / 012 / 014 | Research credentials and access logs; requests and claims; incident-statistics scope |
+| 013 | Ecosystem verification |
+| 015 | Approval actions for ordinance amend, replace and repeal |
+| 016 | Research dataset + target grants |
+| 017 | Protected Authority |
+| 018 | Soft account removal |
+
+**Note:** the base schema file has been partly updated over time. It already contains a few columns that later migrations also add with `IF NOT EXISTS`. A fresh installation runs base → 001 → … → 018.
+
+### 5.9 ERD guidance
+**Core entities to draw:**
+- `mpas` 1─* `mpa_spatial_components` (self-reference: parent) 1─* `mpa_component_boundary_versions`
+- `ordinances` *─* `mpas` (via `ordinance_mpas`); `ordinances` 1─* `ordinance_rules` (optional component); `ordinance_relationships`; `ordinance_dates`
+- `approval_requests` (typed targets → MPA, component, boundary version, ordinance)
+- `ecosystem_records`; `effectiveness_assessments` 1─* `meat_assessment_responses` *─1 `meat_items`
+- `field_incidents` 1─1 `field_incident_analysis`
+- `users`, `roles`, `notifications`, `audit_logs`
+
+Show identity, Protected Authority and research tables as separate subsystem diagrams.
+
+**Exclude from the core ERD, or label as legacy or dormant:** `mpa_geometries`, `ordinance_sections`, `source_documents`, `ordinance_spatial_*`, `ordinance_map_references`, `ordinance_declared_areas`.
+
+---
+
+## 6. MPA and Spatial Information Management
+
+### 6.1 Records and the component hierarchy
+- **MPA record fields:** name, short name, classification (`mpa_type`), sitio, location, municipality, province, date established, **declared legal area (ha)**, public description and history.
+- **Components:** a tree inside one MPA. The parent must be in the same MPA and active, and the tree can't contain cycles (`domain/services/spatial_components.py`).
+- **Editing:** Admins edit directly (`PATCH /mpas/<id>/`). Staff submit `mpa:update` proposals.
+- **Archive:** archiving an MPA makes its metadata and components read-only.
+- **Retirement:** retiring a component is refused while it has active children. Reactivating one requires an active parent that still contains its boundary.
+
+### 6.2 Map Editor (`/dashboard/map/edit`, `pages/MapEditor.tsx`)
+The workspace offers actions by role (`lib/workspaceActions.ts`):
+
+| Situation | Admin | Staff |
+|---|---|---|
+| Add an MPA | "Add MPA Record" (direct) | Same form, submitted as an `mpa:create` proposal |
+| Edit metadata | "Edit MPA metadata" | "Propose metadata change" |
+| Archive or reactivate | "Archive MPA" / "Reactivate MPA" | "Request archive" / "Request reactivation" |
+| New component | "Add component" | "Propose new component" |
+| Retire or reactivate a component | "Retire component" / "Reactivate component" | "Request retirement" / "Request component reactivation" |
+| Boundary | "Create boundary" / "Create boundary revision" | "Create initial boundary draft" / "Propose boundary revision" |
+
+Archiving or retiring something that would remove an MPA from the public map requires an explicit Admin acknowledgement ("I understand and want to remove this MPA from the public map.").
+
+### 6.3 Coordinate entry (new MPA records: `ManualMpaEntryForm`, `ManualBoundaryComponentCard`, `lib/manualCoordinates.ts`)
+- **Coordinate formats:**
+  - Decimal Degrees (DD)
+  - Degrees Minutes Seconds (DMS)
+  - Degrees Decimal Minutes (DDM)
+  - UTM / Projected Coordinates (**accepted only as WGS84 UTM Zone 51N, EPSG:32651**, northern hemisphere; converted with proj4)
+  - "Other / As Written in Source": keeps the source text and creates **no geometry**
+- **Range checks:** DMS minutes 0–59 and seconds below 60; DDM decimal minutes below 60.
+- **Polygon construction:** at least **3 valid points** are needed. Each component becomes **one closed outer ring with no holes** (closed automatically), and an area preview is shown.
+- **Saving (Admin):** `POST /manual-mpa-entries/` creates, in one transaction, the MPA, its legal basis (ordinance, dates, MPA link, rules) and its components. Boundaries are saved as **Drafts** unless the Admin marks them to apply immediately, in which case they become Current and Verified.
+- **Saving (Staff):** the same payload is submitted for approval. If approved, the boundaries become **unpublished Drafts**.
+
+### 6.4 Revising existing boundaries (`BackendBoundaryDraftDialog`)
+- **Input:** the revised boundary is **pasted as GeoJSON text** (Polygon or MultiPolygon; holes are kept). Typed coordinates are available only when creating a new MPA record.
+- **Optional fields:** source ordinance, effective date, declared area (labelled as "declared metadata, not GIS-calculated area").
+- **Actions:**
+  - "Save Draft": by the author or an Admin.
+  - "Submit for Approval": Staff; the version becomes Pending.
+  - "Apply Boundary": Admin; the version becomes Current and Verified.
+
+### 6.5 Validation (`domain/services/spatial.py`, `boundary_versions.py`)
+- **Geometry:** MultiPolygon, SRID 4326, valid, finite coordinates within range, rings closed, at most 50,000 vertices.
+- **Containment:** a child component must lie inside its active parent. Touching the edge is allowed, and up to 0.0001 ha outside is tolerated. A parent revision must still contain its active children.
+- **When checks run:** at draft save, draft edit, submission and Admin application, and again at approval.
+
+### 6.6 Boundary version lifecycle (FC-13)
+- **Transitions:**
+  - Draft → Pending (submit) or → Current (Admin applies)
+  - Pending → Current (Admin approves) or → Rejected (Admin rejects)
+  - Current → Historical (when a newer version becomes Current)
+  - An Admin can also apply a new boundary directly, so it becomes Current without passing through Draft.
+- **Verification status:**
+  - Draft and Pending: not set
+  - Current: Verified
+  - Rejected: Rejected
+  - Historical: unchanged from when it was Current
+- **Effect of rejection:** the existing Current version is kept unchanged.
+- **Not available:** a Draft can't be discarded. The code allows Draft → Rejected in principle, but no runtime path uses it.
+
+### 6.7 Areas
+- **Declared area** (`declared_area_ha` on the MPA, the boundary version or the ordinance): the legal value, entered by hand from the ordinance.
+- **Calculated area:** `ST_Area(geometry::geography)/10000` hectares. It **never overwrites** declared values.
+- **MPA extent:** the union of **top-level** components only, so children don't inflate it. If any active top-level component lacks usable geometry, the extent area is `None`; a partial total is never shown.
+
+### 6.8 Publication rules
+- **Public map** (`domain/services/publication.py`):
+  - The MPA must be active and not archived; components must be active.
+  - For each component, use the Current version if its verification is Verified **or unknown (legacy NULL)** and its geometry is valid. Otherwise use the latest eligible Historical version. Otherwise fall back to the legacy `component.boundary` column (labelled "legacy").
+  - Every active top-level component must resolve, or the MPA isn't published.
+  - Pending and rejected versions are never shown.
+- **Researcher spatial API (stricter):** only Current **and** Verified versions with valid geometry. No legacy, historical or unknown-verification fallback.
+
+---
+
+## 7. Ordinance and Legal Information Management
+
+### 7.1 Manual processing
+Ordinances are **reviewed and entered by hand** by Admin or Staff users from the city ordinance documents. The system **does not extract text, interpret legal meaning, or OCR documents**. Sources are recorded as **text references** ("Source / Legal Reference"); no document upload exists.
+
+### 7.2 Ordinances page (`pages/BackendOrdinances.tsx`, `components/OrdinanceRecordEditor.tsx`, `domain/services/ordinance_commands.py`)
+- **Register:** "Register Ordinance" (Admin, direct) or "Propose Ordinance" (Staff, `ordinance:create`).
+  - Fields: Ordinance Number, Title, Issuing Body (required), Adoption/Approval/Effectivity Dates, Source / Legal Reference, linked MPAs.
+  - Rule groups: Permitted activity, Prohibited activity, Restriction / condition, Offense / violation, plus penalties (amount ≥ 0, 3-letter currency).
+  - Rule scope: Entire MPA or one exact component.
+  - Activity icon: chosen from 14 bundled pictograms.
+- **Correct:** changes the stored record of the same instrument. A reason and a source reference are required.
+- **Amend, replace, repeal:** each creates **a new instrument plus a relationship** to the target. The target must share an MPA and must not already be replaced or repealed. Staff submit `ordinance:amend|replace|repeal`.
+- **Legal effect:** derived from relationships and dates (`domain/selectors/legal.py`); the page shows badges such as "Amended", "Repealed", "Change scheduled" and "Ambiguous". Staff-provided citations are recorded as unverified.
+- **Delete (Admin):**
+  1. Choose a reason (erroneous, test, duplicate), optionally a duplicate to merge into, and enter your current password.
+  2. Deletion is blocked if the record has dependents.
+  3. From the block, a **force delete** (password required) removes the record and its links; a snapshot is kept in the audit log.
+
+### 7.3 Limitations
+- **Retire/reactivate an ordinance:** backend endpoints exist, but no routed screen offers them.
+- **Ordinance sections:** stored in the backend only; dormant in the interface (Section 5.3).
+- **Icon Manager:** browse-only. Adding or editing icons shows "not available yet".
+- **Public map:** shows applicable ordinance information through `GET /api/v1/public/mpas/<id>/ordinance/` (Section 14). Verified locally; not yet deployed.
+- **Pictograms:** the ordinance dialog, the Admin map and the public map share `components/ds/ActivityIcon.tsx`. A missing or unknown icon key shows no image. Verified locally; not yet deployed.
+
+---
+
+## 8. Administrative Approval and Notifications
+
+### 8.1 Proposal operations (`domain/services/approvals/`)
+- **Request types:**
+  - `mpa`: create, update, archive, reactivate
+  - `mpa_component`: create, update, retire, reactivate
+  - `mpa_boundary`: update
+  - `ordinance`: create, update, amend, replace, repeal
+- **Submission (`POST /approvals/`):**
+  1. The proposal is validated without saving anything (dry run).
+  2. A duplicate pending action for the same record is refused.
+  3. The request is saved as **Pending** with a snapshot of the current record.
+  4. All active Admins are notified.
+- **Client-side confirmations:** "Possible duplicate MPA", "This is a legally distinct instrument", a justification and source for changes to the declared area.
+
+### 8.2 Review (`pages/AdminApprovals.tsx`)
+- **Approve:**
+  1. The reviewer is reloaded (must be an active Admin) and the records are locked.
+  2. The current record is compared with the submission snapshot (`ensure_not_stale`) and the proposal is validated again. If either fails, the reviewer sees "This proposal is outdated" or "This proposal no longer passes validation", with the option "Reject as outdated".
+  3. If the change would remove an MPA from the public map, it is refused unless the Admin acknowledges that.
+  4. The change is applied, the request marked Approved, and the audit entry and notification written, all in **one transaction**.
+- **Reject:** a reason is required. A proposed boundary becomes Rejected.
+- **Resubmitting:** there is no "resubmit"; a new request is required. Requests can't be cancelled.
+
+### 8.3 Notifications and audit
+- **Notifications:** in-app only (`notifications`). They cover approval submissions and decisions, MEAT and incident workflow events, account events, authority revocation and research requests. The Notifications page has a "Request tracking" tab for Staff.
+- **Email:** used only for login and verification codes, authority enrollment codes, and research claim and rejection notices.
+- **Audit:** every write service records an audit row; credentials are never recorded. Audit Logs (Admin) shows them read-only with filters and a detail sheet.
+
+---
+
+## 9. Field Incident Reporting
+
+- **New Field Incident header:** the back button sits inside the page-header band, aligned with the form, with a clear gap above it (local change, not yet deployed).
+
+**Sources:** `pages/FieldIncidentLog.tsx` (Staff), `pages/FieldIncidentManagement.tsx` (Admin and Staff), `domain/services/incidents.py`.
+
+- **Preparing a report:** "New Field Incident" asks for:
+  - affected MPA;
+  - report source (Staff observation, Witness report, Patrol report, Phone or radio, Barangay or agency referral, Other);
+  - severity and operational priority;
+  - occurred at;
+  - location certainty (Exact, Approximate, Unknown), with optional latitude/longitude or "Choose point on map", and a location description;
+  - narrative, immediate action, "Immediate response is required";
+  - internal evidence and notes.
+- **Drafts:** "Save draft" can be done repeatedly. Only the reporter can edit, and only while the report is Draft or Returned.
+- **Submit:** requires complete details and an active MPA. Exact location needs both coordinates; approximate location needs a description. The report becomes **Pending Review** and Admins are notified.
+- **Admin review:**
+  - "Approve report": review status Approved, operational status **Open**.
+  - "Return to Staff": feedback is required; the reporter revises and resubmits.
+- **Operational status (approved reports only):**
+  - Staff: Open ↔ Investigating; Investigating → Resolved; Resolved → Investigating or Open.
+  - Admin only: **Archived** (final).
+- **Rule-based analysis:** a keyword-based classification, recomputed on every draft save. It produces a summary, recommended action, suggested severity and priority, and risk factors (e.g. cyanide, dynamite, trawling, oil spill, coral) and is shown as "Rule-based operational assessment". It is **not machine learning or AI**.
+- **Public restrictions:** only approved, non-archived incidents appear, as per-MPA summaries. The location is shown as a general area, with dates only and **no coordinates or reporter identity** (`PublicIncidentReadSerializer`).
+- **Researcher restrictions:** only **anonymous yearly aggregates** per MPA. Severity and resolution breakdowns are suppressed when a group has fewer than 5 incidents. No raw-incident access exists.
+
+---
+
+## 10. Ecosystem Information Management
+
+**Sources:** `pages/EcosystemInventory.tsx`, `domain/services/ecosystems.py`, migration 013.
+
+- **Record kinds:**
+  - **Baseline:** declared or inventory coverage.
+  - **Monitoring:** a dated observation; the observation date is required.
+  - Legacy records may have no kind.
+- **Fields:** MPA, ecosystem type (e.g. Mangrove, Seagrass, Coral reef), area value and unit, observation date, status (free text), source reference, notes.
+- **Who can write:** **Admins only**; Staff can view. Records of archived MPAs can't be changed.
+- **Verify:** release checks require a supported kind, area recorded in **hectares**, provenance (a source), a date for monitoring records, and a status that is **not `SIMULATED`**. Only one verified baseline is allowed per MPA and ecosystem type.
+  - A verified record **can't be edited** (database trigger) until it is returned with "Return to unreviewed".
+- **Research eligibility:** only verified records are released through the Researcher API.
+- **Limitations:** values are entered manually; there is no environmental sensing. The **public map does not show ecosystem values**: the public projection has none, so the section reads "Ecosystem coverage is not published on this map." (local change, not yet deployed).
+
+---
+
+## 11. MPA MEAT Assessment
+
+**Sources:** `domain/services/meat.py` (the scoring authority), `src/app/lib/meatAssessment.ts` (browser preview), `pages/ManagementEffectiveness.tsx`, migration 005.
+
+### 11.1 Instrument and catalog
+- **Instrument:** the **MPA MEAT 2011** tool ("MPA MEAT Assessments (2011 Tool)").
+- **Catalog:** a fixed set of **48 items**, seeded by migration 005, which refuses to run if the data doesn't match.
+- **Item fields:** `item_code` (e.g. `1.2.1`), `level_number` (1–4), `section_code`, `title`, `guide_question`, `verification_guidance` (shown as "Example means of verification"), `max_points` (**1 or 3**), `is_threshold`, `sequence_number`.
+
+| Level | Items | Maximum points | Threshold items |
+|---|---|---|---|
+| 1 | 17 | 27 | 5 |
+| 2 | 9 | 15 | 3 |
+| 3 | 11 | 21 | 5 |
+| 4 | 11 | 21 | 5 |
+| **Total** | **48** | **84** | **18** |
+
+### 11.2 Responses
+- **Points:** each response stores `actual_points`, which must be **0 or the item's maximum** (no partial credit), plus remarks. An item left unanswered counts as 0 in calculations.
+- **Submission:** all 48 items must be answered.
+
+### 11.3 Calculation (performed when read; never stored)
+- **Score:** points are summed per level, and the total cumulative score is the sum of all levels.
+- **MPA age:** whole years between the MPA's `date_established` and the assessment date. Submission requires an establishment date.
+- **Management Level** is achieved cumulatively: each level requires the previous one.
+
+| Management Level | Cumulative score required | Minimum MPA age | Threshold items |
+|---|---|---|---|
+| Established (Level 1) | Level 1 score ≥ **20** | ≥ **1** year | All Level 1 threshold items at full points |
+| Strengthened (Level 2) | Level 1+2 ≥ **31** | ≥ **3** years | All Level 2 threshold items at full points |
+| Sustained (Level 3) | Level 1+2+3 ≥ **47** | ≥ **5** years | All Level 3 threshold items at full points |
+| Institutionalized (Level 4) | Total ≥ **63** | ≥ **7** years | All Level 4 threshold items at full points |
+| Under Establishment | Level 1 not achieved | — | — |
+
+**Overall rating** (from the total cumulative score):
+
+| Total | Rating |
+|---|---|
+| < 24 | Fair |
+| exactly 24 | **"Unresolved (24)"** (the reference bands meet at 24, so the code labels it unresolved rather than choosing a band) |
+| 25–39 | Good |
+| 40–61 | Very Good |
+| ≥ 62 | Excellent |
+
+**Management focus scores:** actual and maximum points and a percentage for nine focus areas, using fixed item lists: management-plan, management-body, legal-instrument, community-participation, financing, IEC, enforcement, monitoring-evaluation and site-development (`MEAT_FOCUS_ITEM_CODES`).
+
+### 11.4 Workflow
+1. Staff use "New Assessment" (active MPA, evaluation date, evaluator name, organization and role). Only Staff can create assessments.
+2. Staff answer the items. The browser shows a live preview of progress, overall rating, management level, threshold status and age eligibility.
+3. "Save Draft": allowed for the owner while the assessment is Draft or Returned.
+4. "Submit Assessment" → "Confirm and Submit". The server checks that all 48 items are answered, an establishment date exists, and a result can be calculated. The assessment becomes **Submitted**, editing locks, and Admins are notified.
+5. Admin "Review":
+   - **Return** (reason required): status **Returned**, Staff notified; Staff revise and resubmit.
+   - **Mark Reviewed** (checked again on the server): status **Reviewed**, reviewer recorded.
+6. All assessments are kept as history.
+
+### 11.5 Where results appear
+- **Public map:** the **latest Reviewed assessment per MPA** (by assessment date, then last update), shown as an effectiveness summary and used for "Effectiveness" map colouring.
+- **Researcher API:** **all** Reviewed assessments that pass integrity checks (48 responses and an establishment date), without evaluator or reviewer identities.
+- **Analytics & Reports:** MEAT data is **not** included (Section 16).
+
+### 11.6 Differences from the paper instrument (implementation notes)
+- The result is recalculated from the MPA's **current** `date_established`; it isn't a snapshot taken at assessment time.
+- The 24-point boundary case is shown as "Unresolved (24)".
+- The legacy 0–100 colour bands in `lib/effectivenessStorage.ts` (Good/Moderate/Needs Attention/Critical) come from an earlier version and are **not** the MEAT rating.
+- Whether this digital mapping exactly matches the official MEAT 2011 guidebook has not been checked against the guidebook. **The research group should confirm it.**
+
+---
+
+## 12. Authentication and Account Security
+
+This section describes the implementation **as of commit `1fd7189` (2026-11-28)**.
+
+> **Superseded design:** the earlier design kept the refresh token in **`sessionStorage`**. Closing a tab, opening a new tab, restarting the browser or relaunching the PWA therefore ended the session, and a page reload during a temporary server failure logged the user out. That design and its behaviour are **historical** and must not be described as current.
+
+### 12.1 Accounts
+- **First Admin:** created on the server with `python manage.py create_first_admin`, an interactive terminal command. It refuses if any Admin exists, and the email starts unverified. There is no default account.
+- **Other accounts:** created by Admins in User Management (`POST /auth/users/`). Creating an **Admin** account also requires Protected Authority (12.9).
+  - Emails are normalized and unique regardless of case.
+  - New accounts start with unverified email.
+  - An initial password set by an Admin does **not** force a password change; only a reset or emergency recovery does.
+- **Password policy** (applies only when a password is set; `identity/password_policy.py`, mirrored in `lib/passwordPolicy.ts`): 8–64 characters, at least one number and one special character, not a common password. No upper/lower-case rule, no expiry, no forced rotation.
+- **Password storage:** Django PBKDF2 hashing (1,000,000 iterations in Django 5.2).
+
+### 12.2 Login and email OTP (`identity/views.py`, `identity/services.py`, `pages/Login.tsx`)
+1. **Password step:** email, password and agreement to the Terms and Conditions → `POST /auth/login/`.
+   - Wrong credentials, inactive accounts and unknown accounts all get **one generic error**.
+   - Throttled to 5 attempts per minute.
+2. **Email ownership:** if the email is unverified (always enforced in production), an **email verification code** is sent instead. A successful verification issues **no session**; the user signs in again.
+3. **Login OTP:** a 6-digit code is emailed and stored only as a hash.
+   - Valid for 300 s, with at most 5 attempts.
+   - Resend has a 60 s cooldown and its own throttle; the challenge expires 900 s after it starts.
+   - Email-verification codes and login codes are separate purposes and can't be used for each other.
+4. **Success:** an access token and a refresh token are issued, and `last_login_at` is recorded.
+5. **Forced password change:** if `must_change_password` is set, only the password-change screen and logout work until the password is changed.
+
+### 12.3 Tokens and lifetimes
+
+| Item | Value | Configuration |
+|---|---|---|
+| Access token (JWT) | **10 minutes** | `ACCESS_TOKEN_MINUTES` |
+| Refresh token / refresh session | **7 days, sliding.** Each rotation issues a new token with a fresh 7 days; there is **no absolute maximum** | `REFRESH_TOKEN_DAYS` |
+| Replay grace window | 10 seconds | `REFRESH_REPLAY_GRACE_SECONDS` |
+| Signing key | `JWT_SIGNING_KEY` (falls back to `DJANGO_SECRET_KEY`) | Render environment |
+
+### 12.4 Storage (current)
+- **Refresh token:** in **`localStorage`**, key `mpa_auth_refresh`. It is persistent and shared by every tab of the browser profile, so a session survives reloads, closed tabs, browser restarts and PWA relaunches.
+- **Access token:** **only in each tab's memory**; it is never stored.
+- **Welcome flag:** the "authenticated Welcome shown" flag stays per tab, in `sessionStorage`.
+- **Migration from `sessionStorage` (one time, key `mpa_auth_storage_v2`):**
+  - The first tab loaded after the update may move its old `sessionStorage` token across, but only if no persistent token exists yet.
+  - After that, any remaining legacy tokens are discarded, so an old tab can't overwrite a newer login or bring back a logged-out one.
+- **Sources:** `api/tokenStore.ts`.
+
+### 12.5 Renewal and cross-tab coordination (`api/client.ts`)
+- **Renewal trigger:** when an API call returns **401**, the client refreshes the session once and retries the call. There is no background timer. On page load the saved session is restored the same way.
+- **One refresh at a time:** across all tabs of the browser profile, via the **Web Locks API** (lock name `mpa-auth-refresh`). The newest token is read *inside* the lock, so a tab that waited uses the token another tab has just rotated.
+- **Another account signed in elsewhere:** a tab never presents a token from a different login; its session ends instead (`SESSION_REPLACED`).
+- **Token changed mid-refresh:** if the shared token changes during a refresh (a logout or another login in another tab), the response is thrown away and the session it created is revoked.
+- **Browsers without Web Locks:** the refused tab waits briefly for another tab's rotated token and retries once with it. It never triggers replay revocation itself.
+- **Cross-tab logout:**
+  - The `storage` event tells other tabs when the shared token is removed (logout, expiry, revocation) or replaced by a different login, and those tabs stop using their session.
+  - A tab removes the shared token only if it belongs to that tab's own login.
+
+### 12.6 Login-family validation (backend, `identity/authentication.py`)
+- **Login family:** all refresh tokens from one login (the first token's `jti` is the family; rotations are `<family>.<random>`).
+- **Rule:** an access token **stays valid while its login family still has a live (unrevoked, unexpired) refresh session**. This changed in `1fd7189`: previously the access token was bound to one specific refresh token, so a refresh in one tab cut off every other tab.
+- **What ends the login, in every tab:** logout, password change, Admin reset, role or status change, emergency recovery, account removal and replay detection all revoke the family, or all of the user's sessions. The account's current status and role are re-read from the database on every protected request.
+
+### 12.7 Logout and replay
+- **Logout:** a confirmation dialog ("Are you sure you want to log out?"). Forced logouts skip it.
+  - `POST /auth/logout/` revokes the **whole login family**, even if the presented token was already rotated by another tab.
+  - It locks the user record in the same order as rotation, so no live successor token is left behind.
+- **Refresh rotation:** a rotated token is always refused. If it is replayed **more than 10 s after rotation**, the whole family is revoked and `refresh_replay_detected` is logged. Inside the window it is only refused, because a retry or a second tab looks the same.
+
+### 12.8 Temporary-failure recovery ("Phase B", commit `52540ff`; `contexts/AuthContext.tsx`, `lib/sessionRestore.ts`, `components/ProtectedRoute.tsx`)
+- **Temporary failures** (no connection, 5xx, 429; `isTemporaryApiFailure`) **keep the saved session.** Earlier, any error at page load cleared it.
+- **Screen:** "can't reach the server", with **Try again** and **Sign in again**. Sign in again drops the session on this device only.
+- **Automatic retries:** after 5 s, 15 s, 30 s and 60 s, then only when the user taps Try again or the browser comes back online. A server `Retry-After` is honoured, capped at 5 minutes. Each attempt makes at most one refresh request.
+- **No early rendering:** nothing protected is shown until the account is verified.
+- **Partial success:** if the refresh succeeded but `/auth/me/` failed, retries repeat only `/auth/me/`, so the token isn't rotated twice.
+- **Definitive failures** (refused refresh, revoked session, inactive account, unsupported role, malformed response) still clear the session.
+
+### 12.9 Protected Authority (`identity/authority_*.py`, migration 017)
+- **Purpose:** a security review on 2026-11-23 found that any Admin could suspend, demote or promote another Admin without re-authenticating. Protected Authority adds a step-up check for **Admin-to-Admin operations**:
+  - creating or promoting an Admin;
+  - changing another Admin's role, status or email;
+  - resetting another Admin's password;
+  - deleting an Admin;
+  - Emergency Recover Admin.
+- **Not a role:** it is a status held by selected Admins.
+- **Check:**
+  - the actor is an active holder;
+  - the actor enters their password and a fresh, unused **TOTP code** (5 failures lock it for 15 minutes);
+  - the authorization is bound to the actor, operation, target and exact change, and expires after **120 s**;
+  - the service re-checks it inside the transaction;
+  - if the key or holder is missing, everything is refused.
+- **Holder protection:** a holder can't be suspended, deactivated, demoted, re-emailed, reset or removed by another Admin while the assignment is active.
+- **Enrollment** (Profile → "Finish Protected Authority setup"):
+  1. Enter your password.
+  2. Enter the code emailed to you.
+  3. The authenticator secret is shown once.
+  4. Enter an authenticator code before the deadline.
+  5. Authority becomes active.
+
+  The secret is stored encrypted with Fernet (`AUTHORITY_TOTP_ENCRYPTION_KEY`).
+- **Where each part runs:**
+  - **Command line only:** the first holder, via `bootstrap_protected_authority`.
+  - **API only (no screens):** nomination, cosign, accept, decline; step-down; revocation by two holders.
+  - **Reserved, not implemented:** institutional or break-glass recovery, offline custodians.
+- **Safeguard:** the database refuses any commit that would leave zero active holders.
+
+### 12.10 Account management (FC-12)
+- **Edit:** display name, email, role, status. You can't change your own role or status, and the last active usable Admin can't be removed.
+  - An email change clears verification and ends the account's sessions.
+  - Role or status changes end its sessions.
+- **Reset password:** Staff targets need no extra check; Admin targets require Protected Authority. The temporary password forces a change at next login, the account's sessions end and the user is notified.
+- **Soft removal:** you can't remove yourself; Admin targets require Protected Authority. The account becomes inactive, its password is cleared and its sessions are revoked. History is kept and the email stays reserved (migration 018).
+- **Emergency Recover Admin:** requires all of the following:
+  - the recovery key (only its hash is stored, in `EMERGENCY_RECOVERY_KEY_HASH`, required for production startup);
+  - the actor's password and authenticator code;
+  - the target is an active Admin who is not a holder;
+  - target confirmation.
+
+  It suspends the target, sets a temporary password shown once, ends the target's sessions, notifies Admins and records a reactivation deadline. Reactivating the account is a separate Edit, allowed only after that deadline.
+
+### 12.11 Authentication throttling
+- Login: 5/min
+- Refresh: 20/min
+- OTP verification and resend: dedicated limits
+- Admin password reset, emergency recovery and account deletion: 3/min
+- Authority enrollment: 5/hour (code request) and 20/hour (steps)
+
+All throttles refuse with **503** if the shared cache (Redis) is unavailable, so a cache outage never disables them.
+
+### 12.12 Accepted trade-offs and remaining limitations
+- **Refresh token in `localStorage`:** any script running on the page can read it, so a cross-site scripting (XSS) flaw could expose it. This was **accepted** to get persistence without new infrastructure.
+  - An HttpOnly-cookie design with the API on the same origin was assessed ("Phase C"). The developer **cancelled** it: no additional projects, services or paid upgrades.
+  - Mitigations: the Claude Red security assessment found no XSS; access tokens stay in memory; refresh tokens rotate with replay detection; every request is checked on the server.
+- **Sliding 7-day window:** an active session can be extended indefinitely.
+- **Developer-confirmed in production (2026-11-28):**
+  - the `mpa_auth_refresh` key is present in `localStorage`;
+  - closing an authenticated tab and reopening the dashboard more than 10 minutes later restores the session without login;
+  - opening `/` while authenticated briefly shows the landing page, then redirects to the dashboard.
+- **Not yet verified:** the full 7-day duration, every multi-tab production scenario, and PWA persistence on physical devices.
+
+---
+
+## 13. Researcher API
+
+### 13.1 Concepts
+
+| Concept | Meaning | Table |
+|---|---|---|
+| Request | What a researcher asked for (datasets and records); **grants nothing** | `research_access_requests`, `_items`, `_item_targets` |
+| Grant | What an Admin approved; **never wider** than the request | `research_access_grants`, `_grant_items`, `_grant_item_targets` |
+| Claim | A one-time secret that converts an approved request into a credential | `research_api_claims` |
+| Credential | A `ppcr_<prefix>_<secret>` token belonging to one grant | `research_api_clients` |
+
+Researchers are **API clients**, not users: they have no login, no MFA and no dashboard. They never receive database credentials.
+
+### 13.2 Request and claim (FC-07; pages `/researchers/*`, `/research/claim`)
+1. **Request** (`/researchers/request`):
+   - Researcher details and purpose.
+   - Datasets, each with a target mode:
+     - **selected:** "One record" or "Several records";
+     - **assisted:** "Let the administrator decide", a description of up to 1,000 characters, optionally with some picks;
+     - **all:** "All eligible records".
+   - An advisory access duration (1/3/7/14/30 days).
+   - Throttled to 5 per hour.
+   - The researcher receives a **reference** and a one-time **status code** (`ppcs_…`).
+2. **Status** (`/researchers/request-status`): shows Waiting for review, Partly approved, Not approved, Waiting for your confirmation, Ready to claim, Access claimed, and so on.
+3. **Admin review** (Research Data Requests), dataset by dataset:
+   - Selected requests can be narrowed to a subset.
+   - All requests can stay all or be narrowed to explicit records.
+   - Assisted requests: the Admin adds matching records (a resolution note is required), which then need the researcher's confirmation.
+   - The Admin sets the claim window (1/3/7 days) and the token lifetime, then chooses "Approve and email claim link".
+   - Reject: an internal note; the researcher gets a generic email.
+   - "Re-issue claim" is available only while the claim is unused.
+4. **Claim** (`/research/claim#ppcc_…`): the secret is in the URL fragment, which is never sent to the server.
+   - The preview labels records "Selected by you", "Matched by an administrator" or "Chosen by an administrator".
+   - If there are matched records, the researcher accepts or declines them. Declining revokes the grant.
+   - "Claim my access" shows the token **once**, with a warning before leaving the page. The fragment stays in the address bar until the tab closes, so a refresh doesn't break the link (fix of 2026-11-23).
+   - A lost token is never shown again: the Admin revokes the credential and the researcher submits a new request.
+
+### 13.3 Admin credential management (FC-14; Research API Access)
+- **Direct issue:** client details, datasets (specific or all records), optional future expiry. This creates a grant with no request plus a credential; the token is shown once.
+- **Rotate:** only if the credential is active and not expired, and its grant is still usable with at least one dataset. The new token keeps the **same grant and expiry**; the old one is revoked and revoked datasets stay revoked.
+- **Revoke credential** (reason required in the interface) and **revoke dataset** (one grant item, reason required): both take effect on the next request.
+- An Admin **cannot revoke a whole grant directly**. A grant is revoked only when the researcher declines matched records.
+- Access logs are shown per credential.
+
+### 13.4 Request authorization (FC-08; `research/views.py`, `authentication.py`, `access_scope.py`)
+Checks in order:
+
+| # | Check | Result if it fails | Logged? |
+|---|---|---|---|
+| 1 | Credential in a query parameter (`api_key`, `token`, …) | 400 | No |
+| 2 | Per-IP attempt limit (240/min), applied before authentication | 429 (503 if the cache is down) | No |
+| 3 | Authentication: prefix lookup, constant-time HMAC comparison, active, `expires_at` NULL or in the future, grant usable | 401, always the same message | No |
+| 4 | Scope (credential scopes ∩ unrevoked grant items) | 403 | Yes |
+| 5 | Per-client rate limit (120/min) | 429 | Yes |
+| 6 | Method must be GET, HEAD or OPTIONS | 405 | Yes |
+| 7 | Requested records within the grant | Detail outside the grant → **404** (same as missing); list filter outside the grant → **empty 200 page**; malformed filter → 400 | Yes |
+| 8 | Eligible, publishable records returned; headers `Cache-Control: private, no-store`, `Vary: Authorization` | — | Yes |
+
+Each logged row records client, method, path (no query string), status, scope, result count, IP, user agent and grant item. A dashboard JWT is refused (401), and a research token is refused by dashboard endpoints.
+
+### 13.5 Datasets and eligibility
+
+| Scope | Endpoints | Eligibility | Never exposed |
+|---|---|---|---|
+| `mpas:read` | `/research/mpas/`, `/mpas/{id}/` | Active, non-archived MPAs | Creator and archive metadata |
+| `spatial:read` | `/mpas/{id}/boundary/`, `.geojson`, `/mpas.geojson` | **Current + Verified** versions only; extent = union of top-level components, `null` if incomplete | Verification notes, `coordinate_source` |
+| `ordinances:read` | `/ordinances/`, `/ordinances/{id}/` | Every ordinance as recorded (all legal and lifecycle states); rejected nested rows omitted; **no sections** | Reasons, actors, provenance, file names |
+| `effectiveness:read` | `/effectiveness-assessments/…` | **Reviewed** assessments with 48 responses and an establishment date; result calculated when read | Evaluator, reviewer, notes, feedback |
+| `ecosystems:read` | `/ecosystems/…` | **Verified** records only | Recorder, verifier, notes, status, provenance |
+| `incident-stats:read` | `/incident-statistics/` | Approved incidents, **aggregated per MPA per reporting year** (Asia/Manila); breakdowns suppressed below 5 | IDs, coordinates, text, people |
+| — | `/research/access/` | The caller's own effective access | — |
+
+**API response formats:** JSON (paginated, `page_size` ≤ 100) and **GeoJSON** (RFC 7946) for spatial endpoints.
+
+### 13.6 Research Data Explorer (`/researchers/data`) and exports
+- **Flow:** paste the token → "Check access" (`/research/access/`) → choose a dataset and a format → download.
+- **Download behaviour:** the browser fetches every page and checks consistency; any problem blocks the download rather than producing a partial file. The token lives only in page memory.
+- **Browser-generated formats** (created in the browser, **not** API formats):
+  - **Excel (.xlsx)**, the default for tabular datasets;
+  - **JSON**;
+  - **GeoJSON** (spatial default) or attributes-only Excel;
+  - **ZIP** "All available datasets", built with `fflate`.
+- **API guide:** `/researchers/api-guide`.
+
+---
+
+## 14. Public Information Interface
+
+- **Landing (`/`):**
+  - A welcome sequence plays once per tab (key `mpa_public_welcome_seen`).
+  - Sections: Understand protected waters, The public map, Management zones, Legal basis, Marine ecosystems, Effectiveness and reporting, For researchers, Management tools.
+  - Links to the Public map, Researcher Portal and "Admin & Staff login".
+- **Public map (`/view-map`):**
+  - Eligible MPAs (rules in 6.8), from a cached server projection.
+  - Search by name or barangay; colour by "Classification" or "Effectiveness" (latest Reviewed MEAT); basemap switch; an approved-incidents layer.
+  - On phones, a bottom sheet with list, summary and full-detail views.
+- **MPA details:**
+  - **Overview:** type, location, established date, calculated map area, boundary components.
+  - **Effectiveness:** the latest Reviewed MEAT summary, or a statement that none exists.
+  - **Approved Field Incidents:** counts and recent items with "General area within {MPA}"; dates only, no coordinates or reporter.
+  - Each section follows the public visibility settings.
+- **Reporting Info:**
+  - What can be reported, what to prepare, how to report.
+  - Responsible-office contact email and phone, from System Settings.
+  - There is **no public reporting form**.
+- **Limitations:**
+  - **Ordinances:** the public map shows the governing ordinance and its permitted, prohibited, conditional, exception and penalty rules (rejected rules are hidden). Retired, not-yet-effective and undetermined instruments are withheld. Only the latest amendment is shown, separately and never merged. Implemented locally after `1fd7189`; not yet deployed.
+  - **Area figures:** the Admin map calculates area on a sphere (Turf) and the public map on the WGS84 ellipsoid (PostGIS), so Admin figures are about 0.41% higher for the same geometry.
+  - **Ecosystems:** the public projection has no ecosystem values, so that section shows "Ecosystem coverage is not published on this map." (local change, not yet deployed).
+  - **Ordinance eligibility:** only MPAs in the public MPA projection; any other id returns 404. States: `current`, `amended`, `none`, `repealed`, `replaced`, `not_yet_effective`, `undetermined`, `not_disclosed`. `publicMap.showOrdinanceInformation` hides all legal content at once. An unrecorded effectivity date is shown as unconfirmed. Responses are `private, no-store` and are never kept by the service worker.
+  - **Declared area:** probably shows "Not recorded", because the public projection doesn't include `declared_area_ha` (inferred from the code).
+- **Separation from administration:** public pages call anonymous endpoints only. All management actions require login.
+
+---
+
+## 15. Frontend and PWA Implementation
+
+- **Structure:** Section 3.2. Navigation comes from `layouts/navigation.ts`.
+  - On large screens the dashboard has a fixed sidebar; below that, a drawer that opens from the left edge.
+  - Page transitions are direction-aware (`lib/pageTransition.ts`).
+- **Design system:**
+  - "Marine" design tokens in `src/styles/theme.css`, with Dark (default) and Light themes.
+  - Theme is set by `data-theme` on `<html>`, stored in localStorage key `mpa-theme`, and applied before the first paint.
+  - A fixed marine wave wallpaper sits behind everything, never behind a map.
+  - Restrained glass effects (`glass.css`, blur ≤ 10 px, opaque fallbacks) and shared `ds/` components.
+  - A 2,000 ms theme-change animation ("veil").
+  - A 4-second startup scene for the public and authenticated welcomes.
+  - The reduced-motion system setting is respected everywhere.
+- **Maps:** Leaflet with OpenStreetMap tiles (with attribution), a project-wide layering scale (z-index), and labels placed outside boundaries on the public map.
+- **Forms and dialogs:**
+  - Radix dialogs and sheets, kept on screen until their exit animation ends (`DialogPresence`).
+  - Nested dialogs close only the top layer.
+  - "Discard unsaved changes?" guards; required-field markers; inline validation messages.
+  - Disabled actions explain why they're unavailable; toast feedback.
+- **Accessibility:** skip link, visible focus, labelled controls, AA contrast checked by tests, axe tests in the browser, keyboard tests.
+- **PWA:**
+  - Manifest: `id` and `start_url` `/`, standalone display, name "PPC MPA", 192/512 px icons in "any" and "maskable" variants.
+  - **Service worker** (`src/sw/sw.template.js`), deny by default:
+    - It caches **only** this build's hashed `/assets/*` files and `/icons/*.png`.
+    - Page navigations always go to the network, with a static **offline page** as the fallback.
+    - It never handles the API, map tiles, `Authorization` requests or non-GET requests, and never stores app data or `index.html`.
+  - **Updates:** a waiting service worker and polling of `/version.json`. A prompt asks the user to reload ("Nothing reloads automatically").
+  - **Offline:** **the system is not usable offline.** Only the offline fallback page is available.
+- **Authentication persistence:** see 12.4. The service worker never stores tokens.
+- **Install troubleshooting (2026-11-24):**
+  - Android installs stalled at about 90%.
+  - Render's CDN (Cloudflare) was re-encoding icons; `Cache-Control: no-transform` on `/icons/*` fixed that, but the stall remained.
+  - The cause was traced to the device or Google Play side.
+  - The developers report PWA testing on multiple devices. The final Android outcome is not recorded.
+
+---
+
+## 16. Reports, Analytics and Data Exports
+
+- **Analytics & Reports** (`pages/Reports.tsx`, Admin only):
+  - Report types: Comprehensive, Management, Effectiveness, Field, Ecosystem, Ordinance.
+  - Filters: MPA, MPA status, assessment year.
+  - "Generate report" shows a preview; "Download PDF" uses jsPDF; "Export CSV" downloads CSV.
+- **Dashboard indicators:** for example Active MPAs, Pending Approvals, Reviewed MEAT Assessments, Open Incidents, plus staff work queues. Charts use Recharts.
+- **Limitation:** the effectiveness dataset in Reports is **always empty** (`Reports.tsx:127`, `const assessments = []`). MEAT results never appear in reports or their CSV/PDF, and the year filter has no values. This dates from the 2026-11-01 migration away from browser storage and is still present in the deployed version.
+- **Research exports:** Section 13.6.
+
+---
+
+## 17. Security Architecture and Assessment
+
+### 17.1 Controls
+
+| Control | Where enforced |
+|---|---|
+| Authorization by role and Protected Authority | DRF permission classes and services |
+| Separate dashboard and research authentication | Separate authenticators; tokens refused across schemes |
+| Password hashing (PBKDF2); OTP, claim and status codes stored as hashes; research tokens as HMAC; TOTP secrets encrypted (Fernet) | Identity and research services |
+| Session revocation, login-family binding, rotation with replay detection | `identity/authentication.py`, `services.py` |
+| Throttling that refuses (503) if Redis is unavailable | `core/throttles.py` |
+| Request limits: 2 MiB JSON, nesting depth 100, 50,000 vertices, page size ≤ 100, search ≤ 200 characters, JSON only | `core/request_limits.py` |
+| Input validation | Serializers, services, SQL constraints and triggers |
+| CORS allow-list without credentials; HSTS, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`; DEBUG off by default; startup validation of production settings | `config/settings.py`, `core/runtime_config.py` |
+| Transactions, row and advisory locks, unique indexes | Services and SQL |
+| Audit logs (no credentials); per-request research access logs | Services |
+| Public privacy (generalized incidents; eligible boundaries only); minimal researcher data | Serializers and selectors |
+
+### 17.2 Assessments and fixes (2026-11-23)
+- **Phase 3A review** of four developer-reported problems:
+  - **Audit Logs failed to load:** approval statuses weren't recognized by the frontend parser. **Fixed.**
+  - **"This claim link is missing or incomplete":** the claim page removed the URL fragment on load. **Fixed:** the fragment is now kept. Lost-token guidance was added.
+  - **"Emergency recovery is unavailable":** the recovery-key hash wasn't configured (development). **Resolved by configuration:** the production hash was set on Render.
+  - **Admins could change other Admins without extra checks.** **Fixed** by building Protected Authority.
+- **Claude Red assessment** (disposable environment; about 200 checks, 126 routes × 4 identities, about 1,800 injection probes, real Chromium): **no critical, high or medium findings**. Three Low findings, all remediated:
+  - **F1 weak passwords:** fixed by the password policy.
+  - **F2 no refresh-token replay detection:** fixed by family revocation.
+  - **F3 DEBUG page reachable on the LAN in development:** fixed in the documentation; the development server binds to localhost.
+- **Authentication session reliability (2026-11-28):**
+  - Reloading during a temporary failure logged users out: fixed by Phase B (`52540ff`).
+  - The `sessionStorage` design prevented persistence, and access tokens bound to one refresh token broke other tabs: fixed in `1fd7189`.
+
+### 17.3 Remaining limitations
+- `NUM_PROXIES = 0`: behind Render's proxy, all clients may share one throttle bucket. Not verified in production.
+- Refresh token in `localStorage` (12.12).
+- No per-account lockout for password guessing; the per-IP limit and OTP step mitigate this.
+- No dependency vulnerability scan (`npm audit`, `pip-audit`) has been run.
+- **No absolute security is claimed. The system holds no security certification.**
+
+---
+
+## 18. Performance Optimization
+
+All figures below are **local measurements** from 2026-11-23:
+- production build;
+- disposable database with 3 MPAs and 8 components;
+- headless Chromium on localhost;
+- network throttling simulated where stated;
+- single runs.
+
+They show **direction, not real-world speed. No production performance measurements exist.**
+
+**Baseline audit:**
+- Pages reached first paint in 0.15–0.45 s unthrottled, and API medians were under 16 ms.
+- Two structural problems:
+  1. dashboard pages made **23–31 API calls** because spatial data loaded on every page;
+  2. a **single 632 KB (gzip) JavaScript bundle** was downloaded on every page.
+
+**O1: on-demand spatial loading** (`contexts/SpatialContext.tsx`, `useSpatialDemand()` in the map and ordinance pages):
+
+| Page | API calls before → after |
+|---|---|
+| Dashboard | 27 → 13 |
+| Audit Logs | 25 → 11 |
+| User Management | 24 → 10 |
+
+- Time until the network goes idle on the Dashboard, with +150 ms simulated latency: 2,233 ms → 1,016 ms.
+- Trade-off: the first visit to the map from another page now loads the spatial data at that moment.
+
+**O2: route-level code splitting and preloading** (`lib/routeChunks.ts`, `routes.tsx`):
+- Every page except Landing, Login, Access Denied, Not Found and the forced password change is lazy-loaded.
+- Pages are preloaded when the browser is idle, except on Save-Data or 2G connections.
+
+| Measure | Before | After |
+|---|---|---|
+| Main bundle (gzip) | 632 KB | 171 KB |
+| JavaScript at load, Landing / Login | 618 KB | 167 KB |
+| JavaScript at load, public map | 618 KB | 361 KB |
+| First paint, throttled (100 ms, 4 Mbps, 4× CPU): public pages | 2.4–2.9 s | 1.1–1.5 s |
+| Public map boundaries on screen | 3.2 s | 2.6 s |
+
+**Earlier caching (2026-11-02):**
+- the public MPA projection is cached for 600 s and public settings for 60 s, both in Redis and invalidated when the underlying data changes;
+- hashed assets are cached by the service worker and by Render's headers (immutable for one year).
+
+**Final verification:** **GO**. No regression was attributable to O1 or O2. `ThemeTransition.browser.test.ts` remained intermittently flaky, independent of these changes.
+
+---
+
+## 19. Testing and Verification
+
+### 19.1 What the tests cover
+This section covers **software verification**. It is **not** the formal research evaluation: no stakeholder survey, usability study or ISO-style quality evaluation is recorded here. It is also **not** the MEAT assessment of MPAs.
+
+| Category | What is verified | Where |
+|---|---|---|
+| Frontend unit tests | Logic and design contracts (MEAT scoring, coordinates, approvals, tokens, glass, wallpaper, theme veil, PWA policy, session restore and persistence) | About 115+ `node:test` files in `src/app/{lib,api,pages,components}`, run one file at a time; `npm run test:meat-scoring`, `npm run test:pwa` |
+| Browser tests (mocked API) | Real Chromium with the real React app and a mocked API: interaction, dialogs, focus, keyboard, motion, themes, maps | 60+ `*.browser.test.ts` files, each starting Vite and Playwright |
+| Live-backend browser tests | Real Django, database and React together | `test-utils/phase2bLiveE2e.ts`, `phase2cLiveIntegration.ts`, `phase2eHLiveE2e.ts`; backend `test_live_*` (`RUN_LIVE_E2E=true`) |
+| Accessibility | axe rules with a stored baseline | `test-utils/axe.ts`, `a11y-baseline.json` |
+| Visual and pixel checks | Wallpaper contrast, veil continuity, welcome timing | Wallpaper, ThemeTransition, Motion, PublicWelcome tests |
+| Backend tests | Services, permissions, API contracts, throttling, identity, Protected Authority, research enforcement; run on an isolated `test_` database built from the SQL files | 67 `test*.py` files; `RUN_DATABASE_TESTS=true python manage.py test apps.<app>` |
+| SQL validation | Constraints and triggers checked with fixtures, then rolled back | `database/migrations/*_validation.sql` |
+| Security | Claude Red assessment (17.2) | Scripts outside the repository |
+| PWA | Production build: manifest, service worker, offline page, updates | `npm run test:pwa` |
+
+### 19.2 Recorded results (each run is separate; do not add them together)
+
+| Date | Run | Result | Environment |
+|---|---|---|---|
+| 2026-11-15 | Frontend unit + browser (D5) | 710 unit; 35 browser suites / 925 tests; 0 failures | Mocked API |
+| 2026-11-18 / 2026-11-20 | Backend full suite | 713 tests; **34 failures** that already existed before Phase 2B (26 identity, 5 throttling, 3 API) | Isolated test database |
+| 2026-11-20 | PWA, production build | 43/43 | Local |
+| 2026-11-23 | Frontend regression (end of 2F-I) | 921/921 unit; 59/60 browser suites (one timeout that passed when re-run alone); PWA 57/57; typecheck clean | Mocked API; production build |
+| 2026-11-23 | Identity + throttling (3E-0) | 36/36. The 26 identity and 5 throttling failures were **resolved** (stale tests); one real defect was fixed (`last_login_at` was not recorded after MFA login) | Isolated test database |
+| 2026-11-23 | Claude Red | No critical, high or medium findings | Disposable stack |
+| 2026-11-23 | Claim-link fix | 18/18 checks in real Chromium | Disposable stack |
+| 2026-11-28 | Phase B (session restore) | Browser tests in real Chromium, against the mocked API and the live local backend | Local |
+| 2026-11-28 | Final authentication verification | **Full identity suite: 311 tests, OK**; LogoutConfirm 8/8; persistence and cross-tab scenarios against the local development backend | Isolated test database; local |
+
+**2026-11-29, public ordinance corrections (local only, not deployed):**
+- Full backend suite on the isolated test database: 1,147 tests with the same 4 problem tests as the original code (`1fd7189`: 1,119 tests). Three are the `apps.api.tests` failures recorded earlier. One is `ApplicationThrottleTests.test_authenticated_requests_are_limited_per_user_not_shared`, whose test class forbids the database query that `auth-me` now makes.
+- Frontend unit files: 111 pass; the same 8 fail as on the original code.
+- Real production build, real service worker and real Django in Chromium: the development database (anonymous, read-only) and a disposable test database (all legal states, Admin map, New Field Incident, disclosure setting).
+- **Staff repeal and replacement proposals:** verified through the real forms, the real approvals page and an isolated test database: submission, pending requests, Admin approval and rejection, 403 for Staff on Admin actions, legal safeguards, and an immediate public update after approval. Two `OrdinanceLegalEffect.browser.test.ts` tests had timed out because they did not fill Issuing Body, which the form has required since `39e0600`. The tests were corrected (8/8); the application was not changed.
+- **Per-user throttling:** the fourth backend problem test was a test-environment fault. It was moved to a database-enabled class that uses real tokens. Verified: separate limits per user, one limit across a user's logins, unchanged session validation, and 503 when the cache is unavailable. Configured limits were not changed.
+- **Final full backend suite (same day, after the throttling test correction):** 1,149 tests; only the three `apps.api.tests` problems below remain.
+- **Remaining historical failures:** the three `apps.api.tests` failures and the eight frontend unit files: `welcomeSession`, `authority`, `identity`, `researchClients`, `researchRequests`, `LogoutConfirmDialog`, `ManualMpaEntryForm` and `MapEditor.historical`.
+
+### 19.3 Not yet verified
+- Public ordinance information, pictograms and the New Field Incident header in production.
+- A full frontend browser regression after 2026-11-23 (only targeted suites were run; the full backend suite was run on 2026-11-29).
+- On production:
+  - the full 7-day session;
+  - all multi-tab scenarios;
+  - PWA session persistence on physical devices;
+  - throttling behind Render's proxy;
+  - the Render staging checklist (no record that it was executed);
+  - performance under real network conditions.
+
+---
+
+## 20. Production Deployment
+
+| Component | Render service | Details |
+|---|---|---|
+| Frontend | **Static Site** `ppc-mpa-frontend` → `https://ppc-mpa-frontend.onrender.com` | Build `npm ci && npm run build`, publish `dist`. `VITE_API_BASE_URL` is set at build time. A rewrite `/* → /index.html` serves the app for every route. Cache headers are set per path (`/sw.js` no-cache, `/version.json` no-store, `/assets/*` immutable for one year, `/icons/*` with `max-age=86400, no-transform`) |
+| API | **Docker Web Service** `ppc-mpa-api` → `https://ppc-mpa-api.onrender.com/api/v1` | `backend/Dockerfile` (`python:3.13-slim-bookworm` with GDAL, GEOS, PROJ; runs as a non-root user) started by **Gunicorn** (`config/gunicorn_conf.py`). Health check at `/api/v1/health/` |
+| Database | Render **PostgreSQL** with **PostGIS** | Set up by an operator: base schema → migrations 001–018 → validation scripts → `manage.py migrate identity` → `create_first_admin` → first sign-in with email verification → `bootstrap_protected_authority` → enrollment (`database/FRESH_DATABASE_INITIALIZATION.md`) |
+| Cache | Render **Key Value** (Redis-compatible), `CACHE_URL` | Required for production startup |
+| Email | **Gmail SMTP** (app password, TLS) | Sends OTPs, enrollment codes and research notices |
+
+- **Required configuration (names only):**
+  - `DJANGO_SECRET_KEY`, `DATABASE_URL`, `CACHE_URL`;
+  - `CORS_ALLOWED_ORIGINS`, `FRONTEND_BASE_URL`, `DJANGO_ALLOWED_HOSTS` (or Render's hostname);
+  - the `EMAIL_*` settings and `DEFAULT_FROM_EMAIL`;
+  - `EMERGENCY_RECOVERY_KEY_HASH`, `AUTHORITY_TOTP_ENCRYPTION_KEY`;
+  - optionally `JWT_SIGNING_KEY` and `RESEARCH_API_TOKEN_HMAC_KEY`.
+
+  Values are never committed.
+- **Deployed source:** Render builds from the GitHub branch `backup/before-rollback`. The local `main` branch is an older line that has never been pushed.
+- **Timeline:**
+  - 2026-11-24: services created and configured, production keys generated locally and entered in Render, PWA icon headers fixed.
+  - **Developer-confirmed:** both services running, database initialized and validated, Gmail SMTP working, first Admin registered, Protected Authority active, PWA tested on multiple devices.
+  - 2026-11-28: the authentication fixes (`52540ff`, `1fd7189`) were deployed. The frontend bundle was checked anonymously (12.12 lists the developer-confirmed behaviour).
+- **Out of date:** `deploy/RENDER_STAGING_RUNBOOK.md` still says "prepared, not executed". That status line was written before deployment and is out of date.
+- **Leftover files:** `deploy/rewrite-compat/` is a throwaway test harness from Phase D1 (the cookie architecture that was cancelled). It is not part of production.
+
+---
+
+## 21. System Flowcharts
+
+**Files:** each diagram has a Mermaid source `docs/flowcharts/fc-NN-*.mmd`, an SVG in `rendered/`, a 4× PNG in `rendered/png/`, and a Google Docs PNG (≤ 24 MP) in `rendered/png-google-docs/`. All are committed (FC-00 to FC-11 in `b86de20`; FC-12 to FC-14 and the PNGs in `52540ff`). FC-04 and FC-09 were updated and re-rendered on 2026-11-29.
+
+**Conventions:**
+- `flowchart TD` in grayscale (Mermaid "neutral" theme).
+- Shapes: rounded Start/End, rectangles for processes, diamonds for decisions with labelled branches, parallelograms for input/output, cylinders for database writes, double-bordered boxes for references to other flowcharts, dashed boxes for errors.
+- No endpoint paths, function names or HTTP codes in the diagrams.
+- FC-13 is a `stateDiagram-v2`.
+
+**Figure numbers:** not established. The inventory proposed "Figure 3.x … (FC-n)"; the research group assigns final numbers.
+
+| ID | Title (file header) | Actors | Key decisions and outcomes | Main references |
+|---|---|---|---|---|
+| FC-00 | Overall System Flowchart (parent) | Public, Researcher, Staff, Admin | Who uses the system → FC-1 / FC-9 / FC-7, FC-8; role → shared modules (FC-3, 4, 5, 6, 11) and Admin-only functions; Staff changes → FC-2; actions on Admin accounts → FC-10 | `routes.tsx`, `navigation.ts` |
+| FC-01 | User Authentication and Role-Based Access | Admin, Staff | Valid credentials? → email verified? → verification code or login code → code purpose → temporary password must be changed? → role → server authorization → session valid or silently refreshed → log out | `identity/views.py`, `Login.tsx` |
+| FC-02 | Staff Proposal and Admin Approval | Staff, Admin | Valid without saving? → duplicate pending? → Pending → Admin decision; approval refused if stale or invalid; public-map impact needs acknowledgement; reject requires a reason and a new request | `domain/services/approvals/` |
+| FC-03 | MPA Record and Spatial Boundary Management | Admin, Staff | Coordinate format (DD/DMS/DDM; UTM 51N or source text only); at least 3 points → single-ring polygon; GeoJSON text for revisions; server checks; Admin applies or Staff goes through FC-2; Current + Verified, previous becomes Historical | `MapEditor.tsx`, `boundary_versions.py` |
+| FC-04 | Ordinance Management | Admin, Staff | Register, correct, amend/replace/repeal (server checks); delete (password, dependencies, merge, force delete) | `BackendOrdinances.tsx`, `ordinance_commands.py` |
+| FC-05 | Field Incident Reporting and Review | Staff, Admin | Draft → required details → Pending Review → return or approve → operational status changes → Archived (Admin only); public summary | `incidents.py` |
+| FC-06 | MEAT Management-Effectiveness Assessment | Staff, Admin | 48 items → server check → Submitted → return or Mark Reviewed (checked again) → result calculated when read → latest reviewed shown publicly | `meat.py` |
+| FC-07 | Researcher Access Request and Credential Issuance | Researcher, Admin | Reject or approve (no wider than requested) → claim email delivered? (re-issue) → decline or redeem → claim valid? → confirm matched records → credential shown once → FC-8 | `access_requests.py` |
+| FC-08 | Researcher API Request Authorization | Research client | Credential not in the URL → IP attempt limit → authenticated and grant usable → scope → client rate limit → read-only → grant covers dataset and records → publishable data → log | `research/views.py` |
+| FC-09 | Public Information Access | Visitor | Welcome once per tab → server publication rules (verified or legacy fallback) → visibility settings → MEAT summary → generalized incidents → legal section shows the applicable ordinance, rules and pictograms (or why they are withheld) → reporting contacts | `PublicMapViewer.tsx`, `publication.py` |
+| FC-10 | Protected Authority: Enrollment and Step-Up Authorization | Admin | A: assignment (command line / API only); B: enrollment (password → email code → secret → TOTP); C: protected action (holder? → password and code → same action within 120 s) | `authority_*.py` |
+| FC-11 | Ecosystem Inventory and Verification | Admin (Staff view only) | Add or edit (blocked while Verified); baseline or monitoring (date); verify (release checks; one baseline) → researchers through FC-8 | `ecosystems.py` |
+| FC-12 | Admin User Account Management | Admin | Basic checks → affects an Admin? → holder protection → FC-10 → last usable Admin / reactivation deadline → save, end sessions → FC-1; emergency recovery path (key → target → FC-10 → suspend, temporary password shown once) | `account_services.py` |
+| FC-13 | Boundary Version Lifecycle (state diagram) | Admin, Staff | Draft, Pending, Current, Rejected, Historical, each with its verification status | `lifecycle.py`, `boundary_versions.py` |
+| FC-14 | Research Credential Rotation and Revocation | Admin | Inspect; issue directly; rotate (active and not expired; grant usable); revoke credential; revoke dataset → FC-8 | `research/services.py` |
+
+**Diagrams affected by later changes (the diagram files have not been modified):**
+- **FC-01:** still broadly accurate ("Session still valid, or silently refreshed?"). It does **not** show:
+  - persistent sign-in across tabs, browser restarts and PWA relaunches;
+  - cross-tab logout;
+  - the "can't reach the server / Try again" restore path for temporary failures (Phase B).
+
+  A documentation update (an added note or a revised branch) is **recommended but not yet made**.
+- **FC-00, FC-12:** unaffected in structure. FC-12's "end the account's sessions" remains correct, because sessions now end per login family.
+- **FC-08 (differences recorded earlier; diagram unchanged):**
+  - "outside granted records → refuse" is actually a 404 or an empty list;
+  - "MPA records" also covers ordinance records for `ordinances:read`;
+  - there is no 503 path for a cache outage;
+  - the SEL step leaves out the MPA and ordinance eligibility rules and the small-count suppression of incident breakdowns.
+- **FC-09:** the "Ecosystems" section is always empty in practice (Section 14).
+
+---
+
+## 22. Development History and Methodology
+
+### 22.1 Method
+Development was **iterative and incremental**, carried out in short, bounded phases with the AI coding assistant (Claude Code).
+- **Phase structure:** each phase followed planning → (read-only investigation) → developer approval → focused implementation → targeted tests → developer's manual visual and functional review → **commit by the developer**.
+- **Developer rules:**
+  - The AI never commits or pushes.
+  - No automatic move to the next phase.
+  - Defects are reproduced before they are fixed.
+  - Failures are not called "pre-existing" without baseline evidence.
+  - Secrets and the real database stay untouched; tests run on disposable `test_` databases.
+- **Adjustment after very long runs:** on 2026-11-22 the developer flagged a 5-hour run with repeated full regressions. Later phases used targeted tests and kept full regressions for checkpoints.
+
+This fits an Agile-style SDLC description: short iterations, continuous feedback from the developer, incremental delivery, regular verification. The research group decides how to frame it in Chapter 4.
+
+### 22.2 Milestones (commits on `backup/before-rollback`)
+
+| Dates (2026) | Milestone | Commits |
+|---|---|---|
+| Before Oct 31 | "Phase 12" prototype; details not recoverable | `5a6ce52` (baseline) |
+| Oct 31 – Nov 1 | Moved from browser storage to the backend as the authority: MEAT, incidents, notifications, users | `c4db23e` … `4de572f` |
+| Nov 1–3 | Hardening: emergency recovery, throttling, Redis cache, public caching, request limits, email OTP MFA, email verification, production email, token revocation | `e682d7e` … `e747fe2` |
+| Nov 3 | Rollback incident: work preserved on `backup/before-rollback`, which became the working branch | `b5abd99` |
+| Nov 4–8 | MPA entry restored; ordinance registration and legal layer; spatial workflow | `717ec80` … `078dd39` |
+| Nov 7–10 | Research Data Access API R1–R10 | `ba1e46b` … `d158848` |
+| Nov 10–15 | UI redesign (design system, shell, screens, maps, public pages), accessibility, motion, **Light Mode** (D5) | `6290d62` … `3a3641b` |
+| Nov 16–17 | Presentation polish (welcome and theme veil), marine wallpaper and glass, installable PWA, project rules file (CLAUDE.md) | `8e7f568`, `c396635`, `5d7d207`, `af335c4` |
+| Nov 17–19 | Phase 2B: Staff proposals and Admin approvals | `787d803` |
+| Nov 19–20 | Phase 2C: targeted researcher access (dataset + record grants) | `ff13e01` |
+| Nov 20 | Phase 2D: PWA improvements and security | `d2350ff` |
+| Nov 20–21 | Phase 2E: Map Editor consolidation; role-aware lifecycle | `202745e`, `57ac929`, `f4e7813` |
+| Nov 21–23 | Phase 2F: UI/UX audit; public map; dedicated mobile explorer | `22f5229`, `9a4efda` |
+| Nov 23 | Phase 3: security (audit-log fix, claim link, Protected Authority, account removal, Claude Red F1–F3) | `d9455e8` |
+| Nov 23 | Performance O1 and O2 | `de58cc9` |
+| Nov 24 | Form labels and reporting guidance; deployment preparation; **Render deployment** | `39e0600`, `f34db96`, `2b924fb` |
+| Nov 25 | Logout confirmation dialog | `bee8321`, `a7d5cc5` |
+| Nov 27 | Chapter 3 flowcharts FC-00 to FC-11 | `b86de20` |
+| Nov 28 | Session reliability Phase B; FC-12 to FC-14 and PNG exports | `52540ff` |
+| Nov 28 | Persistent sign-in and cross-tab coordination | `1fd7189` |
+
+### 22.3 Architectural decisions
+- **SQL owns the schema;** Django models are unmanaged.
+- **Two roles only.** Researchers are API clients. Protected Authority is a status, not a role.
+- **Boundary authority:** per-component boundary versions, not MPA-level geometry.
+- **Legal vs administrative status:** kept separate. Declared areas and calculated areas are kept separate.
+- **Approvals:** Admin self-review is allowed (migration 010).
+- **Researcher access:** requests never grant access directly; grants can only narrow a request.
+- **Security scope freeze (2026-11-23):** "a university capstone, not a production-grade institutional identity platform". Institutional recovery was deferred.
+- **Authentication persistence (2026-11-28):** the simplest option was chosen, `localStorage` plus cross-tab coordination. The HttpOnly-cookie and same-origin proxy architecture was cancelled.
+
+---
+
+## 23. Manuscript Accuracy Guidelines
+
+1. **Describe as implemented:** everything in Sections 6–16 that isn't marked partial, dormant or reserved.
+2. **Replace these outdated descriptions:**
+   - "sessions end when the tab closes" (sessionStorage) → persistent sign-in (Section 12);
+   - "the Render deployment was not executed" → deployed;
+   - "requester and reviewer must differ" → Admin self-review is allowed;
+   - "boundaries stored as MPA geometry" → component boundary versions.
+3. **Don't describe these dormant structures as features:**
+   - ordinance section management;
+   - document upload or `source_documents`;
+   - `ordinance_spatial_*` and map references;
+   - `mpa_geometries`;
+   - MPA `pending`/`review` statuses;
+   - approval action `delete`;
+   - authority `transfer`/`recovery`;
+   - ordinance retire/reactivate screens;
+   - custom icon management.
+4. **Roles versus access mechanisms:** there are two roles (Admin, Staff). Public visitors are anonymous. Researchers are API clients, not users. Protected Authority is a step-up check, not a role.
+5. **Ordinances are entered by hand.** The system does **not** extract, OCR or legally interpret ordinance documents.
+6. **Areas:** declared legal area (from ordinances) and GIS-calculated area (`ST_Area`) are different values. Calculation never replaces the legal value.
+7. **Environmental reporting** means manually entered field incident reports and ecosystem inventory records. It is **not** real-time environmental monitoring or sensing.
+8. **MEAT results are not software evaluation results.** MEAT scores rate MPA management effectiveness. Software quality or usability evaluation, if any, is a separate research activity and is not documented here.
+9. **Formats:** the API returns JSON and GeoJSON. Excel, ZIP and attributes-only spreadsheets are **generated in the browser** by the Research Data Explorer.
+10. **Testing:** the developer's software tests (Section 19) are not formal research evaluation, stakeholder surveys or user-acceptance studies.
+11. **Deployment claims:** only claim behaviour that is confirmed (Section 20). Don't claim 7-day, multi-tab or device PWA persistence has been verified, or claim production performance figures.
+12. **Public interface:** don't claim the public map shows ordinance rules or ecosystem values.
+13. **Confirm from the research group's own records:**
+   - the four research objectives;
+   - the respondents, evaluation instruments and results;
+   - official MEAT guidebook conformance;
+   - the official office contact details;
+   - which MPAs and ordinances are officially in scope;
+   - any figure numbering.
+
+---
+
+## 24. Known Limitations and Unverified Information
+
+| Item | Classification |
+|---|---|
+| Reports never include MEAT data (`Reports.tsx:127`) | Current implementation limitation |
+| Public map shows no ecosystem values, and only the latest amendment of an ordinance | Current implementation limitation |
+| Admin map area (sphere) is about 0.41% above the public and PostGIS area (ellipsoid) | Known inconsistency; correction deferred |
+| Public ordinance information, shared pictograms, the New Field Incident header and the ecosystem wording | Verified locally 2026-11-29; production verification pending |
+| Ordinance retire/reactivate has no screen; Icon Manager can't add or edit icons | Current implementation limitation |
+| Revising an existing boundary requires pasting GeoJSON text (typed coordinates only for new MPAs); no draft discard; approval requests can't be cancelled | Current implementation limitation |
+| Some System Settings toggles have no effect (notification preferences, assessment frequencies, "show conservation overview") | Current implementation limitation |
+| About half of `MapEditor.tsx` is unreachable legacy code; several components are never imported | Current implementation limitation (code hygiene) |
+| 13 empty placeholder files (`seed_demo_*`, `reconstruct_real_mpas`, `ingest_ordinance_sources`, their tests, `ordinancePresentation.ts`) | Current implementation limitation; origin unrecoverable |
+| Refresh token in `localStorage`; sliding 7-day refresh with no absolute maximum; Admin self-review; no per-account login lockout | Accepted architectural or security trade-off |
+| Protected Authority nomination, step-down and revocation have no screens; first holder via command line | Accepted (security scope freeze) |
+| Institutional or break-glass authority recovery; authority `transfer`/`recovery`; approval action `delete`; MPA `pending`/`review`; ordinance sections and provenance tables; `mpa_geometries` | Dormant or reserved functionality |
+| Full 7-day session; multi-tab and device PWA persistence in production; throttle behaviour behind Render's proxy; production performance; final Android PWA install outcome; staging checklist execution | Unverified production behaviour |
+| `ThemeTransition` browser test is intermittently flaky; three `apps.api.tests` failures not re-run; no full regression after 2026-11-23 | Unverified or open test items |
+| Reason for the Nov 3 rollback; contents of the empty files; roadmap Phases 3–4; ChatGPT-side manuscript discussions | Information unavailable from the source code or records |
+| Four research objectives; proposal-stage design; evaluation instruments and results; official MEAT guidebook conformance; official contact details | Research information requiring confirmation from the research group |
+
+**Corrected earlier and not current defects:**
+- Audit Logs loading error.
+- Claim link breaking on refresh.
+- Emergency recovery being unavailable.
+- Weak passwords.
+- Refresh replay.
+- Sessions lost when a tab closes or during temporary outages.
+- Other tabs logged out by a refresh in one tab.
+- `last_login_at` not recorded after MFA login.
+- PWA icon re-encoding by the CDN.
+
+---
+
+## 25. Knowledge-Verification Summary
+
+| Area | Basis |
+|---|---|
+| Architecture, modules, roles, database, workflows, MEAT rules, Researcher API | Implemented (source re-checked for this document: MEAT constants, authentication storage and coordination, backend login-family validation) |
+| Authentication changes (Phase B, persistence, cross-tab) | Implemented (`52540ff`, `1fd7189`); verified locally (identity suite 311/311, browser scenarios against the local backend); deployed frontend bundle confirmed anonymously; behaviour developer-confirmed in production |
+| Security assessment and remediation | Historical session records (2026-11-23) plus current code |
+| Performance | Historical local measurements (2026-11-23) |
+| Deployment | Developer-confirmed (2026-11-24) plus anonymous production checks (2026-11-24, -28) |
+| Flowcharts | Repository files (`docs/flowcharts/`), generated from code-verified inventories |
+| Research objectives, evaluation, proposal content | **Not available.** Must be supplied by the research group |
+
+*End of document.*

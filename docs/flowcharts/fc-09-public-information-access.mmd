@@ -1,7 +1,7 @@
 %% FC-9 Public Information Access
 %% Purpose: what an unauthenticated visitor can see on the public website and map.
-%% The public service does not provide ordinance content, so the legal section shows no
-%% ordinance details, activities or penalties. There is no public incident submission;
+%% The legal section shows the applicable ordinance, its activities and penalties, or states
+%% why they are withheld. There is no public incident submission;
 %% incidents appear only as per-MPA summaries without coordinates or reporter identity.
 %% Pending, rejected and unverified boundary versions are never published.
 %%{init: {"theme": "neutral"}}%%
@@ -40,13 +40,16 @@ flowchart TD
     MS --> INC
     MN --> INC
     HS --> INC["Show approved, non-archived incident summary: counts and general area within the MPA"]
-    INC --> LEGAL["Legal section shows no ordinance details; not provided by the public service"]
-    LEGAL --> REP[/"Reporting guidance: official telephone and email contacts"/]
+    INC --> LEGAL{"Applicable ordinance publicly eligible?"}
+    LEGAL -->|"Yes"| LY["Show ordinance, rules, penalties and pictograms; amendment rules kept separate"]
+    LEGAL -->|"No"| LN["State the reason: none, repealed, replaced, not yet effective, undetermined or not disclosed"]
+    LY --> REP
+    LN --> REP[/"Reporting guidance: official telephone and email contacts"/]
     REP --> E2(["End: visitor leaves"])
 
     classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
     classDef decision fill:#f5f5f5,stroke:#222,color:#000
     classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
     class S,E1,E2 terminal
-    class W,ACT,BND,SET,MT decision
+    class W,ACT,BND,SET,MT,LEGAL decision
     class HIDE error
