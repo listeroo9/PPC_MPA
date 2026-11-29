@@ -77,6 +77,7 @@ class MiddlewareUnitTests(SimpleTestCase):
             ("POST", "/api/v1/public/mpas/"),                         # a write is never public
             ("GET", "/api/v1/public/mpas/not-a-uuid/incidents/"),   # not an exact public route
             ("GET", "/api/v1/public/research-access/catalog/"),     # research access: its own no-store policy
+            ("GET", f"/api/v1/public/mpas/{UUID}/ordinance/"),       # legal information must disappear at once when disclosure is disabled
             ("GET", "/api/v1/system-settings/"),                    # the Admin settings, not the public subset
             ("GET", "/api/v1/public/mpas/?x=1"),                     # query strings do not change the decision...
         ):

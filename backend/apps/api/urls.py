@@ -76,6 +76,7 @@ from .notification_views import (
 from .system_settings import PublicSystemSettingsView, SystemSettingsView
 from .audit_views import AuditLogListView
 from .public_mpa_views import PublicMpaListView
+from .public_ordinance_views import PublicMpaOrdinanceView
 
 urlpatterns = [
     path("audit-logs/", AuditLogListView.as_view(), name="audit-log-list"),
@@ -105,6 +106,7 @@ urlpatterns = [
     path("incidents/<uuid:incident_id>/return/", FieldIncidentReturnView.as_view(), name="field-incident-return"),
     path("incidents/<uuid:incident_id>/status/", FieldIncidentStatusView.as_view(), name="field-incident-status"),
     path("public/incidents/", PublicFieldIncidentListView.as_view(), name="public-field-incidents"),
+    path("public/mpas/<uuid:mpa_id>/ordinance/", PublicMpaOrdinanceView.as_view(), name="public-mpa-ordinance"),
     path("public/mpas/<uuid:mpa_id>/incidents/", PublicMpaFieldIncidentListView.as_view(), name="public-mpa-field-incidents"),
     path("meat-items/", MeatItemListView.as_view(), name="meat-item-list"),
     path(

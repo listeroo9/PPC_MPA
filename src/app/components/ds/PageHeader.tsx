@@ -21,11 +21,13 @@ export interface PageHeaderProps {
   titleRef?: Ref<HTMLHeadingElement>;
   titleTabIndex?: number;
   className?: string;
+  /** A control before the title (a back button). It belongs INSIDE the band: the band bleeds past the content edges and would cover a sibling beside it. */
+  leading?: ReactNode;
 }
 
 /** Title (+ breadcrumbs on nested routes, + description and actions). Used by the shell bar and by every migrated page. */
-export function PageHeader({ title, breadcrumbs = [], as: Title = "h1", description, actions, size = "bar", titleClassName, titleRef, titleTabIndex, className }: PageHeaderProps) {
-  const heading = (
+export function PageHeader({ title, breadcrumbs = [], as: Title = "h1", description, actions, size = "bar", titleClassName, titleRef, titleTabIndex, className, leading }: PageHeaderProps) {
+  const text = (
     <div className="min-w-0 space-y-1">
       <Breadcrumbs items={breadcrumbs} />
       {breadcrumbs.length === 0 && (
@@ -41,6 +43,7 @@ export function PageHeader({ title, breadcrumbs = [], as: Title = "h1", descript
       {description && <p className={cn("text-fg-secondary", size === "page" ? "max-w-3xl text-[0.9375rem]" : "text-sm")}>{description}</p>}
     </div>
   );
+  const heading = leading ? <div className="flex min-w-0 items-start gap-3">{leading}{text}</div> : text;
   // The in-page heading is a glass band over the marine wallpaper (glass.css [data-glass-depth]): it extends 12-16px beyond the content edges so the
   // text stays aligned with the content below, and its padding is cancelled by a negative margin so the band adds NO height (a page that fit its viewport must still fit). The shell bar (`size="bar"`) is not a band.
   const band = size === "page" ? "-mx-3 -my-2.5 rounded-lg px-3 py-2.5 sm:-mx-4 sm:px-4" : undefined;

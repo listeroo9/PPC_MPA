@@ -6,6 +6,10 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.core.public_cache import (
+    PUBLIC_MPA_LEGAL_CACHE_KEY,
+    invalidate_public_cache_on_commit,
+)
 from apps.domain.models import (
     AuditLog,
     ApprovalRequest,
@@ -655,6 +659,7 @@ def correct_ordinance(
                     },
                 },
             )
+            invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)
             return ordinance
     except IntegrityError as exc:
         raise OrdinanceCommandConflict(
@@ -1087,6 +1092,7 @@ def _create_ordinance_aggregate(*, actor, payload, relationship=None):
                 entity_id=ordinance.ordinance_id,
                 metadata=audit_metadata,
             )
+            invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)
             return ordinance
     except IntegrityError as exc:
         raise OrdinanceCommandConflict(
@@ -1315,6 +1321,7 @@ def associate_ordinance_with_mpa_from_manual_entry(
                 "source": "manual_mpa_entry",
             },
         )
+        invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)
         return link
 
 
@@ -1714,6 +1721,7 @@ def retire_ordinance(*, ordinance_id, actor, reason):
             entity_id=ordinance.ordinance_id,
             metadata={"reason": reason},
         )
+        invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)
         return ordinance
 
 
@@ -1743,6 +1751,7 @@ def reactivate_ordinance(*, ordinance_id, actor):
             entity_id=ordinance.ordinance_id,
             metadata={},
         )
+        invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)
         return ordinance
 
 
@@ -1834,6 +1843,7 @@ def force_delete_ordinance(*, ordinance_id, actor, reason):
             raise OrdinanceCommandConflict(
                 "The Ordinance has an unrecognized dependency and was not force-deleted."
             ) from exc
+        invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)
         return snapshot
 
 
@@ -2144,4 +2154,5 @@ def delete_ordinance(
             raise OrdinanceCommandConflict(
                 "The Ordinance has an unrecognized dependency and was not deleted."
             ) from exc
+        invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)
         return snapshot

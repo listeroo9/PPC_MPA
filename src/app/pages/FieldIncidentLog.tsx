@@ -245,15 +245,13 @@ export default function FieldIncidentLog() {
   if (loadError) return <Card><CardHeader><CardTitle>Incident report unavailable</CardTitle><CardDescription>{loadError}</CardDescription></CardHeader><CardContent><Button onClick={() => navigate("/dashboard/field-incidents")}>Return to Field Incidents</Button></CardContent></Card>;
 
   return (
-    <div className={`mx-auto max-w-5xl space-y-6 ${reveal}`}>
-      <div className="flex items-start gap-3">
-        <Button type="button" variant="secondary" size="icon" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></Button>
-        <PageHeader
-          size="page"
-          title={incident ? "Incident Report Draft" : "New Field Incident"}
-          description="Save incomplete reports and submit them when required details are ready."
-        />
-      </div>
+    <div className={`mx-auto flex max-w-5xl flex-col gap-6 ${reveal}`}>
+      <PageHeader
+        size="page"
+        leading={<Button type="button" variant="secondary" size="icon" className="shrink-0" onClick={() => navigate("/dashboard/field-incidents")} aria-label="Back to field incidents"><ArrowLeft className="h-4 w-4" aria-hidden="true" /></Button>}
+        title={incident ? "Incident Report Draft" : "New Field Incident"}
+        description="Save incomplete reports and submit them when required details are ready."
+      />
 
       {incident?.reviewStatus === "returned" && (
         <div className="rounded-md border border-warning-line bg-warning-bg p-4 text-sm text-warning">

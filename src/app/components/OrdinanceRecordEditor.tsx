@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DialogPresence } from "./ds/DialogPresence";
 import { ImagePlus, Plus, X } from "lucide-react";
-import { toast } from "sonner";
 import type { UserRole } from "../contexts/AuthContext";
 import type {
   MpaLegalStanding,
@@ -35,7 +34,8 @@ import {
 } from "../lib/ordinanceRelationships";
 import { createClientKey } from "../lib/clientKey.ts";
 import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
-import { loadOrdinanceIconLibrary, type OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
+import type { OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
+import { ActivityIcon } from "./ds/ActivityIcon";
 import {
   getOrdinanceRuleScope,
   getPersistedRuleScopeOptions,
@@ -141,31 +141,6 @@ export function ordinanceWithRules(ordinance: Ordinance, rules: OrdinanceRulesDr
   };
 }
 
-function useIconUrls(open: boolean) {
-  const [iconUrls, setIconUrls] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    let release: (() => void) | undefined;
-    loadOrdinanceIconLibrary().then((library) => {
-      release = library.release;
-      if (!active) {
-        release();
-        return;
-      }
-      setIconUrls(Object.fromEntries(library.icons.flatMap((icon) => icon.imageUrl ? [[icon.iconKey, icon.imageUrl], [icon.id, icon.imageUrl]] : [])));
-    }).catch((error: unknown) => {
-      console.error("Unable to load ordinance activity icons.", error);
-      if (active) toast.error("Activity icons could not be loaded.");
-    });
-    return () => {
-      active = false;
-      release?.();
-    };
-  }, [open]);
-  return iconUrls;
-}
-
 const statusLabel: Record<OrdinanceStatus, string> = {
   active: "Active",
   amended: "Amended",
@@ -178,18 +153,10 @@ function currentStatus(ordinance: Ordinance): OrdinanceStatus {
     || (ordinance.isRepealed ? "repealed" : ordinance.isReplaced ? "replaced" : ordinance.isAmended ? "amended" : "active");
 }
 
-function ActivityIcon({ iconKey, iconUrls }: { iconKey?: string; iconUrls: Record<string, string> }) {
-  const imageUrl = iconKey ? iconUrls[iconKey] : undefined;
-  return imageUrl
-    ? <img src={imageUrl} alt="" className="size-10 shrink-0 rounded border border-line-strong bg-surface object-contain p-1" />
-    : null;
-}
-
 function RuleList({
   group,
   label,
   rows,
-  iconUrls,
   onChange,
   onChooseIcon,
   mpa,
@@ -198,7 +165,6 @@ function RuleList({
   group: OrdinanceRuleGroup;
   label: string;
   rows: OrdinanceRuleDraft[];
-  iconUrls: Record<string, string>;
   onChange: (rows: OrdinanceRuleDraft[]) => void;
   onChooseIcon: (group: "permittedActivities" | "prohibitedActivities", rowId: string) => void;
   mpa?: MPA;
@@ -243,7 +209,7 @@ function RuleList({
             </Button>}
           </div>
           <div className="flex items-start gap-3">
-            {hasIcons && <ActivityIcon iconKey={row.iconKey} iconUrls={iconUrls} />}
+            {hasIcons && <ActivityIcon iconKey={row.iconKey} />}
             <div className="grid min-w-0 flex-1 gap-3 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
               <div className="space-y-1.5 md:col-span-2">
                 <Label htmlFor={`${uid}-${row.id}-scope`} className="text-fg-secondary">Rule applies to</Label>
@@ -658,7 +624,6 @@ export function OrdinanceRecordEditor({
   const discardOpenerRef = useRef<HTMLElement | null>(null);
   const discardingRef = useRef(false);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
-  const iconUrls = useIconUrls(open);
   const snapshot = useMemo(
     () => JSON.stringify({ form, rules, correctionReason, effectiveDate, relationshipNote, scopeIds }),
     [form, rules, correctionReason, effectiveDate, relationshipNote, scopeIds],
@@ -1023,10 +988,10 @@ export function OrdinanceRecordEditor({
                 </div>
               </section>
             )}
-            <RuleList group="permittedActivities" label="C. Permitted / Allowed Activities" rows={rules.permittedActivities} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("permittedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} allowStructureChanges={mode !== "correct"} />
-            <RuleList group="prohibitedActivities" label="D. Prohibited Activities" rows={rules.prohibitedActivities} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("prohibitedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} allowStructureChanges={mode !== "correct"} />
-            <RuleList group="restrictions" label="E. Restrictions / Conditions" rows={rules.restrictions} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("restrictions", rows)} onChooseIcon={() => undefined} allowStructureChanges={mode !== "correct"} />
-            <RuleList group="penalties" label="F. Penalties / Fines" rows={rules.penalties} iconUrls={iconUrls} mpa={selectedMpaForRules} onChange={(rows) => updateRules("penalties", rows)} onChooseIcon={() => undefined} allowStructureChanges={mode !== "correct"} />
+            <RuleList group="permittedActivities" label="C. Permitted / Allowed Activities" rows={rules.permittedActivities} mpa={selectedMpaForRules} onChange={(rows) => updateRules("permittedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} allowStructureChanges={mode !== "correct"} />
+            <RuleList group="prohibitedActivities" label="D. Prohibited Activities" rows={rules.prohibitedActivities} mpa={selectedMpaForRules} onChange={(rows) => updateRules("prohibitedActivities", rows)} onChooseIcon={(group, rowId) => setIconTarget({ group, rowId })} allowStructureChanges={mode !== "correct"} />
+            <RuleList group="restrictions" label="E. Restrictions / Conditions" rows={rules.restrictions} mpa={selectedMpaForRules} onChange={(rows) => updateRules("restrictions", rows)} onChooseIcon={() => undefined} allowStructureChanges={mode !== "correct"} />
+            <RuleList group="penalties" label="F. Penalties / Fines" rows={rules.penalties} mpa={selectedMpaForRules} onChange={(rows) => updateRules("penalties", rows)} onChooseIcon={() => undefined} allowStructureChanges={mode !== "correct"} />
           </DialogBody>
           )}
           <DialogFooter className="flex-col !items-stretch gap-3 sm:flex-col">
@@ -1125,7 +1090,6 @@ export function OrdinanceRecordDetails({
   mode?: OrdinanceEditorMode;
   targetOrdinance?: Ordinance;
 }) {
-  const iconUrls = useIconUrls(true);
   const rules = ordinanceRulesDraft(ordinance);
   const status = currentStatus(ordinance);
   const previewMpas = useMemo(() => boundaryMpa ? [boundaryMpa] : [], [boundaryMpa]);
@@ -1169,7 +1133,7 @@ export function OrdinanceRecordDetails({
         <ul className="mt-3 space-y-2">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-start gap-3 rounded-md border border-line bg-surface p-3">
-              {showIcons && <ActivityIcon iconKey={entry.iconKey} iconUrls={iconUrls} />}
+              {showIcons && <ActivityIcon iconKey={entry.iconKey} />}
               <div className="min-w-0 text-sm text-fg-secondary">
                 {(entry.name || showMissingRuleNames) && <p className="font-semibold text-fg">{entry.name || "Not specified"}</p>}
                 {showRuleScope && <p className="mt-1 text-xs text-fg-secondary">Applies to: {ruleScopeDisplayLabel(entry, linkedMpa)}</p>}

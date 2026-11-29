@@ -1,15 +1,23 @@
+import os
+import unittest
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.conf import settings
 from django.core.cache import cache
-from django.test import SimpleTestCase, override_settings
+from django.db import connection
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
+from redis.exceptions import RedisError
 from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework.settings import api_settings
 from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 
+from apps.domain.models import Role, User
+from apps.identity.models import RefreshTokenSession
+from apps.identity.services import issue_login_tokens
 from apps.api.public_mpa_views import PublicMpaListView
 from apps.core.views import health
 from apps.core.throttles import (
@@ -63,29 +71,6 @@ class ApplicationThrottleTests(SimpleTestCase):
         self.assertEqual(limited.status_code, 429)
         self.assertIn("Retry-After", limited)
         self.assertNotIn("cache", limited.content.decode().lower())
-
-    def test_authenticated_requests_are_limited_per_user_not_shared(self):
-        user = self._user()
-        other_user = self._user()
-        self.client.force_authenticate(user=user)
-
-        with self._rates(user="2/min"):
-            first = self.client.get(reverse("auth-me"))
-            second = self.client.get(reverse("auth-me"))
-            limited = self.client.get(reverse("auth-me"))
-            self.client.force_authenticate(user=other_user)
-            other_user_response = self.client.get(reverse("auth-me"))
-
-        self.assertEqual(first.status_code, 200)
-        self.assertEqual(second.status_code, 200)
-        self.assertEqual(limited.status_code, 429)
-        self.assertEqual(other_user_response.status_code, 200)
-        self.assertEqual(user.status, "active")
-
-        cache.clear()
-        self.client.force_authenticate(user=user)
-        recovered = self.client.get(reverse("auth-me"))
-        self.assertEqual(recovered.status_code, 200)
 
     def test_public_mpa_has_anonymous_and_stricter_gis_limits(self):
         with (
@@ -247,3 +232,71 @@ class ApplicationThrottleTests(SimpleTestCase):
             must_change_password=False,
             is_authenticated=True,
         )
+
+
+@unittest.skipUnless(
+    os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"},
+    "Set RUN_DATABASE_TESTS=true with an isolated, fully migrated PostgreSQL/PostGIS schema.",
+)
+class AuthenticatedUserThrottleTests(TestCase):
+    """Per-user limits through real tokens and real session validation. `auth-me` reads the database (Protected Authority state)."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user, self.other_user = self._user(), self._user()
+
+    @staticmethod
+    def _user():
+        user_id = uuid.uuid4()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO users (user_id, role_id, email, display_name, status) "
+                "VALUES (%s, %s, %s, 'Throttle test', 'active')",
+                [user_id, Role.objects.get(role_code="staff").role_id, f"{user_id}@example.invalid"],
+            )
+        return User.objects.get(pk=user_id)
+
+    @staticmethod
+    def _client(user):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_login_tokens(user)['access']}")
+        return client
+
+    def test_authenticated_requests_are_limited_per_user_not_shared(self):
+        first_login, second_login = self._client(self.user), self._client(self.user)
+        other = self._client(self.other_user)
+        path = reverse("auth-me")
+        with ApplicationThrottleTests._rates(user="2/min"):
+            self.assertEqual([first_login.get(path).status_code for _ in range(2)], [200, 200])
+            limited = first_login.get(path)
+            self.assertEqual(limited.status_code, 429)
+            self.assertIn("Retry-After", limited)
+            # The limit belongs to the user: another login of the same user is limited, another user is not.
+            self.assertEqual(second_login.get(path).status_code, 429)
+            self.assertEqual([other.get(path).status_code for _ in range(3)], [200, 200, 429])
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.status, "active")
+        cache.clear()
+        self.assertEqual(first_login.get(path).status_code, 200)
+
+    def test_session_validation_is_unaffected_by_throttling(self):
+        path = reverse("auth-me")
+        client = self._client(self.user)
+        self.assertEqual(client.get(path).status_code, 200)
+        self.assertEqual(APIClient().get(path).status_code, 401)
+        RefreshTokenSession.objects.filter(user_id=self.user.pk).update(revoked_at=timezone.now())
+        self.assertEqual(client.get(path).status_code, 401)
+        other = self._client(self.other_user)
+        self.assertEqual(other.get(path).status_code, 200)
+        User.objects.filter(pk=self.other_user.pk).update(status="suspended")
+        self.assertEqual(other.get(path).status_code, 401)
+
+    def test_unavailable_cache_fails_closed_for_authenticated_requests(self):
+        client = self._client(self.user)
+        with patch.object(AuthenticatedUserRateThrottle, "cache") as broken:
+            broken.get.side_effect = RedisError("INTERNAL_ONLY_MARKER")
+            response = client.get(reverse("auth-me"))
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("INTERNAL_ONLY_MARKER", response.content.decode())

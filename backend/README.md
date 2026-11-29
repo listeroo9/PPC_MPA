@@ -199,7 +199,9 @@ payload are cached in separate versioned entries, with defaults of 600 and 60
 seconds respectively. Override these bounded lifetimes with
 `PUBLIC_MPA_CACHE_SECONDS` and `PUBLIC_SYSTEM_SETTINGS_CACHE_SECONDS`.
 Authoritative MPA, component, boundary-approval, and System Settings writes
-invalidate their corresponding public entries after commit. Concurrent cold
+invalidate their corresponding public entries after commit. Public ordinance
+information is a third entry (the MPA lifetime, cut at local midnight); it is
+invalidated by ordinance writes and whenever the MPA entry is. Concurrent cold
 MPA requests use a short cache lock; requests that cannot observe a completed
 rebuild within two seconds receive a generic 503. Public response caching is
 server-side only; no browser/CDN cache headers are added.
@@ -527,7 +529,8 @@ related component, ordinance, relationship, and rule summaries use eager
 loading. MPA search uses name/barangay and ordinance search uses number/title/
 issuing body; no arbitrary ordering or database query expressions are accepted.
 `/api/v1/public/` serves the anonymous, publication-filtered endpoints (public
-MPAs, reviewed MEAT effectiveness, generalized approved incidents).
+MPAs, reviewed MEAT effectiveness, generalized approved incidents, and per-MPA
+ordinance information at `public/mpas/{id}/ordinance/`).
 `/api/v1/research/` has authentication, scope, rate-limit, and access-log
 infrastructure (Phase R1) and serves read-only MPA metadata and strict
 Current+Verified boundary/GeoJSON data (Phase R3).

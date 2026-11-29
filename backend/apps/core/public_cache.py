@@ -7,11 +7,15 @@ from rest_framework.exceptions import APIException
 
 
 PUBLIC_MPA_CACHE_KEY = "public:mpas:v1"
+PUBLIC_MPA_LEGAL_CACHE_KEY = "public:mpa-legal:v1"
 PUBLIC_SYSTEM_SETTINGS_CACHE_KEY = "public:system-settings:v1"
 _CACHE_LOCK_SECONDS = 60
 _CACHE_WAIT_SECONDS = 2
 _CACHE_POLL_SECONDS = 0.05
 _MISSING = object()
+# Payloads built from another public payload. They are invalidated after it,
+# so a rebuild always reads the new source.
+_DEPENDENT_NAMESPACES = {PUBLIC_MPA_CACHE_KEY: (PUBLIC_MPA_LEGAL_CACHE_KEY,)}
 
 
 class PublicCacheUnavailable(APIException):
@@ -58,7 +62,12 @@ def get_or_build_public_payload(namespace, builder, *, timeout):
         if payload is not _MISSING:
             return payload
 
-        payload = builder()
+        try:
+            payload = builder()
+        except Exception:
+            # A failed build must not make every later request wait out the lock.
+            cache.delete(lock_key)
+            raise
         cache.set(payload_key, payload, timeout=timeout)
         return payload
     except RedisError as error:
@@ -73,6 +82,8 @@ def invalidate_public_cache(namespace):
         cache.incr(revision_key)
         cache.delete(_versioned_cache_key(namespace, old_revision))
         cache.delete(f"{_versioned_cache_key(namespace, old_revision)}:lock")
+        for dependent in _DEPENDENT_NAMESPACES.get(namespace, ()):
+            invalidate_public_cache(dependent)
     except RedisError as error:
         raise PublicCacheUnavailable from error
 

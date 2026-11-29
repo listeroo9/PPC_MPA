@@ -109,3 +109,100 @@ test("preview workflow: manifest, worker, installability, offline fallback, no A
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const publicMpa = (n: number, name: string, lng: number) => {
+  const geometry = { type: "Polygon", coordinates: [[[lng, 9.7], [lng + 0.04, 9.7], [lng + 0.04, 9.74], [lng, 9.74], [lng, 9.7]]] };
+  return {
+    id: uuid(n), name, mpa_type: "marine sanctuary", barangay: "Bacungan", status: "active", date_established: null, public_description: null, public_history: null, area_ha: 100, geometry,
+    spatial_components: [{ id: uuid(100 + n), name: "Core", component_type: "zone", parent_component_id: null, display_order: 0, geometry }],
+  };
+};
+const legal = (name: string) => ({
+  state: "current", amendment: null,
+  ordinance: {
+    number: name, title: name, issuing_body: "City Council", legal_status: "active", date_enacted: null, effectivity_date: null, dates: [],
+    rules: [{ id: uuid(201), type: "prohibited", label: "Fishing", description: `Rule of ${name}.`, icon_key: "no_fishing.png", scope_type: "entire_mpa", component_id: null, component_name: null, penalty_amount: null, penalty_currency: null }],
+  },
+});
+
+test("public ordinance responses never enter Cache Storage or survive offline, pictograms still do, and protected API responses stay uncached", { timeout: 300_000 }, async () => {
+  const work = mkdtempSync(join(tmpdir(), "mpa-pwa-ordinance-test-"));
+  const options: PreviewOptions = { host: "127.0.0.1", port: await freePort(), apiTarget: `http://127.0.0.1:${await freePort()}`, build: true, outDir: join(work, "dist") };
+  const base = `http://${options.host}:${options.port}`;
+  const browser = await chromium.launch({ headless: true });
+  let server = null as Awaited<ReturnType<typeof startPreview>> | null;
+  try {
+    await buildPreview(options, root, []);
+    server = await startPreview(options, root);
+    const context = await browser.newContext({ serviceWorkers: "allow", viewport: { width: 1440, height: 900 } });
+    let offline = false;
+    const asked: string[] = [];
+    await context.route((url) => url.hostname !== "127.0.0.1", (route) => route.abort());
+    await context.route("**/api/v1/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (offline) return route.abort("internetdisconnected");
+      if (path.endsWith("/ordinance/")) asked.push(path);
+      const body = path.endsWith("/public/mpas/") ? [publicMpa(1, "Alpha Reserve", 118.4), publicMpa(2, "Bravo Reserve", 118.5)]
+        : path === `/api/v1/public/mpas/${uuid(1)}/ordinance/` ? legal("ORD-ALPHA")
+        : path === `/api/v1/public/mpas/${uuid(2)}/ordinance/` ? legal("ORD-BRAVO")
+        : path.endsWith("/system-settings/public/") ? { publicMap: { showMpaInformation: true, showOrdinanceInformation: true, defaultBasemap: "street" } } : [];
+      // The most permissive headers on purpose: the worker must refuse because of WHAT the request is, not only because of its headers.
+      await route.fulfill({ status: 200, contentType: "application/json", headers: { "cache-control": "public, max-age=3600" }, body: JSON.stringify(body) });
+    });
+    const page = await context.newPage();
+    const pick = (name: string) => page.locator("ul[aria-label='Marine protected areas'] button").filter({ hasText: name }).first().click();
+    await page.goto(`${base}/view-map`, { waitUntil: "load" });
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await page.reload({ waitUntil: "load" });
+    assert.equal(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), true);
+    await pick("Alpha Reserve");
+    await page.getByText("Rule of ORD-ALPHA.").waitFor();
+    const icon = await page.locator("li").filter({ hasText: "Rule of ORD-ALPHA." }).locator("img").first().getAttribute("src");
+    assert.match(icon!, /^\/assets\/no_fishing-.+\.png$/);
+    await page.waitForFunction((src) => [...document.images].some((img) => img.src.endsWith(src!) && img.naturalWidth > 0), icon);
+
+    // A direct read through the worker, and a protected operational read, are not stored either.
+    await page.evaluate(async (path) => {
+      await fetch(path);
+      await fetch("/api/v1/ordinances/", { headers: { Authorization: "Bearer test" } });
+      await fetch("/api/v1/mpas/");
+    }, `/api/v1/public/mpas/${uuid(1)}/ordinance/`);
+    const stored = () => page.evaluate(async () => {
+      const entries: Array<{ path: string; text: string }> = [];
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) {
+          const response = await cache.match(request);
+          entries.push({ path: new URL(request.url).pathname, text: /json|javascript|html/.test(response!.headers.get("content-type") ?? "") ? await response!.text() : "" });
+        }
+      }
+      return entries;
+    });
+    await page.waitForFunction(async (src) => Boolean(await caches.match(src!)), icon);
+    const entries = await stored();
+    assert.deepEqual(entries.filter((entry) => entry.path.startsWith("/api/")).map((entry) => entry.path), []);
+    assert.equal(entries.some((entry) => entry.text.includes("ORD-ALPHA")), false, "no legal content in any cached body");
+    assert.ok(entries.some((entry) => entry.path === icon), "the activity pictogram is cached as a static asset");
+    assert.ok(entries.some((entry) => /^\/assets\/.+\.js$/.test(entry.path)), "script caching still works");
+
+    // Offline: the pictogram comes from the cache; the ordinance, even the one read before, does not.
+    offline = true;
+    await context.setOffline(true);
+    assert.equal(await page.evaluate(async (src) => (await new Promise<boolean>((done) => { const img = new Image(); img.onload = () => done(true); img.onerror = () => done(false); img.src = src!; })), icon), true);
+    const before = asked.length;
+    for (const name of ["Bravo Reserve", "Alpha Reserve"]) {
+      await pick(name);
+      await page.getByText("Legal information is temporarily unavailable.").first().waitFor();
+      assert.equal(await page.getByText(/Rule of ORD-/).count(), 0, `${name}: no earlier ordinance is served offline`);
+    }
+    assert.equal(asked.length, before);
+    assert.equal(await page.evaluate((path) => fetch(path).then(() => "served", () => "failed"), `/api/v1/public/mpas/${uuid(1)}/ordinance/`), "failed");
+    assert.equal(await page.evaluate((path) => caches.match(path).then((hit) => hit === undefined), `/api/v1/public/mpas/${uuid(1)}/ordinance/`), true);
+    await context.close();
+  } finally {
+    await server?.close();
+    await browser.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+});

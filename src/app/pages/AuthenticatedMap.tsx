@@ -27,9 +27,6 @@ import {
 } from "../lib/effectivenessStorage";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { toast } from "sonner";
-import type { CurrentOrdinanceResolution } from "../lib/ordinanceRelationships";
-
-const EMPTY_LEGAL_RESOLUTION: CurrentOrdinanceResolution = { status: "no-active-ordinance", chain: [] };
 
 export function AuthenticatedMap() {
   const { searchMpas, getMpaById } = useMpa();
@@ -211,7 +208,7 @@ export function AuthenticatedMap() {
       {detailLoading ? <LoadingState label="Loading current MPA details…" rows={2} className="p-4" /> : (
         <>
           <div className="space-y-3 p-4">
-            <PublicMpaDetails mpa={selectedMpa} resolution={EMPTY_LEGAL_RESOLUTION} showEcosystem={settings.publicMap.showEcosystemLayer} showOrdinance={false} showEffectivenessSummary={false} ordinances={[]} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} authenticatedDetails />
+            <PublicMpaDetails mpa={selectedMpa} showEcosystem={settings.publicMap.showEcosystemLayer} showOrdinance={false} showEffectivenessSummary={false} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} authenticatedDetails />
             {settings.publicMap.showOrdinanceInformation && <BackendOrdinanceReadDetails mpaId={selectedMpa.id} componentId={selectedComponentId} dark />}
           </div>
           <BackendSpatialDetails mpa={selectedMpa} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} />

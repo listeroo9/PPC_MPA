@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { ActivityIcon } from "./ds/ActivityIcon";
 import { ordinanceRuleCacheKey, useOrdinances } from "../contexts/OrdinanceContext";
 import type { LegalResolution, OrdinanceRule } from "../api/ordinances.ts";
 
@@ -280,15 +281,18 @@ function RuleList({
                 <h5 className={`text-xs font-semibold ${secondary}`}>{label}</h5>
                 <ul className="mt-1 space-y-1">
                   {group.map((rule) => (
-                    <li key={rule.id} className={`rounded border p-2 text-xs ${dark ? "border-line-strong bg-surface text-fg-secondary" : "border-line bg-surface text-fg-secondary"}`}>
-                      <p>{rule.description}</p>
-                      <p className="mt-1 text-fg-muted">
-                        Scope: {rule.scopeType === "entire_mpa"
-                          ? rule.scope || "Entire MPA"
-                          : rule.component?.name || `Component unavailable (${rule.spatialComponentId})`}
-                        {rule.iconKey ? ` · Icon: ${rule.iconKey}` : ""}
-                        {rule.sectionReference ? ` · ${rule.sectionReference.label}` : ""}
-                      </p>
+                    <li key={rule.id} className={`flex items-start gap-3 rounded border p-2 text-xs ${dark ? "border-line-strong bg-surface text-fg-secondary" : "border-line bg-surface text-fg-secondary"}`}>
+                      <ActivityIcon iconKey={rule.iconKey} />
+                      <div className="min-w-0">
+                        {rule.label && rule.label !== rule.description && <p className="font-semibold text-fg">{rule.label}</p>}
+                        <p>{rule.description}</p>
+                        <p className="mt-1 text-fg-muted">
+                          Scope: {rule.scopeType === "entire_mpa"
+                            ? rule.scope || "Entire MPA"
+                            : rule.component?.name || `Component unavailable (${rule.spatialComponentId})`}
+                          {rule.sectionReference ? ` · ${rule.sectionReference.label}` : ""}
+                        </p>
+                      </div>
                     </li>
                   ))}
                 </ul>

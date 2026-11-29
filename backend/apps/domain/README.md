@@ -86,6 +86,14 @@ authority.
   and area. Eligible children may be included for display but never inflate
   that extent. The public settings flag can hide the projection, not make
   ineligible geometry eligible, and verification/workflow metadata is omitted.
+- Anonymous `GET /api/v1/public/mpas/{id}/ordinance/` (`services/public_ordinances.py`)
+  serves only MPAs in that projection; any other id is 404. `legal_resolutions_for_mpas`
+  decides the governing ordinance; publication then withholds retired, not-yet-effective
+  and unexplained replaced/repealed instruments. Rules are permitted, prohibited,
+  conditional, exception and penalty rules that are not rejected, scoped to the entire
+  MPA or an exact published component. Amendment rules stay separate. Source references,
+  notes, provenance, users and verification labels are never read. The setting
+  `publicMap.showOrdinanceInformation` hides it at once.
 
 The service tests require `RUN_DATABASE_TESTS=true` and an isolated,
 fully migrated PostgreSQL/PostGIS schema. Most fixtures use explicit

@@ -299,6 +299,7 @@ test("Staff choose the affected MPAs explicitly: every link is shown ticked, onl
     const fill = async (number: string) => {
       await editor.getByRole("textbox", { name: "Ordinance Number" }).fill(number);
       await editor.getByLabel(/Ordinance Title/).fill(`Instrument ${number}`);
+      await editor.getByLabel("Issuing Body").fill("City Council");
       await editor.getByLabel(/Written legal citation/).fill("Ordinance No. 101, Series of 2023, Section 4");
       await editor.getByLabel(/Legal relationship effective date/).fill("2024-01-01");
     };
@@ -327,6 +328,7 @@ test("Staff choose the affected MPAs explicitly: every link is shown ticked, onl
     await second.waitFor();
     await second.getByRole("textbox", { name: "Ordinance Number" }).fill("NEW-2");
     await second.getByLabel(/Ordinance Title/).fill("Instrument NEW-2");
+    await second.getByLabel("Issuing Body").fill("City Council");
     await second.getByLabel(/Written legal citation/).fill("Ordinance No. 102, Series of 2023, Section 1");
     await second.getByLabel(/Legal relationship effective date/).fill("2024-02-01");
     await second.getByRole("button", { name: "Submit proposal" }).click();
@@ -349,6 +351,7 @@ test("a Staff legal proposal for an ordinance with no MPA link says so and sends
     assert.match(await editor.getByTestId("legal-scope-empty").innerText(), /not linked to any MPA/);
     await editor.getByRole("textbox", { name: "Ordinance Number" }).fill("NEW-3");
     await editor.getByLabel(/Ordinance Title/).fill("Instrument NEW-3");
+    await editor.getByLabel("Issuing Body").fill("City Council");
     await editor.getByLabel(/Written legal citation/).fill("Ordinance No. 103, Series of 2023");
     await editor.getByLabel(/Legal relationship effective date/).fill("2099-01-01");
     await editor.getByRole("button", { name: "Submit proposal" }).click();

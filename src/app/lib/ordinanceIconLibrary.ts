@@ -52,6 +52,13 @@ export function getBundledOrdinanceIcons(): OrdinanceIconRecord[] {
   return bundledIcons.map((icon) => ({ ...icon }));
 }
 
+/** The bundled image for a rule's icon key (file name or `bundled:` id); undefined when none is assigned or the key is unknown. */
+export function resolveOrdinanceIconUrl(iconKey?: string | null): string | undefined {
+  if (!iconKey) return undefined;
+  const key = iconKey.trim().replace(/^bundled:/, "");
+  return bundledIcons.find((icon) => icon.iconKey === key)?.imageUrl;
+}
+
 export async function loadOrdinanceIconLibrary(): Promise<LoadedOrdinanceIconLibrary> {
   return { icons: getBundledOrdinanceIcons(), release: () => undefined };
 }
