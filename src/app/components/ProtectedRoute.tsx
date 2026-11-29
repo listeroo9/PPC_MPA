@@ -32,7 +32,7 @@ function SessionRestoreUnavailable({ state, onRetry, onSignIn }: {
           <p className="font-medium">
             {state.reason === 'busy' ? 'The server is busy right now.' : 'We can’t reach the server right now.'}
           </p>
-          <p>Your sign-in is still saved in this tab, so you will not need to sign in again once the connection is back.</p>
+          <p>Your sign-in information is still saved in this browser. The system will attempt to restore your session when the connection becomes available.</p>
         </InlineAlert>
         <p className="text-sm text-fg-secondary" role="status" aria-live="polite">{progress}</p>
         <div className="flex flex-wrap gap-2">

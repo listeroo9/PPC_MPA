@@ -202,6 +202,11 @@ export async function verifyLoginMfa(
     return await getCurrentUser();
   } catch (error) {
     authTokenStore.clearTokens();
+    // The code WAS accepted: a refusal from here on is about the account request. Without this, the login screen would read its
+    // HTTP status as a wrong or expired code.
+    if (error instanceof ApiError && error.status !== undefined) {
+      throw new ApiError("Your code was accepted, but your account could not be opened. Please log in again.", { code: "ACCOUNT_CHECK_FAILED" });
+    }
     throw error;
   }
 }

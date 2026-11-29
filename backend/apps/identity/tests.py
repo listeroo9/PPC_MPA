@@ -609,8 +609,12 @@ class MfaSecurityIntegrationTests(TestCase):
         self.assertIn("access", tokens)
         token_value = next(iter(tokens.values()))
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token_value)
-        protected = self.client.get(reverse("auth-me"))
-        self.assertEqual(protected.status_code, 401)
+        # The account may be read (the client needs it to open the password-change screen) but nothing else is available.
+        account = self.client.get(reverse("auth-me"))
+        self.assertEqual(account.status_code, 200)
+        self.assertTrue(account.json()["mustChangePassword"])
+        self.assertEqual(self.client.patch(reverse("auth-me"), {"display_name": "X"}, format="json").status_code, 401)
+        self.assertEqual(self.client.get(reverse("operational-mpa-list")).status_code, 401)
 
     def test_challenge_consumption_uses_transactional_locking(self):
         source = __import__("inspect").getsource(__import__("apps.identity.services", fromlist=["verify_login_mfa_challenge"]).verify_login_mfa_challenge)
@@ -1951,8 +1955,8 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertTrue(staff_login.json()["user"]["mustChangePassword"])
         self._authenticate_client(staff_login.json()["access"])
         self.assertEqual(self.client.get(reverse("operational-mpa-list")).status_code, 401)
-        # A must-change session may only reach change-password and logout (authentication.py allow-list).
-        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        # A must-change session may only read its own account, change the password and log out (authentication.py allow-list).
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
         forced_change = self.client.post(
             reverse("auth-change-password"),
             {
@@ -2363,7 +2367,7 @@ class AuthenticationIntegrationTests(unittest.TestCase):
         self.assertEqual(target_login.status_code, 200)
         self.assertTrue(target_login.json()["user"]["mustChangePassword"])
         self._authenticate_client(target_login.json()["access"])
-        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 401)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
         self.assertEqual(
             self.client.get(reverse("operational-mpa-list")).status_code,
             401,

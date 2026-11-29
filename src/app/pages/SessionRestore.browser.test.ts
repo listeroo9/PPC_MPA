@@ -113,6 +113,8 @@ test("reload during a refresh 503 keeps the saved session, shows no protected co
     await page.getByText(UNAVAILABLE).waitFor();
     assert.equal(await storedRefresh(page), SEEDED);
     await assertNoProtectedContent(page);
+    await page.getByText("Your sign-in information is still saved in this browser. The system will attempt to restore your session when the connection becomes available.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("saved in this tab").count(), 0);
     // a reload while the server is still failing: still kept, still no dashboard
     await page.reload();
     await page.getByText(UNAVAILABLE).waitFor();

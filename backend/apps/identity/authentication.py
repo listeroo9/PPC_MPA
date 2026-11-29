@@ -22,10 +22,13 @@ def session_family(session_jti):
 
 class DomainUserJWTAuthentication(BaseAuthentication):
     keyword = b"bearer"
-    password_change_url_names = {
-        "auth-change-password",
-        "auth-logout",
-    }
+    # The ONLY operations of an account that must change its password, as exact (method, route) pairs; anything else is refused.
+    # Reading the account is needed to reach the password-change screen (after login, reload and in a new tab); updating it is not.
+    password_change_operations = frozenset({
+        ("GET", "auth-me"),
+        ("POST", "auth-change-password"),
+        ("POST", "auth-logout"),
+    })
 
     def authenticate(self, request):
         parts = get_authorization_header(request).split()
@@ -70,7 +73,7 @@ class DomainUserJWTAuthentication(BaseAuthentication):
             resolver_match = getattr(request, "resolver_match", None)
             if (
                 resolver_match is None
-                or resolver_match.url_name not in self.password_change_url_names
+                or (request.method, resolver_match.url_name) not in self.password_change_operations
             ):
                 raise AuthenticationFailed(
                     "Change your temporary password before continuing."

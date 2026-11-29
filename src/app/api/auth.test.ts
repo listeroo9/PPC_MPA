@@ -231,6 +231,30 @@ test("MFA verification uses backend field names and stores tokens after success"
   assert.equal(authTokenStore.getRefreshToken(), "refresh-admin");
 });
 
+test("an accepted code followed by a refused account request is not reported as a wrong code", async () => {
+  for (const refusal of [401, 429, 503]) {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).endsWith("/auth/me/")
+        ? jsonResponse({ detail: "Refused." }, refusal)
+        : jsonResponse({ access: "access-a", refresh: "refresh-a" })) as typeof fetch;
+
+    await assert.rejects(verifyLoginMfa("challenge-id", "123456"), (error: unknown) =>
+      error instanceof ApiError && error.code === "ACCOUNT_CHECK_FAILED" && error.status === undefined
+      && error.message.startsWith("Your code was accepted"),
+    );
+    assert.equal(authTokenStore.getAccessToken(), null);
+    assert.equal(authTokenStore.getRefreshToken(), null);
+  }
+});
+
+test("a refused code keeps its own error, so the login screen still reports the code", async () => {
+  globalThis.fetch = (async () => jsonResponse({ detail: "Invalid or expired OTP challenge." }, 401)) as typeof fetch;
+
+  await assert.rejects(verifyLoginMfa("challenge-id", "123456"), (error: unknown) =>
+    error instanceof ApiError && error.status === 401 && error.code === "HTTP_401",
+  );
+});
+
 test("MFA verify throttling preserves the unauthenticated challenge flow", async () => {
   globalThis.fetch = (async () =>
     jsonResponse({ detail: "Try again later." }, 429)) as typeof fetch;
