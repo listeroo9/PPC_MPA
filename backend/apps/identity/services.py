@@ -486,18 +486,28 @@ def resend_login_mfa_challenge(challenge_id, *, purpose=LOGIN_MFA_PURPOSE):
 
 
 def verify_login_mfa_challenge(challenge_id, otp_value):
+    """Consume the login code and issue the session: ``(user, tokens)``.
+
+    Both happen in ONE transaction while the user row stays locked. Every operation that changes an account's security state locks
+    the same row before revoking its sessions, so it runs either before (and the code is refused) or after (and this session is
+    revoked with the others). A refusal is raised only after the block, so a failed attempt is still counted; if issuing fails,
+    everything rolls back and the code is not spent."""
     error = None
     user = None
+    tokens = None
     with transaction.atomic():
         user, error = _consume_identity_challenge(
             challenge_id,
             otp_value,
             expected_purpose=LOGIN_MFA_PURPOSE,
         )
+        if error is None:
+            tokens = _create_token_pair(user)
+            record_successful_login(user)
 
     if error is not None:
         raise error
-    return user
+    return user, tokens
 
 
 def verify_email_verification_challenge(challenge_id, otp_value):

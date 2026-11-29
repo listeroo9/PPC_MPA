@@ -24,8 +24,6 @@ from .services import (
     authenticate_email_password,
     create_login_mfa_challenge,
     EMAIL_VERIFICATION_PURPOSE,
-    issue_login_tokens,
-    record_successful_login,
     resend_login_mfa_challenge,
     revoke_refresh_token,
     rotate_refresh_token,
@@ -78,7 +76,7 @@ class LoginMfaVerifyView(APIView):
         serializer = LoginMfaVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            user = verify_login_mfa_challenge(
+            user, tokens = verify_login_mfa_challenge(
                 str(serializer.validated_data["challenge_id"]),
                 serializer.validated_data["otp"],
             )
@@ -88,8 +86,6 @@ class LoginMfaVerifyView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        tokens = issue_login_tokens(user)
-        record_successful_login(user)
         return Response({**tokens, "user": CurrentUserSerializer(user).data})
 
 
