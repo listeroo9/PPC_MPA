@@ -1,0 +1,40 @@
+%% FC-1b Login and Verification (Figure 3.4b)
+%% Purpose: password check, email verification on first use, and the emailed one-time login code.
+%% Accounts are created by an Admin; there is no self-registration and no self-service password recovery.
+%% Email-verification and login codes are separate purposes. A = login (also entered from Figures 3.4a and 3.4c).
+%% B (Figure 3.4c) = signed in. Circle = on-page connector; class offpage = off-page connector, drawn as a home plate.
+%%{init: {"theme": "neutral", "flowchart": {"nodeSpacing": 26, "rankSpacing": 28, "padding": 8, "diagramPadding": 8, "wrappingWidth": 320}}}%%
+flowchart TD
+    AIN["A<br/>From Figures 3.4a, 3.4c"] --> IN[/"Enter email and password;<br/>accept terms"/]
+    A0(("A")) -->|"Log in again"| IN
+    IN --> CRED{"Valid credentials,<br/>active account, Admin<br/>or Staff role?"}
+    CRED -->|"No: generic error"| IN
+    CRED -->|"Yes"| EV{"Email address<br/>verified?"}
+    EV -->|"No"| VC["Email a 6-digit<br/>verification code"]
+    EV -->|"Yes"| LC["Email a 6-digit<br/>login code"]
+    VC --> D1(("D"))
+    LC --> D1
+
+    D2(("D")) --> CODE[/"Enter emailed code<br/>(resend after cooldown)"/]
+    CODE --> CV{"Code correct, not<br/>expired, account<br/>still eligible?"}
+    CV -->|"No"| ATT{"Code expired,<br/>cancelled or<br/>attempts used up?"}
+    ATT -->|"No: try again"| CODE
+    ATT -->|"Yes"| A1(("A"))
+    CV -->|"Yes"| PUR{"Purpose<br/>of code?"}
+    PUR -->|"Email verification"| MV[("Mark email as verified;<br/>no session started")]
+    MV --> A2(("A"))
+    PUR -->|"Login"| E1(("E"))
+
+    E2(("E")) --> TOK[("Start login session: issue<br/>access and refresh tokens")]
+    TOK --> STORE["Save refresh token<br/>in this browser"]
+    STORE --> ACC{"Account<br/>information<br/>received?"}
+    ACC -->|"No"| ERR[/"Show error; clear<br/>saved session"/]
+    ERR --> A3(("A"))
+    ACC -->|"Yes"| B1["B<br/>3.4c, sheet 1"]
+
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef connector fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
+    classDef offpage fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
+    class CRED,EV,CV,ATT,PUR,ACC decision
+    class A0,A1,A2,A3,D1,D2,E1,E2 connector
+    class AIN,B1 offpage

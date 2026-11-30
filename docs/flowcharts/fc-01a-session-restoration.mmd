@@ -1,0 +1,34 @@
+%% FC-1a Session Restoration (Figure 3.4a)
+%% Purpose: application startup: restoring the login saved in this browser profile, whichever page was opened.
+%% Without a session, protected pages lead to login (A) and public pages stay available.
+%% A (Figure 3.4b) = login. B (Figure 3.4c) = signed in; a restored session that must change its password also goes to B.
+%% A temporary failure keeps the saved session; only a definitive refusal clears it. Renewal during use is in Figure 3.4c.
+%% Try again and Sign in again appear only on protected pages; automatic retries run on every page.
+%% Circle = on-page connector (N = not signed in); class offpage = off-page connector, drawn as a home plate.
+%%{init: {"theme": "neutral", "flowchart": {"nodeSpacing": 26, "rankSpacing": 28, "padding": 8, "diagramPadding": 8, "wrappingWidth": 320}}}%%
+flowchart TD
+    N0(("N")) --> PAGE{"Page<br/>opened?"}
+    PAGE -->|"Protected<br/>or login"| A1["A<br/>Figure 3.4b"]
+    PAGE -->|"Other<br/>public"| PUB(["End: public<br/>page available"])
+
+    S(["Start: application opened<br/>(public, login or protected page)"]) --> SAVED{"Session<br/>saved in this<br/>browser?"}
+    SAVED -->|"No"| N1(("N"))
+    SAVED -->|"Yes"| RENEW["Renew session and check<br/>account (protected<br/>pages stay hidden)"]
+    RENEW --> RES{"Restoration<br/>result?"}
+    RES -->|"Refused: expired, revoked<br/>or account not eligible"| CLEAR[("Clear this login's<br/>saved session")]
+    CLEAR --> N2(("N"))
+    RES -->|"Restored"| B1["B<br/>3.4c, sheet 1"]
+    RES -->|"Temporary failure: no<br/>connection, server error<br/>or server busy"| KEEP[/"Keep saved session; on protected<br/>pages, show Try again<br/>and Sign in again"/]
+    KEEP --> NEXT{"Next step?"}
+    NEXT -->|"Automatic retry (limited),<br/>reconnection or Try again"| RENEW
+    NEXT -->|"Sign in again"| DROP[("Remove saved session from<br/>this browser (server<br/>session not revoked)")]
+    DROP --> A3["A<br/>Figure 3.4b"]
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef connector fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
+    classDef offpage fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
+    class S,PUB terminal
+    class SAVED,RES,NEXT,PAGE decision
+    class N0,N1,N2 connector
+    class A1,A3,B1 offpage

@@ -1,0 +1,41 @@
+%% FC-1c Authorized Access, Renewal and Logout (Figure 3.4c, sheet 1 of 2): mandatory password change, dashboards, logout
+%% Logout ends ONE login (all its tabs in this browser); a password change ends ALL sessions of the account on every device.
+%% While a password change is required, only account reading, password change, token renewal and logout are available.
+%% On-page: B = signed in, L = log out. Off-page (class offpage, drawn as a home plate): A = login (3.4b), C = request (sheet 2).
+%%{init: {"theme": "neutral", "flowchart": {"nodeSpacing": 26, "rankSpacing": 28, "padding": 8, "diagramPadding": 8, "wrappingWidth": 320}}}%%
+flowchart TD
+    BIN["B<br/>From 3.4a, 3.4b"] --> PWD{"Password<br/>change<br/>required?"}
+    B0(("B")) --> PWD
+    PWD -->|"Yes: restricted session"| OPT{"User<br/>choice?"}
+    OPT -->|"Log out"| L1(("L"))
+    OPT -->|"Change password"| CHG[/"Enter current password,<br/>new password, confirmation"/]
+    CHG --> POL{"Input<br/>accepted?"}
+    POL -->|"No: wrong current<br/>password, policy,<br/>mismatch or reuse"| ERR[/"Show error;<br/>stay signed in"/]
+    ERR --> B3(("B"))
+    POL -->|"Yes"| SAVE[("Save new password; end all<br/>account sessions on every device")]
+    SAVE -->|"Log in again"| A1["A<br/>Figure 3.4b"]
+    PWD -->|"No"| ROLE{"Role?"}
+    ROLE -->|"Admin"| AD["Admin<br/>dashboard"]
+    ROLE -->|"Staff"| SD["Staff<br/>dashboard"]
+    AD --> C1["C<br/>3.4c, sheet 2"]
+    SD --> C1
+
+    L0(("L")) --> CONF{"Confirm<br/>logout?"}
+    LIN["L<br/>From 3.4c, sheet 2"] --> CONF
+    CONF -->|"Cancel: session<br/>unchanged"| B2(("B"))
+    CONF -->|"Confirm"| ASK["Ask server to<br/>end this login"]
+    ASK --> SRV{"Server<br/>confirmed?"}
+    SRV -->|"Yes"| REV[("Current login revoked;<br/>other independent<br/>sessions unaffected")]
+    SRV -->|"No"| UNC[/"Notice: server could<br/>not confirm revocation"/]
+    REV --> OUT["Clear saved session in this browser;<br/>other tabs of this login sign out"]
+    UNC --> OUT
+    OUT --> END(["End"])
+
+    classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
+    classDef decision fill:#f5f5f5,stroke:#222,color:#000
+    classDef connector fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
+    classDef offpage fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
+    class END terminal
+    class PWD,OPT,POL,ROLE,CONF,SRV decision
+    class B0,B2,B3,L0,L1 connector
+    class BIN,A1,C1,LIN offpage
