@@ -4,7 +4,7 @@ Migration: `019_activity_icons.sql` (validation: `019_activity_icons_validation.
 
 **Purpose.** Stores custom activity icons in PostgreSQL and lets ordinance rules reference them safely. The earlier browser-local icon storage was retired and never replaced.
 
-**Status.** Built and verified only on disposable `test_` databases (PostgreSQL 18). Not applied to production.
+**Status.** Verified on disposable databases and rehearsed on a recovered copy of production (below). **Not applied to production.**
 
 > **Rollout order matters.** Apply this migration **before** running the updated backend. Back up first.
 
@@ -53,6 +53,7 @@ Confirm a recent backup **and** that restoring it works before continuing.
 4. On production, confirm: `SELECT count(*) FROM activity_icons;` returns 0 and `SELECT count(*) FROM ordinance_rules WHERE custom_icon_id IS NOT NULL;` returns 0.
 
 ## Release order
+0. Auto-Deploy off for both services. Apply 019 **before** pushing the release, so that no deployment can start the new code without it.
 1. Pre-checks, storage and backup above. Pillow advisories checked again **on the day** (`backend/README.md`).
 2. Apply 019 to production. The **running (old) backend keeps working**: it neither reads nor writes the new objects.
 3. Deploy the **backend**. The image build is the real check of the Linux Pillow wheel: if it fails, the running version stays. Confirm `/api/v1/health/`, then that `/api/v1/activity-icons/` without login returns 401 (404 would mean the old version).
@@ -93,7 +94,25 @@ COMMIT;
 - The previous backend returned identical responses before and after 019 and could still write ordinances. The new backend returned the same responses.
 - Code rollback with icons in use: the previous backend reads and edits those rules and keeps their icon keys.
 - Repeated against the deployed security release (`38aa55a`) and the combined code, with the same results. A read-only session refuses 019.
-- The fixtures are synthetic. Production data, storage and timing were not part of it.
+- The fixtures of this local rehearsal are synthetic.
+
+## Production preflight and Render rehearsal (run by the owner; results reviewed from the owner's sanitized report)
+**Read-only preflight on production (2026-11-30):** TLS verify-full; read-only session and transaction; PostgreSQL 18.7, PostGIS 3.6.2; 11 MPAs, 12 ordinances,
+158 rules; all twelve checks true; `ordinance_rules` 128 kB; about 4.89 GB free against 150 MB required. Nothing was changed.
+
+**Rehearsal on a Point-in-Time Recovery instance** (recovery time 2026-11-30 23:15 UTC+8, 0.1 CPU, 256 MB, 5 GB; no service connected): **18 of 18 checks passed.**
+
+| Verified | Result |
+|---|---|
+| Recovery | The recovered copy opened with the same counts as production |
+| Migration | Applied in 3 s including the connection; structure checks passed |
+| Data preservation | Checksums of all 42 compared tables identical after every stage |
+| Behavioural validation | Passed; left nothing behind |
+| Schema rollback before any icon | Removed every 019 object; records identical |
+| Repeatability | Applied again in 2 s; a third run was harmless |
+
+- **Not verified by it:** the logical export (created and kept in Render, **not restore-tested**), the new application code on Render, the Docker build with Pillow.
+- Render's dashboard states that databases are billed and prorated by the second.
 
 ## Limits
 - Database backups include the images.

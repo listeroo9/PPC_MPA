@@ -7,8 +7,8 @@
 | Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
 | Prepared | 2026-11-28 |
 | Referenced source code | Repository branch `backup/before-rollback`, commit `f7984f6` (remote head on GitHub after the push of 2026-11-30): authentication corrections `80aca17` and `f7984f6` on top of `6796639` (public ordinance corrections) and documentation commits `7e2841e` and `fad0315`. Sections not touched by these corrections still describe `1fd7189` |
-| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, build id `151de122638ffc3b` (checked 2026-11-29; previously `126a13ae990ef026`). Its bundle contained the `6796639` changes. Redeployed at `f7984f6` (developer-reported, 2026-11-30); the new build id was not read |
-| Deployed API | `https://ppc-mpa-api.onrender.com/api/v1`, deployed at `f7984f6` (developer-reported, 2026-11-30) |
+| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, build id `151de122638ffc3b` (checked 2026-11-29; previously `126a13ae990ef026`). Its bundle contained the `6796639` changes. Redeployed at `f7984f6` (developer-reported, 2026-11-30), then automatically by Render at `38aa55a` after the security push (developer-reported; Auto-Deploy was still on). Its source is identical in both commits. Build id `10244dce41892c9a` (checked anonymously, 2026-12-01); it does not identify the commit |
+| Deployed API | `https://ppc-mpa-api.onrender.com/api/v1`, deployed at `38aa55a` (developer-reported from the Render log, 2026-11-30) |
 | Method | Consolidated from the System Knowledge Reconstruction reports (Parts 1A, 1B, 2–7), the flowchart reports (FC-00 to FC-14), the authentication reports (Phases A–D and the final verification), repository documentation, and a re-check of the current source code. Where an older report and the current code disagree, the code is followed and the change is noted |
 
 ### How to read this document
@@ -98,7 +98,7 @@ Not part of the system, and verified absent from the code:
 
 ### 1.4 Current status (2026-11-28)
 - **Implementation:** all modules above are implemented. Known partial implementations are listed in Section 24.
-- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend and the API run the public ordinance corrections of `6796639` (verified (production, anonymous), 2026-11-29). On 2026-11-30 the developer deployed both services at `f7984f6` (authentication corrections), then the API only at `38aa55a` (security release). The frontend stays at `f7984f6`.
+- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend and the API run the public ordinance corrections of `6796639` (verified (production, anonymous), 2026-11-29). On 2026-11-30 the developer deployed both services at `f7984f6` (authentication corrections), then the security release `38aa55a`. Render also deployed the frontend at `38aa55a` automatically, before Auto-Deploy was turned off; its source did not change. Auto-Deploy is now off for both services (developer-confirmed).
 - **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c (Section 21).
 
 ---
@@ -1215,7 +1215,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 - **Public map selection:** one earlier failure of "clicking a boundary selects its MPA" during a run with other work in parallel. Clean run on an idle machine 30 of 30 and 3 of 3 alone. Not reproduced: heavy CPU load made the test fail in other ways. **Intermittent; cause not proven.** The test and its code path were not changed.
 
 ### 19.3 Not yet verified
-- Activity Icon Management in production: migration 019, the Docker build with Pillow, the PostgreSQL version and storage, caching behind Render's CDN, physical phones and Safari.
+- Activity Icon Management in production: migration 019 (rehearsed on a recovered copy only), the Docker build with Pillow, caching behind Render's CDN, physical phones and Safari.
 - The security release in production beyond the seven confirmed checks.
 - Public ordinance corrections (`6796639`), on production:
   - the legal accuracy of the 9 production ordinances against their official texts (no review is recorded);
@@ -1263,7 +1263,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
   - 2026-11-28: the authentication fixes (`52540ff`, `1fd7189`) were deployed. The frontend bundle was checked anonymously (12.12 lists the developer-confirmed behaviour).
   - 2026-11-29: `6796639` and `7e2841e` were pushed and deployed by the developer. Both services were checked anonymously (Section 19).
   - 2026-11-30: `fad0315`, `80aca17` and `f7984f6` were pushed. The developer deployed both services at `f7984f6` and confirmed the mandatory password change (12.13). No migration, configuration or infrastructure change.
-  - 2026-11-30: `e635bca` and `38aa55a` (DRF 3.18.3 and UTF-8 request bodies) were pushed and the developer deployed the **API only**. Render log: Docker build and start succeeded, one Gunicorn worker. Developer-confirmed: the seven checks in `backend/README.md` ("Dependency security"). No migration.
+  - 2026-11-30: `e635bca` and `38aa55a` (DRF 3.18.3 and UTF-8 request bodies) were pushed. The API was deployed at `38aa55a`; Render deployed the unchanged frontend automatically (developer-reported). Render log: Docker build and start succeeded, one Gunicorn worker. Developer-confirmed: the seven checks in `backend/README.md` ("Dependency security"). No migration.
 - **Out of date:** `deploy/RENDER_STAGING_RUNBOOK.md` still says "prepared, not executed". That status line was written before deployment and is out of date.
 - **Leftover files:** `deploy/rewrite-compat/` is a throwaway test harness from Phase D1 (the cookie architecture that was cancelled). It is not part of production.
 
@@ -1418,7 +1418,7 @@ This fits an Agile-style SDLC description: short iterations, continuous feedback
 | Public ordinance information, shared pictograms, the New Field Incident header and the ecosystem wording | Verified (local); deployed; partly verified (production, anonymous); the three reported issues are developer-confirmed and closed. Remaining production checks: Section 19.3 |
 | Mandatory password change could not be completed (regression `a237d2f`) | Resolved: deployed at `f7984f6`; the Staff workflow is developer-confirmed in production (12.13) |
 | Ordinance retire/reactivate has no screen | Current implementation limitation |
-| Activity Icon Management (7.4) | Implemented; verified (local); **not deployed**. Docker image build with Pillow, production PostgreSQL version and storage are unverified |
+| Activity Icon Management (7.4) | Implemented; verified (local); **not deployed**. Production preflight passed (PostgreSQL 18.7, PostGIS 3.6.2, enough storage) and migration 019 was rehearsed on a recovered copy of production, 18 of 18 checks (`019_activity_icons_PROCEDURE.md`). 019 is not applied to production; the Docker build with Pillow is unverified; the logical export is not restore-tested |
 | Revising an existing boundary requires pasting GeoJSON text (typed coordinates only for new MPAs); no draft discard; approval requests can't be cancelled | Current implementation limitation |
 | Some System Settings toggles have no effect (notification preferences, assessment frequencies, "show conservation overview") | Current implementation limitation |
 | About half of `MapEditor.tsx` is unreachable legacy code; several components are never imported | Current implementation limitation (code hygiene) |
