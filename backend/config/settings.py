@@ -176,6 +176,9 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["apps.core.parsers.BoundedJSONParser"],
     "EXCEPTION_HANDLER": "apps.core.exception_handler.custom_exception_handler",
     "UNAUTHENTICATED_USER": None,
+    # DRF 3.18 changed nested list errors to a dictionary. The API and the frontend keep the list format.
+    # Deprecated upstream and removed in DRF 3.20: migrate first (README, "Dependency security").
+    "LIST_SERIALIZER_ERRORS_AS_DICT": False,
     "NUM_PROXIES": 0,
     "DEFAULT_THROTTLE_CLASSES": [
         "apps.core.throttles.CacheFailureSafeAnonRateThrottle",
