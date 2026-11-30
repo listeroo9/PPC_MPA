@@ -22,7 +22,7 @@ from django.test import SimpleTestCase
 from apps.core.test_runner import _SQL_SCHEMA_FILES
 
 # The state before 017: the base schema plus migrations 001-016, exactly as the runner applies them.
-BASELINE_FILES = tuple(name for name in _SQL_SCHEMA_FILES if not name.startswith("migrations/017") and not name.startswith("migrations/018"))
+BASELINE_FILES = tuple(name for name in _SQL_SCHEMA_FILES if not name.startswith(("migrations/017", "migrations/018", "migrations/019")))
 ENABLED = os.getenv("RUN_DATABASE_TESTS", "").lower() in {"1", "true", "yes"}
 DATABASE_DIR = Path(settings.BASE_DIR).parent / "database"
 USER_COLUMNS = "user_id, role_id, email, display_name, password_hash, must_change_password, status, last_login_at, created_at, updated_at"

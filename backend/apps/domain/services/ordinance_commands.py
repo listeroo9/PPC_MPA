@@ -34,6 +34,7 @@ from apps.domain.models.enums import (
     OrdinanceRelationshipType,
     OrdinanceRuleType,
 )
+from apps.domain.services.activity_icons import validate_rule_icon_change, validate_rule_icons
 from apps.domain.services.errors import DomainValidationError, ValidationResult
 from apps.domain.services.legal import validate_ordinance_relationship
 from apps.domain.services.scope import validate_rule_scope
@@ -406,6 +407,8 @@ def correct_ordinance(
                     scope_type=scope_type,
                     component_id=component_id,
                 ).raise_if_invalid()
+                if "icon_key" in changes:
+                    validate_rule_icon_change(rule, rule_type=rule.rule_type, icon_key=changes["icon_key"])
                 changes.pop("scope_type", None)
                 if "spatial_component_id" in changes:
                     rule.spatial_component_id = component_id
@@ -916,6 +919,8 @@ def _create_aggregate_sections(*, ordinance, sections):
 def _create_aggregate_rules(*, ordinance, rules, section_by_key):
     created = []
     now = timezone.now()
+    # Every rule of a new ordinance (including an amendment, replacement or repeal) is a new assignment, also when it was copied.
+    validate_rule_icons([(values.get("rule_type"), values.get("icon_key"), True) for values in rules])
     for values in rules:
         rule_type = values.get("rule_type")
         if rule_type not in OrdinanceRuleType.values:
@@ -1480,6 +1485,7 @@ def create_ordinance_rule(*, ordinance_id, actor, **values):
                 result = ValidationResult()
                 result.add_error("rule_section_mismatch", "The selected section does not belong to this ordinance.")
                 result.raise_if_invalid()
+        validate_rule_icons([(values["rule_type"], values.get("icon_key"), True)])
         rule = OrdinanceRule.objects.create(
             rule_id=uuid.uuid4(),
             ordinance=ordinance,
@@ -1550,6 +1556,7 @@ def update_ordinance_rule(*, ordinance_id, rule_id, actor, **values):
             result = ValidationResult()
             result.add_error("rule_type_invalid", "Rule type is not supported.")
             result.raise_if_invalid()
+        validate_rule_icon_change(rule, rule_type=resulting_rule_type, icon_key=values.get("icon_key", rule.icon_key))
         if "section_id" in values:
             section_id = values.pop("section_id")
             if section_id is None:

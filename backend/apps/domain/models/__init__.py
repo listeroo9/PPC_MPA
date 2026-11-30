@@ -1,6 +1,7 @@
 from .authority import AuthorityRequest, ProtectedAuthorityHolder
 from .effectiveness import EffectivenessAssessment, MeatAssessmentResponse, MeatItem
 from .ecosystem import EcosystemRecord
+from .icons import ActivityIcon
 from .identity import Role, User
 from .incidents import FieldIncident, FieldIncidentAnalysis
 from .mpa import Mpa, MpaComponentBoundaryVersion, MpaGeometry, MpaSpatialComponent
@@ -69,6 +70,7 @@ MAPPED_MODELS = (
     ResearchAccessGrantItemTarget,
     ProtectedAuthorityHolder,
     AuthorityRequest,
+    ActivityIcon,
 )
 
 __all__ = [model.__name__ for model in MAPPED_MODELS] + ["MAPPED_MODELS"]

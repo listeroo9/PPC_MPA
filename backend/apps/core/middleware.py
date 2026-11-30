@@ -78,6 +78,8 @@ PUBLIC_CACHEABLE_API_PATHS = tuple(
         rf"^/api/v1/public/mpas/{_UUID}/incidents/$",
         r"^/api/v1/public/meat-effectiveness/$",
         rf"^/api/v1/public/mpas/{_UUID}/meat-effectiveness/$",
+        # Immutable icon image bytes; the view sets its own one-day policy and no-store on every error.
+        rf"^/api/v1/public/activity-icons/{_UUID}/image/$",
     )
 )
 SENSITIVE_CACHE_CONTROL = "private, no-store"

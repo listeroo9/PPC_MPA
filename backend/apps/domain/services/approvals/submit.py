@@ -20,6 +20,7 @@ from apps.domain.services.spatial import (
     validate_boundary_geometry,
     validate_boundary_revision,
 )
+from apps.domain.services.activity_icons import lock_proposal_icons
 from apps.domain.services.notifications import notify_active_admins
 
 from .errors import (
@@ -443,6 +444,8 @@ def _submit_proposal(operation, *, requester, proposed_payload, targets, reason)
                     "duplicate_pending_request",
                     "A pending request already exists for this target and action.",
                 )
+            # Outside the dry run's savepoint, so the icons stay locked until the pending request is stored.
+            lock_proposal_icons(payload)
             if operation.preflight is not None:
                 operation.preflight(
                     target=target, payload=validated, requester=current_requester

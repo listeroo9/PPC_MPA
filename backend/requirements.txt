@@ -11,3 +11,4 @@ sqlparse==0.6.0
 tzdata==2026.6
 gunicorn==23.0.0
 cryptography==50.0.2
+Pillow==13.0.0

@@ -39,6 +39,13 @@ from .views import (
     OrdinanceSectionListView,
     OrdinanceSourceDocumentListView,
 )
+from .activity_icon_views import (
+    ActivityIconArchiveView,
+    ActivityIconDetailView,
+    ActivityIconListView,
+    ActivityIconRestoreView,
+    PublicActivityIconImageView,
+)
 from .approval_views import (
     ApprovalDecisionView,
     ApprovalDetailView,
@@ -351,5 +358,14 @@ urlpatterns = [
         "ordinances/<uuid:ordinance_id>/reactivate/",
         OrdinanceReactivationView.as_view(),
         name="operational-ordinance-reactivate",
+    ),
+    path("activity-icons/", ActivityIconListView.as_view(), name="activity-icon-list"),
+    path("activity-icons/<uuid:icon_id>/", ActivityIconDetailView.as_view(), name="activity-icon-detail"),
+    path("activity-icons/<uuid:icon_id>/archive/", ActivityIconArchiveView.as_view(), name="activity-icon-archive"),
+    path("activity-icons/<uuid:icon_id>/restore/", ActivityIconRestoreView.as_view(), name="activity-icon-restore"),
+    path(
+        "public/activity-icons/<uuid:icon_id>/image/",
+        PublicActivityIconImageView.as_view(),
+        name="public-activity-icon-image",
     ),
 ]

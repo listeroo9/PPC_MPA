@@ -84,12 +84,13 @@ MODEL_PRIMARY_KEYS = {
     "research_access_grant_item_targets": "grant_item_target_id",
     "protected_authority_holders": "holder_id",
     "authority_requests": "request_id",
+    "activity_icons": "activity_icon_id",
 }
 
 
 class DomainModelMappingTests(SimpleTestCase):
     def test_all_authoritative_tables_have_an_unmanaged_model(self):
-        self.assertEqual(len(MAPPED_MODELS), 38)
+        self.assertEqual(len(MAPPED_MODELS), 39)
         self.assertEqual(
             {model._meta.db_table for model in MAPPED_MODELS},
             set(MODEL_PRIMARY_KEYS) | {"ordinance_mpas"},
@@ -272,6 +273,16 @@ class ExistingDomainSchemaTests(TestCase):
                     description = connection.introspection.get_table_description(
                         cursor, model._meta.db_table
                     )
+                # Database-generated columns are deliberately unmapped (ordinance_rules.custom_icon_id, migration 019): a mapped
+                # column would enter the row snapshots that pending proposals are compared with.
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' "
+                        "AND table_name = %s AND is_generated = 'ALWAYS'",
+                        [model._meta.db_table],
+                    )
+                    generated = {row[0] for row in cursor.fetchall()}
+                description = [column for column in description if column.name not in generated]
                 actual_columns = {column.name for column in description}
                 actual_nullability = {
                     column.name: column.null_ok for column in description

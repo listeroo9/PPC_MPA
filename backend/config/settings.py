@@ -212,6 +212,9 @@ REST_FRAMEWORK = {
         "authority_enrollment": os.getenv("AUTHORITY_ENROLLMENT_RATE", "20/hour"),
         # Protected Authority nomination, cosign, cancel, accept and decline (per signed-in user).
         "authority_nomination": os.getenv("AUTHORITY_NOMINATION_RATE", "30/hour"),
+        # Custom activity icons: Admin changes (per signed-in user) and the public image (per IP).
+        "activity_icon_write": os.getenv("ACTIVITY_ICON_WRITE_RATE", "30/min"),
+        "public_activity_icon": os.getenv("PUBLIC_ACTIVITY_ICON_RATE", "240/min"),
     },
 }
 

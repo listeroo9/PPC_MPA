@@ -28,8 +28,10 @@ _SQL_SCHEMA_FILES = (
     "migrations/016_research_access_targets.sql",
     "migrations/017_protected_authority.sql",
     "migrations/018_user_soft_removal.sql",
+    "migrations/019_activity_icons.sql",
 )
 _SQL_VALIDATION_FILES = (
+    "migrations/019_activity_icons_validation.sql",
     "migrations/018_user_soft_removal_validation.sql",
     "migrations/017_protected_authority_validation.sql",
     "migrations/016_research_access_targets_validation.sql",
@@ -82,6 +84,7 @@ _SQL_OWNED_TABLES = (
     "research_access_grant_item_targets",
     "protected_authority_holders",
     "authority_requests",
+    "activity_icons",
 )
 
 
