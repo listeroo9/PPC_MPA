@@ -137,6 +137,7 @@ Not part of the system, and verified absent from the code:
 | django-cors-headers | 4.9.0 | CORS allow-list |
 | psycopg (binary) | 3.3.6 | PostgreSQL driver |
 | redis | 6.4.0 | Shared cache and throttle counters (production) |
+| Pillow | 13.0.0 | Validates and re-encodes uploaded icon PNGs (not deployed yet) |
 | cryptography | 50.0.2 | Fernet encryption of Protected Authority TOTP secrets |
 | gunicorn | 23.0.0 | Production WSGI server |
 | python-dotenv | 1.2.4 | Local development `.env` loading (development only) |
@@ -199,7 +200,8 @@ PostgreSQL + PostGIS (schema = database/ppc_mpa_schema.sql + migrations 001–01
 | `/api/v1/health/` | Liveness (no database probe) | Public |
 | `/api/v1/auth/…` | Login, OTP, refresh, logout, me, password, accounts, Protected Authority | Mixed |
 | `/api/v1/…` | Operational modules (MPAs, components, boundaries, ordinances, approvals, incidents, MEAT, ecosystems, notifications, audit logs, settings) | Admin / Staff |
-| `/api/v1/public/…` | Public MPAs, per-MPA ordinance information, MEAT summaries, incident summaries, public settings | Anonymous |
+| `/api/v1/public/…` | Public MPAs, per-MPA ordinance information, MEAT summaries, incident summaries, public settings, icon image bytes (not deployed yet) | Anonymous |
+| `/api/v1/activity-icons/…` | Icon library (not deployed yet) | Admin; Staff read active icons |
 | `/api/v1/public/research-access/…` | Research request, status, catalog, claim preview, redeem and decline | Anonymous, throttled |
 | `/api/v1/admin/research-…` | Research credentials, grants, access requests | Admin |
 | `/api/v1/research/…` | Research data API (read-only) | Research token only |
@@ -316,6 +318,7 @@ Action buttons are labelled by role. The same action is a direct action for Admi
 | `ordinances` | Legal instrument: number, title, issuing body, dates. **`legal_status`** (`active/amended/replaced/repealed`) is kept separate from **`lifecycle_status`** (`active/retired`). Also legacy `is_active` and `deleted_at` | **Active.** Deletion is a hard delete for erroneous, test or duplicate records |
 | `ordinance_mpas` | Many-to-many ordinance ↔ MPA links (`relationship_scope`, `is_primary`) | **Active** |
 | `ordinance_rules` | Rules: type (permitted, prohibited, conditional, penalty, …), label, description, penalty amount and currency, `icon_key`. Scope is the **entire MPA (NULL component)** or **one exact component**, with no parent/child inheritance | **Active** |
+| `activity_icons` | Custom activity icons (image in the database); `ordinance_rules.custom_icon_id` references it (7.4) | **Implemented, migration 019 not yet applied to production** |
 | `ordinance_relationships` | `amends/replaces/repeals/references` between ordinances, with effective date and note | **Active** |
 | `ordinance_dates` | Dated roles (adoption, approval, …) | **Active** |
 | `ordinance_sections` | Section text | **Partial / dormant.** Backend storage and Admin API only. **No frontend creates or edits sections**, and they are excluded from the Researcher API. **Must not be described as an operational feature** |
@@ -397,13 +400,15 @@ All active.
 | 016 | Research dataset + target grants |
 | 017 | Protected Authority |
 | 018 | Soft account removal |
+| 019 | Custom activity icons (7.4). **Not applied to production** |
 
-**Note:** the base schema file has been partly updated over time. It already contains a few columns that later migrations also add with `IF NOT EXISTS`. A fresh installation runs base → 001 → … → 018.
+**Note:** the base schema file has been partly updated over time. It already contains a few columns that later migrations also add with `IF NOT EXISTS`. A fresh installation runs base → 001 → … → 019 (production is at 018).
 
 ### 5.9 ERD guidance
 **Core entities to draw:**
 - `mpas` 1─* `mpa_spatial_components` (self-reference: parent) 1─* `mpa_component_boundary_versions`
 - `ordinances` *─* `mpas` (via `ordinance_mpas`); `ordinances` 1─* `ordinance_rules` (optional component); `ordinance_relationships`; `ordinance_dates`
+- `activity_icons` 1─* `ordinance_rules` (optional, through the generated `custom_icon_id`); `users` 1─* `activity_icons` (`created_by`, optional)
 - `approval_requests` (typed targets → MPA, component, boundary version, ordinance)
 - `ecosystem_records`; `effectiveness_assessments` 1─* `meat_assessment_responses` *─1 `meat_items`
 - `field_incidents` 1─1 `field_incident_analysis`
@@ -502,7 +507,7 @@ Ordinances are **reviewed and entered by hand** by Admin or Staff users from the
   - Fields: Ordinance Number, Title, Issuing Body (required), Adoption/Approval/Effectivity Dates, Source / Legal Reference, linked MPAs.
   - Rule groups: Permitted activity, Prohibited activity, Restriction / condition, Offense / violation, plus penalties (amount ≥ 0, 3-letter currency).
   - Rule scope: Entire MPA or one exact component.
-  - Activity icon: chosen from 14 bundled pictograms.
+  - Activity icon: one of 14 bundled pictograms or a custom icon from the Icon Library (7.4, not deployed yet).
 - **Correct:** changes the stored record of the same instrument. A reason and a source reference are required.
 - **Amend, replace, repeal:** each creates **a new instrument plus a relationship** to the target. The target must share an MPA and must not already be replaced or repealed. Staff submit `ordinance:amend|replace|repeal`.
 - **Legal effect:** derived from relationships and dates (`domain/selectors/legal.py`); the page shows badges such as "Amended", "Repealed", "Change scheduled" and "Ambiguous". Staff-provided citations are recorded as unverified.
@@ -514,9 +519,36 @@ Ordinances are **reviewed and entered by hand** by Admin or Staff users from the
 ### 7.3 Limitations
 - **Retire/reactivate an ordinance:** backend endpoints exist, but no routed screen offers them.
 - **Ordinance sections:** stored in the backend only; dormant in the interface (Section 5.3).
-- **Icon Manager:** browse-only. Adding or editing icons shows "not available yet".
+- **Icon Manager in production:** still browse-only ("not available yet") until migration 019 and the new release are deployed (7.4).
 - **Public map:** shows applicable ordinance information through `GET /api/v1/public/mpas/<id>/ordinance/` (Section 14). Verified (local); verified (production, anonymous) 2026-11-29; developer-confirmed visually.
 - **Pictograms:** the ordinance dialog, the Admin map and the public map share `components/ds/ActivityIcon.tsx`. A missing or unknown icon key shows no image. Verified (local); developer-confirmed visually 2026-11-29.
+
+### 7.4 Activity Icon Management (implemented and verified locally; **not deployed, migration 019 not applied to production**)
+- **Library:** PostgreSQL is the only authority. The browser keeps the list in memory only. Admins open it from the MPA form or the ordinance editor.
+- **Operations (Admin):** add, rename, change category (only if unused), archive, restore, delete (only if unused), search and filter. The 14 bundled icons are read-only.
+- **Immutable images:** an icon's image and identifier never change, in the service and in SQL. To use another image, the Admin adds a new icon (new identifier), reassigns rules by a normal correction or proposal, and archives the old icon. Nothing is reassigned automatically.
+- **Image processing:** the browser accepts PNG, JPEG or WebP (up to 5 MB and 4096 × 4096), refuses SVG, GIF, animated and fully transparent images, and fits the picture into 256 × 256 without stretching, cropping or enlarging. The server accepts only a still PNG (300 KB, 256 × 256), decodes every pixel with Pillow and stores a new PNG without metadata.
+- **Keys:** `custom:<uuid>`; bundled file names and older free text stay valid. Identifiers are never shown as labels.
+- **Assignment rules (server):** Allowed icons only on permitted rules, Prohibited only on prohibited rules, none on other types. A new assignment needs an active icon. An unchanged icon is never checked again, so archived icons do not block unrelated edits. Rules of amendments, replacements and repeals count as new assignments. Removing an icon requires choosing "No icon" and saving.
+- **Integrity:** a rule or a pending proposal protects its icon from deletion and category change. Approval checks again. Row locks order concurrent work; a foreign key is the backstop.
+- **Limits:** 200 custom icons (archived included); unique name and unique image per category; 30 changes per minute per user.
+- **Roles:** Admin manages. Staff see active icons and select them in proposals; every management request gets 403. Anonymous and restricted sessions get 401. Research tokens gain nothing.
+- **Public image:** `GET /api/v1/public/activity-icons/<id>/image/` returns only validated PNG bytes. No listing, name or metadata. **It may be cached for one day and stays retrievable by its direct URL regardless of ordinance disclosure.** The form warns that images may be public.
+- **Shown in:** MPA record (view, edit, new entry), ordinance editor and details, legal operations, approval review, Admin and Staff View Map, public map.
+- **Audit:** created, updated, archived, restored, deleted; without image bytes.
+
+**Schema (migration 019):**
+
+| Object | Content |
+|---|---|
+| `activity_icons` | `activity_icon_id` uuid PK; `name` varchar(80); `category` `allowed`/`prohibited`; `image` bytea (67 B to 300 KB, PNG signature); `image_sha256` char(64), checked against the bytes; `width`, `height` 1 to 256; `is_active`; `created_by` → `users` (SET NULL); `created_at`; `updated_at` |
+| Unique indexes | (`category`, `lower(name)`) and (`category`, `image_sha256`) |
+| `ordinance_rules.custom_icon_id` | Generated from `icon_key`; FK → `activity_icons` ON DELETE RESTRICT; partial index; NULL for bundled, legacy and empty keys. Not a Django field, so proposal snapshots do not change |
+| `ordinance_rules_custom_icon_format_chk` | A key starting with `custom:` must be well formed |
+| Triggers | `trg_activity_icons_guard` (immutable image, category of a referenced icon), `trg_activity_icons_capacity` (200), `trg_activity_icons_updated_at` |
+
+**Known limits:** Firefox decodes the readable part of a damaged PNG instead of refusing it, so a damaged file can be saved there; the preview shows exactly what is stored, and the server still validates it. A component that no longer exists, or an unavailable related ordinance, is still described with its record id.
+
 
 ---
 
@@ -1166,7 +1198,18 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 
 - **Login consistency (2026-11-30):** 13 tests with real concurrent transactions, ordered by the database's own lock information; both orders for nine account changes, rollback, concurrent correct and wrong codes, rotation and reactivation. Full backend suite: 1,180 tests, only the three historical problems; identity, throttling and cache policy: 363 of 363 (both before the thirteenth test was added; it passes). The integrated browser run was repeated on the corrected source and passes.
 
+**2026-11-30, Activity Icon Management (local; no production data or service was used):**
+- **Backend:** full suite, 1,243 tests: 1 failure, 2 errors, 2 skipped. The three failing tests are identical to the historical baseline. `manage.py check`: no issues.
+- **Frontend:** TypeScript clean; production build passed (placeholder HTTPS API URL). 112 test files pass and 8 fail; the same 8 files failed before this work.
+- **Browser suites (mocked API, Chromium):** 24 suites, 209 tests, all passed.
+- **Integrated:** real production build, real Django, isolated PostgreSQL database with 019. All management operations; stored pixels checked for proportions, edges and transparency; reassignment; archived, No icon, approval, concurrency and disclosure rules. The backend ran as its own process and was stopped and started again with an empty cache: icons and assignments were identical (database persistence, not browser cache). Public map and Icon Library in Chromium, Firefox and WebKit.
+- **Other engines (interface suite):** Firefox 13 of 14 (the damaged-PNG difference in 7.4). WebKit 14 of 14 in a scratch variant that opens the delete dialog from the keyboard, waits for filtered lists and allows 60 s page loads; unmodified it fails 7, because WebKit does not focus a button on a mouse click and some checks do not wait. WebKit on Windows is **not** a test on Safari devices.
+- **Final acceptance (same day):** real backend and production build in Chromium: complete Admin lifecycle, rejected and approved proposals, amendment on the public map, keyboard use. Picker, library, editor, MPA record and public panel inspected and scanned with axe in both themes on phone, tablet and desktop sizes. It found and corrected three picker and editor defects: a squeezed picker heading on phones, cut-off icon names in the picker, and an icon button whose accessible name hid the current icon. Migration, backup, restore and rollback were rehearsed (see the migration 019 procedure).
+- **Known dependency advisories (not caused by this feature):** djangorestframework 3.16.1 and react-router 7.13.0 have published advisories; upgrading is separate work.
+- **Public map selection:** one earlier failure of "clicking a boundary selects its MPA" during a run with other work in parallel. Clean run on an idle machine 30 of 30 and 3 of 3 alone. Not reproduced: heavy CPU load made the test fail in other ways. **Intermittent; cause not proven.** The test and its code path were not changed.
+
 ### 19.3 Not yet verified
+- Activity Icon Management in production: migration 019, the Docker build with Pillow, storage, caching behind Render's CDN, physical phones and Safari.
 - Public ordinance corrections (`6796639`), on production:
   - the legal accuracy of the 9 production ordinances against their official texts (no review is recorded);
   - switching between MPAs, Do's/Don'ts, Retry and penalty display in the browser;
@@ -1252,6 +1295,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 | FC-14 | Research Credential Rotation and Revocation | Admin | Inspect; issue directly; rotate (active and not expired; grant usable); revoke credential; revoke dataset → FC-8 | `research/services.py` |
 
 **Diagrams affected by later changes (the diagram files have not been modified):**
+- **FC-04 (wording, after deployment):** server check 4 may add "and any activity icon exists, is active when newly assigned and matches the rule type". **FC-09:** no change needed; it already shows pictograms.
 - **FC-01:** superseded on 2026-11-30 by FC-01a, FC-01b and FC-01c, which show persistent sign-in, temporary failures, mandatory password change, cross-tab behaviour and logout outcomes. FC-01c has two sheets for readability. Off-page connectors are drawn as home plates at render time.
 - **FC-00, FC-12:** unaffected in structure. FC-12's "end the account's sessions" remains correct, because sessions now end per login family.
 - **FC-08 (differences recorded earlier; diagram unchanged):**
@@ -1334,7 +1378,7 @@ This fits an Agile-style SDLC description: short iterations, continuous feedback
    - approval action `delete`;
    - authority `transfer`/`recovery`;
    - ordinance retire/reactivate screens;
-   - custom icon management.
+   - custom icon management **as a production feature** until it is deployed and confirmed (it is implemented and verified locally, 7.4).
 4. **Roles versus access mechanisms:** there are two roles (Admin, Staff). Public visitors are anonymous. Researchers are API clients, not users. Protected Authority is a step-up check, not a role.
 5. **Ordinances are entered by hand.** The system does **not** extract, OCR or legally interpret ordinance documents.
 6. **Areas:** declared legal area (from ordinances) and GIS-calculated area (`ST_Area`) are different values. Calculation never replaces the legal value.
@@ -1365,7 +1409,8 @@ This fits an Agile-style SDLC description: short iterations, continuous feedback
 | Other pages that use `space-y` around the page header may overlap it | Unverified; not measured |
 | Public ordinance information, shared pictograms, the New Field Incident header and the ecosystem wording | Verified (local); deployed; partly verified (production, anonymous); the three reported issues are developer-confirmed and closed. Remaining production checks: Section 19.3 |
 | Mandatory password change could not be completed (regression `a237d2f`) | Resolved: deployed at `f7984f6`; the Staff workflow is developer-confirmed in production (12.13) |
-| Ordinance retire/reactivate has no screen; Icon Manager can't add or edit icons | Current implementation limitation |
+| Ordinance retire/reactivate has no screen | Current implementation limitation |
+| Activity Icon Management (7.4) | Implemented; verified (local); **not deployed**. Docker image build with Pillow, production PostgreSQL version and storage are unverified |
 | Revising an existing boundary requires pasting GeoJSON text (typed coordinates only for new MPAs); no draft discard; approval requests can't be cancelled | Current implementation limitation |
 | Some System Settings toggles have no effect (notification preferences, assessment frequencies, "show conservation overview") | Current implementation limitation |
 | About half of `MapEditor.tsx` is unreachable legacy code; several components are never imported | Current implementation limitation (code hygiene) |

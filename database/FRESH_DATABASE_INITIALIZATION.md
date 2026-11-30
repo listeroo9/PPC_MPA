@@ -13,7 +13,7 @@ blanket `python manage.py migrate` (Django owns only the four `identity` migrati
 ## Who runs what
 | Layer | Owner | How it is applied |
 |---|---|---|
-| Domain schema (`database/ppc_mpa_schema.sql`, `migrations/001`–`018`) | SQL | `psql`, in numeric order, once |
+| Domain schema (`database/ppc_mpa_schema.sql`, `migrations/001`–`019`) | SQL | `psql`, in numeric order, once |
 | `identity_refresh_token_sessions`, `identity_login_mfa_challenges`, `identity_user_email_verifications`, `django_migrations` | Django | `python manage.py migrate identity` only |
 | `auth`, `contenttypes` and their tables | nobody | **never created** in this database (verified) |
 
@@ -45,7 +45,7 @@ the files manage their own transactions (and `010` has none).
 ```powershell
 $files = @("database/ppc_mpa_schema.sql") + (Get-ChildItem database/migrations -Filter "0*.sql" |
   Where-Object { $_.Name -notlike "*_validation.sql" } | Sort-Object Name | ForEach-Object { "database/migrations/$($_.Name)" })
-$files   # review: base, then 001 … 018 (19 files)
+$files   # review: base, then 001 … 019 (20 files)
 foreach ($f in $files) { psql $env:PPC_DB_URL -v ON_ERROR_STOP=1 -f $f; if ($LASTEXITCODE -ne 0) { Write-Error "FAILED: $f"; break } }
 ```
 
@@ -61,7 +61,7 @@ Expect exactly `identity.0001` … `0004`. Do **not** run `migrate` without the 
 They create fixtures inside a transaction and end in `ROLLBACK`, so they leave nothing behind, but they need an **empty**
 database (`017` requires zero holders). Run them **before** any account exists. Use the same set the Django test runner uses:
 ```powershell
-$validations = @("018","017","016","015","014","013","012","011","010","009","008") | ForEach-Object { "database/migrations/${_}_*_validation.sql" }
+$validations = @("019","018","017","016","015","014","013","012","011","010","009","008") | ForEach-Object { "database/migrations/${_}_*_validation.sql" }
 foreach ($pattern in $validations) { Get-ChildItem $pattern | ForEach-Object { psql $env:PPC_DB_URL -v ON_ERROR_STOP=1 -f $_.FullName } }
 psql $env:PPC_DB_URL -v ON_ERROR_STOP=1 -f database/ppc_mpa_schema_validation.sql
 ```

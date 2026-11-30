@@ -104,6 +104,26 @@ select its `libgdal-*.dll` / `libgeos_c.dll` when present. Explicit
 `GDAL_LIBRARY_PATH` and `GEOS_LIBRARY_PATH` values override discovery. No
 developer-specific library path is committed.
 
+## Custom activity icons
+
+| Endpoint | Access |
+|---|---|
+| `GET /api/v1/activity-icons/` | Admin (all), Staff (active only) |
+| `POST /api/v1/activity-icons/` (`name`, `category`, `image_base64`) | Admin |
+| `GET`, `PATCH` (`name`, `category`), `DELETE /api/v1/activity-icons/<id>/` | Admin |
+| `POST /api/v1/activity-icons/<id>/archive/`, `.../restore/` | Admin |
+| `GET /api/v1/public/activity-icons/<id>/image/` | Anyone: PNG bytes only, cached one day, no listing |
+
+Images are stored in PostgreSQL (migration 019), never on disk. The server accepts PNG only (300 KB, 256 x 256, one frame), decodes
+every pixel with Pillow and stores a new PNG built from the pixels, so metadata and hidden bytes never survive. Treat every stored
+image as public: anyone with the direct URL can fetch it, whatever `showOrdinanceInformation` says, and a browser or proxy may keep a
+copy for a day after the icon is deleted. Limits: `ACTIVITY_ICON_WRITE_RATE` (default `30/min` per user) and `PUBLIC_ACTIVITY_ICON_RATE` (`240/min` per IP). The
+global request-body limit is unchanged. Rules and locking: `apps/domain/README.md`.
+
+**Pillow maintenance.** Pillow is pinned in `requirements.txt` and parses untrusted input. Check its advisories before every deployment
+(for example <https://osv.dev/list?ecosystem=PyPI&q=pillow>) and update promptly. Only its PNG decoder is reachable from an upload; keep
+`formats=("PNG",)` in `apps/domain/services/icon_images.py`.
+
 ## Admin password reset and Emergency Admin recovery
 
 Admin-to-Admin password resets through
@@ -112,7 +132,7 @@ Admin-to-Admin password resets through
 `apps/identity/README.md`). They no longer use the Admin Recovery Key. Active target sessions
 do not block a normal reset; all target refresh sessions are revoked and the
 target is forced to change the temporary password. Access tokens are bound to
-their refresh session, so revoking that session also invalidates the target's
+their login (refresh-token family), so ending that login also invalidates the target's
 already-issued access tokens on the next request. The target must sign in again
 with the temporary password, complete MFA, and change the password. Use
 Emergency Recovery when active compromise also requires account suspension.

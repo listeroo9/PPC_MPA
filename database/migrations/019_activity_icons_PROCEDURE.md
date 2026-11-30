@@ -1,0 +1,96 @@
+# Migration 019 — Persistent custom activity icons (NOT applied to `ppc_mpa` or production; needs separate approval)
+
+Migration: `019_activity_icons.sql` (validation: `019_activity_icons_validation.sql`).
+
+**Purpose.** Stores custom activity icons in PostgreSQL and lets ordinance rules reference them safely. The earlier browser-local icon storage was retired and never replaced.
+
+**Status.** Built and verified only on disposable `test_` databases (PostgreSQL 18). Not applied to production.
+
+> **Rollout order matters.** Apply this migration **before** running the updated backend. Back up first.
+
+## What it adds
+| Object | Purpose |
+|---|---|
+| `activity_icons` | Name, category, normalized PNG (at most 300 KB, 256 x 256), SHA-256, active flag, creator. At most 200 rows |
+| `ordinance_rules.custom_icon_id` | Generated from `icon_key` (`custom:<uuid>`); NULL for bundled, legacy and empty keys. Written by PostgreSQL only and deliberately not mapped in Django |
+| `ordinance_rules_custom_icon_fk` | A custom key must exist; a referenced icon cannot be deleted |
+| `ordinance_rules_custom_icon_format_chk` | A key that starts with `custom:` must be well formed |
+| `trg_activity_icons_guard` | The image and identity never change; the category cannot change while a rule uses the icon |
+| `trg_activity_icons_capacity` | 200-icon limit, also under concurrent inserts |
+| Unique indexes | Name (ignoring case) and image, per category |
+
+No existing value changes.
+
+## Pre-checks (read-only, on the target)
+```sql
+SHOW server_version;                                                          -- 18 expected; only 18 is verified. The validation script expects PostgreSQL 18 error codes
+SELECT count(*) FROM ordinance_rules WHERE icon_key ~* '^\s*custom:';         -- must be 0; otherwise 019 refuses
+SELECT count(*), pg_size_pretty(pg_total_relation_size('ordinance_rules')) FROM ordinance_rules;
+SELECT pg_size_pretty(pg_database_size(current_database()));                  -- see Storage
+SELECT pid, state, now() - xact_start AS age, left(query, 80) FROM pg_stat_activity WHERE xact_start IS NOT NULL ORDER BY 3 DESC;
+```
+Confirm a recent backup **and** that restoring it works before continuing.
+
+## Storage
+- A full library is 200 icons x 300 KB, about 60 MB in the worst case; typical 256 x 256 pictograms are far smaller. Each backup grows by the same amount.
+- The migration briefly needs a second copy of `ordinance_rules` (table and indexes) while it is rewritten.
+- Require free database storage of at least **150 MB plus twice the current size of `ordinance_rules`**, and confirm that the plan's storage limit leaves normal growth on top of that.
+
+## Backup and restore check
+1. Note the row counts of `ordinances`, `ordinance_rules`, `approval_requests`, `users` and `mpas`.
+2. Create the provider's backup **and** a logical one: `pg_dump --format=custom --no-owner --file=<private path outside the repository>.dump "<connection string from a secret store>"`.
+3. Restore it into a **new, empty, separate** PostGIS database of the same major version: `pg_restore --no-owner --exit-on-error --dbname=<restored copy> <file>`.
+4. Compare the row counts, then on the copy: apply 019, run `019_activity_icons_validation.sql`, and start the new backend against it once.
+5. Keep the dump until the release is accepted. Never commit it.
+
+## Apply and verify
+1. Choose a quiet period. Adding the generated column rewrites `ordinance_rules` under an exclusive lock: short for a small table. `lock_timeout` is 10 s, so it fails cleanly instead of blocking the application behind a long transaction; run it again later.
+2. Run `019_activity_icons.sql` (idempotent, one transaction).
+3. Run `019_activity_icons_validation.sql` on a **restored copy**, not on production: it ends in ROLLBACK, but it fills the library to 200 icons inside its transaction and holds locks while it runs.
+4. On production, confirm: `SELECT count(*) FROM activity_icons;` returns 0 and `SELECT count(*) FROM ordinance_rules WHERE custom_icon_id IS NOT NULL;` returns 0.
+
+## Release order
+1. Pre-checks, storage and backup above. Pillow advisories checked again **on the day** (`backend/README.md`).
+2. Apply 019 to production. The **running (old) backend keeps working**: it neither reads nor writes the new objects.
+3. Deploy the **backend**. The image build is the real check of the Linux Pillow wheel: if it fails, the running version stays. Confirm `/api/v1/health/`, then that `/api/v1/activity-icons/` without login returns 401 (404 would mean the old version).
+4. Deploy the **frontend**.
+5. Verify manually: Admin adds, renames, archives, restores and deletes a disposable icon; Staff can select but not manage; a correction shows its icon on the Admin map, the MPA record and the public map; the icon survives a backend restart; bundled pictograms are unchanged; the disclosure setting still hides rules. Remove the disposable data.
+
+A backend deployed before 019 fails on icon requests and on every rule write that uses a custom icon. A frontend deployed before the backend shows "Custom icons could not be loaded"; bundled icons keep working.
+
+## Rollback
+- **Application problem:** redeploy the previous version and **keep 019**. The previous code neither names nor needs the new objects. Rules that use custom icons simply show no image.
+- **Before any custom icon is assigned** (`SELECT count(*) FROM ordinance_rules WHERE custom_icon_id IS NOT NULL` = 0, and no pending proposal contains `custom:`): the objects may be dropped with the script below (rehearsed; it refuses if any icon exists or is referenced).
+- **After assignment: never drop them.** The images exist nowhere else. Correct forward, or restore the pre-migration backup and accept losing every later change.
+
+### Schema rollback script (only before any icon exists)
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '10s';
+LOCK TABLE ordinance_rules, approval_requests, activity_icons IN ACCESS EXCLUSIVE MODE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM activity_icons) OR EXISTS (SELECT 1 FROM ordinance_rules WHERE icon_key ~* '^\s*custom:')
+     OR EXISTS (SELECT 1 FROM approval_requests WHERE status = 'pending' AND proposed_payload::text ~* 'custom:') THEN
+    RAISE EXCEPTION 'icons exist or are in use: keep migration 019';
+  END IF;
+END $$;
+ALTER TABLE ordinance_rules DROP CONSTRAINT ordinance_rules_custom_icon_fk;
+ALTER TABLE ordinance_rules DROP CONSTRAINT ordinance_rules_custom_icon_format_chk;
+ALTER TABLE ordinance_rules DROP COLUMN custom_icon_id;
+DROP TABLE activity_icons;
+DROP FUNCTION activity_icons_guard();
+DROP FUNCTION activity_icons_capacity();
+COMMIT;
+```
+
+## Rehearsal (2026-11-30, disposable databases, PostgreSQL 18)
+26 ordinances, 375 rules, 2 proposals, created by the previous backend version:
+- `pg_dump` and `pg_restore` into an empty database: rows identical in every compared table, before 019 and again with icons in use.
+- 019 took under a second, changed no existing row, and is repeatable. Behind a long transaction it stopped at 10 s and left nothing.
+- The previous backend returned identical responses before and after 019 and could still write ordinances. The new backend returned the same responses.
+- Code rollback with icons in use: the previous backend reads and edits those rules and keeps their icon keys.
+- The fixtures are synthetic. Production data, storage and timing were not part of it.
+
+## Limits
+- Database backups include the images.
+- A custom key is checked by SQL for existence and form. Category match and active state are enforced by the service, because they depend on whether the assignment is new.
