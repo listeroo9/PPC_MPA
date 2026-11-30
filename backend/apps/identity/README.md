@@ -151,12 +151,48 @@ are deployment responsibilities; no provider credentials are committed.
   Protected Authority section below), even when the target has active
   sessions. The recovery key is no longer used here. Both paths revoke target
   refresh sessions and require a password change before the target can use
-  operational APIs. Access tokens are bound to their refresh session and stop
-  working when that session is revoked. Normal reset does not suspend an Admin;
+  operational APIs. Access tokens are bound to their login (refresh-token family) and
+  stop working when that login has no live refresh session left. Normal reset does not suspend an Admin;
   the target must sign in again, complete MFA, and change the temporary
   password. Emergency Recovery remains the separate containment path for
   suspected compromise.
 - `GET /api/v1/health/` remains explicitly public.
+
+### Restricted sessions (mandatory password change)
+
+Deployed 2026-11-30 (`80aca17`, `f7984f6`). The Staff reset-to-new-password
+workflow is developer-confirmed in production; the remaining rules below are
+verified by the automated tests and local integrated runs.
+
+While `users.must_change_password` is set, an otherwise valid session is
+restricted to exactly three operations, matched by method and route
+(`DomainUserJWTAuthentication.password_change_operations`):
+
+| Operation | Purpose |
+|---|---|
+| `GET /auth/me/` | Read the caller's own account (the same fields login returns), so the client can open the password-change screen after login, reload or in a new tab |
+| `POST /auth/change-password/` | Complete the change |
+| `POST /auth/logout/` | End this login |
+
+Everything else answers 401, including `PATCH /auth/me/`. `POST /auth/refresh/`
+is not an authenticated endpoint and is unchanged (rotation keeps the
+restriction). The role permission classes refuse these accounts independently.
+`test_restricted_sessions.py` walks every registered route and method, so a new
+endpoint is refused by default and covered without editing the test.
+
+Administrative password reset is a **containment control** for compromised
+accounts, not only help with a forgotten password. It replaces the password,
+revokes every session of the account, cancels a pending login code and forces a
+change. The owner returns with the temporary password and an emailed code, sets
+a new password (which again ends every session) and signs in with it. Deliver
+the temporary password through a trusted channel and confirm that the owner
+controls the registered mailbox.
+
+Login completion is consistent with these changes: `verify_login_mfa_challenge`
+consumes the code and issues the session in one transaction while the user row
+is locked, and every account-security operation locks the same row before
+revoking sessions. Keep that order (user, then challenge, then session) in new
+code. Tests: `test_login_consistency.py`.
 
 Clients send access tokens in the `Authorization: Bearer <access-token>`
 header. Access tokens default to 10 minutes; refresh tokens default to seven days.
@@ -173,11 +209,13 @@ persisted for issued refresh tokens or their session rows.
 
 The custom DRF authenticator uses SimpleJWT token validation but resolves the
 domain user, current status, and current role from PostgreSQL on each protected
-request. Access tokens also carry their refresh-session JTI; the authenticator
-rejects tokens whose session is missing, expired, or revoked. Logout, refresh
-rotation, password changes, Admin resets, role changes, and inactive/suspended
-status transitions therefore make old access tokens unusable on the next
-protected request. Already-authorized in-flight requests are not interrupted.
+request. Access tokens also carry their refresh-session JTI, which identifies the
+login (refresh-token family); the authenticator rejects tokens whose login has
+no unrevoked, unexpired refresh session. Logout, password changes, Admin
+resets, role changes, email changes, and inactive/suspended status transitions
+therefore make old access tokens unusable on the next protected request.
+Refresh rotation does not: it keeps exactly one live session per login, so the
+other tabs of that login continue to work until their access tokens expire. Already-authorized in-flight requests are not interrupted.
 Refresh rotation/revocation state is stored in the Django-owned
 `identity_refresh_token_sessions` infrastructure table. Password changes,
 Admin password resets, role changes, and inactive/suspended status transitions
@@ -194,8 +232,9 @@ never yields credentials. If a rotated token (one with a newer token in its fami
 the session binding, its access tokens) and `event=refresh_replay_detected` is logged. Inside the window it is only refused, because a
 duplicated browser tab or a retry after a lost response looks identical. Other logins of the same user are never touched. Tokens
 revoked by logout, password change or deactivation have no successor and are not treated as replay; expired tokens fail at decode and
-are never theft. Limitations: a stolen token replayed inside the window is refused but not escalated; a duplicated tab (browsers copy
-`sessionStorage`) that acts after the window signs that login out in all its tabs (the user logs in again); replay of a token issued
+are never theft. Limitations: a stolen token replayed inside the window is refused but not escalated; a stale
+copy of a rotated token presented after the window signs that login out in all its tabs (the user logs in again; browser tabs share the
+newest token in `localStorage` and coordinate renewal, see `src/app/api/tokenStore.ts` and `client.ts`, so they do not normally present one); replay of a token issued
 before this change is detected only after its first rotation.
 
 Login and refresh have configurable scoped throttles (default 5/minute and

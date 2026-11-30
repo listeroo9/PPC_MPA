@@ -6,9 +6,9 @@
 |---|---|
 | Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
 | Prepared | 2026-11-28 |
-| Referenced source code | Repository branch `backup/before-rollback`, commit `7e2841e` (documentation) on top of `6796639` (public ordinance corrections, 2026-11-29). `7e2841e` is the remote head on GitHub (checked 2026-11-29). Sections not touched by these corrections still describe `1fd7189`, which is their parent |
-| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, build id `151de122638ffc3b` (checked 2026-11-29; previously `126a13ae990ef026`). Its bundle contains the `6796639` changes |
-| Deployed API | `https://ppc-mpa-api.onrender.com/api/v1` |
+| Referenced source code | Repository branch `backup/before-rollback`, commit `f7984f6` (remote head on GitHub after the push of 2026-11-30): authentication corrections `80aca17` and `f7984f6` on top of `6796639` (public ordinance corrections) and documentation commits `7e2841e` and `fad0315`. Sections not touched by these corrections still describe `1fd7189` |
+| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, build id `151de122638ffc3b` (checked 2026-11-29; previously `126a13ae990ef026`). Its bundle contained the `6796639` changes. Redeployed at `f7984f6` (developer-reported, 2026-11-30); the new build id was not read |
+| Deployed API | `https://ppc-mpa-api.onrender.com/api/v1`, deployed at `f7984f6` (developer-reported, 2026-11-30) |
 | Method | Consolidated from the System Knowledge Reconstruction reports (Parts 1A, 1B, 2–7), the flowchart reports (FC-00 to FC-14), the authentication reports (Phases A–D and the final verification), repository documentation, and a re-check of the current source code. Where an older report and the current code disagree, the code is followed and the change is noted |
 
 ### How to read this document
@@ -98,8 +98,8 @@ Not part of the system, and verified absent from the code:
 
 ### 1.4 Current status (2026-11-28)
 - **Implementation:** all modules above are implemented. Known partial implementations are listed in Section 24.
-- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend and the API run the public ordinance corrections of `6796639` (verified (production, anonymous), 2026-11-29). The exact deployed API commit is not exposed and was not read from Render.
-- **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`.
+- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend and the API run the public ordinance corrections of `6796639` (verified (production, anonymous), 2026-11-29). On 2026-11-30 the developer deployed both services at `f7984f6` (authentication corrections).
+- **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c (Section 21).
 
 ---
 
@@ -690,7 +690,8 @@ This section describes the implementation **as of commit `1fd7189` (2026-11-28)*
    - Resend has a 60 s cooldown and its own throttle; the challenge expires 900 s after it starts.
    - Email-verification codes and login codes are separate purposes and can't be used for each other.
 4. **Success:** an access token and a refresh token are issued, and `last_login_at` is recorded.
-5. **Forced password change:** if `must_change_password` is set, only the password-change screen and logout work until the password is changed.
+5. **Forced password change:** if `must_change_password` is set, only reading the own account, changing the password and logging out work until the password is changed (12.13).
+6. **Error wording:** if the code is accepted but the account request that follows is refused, the login page now says so instead of reporting a wrong or expired code.
 
 ### 12.3 Tokens and lifetimes
 
@@ -733,7 +734,7 @@ This section describes the implementation **as of commit `1fd7189` (2026-11-28)*
 
 ### 12.8 Temporary-failure recovery ("Phase B", commit `52540ff`; `contexts/AuthContext.tsx`, `lib/sessionRestore.ts`, `components/ProtectedRoute.tsx`)
 - **Temporary failures** (no connection, 5xx, 429; `isTemporaryApiFailure`) **keep the saved session.** Earlier, any error at page load cleared it.
-- **Screen:** "can't reach the server", with **Try again** and **Sign in again**. Sign in again drops the session on this device only.
+- **Screen:** "can't reach the server", with **Try again** and **Sign in again**. These options appear only on protected pages. Sign in again removes the saved session from this browser profile only; the server session is not revoked. The text says the sign-in information is saved in this browser (it used to say "in this tab") and doesn't promise that restoration will succeed.
 - **Automatic retries:** after 5 s, 15 s, 30 s and 60 s, then only when the user taps Try again or the browser comes back online. A server `Retry-After` is honoured, capped at 5 minutes. Each attempt makes at most one refresh request.
 - **No early rendering:** nothing protected is shown until the account is verified.
 - **Partial success:** if the refresh succeeded but `/auth/me/` failed, retries repeat only `/auth/me/`, so the token isn't rotated twice.
@@ -801,6 +802,46 @@ All throttles refuse with **503** if the shared cache (Redis) is unavailable, so
   - closing an authenticated tab and reopening the dashboard more than 10 minutes later restores the session without login;
   - opening `/` while authenticated briefly shows the landing page, then redirects to the dashboard.
 - **Not yet verified:** the full 7-day duration, every multi-tab production scenario, and PWA persistence on physical devices.
+
+### 12.13 Mandatory password change and account containment (`80aca17`, `f7984f6`; deployed 2026-11-30)
+
+**Status:** deployed on both services. **Developer-confirmed in production:** an Admin resets a Staff password; the Staff user signs in with the temporary password; the password-change page appears; after the change the login page opens; the Staff user signs in with the new password and reaches the Staff dashboard. Everything else in this section is verified locally unless stated otherwise.
+
+**Security purpose.** Administrative password reset is a **containment control** for compromised accounts, particularly Staff accounts. It is not only help with a forgotten password.
+- **Cut off the intruder:** the password is replaced, every session of the account is revoked on every device, and a login that is waiting for its code is cancelled. Old access and refresh tokens are refused, so reloading, refreshing or using another tab or device doesn't help. Other accounts are not affected.
+- **Let the owner back in:** the temporary password, then the emailed code, then a mandatory password change, then a new login with the new password.
+- **After the change:** every session of the account is revoked again, and both earlier passwords are refused.
+- **Admin targets:** reset requires Protected Authority. Emergency recovery also suspends the account, which can be reactivated only after a safety deadline.
+- **Operational requirement:** deliver the temporary password through a trusted channel, and confirm the owner controls the registered mailbox.
+
+**Defect (resolved).** An affected user (reset Staff, reset Admin, or recovered and reactivated Admin) could not finish signing in. After the code was accepted, the client asked for the account, the server refused, and the client cleared the session and returned to login. The message wrongly blamed the code. Containment worked; legitimate recovery did not.
+
+**Historical cause.** `34f2a92` (2026-11-01) allowed the account read for these accounts. `a237d2f` (2026-11-03, email OTP) removed it and added a test that expected the refusal.
+
+**Correction.** `DomainUserJWTAuthentication.password_change_operations`, exact method and route:
+
+| Operation | Allowed |
+|---|---|
+| Read own account (`GET /auth/me/`; the same fields login returns) | Yes |
+| Change password (`POST /auth/change-password/`) | Yes |
+| Log out (`POST /auth/logout/`) | Yes |
+| Renew tokens | Unchanged; the new session is still restricted |
+| Update own profile and every other management operation | No |
+| Public pages and public APIs | As for any visitor |
+
+The role permission classes refuse these accounts independently.
+
+**Completion.** Rejected attempts (wrong current password, policy, confirmation, reuse) keep the user on the screen and signed in. **Log out** is available on the screen, with the usual confirmation. Cancel changes nothing. When the server confirms, the current login is revoked in all its tabs and other independent sessions are unaffected. If the server can't be reached, the login ends in this browser with a notice, and the server session stays valid until it expires or is revoked.
+
+**For the manuscript (FC-01, FC-12):** logout ends one login; password change and administrative reset end all of the account's sessions on all devices.
+
+**Login consistency.** Accepting the login code and issuing the session happen in one database transaction while the account row is locked. Password change, reset, suspension, deactivation, role or email change and emergency recovery lock the same row before ending sessions. Either the change comes first and the login is refused, or the login comes first and its session is ended with the others. Reactivation never restores an ended session. A failed attempt is still counted, and a failure while issuing leaves no session and doesn't spend the code. Source: `verify_login_mfa_challenge`; tests: `test_login_consistency.py`.
+
+**Remaining limitations**
+- **Not confirmed in production:** session revocation across devices and tabs, refusal of the previous password, page and API restrictions before the change, rejected attempts, the Log out button, reset of an Admin, emergency recovery, and the concurrent-login cases.
+- **Known technical limitation (accepted):** two operations on the same accounts at the same instant can conflict in the database; one is rolled back with an error and leaves no session. The Admin checks the account and repeats it.
+- One deliberate weakening (removing the reset's explicit row lock) isn't detected by a test; by code reading it is equivalent, because the update itself locks the row.
+- Other endpoints answer 401 to a restricted session, so a future page that calls one would end the session. The current pages don't.
 
 ---
 
@@ -1112,6 +1153,19 @@ This section covers **software verification**. It is **not** the formal research
 
 The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and areas match production.
 
+**2026-11-30, mandatory password change in production:** developer-confirmed manual workflow (listed in 12.13). Not automated testing.
+
+**2026-11-29 and 2026-11-30, mandatory password change (local, before deployment):**
+- **Integrated:** the real production build, real Django server, isolated test database, real login screens and the codes from the generated emails. Reset Staff, reset Admin and recovered Admin all reach the password screen. Verified: two devices and a second tab cut off by a reset; reload; new tab; 12 direct page attempts; rejected and successful changes; suspended, inactive and revoked sessions; logout confirmed, cancelled and unconfirmed.
+- **Substituted in that run:** the authenticator check, a shortened recovery waiting period, and raised request limits. The connection failures were simulated. Normal limits were checked separately over HTTP (login 5, refresh 20, code verification 10 per minute).
+- **Route access:** 127 API routes with Admin and Staff restricted sessions; only the three operations are reached. `backend/apps/identity/test_restricted_sessions.py` (19 tests) keeps this check in the repository.
+- **Mutation checks:** 10 of 10 deliberate weakenings were detected, then removed.
+- **Regression:** backend 1,168 tests, with the three historical `apps.api.tests` problems and one identity test that still expected the old refusal. That expectation was corrected; see the identity result below. Frontend unit files: 111 pass, the same 8 historical failures. Typecheck and build clean.
+- **Identity, throttling and cache policy after that correction:** 351 tests, all pass (2026-11-30). The full backend suite was not repeated after that one test expectation changed.
+- **Targeted browser suites (mocked API):** 14 suites, 99 tests, all pass (authentication, session restore, logout, account administration, shell, glass and Light mode).
+
+- **Login consistency (2026-11-30):** 13 tests with real concurrent transactions, ordered by the database's own lock information; both orders for nine account changes, rollback, concurrent correct and wrong codes, rotation and reactivation. Full backend suite: 1,180 tests, only the three historical problems; identity, throttling and cache policy: 363 of 363 (both before the thirteenth test was added; it passes). The integrated browser run was repeated on the corrected source and passes.
+
 ### 19.3 Not yet verified
 - Public ordinance corrections (`6796639`), on production:
   - the legal accuracy of the 9 production ordinances against their official texts (no review is recorded);
@@ -1122,6 +1176,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
   - Staff repeal and replacement submission (verified locally only);
   - login, reload, second tab, logout and throttling after this deployment;
   - an installed PWA updating, and offline behaviour.
+- The parts of the mandatory password change listed as not confirmed in production (12.13).
 - A full frontend browser regression after 2026-11-23 (only targeted suites were run; the full backend suite was run on 2026-11-29).
 - On production:
   - the full 7-day session;
@@ -1157,6 +1212,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
   - **Developer-confirmed:** both services running, database initialized and validated, Gmail SMTP working, first Admin registered, Protected Authority active, PWA tested on multiple devices.
   - 2026-11-28: the authentication fixes (`52540ff`, `1fd7189`) were deployed. The frontend bundle was checked anonymously (12.12 lists the developer-confirmed behaviour).
   - 2026-11-29: `6796639` and `7e2841e` were pushed and deployed by the developer. Both services were checked anonymously (Section 19).
+  - 2026-11-30: `fad0315`, `80aca17` and `f7984f6` were pushed. The developer deployed both services at `f7984f6` and confirmed the mandatory password change (12.13). No migration, configuration or infrastructure change.
 - **Out of date:** `deploy/RENDER_STAGING_RUNBOOK.md` still says "prepared, not executed". That status line was written before deployment and is out of date.
 - **Leftover files:** `deploy/rewrite-compat/` is a throwaway test harness from Phase D1 (the cookie architecture that was cancelled). It is not part of production.
 
@@ -1177,7 +1233,10 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 | ID | Title (file header) | Actors | Key decisions and outcomes | Main references |
 |---|---|---|---|---|
 | FC-00 | Overall System Flowchart (parent) | Public, Researcher, Staff, Admin | Who uses the system → FC-1 / FC-9 / FC-7, FC-8; role → shared modules (FC-3, 4, 5, 6, 11) and Admin-only functions; Staff changes → FC-2; actions on Admin accounts → FC-10 | `routes.tsx`, `navigation.ts` |
-| FC-01 | User Authentication and Role-Based Access | Admin, Staff | Valid credentials? → email verified? → verification code or login code → code purpose → temporary password must be changed? → role → server authorization → session valid or silently refreshed → log out | `identity/views.py`, `Login.tsx` |
+| FC-01 | User Authentication and Role-Based Access (**superseded** by FC-01a to FC-01c; describes the system before persistent sign-in) | Admin, Staff | Kept for history; do not use in the manuscript | `identity/views.py`, `Login.tsx` |
+| FC-01a | Session Restoration (Figure 3.4a) | Admin, Staff | Application opened → saved session? → renew and check account → restored, refused, or temporary failure (kept; on protected pages, Try again or Sign in again); without a session, protected pages lead to login and public pages stay available | `AuthContext.tsx`, `sessionRestore.ts`, `ProtectedRoute.tsx` |
+| FC-01b | Login and Verification (Figure 3.4b) | Admin, Staff | Credentials → email verified? → code → purpose → session issued → account information received? | `identity/views.py`, `services.py`, `Login.tsx` |
+| FC-01c | Authorized Access, Renewal and Logout (Figure 3.4c, two sheets) | Admin, Staff | Password change required? → role; logout confirmed, cancelled or unconfirmed; per-request authentication, then authorization; renewal | `authentication.py`, `permissions.py`, `client.ts`, `RequiredPasswordChange.tsx` |
 | FC-02 | Staff Proposal and Admin Approval | Staff, Admin | Valid without saving? → duplicate pending? → Pending → Admin decision; approval refused if stale or invalid; public-map impact needs acknowledgement; reject requires a reason and a new request | `domain/services/approvals/` |
 | FC-03 | MPA Record and Spatial Boundary Management | Admin, Staff | Coordinate format (DD/DMS/DDM; UTM 51N or source text only); at least 3 points → single-ring polygon; GeoJSON text for revisions; server checks; Admin applies or Staff goes through FC-2; Current + Verified, previous becomes Historical | `MapEditor.tsx`, `boundary_versions.py` |
 | FC-04 | Ordinance Management | Admin, Staff | Register, correct, amend/replace/repeal (server checks); delete (password, dependencies, merge, force delete) | `BackendOrdinances.tsx`, `ordinance_commands.py` |
@@ -1193,12 +1252,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 | FC-14 | Research Credential Rotation and Revocation | Admin | Inspect; issue directly; rotate (active and not expired; grant usable); revoke credential; revoke dataset → FC-8 | `research/services.py` |
 
 **Diagrams affected by later changes (the diagram files have not been modified):**
-- **FC-01:** still broadly accurate ("Session still valid, or silently refreshed?"). It does **not** show:
-  - persistent sign-in across tabs, browser restarts and PWA relaunches;
-  - cross-tab logout;
-  - the "can't reach the server / Try again" restore path for temporary failures (Phase B).
-
-  A documentation update (an added note or a revised branch) is **recommended but not yet made**.
+- **FC-01:** superseded on 2026-11-30 by FC-01a, FC-01b and FC-01c, which show persistent sign-in, temporary failures, mandatory password change, cross-tab behaviour and logout outcomes. FC-01c has two sheets for readability. Off-page connectors are drawn as home plates at render time.
 - **FC-00, FC-12:** unaffected in structure. FC-12's "end the account's sessions" remains correct, because sessions now end per login family.
 - **FC-08 (differences recorded earlier; diagram unchanged):**
   - "outside granted records → refuse" is actually a 404 or an empty list;
@@ -1248,6 +1302,8 @@ This fits an Agile-style SDLC description: short iterations, continuous feedback
 | Nov 27 | Chapter 3 flowcharts FC-00 to FC-11 | `b86de20` |
 | Nov 28 | Session reliability Phase B; FC-12 to FC-14 and PNG exports | `52540ff` |
 | Nov 28 | Persistent sign-in and cross-tab coordination | `1fd7189` |
+| Nov 29 | Public ordinance information and map corrections | `6796639` |
+| Nov 30 | Mandatory password change restored; login and session issuance in one transaction | `80aca17`, `f7984f6` |
 
 ### 22.3 Architectural decisions
 - **SQL owns the schema;** Django models are unmanaged.
@@ -1308,6 +1364,7 @@ This fits an Agile-style SDLC description: short iterations, continuous feedback
 | Black calendar icon in "Occurred at (if known)" in dark mode | Minor deferred UI polish |
 | Other pages that use `space-y` around the page header may overlap it | Unverified; not measured |
 | Public ordinance information, shared pictograms, the New Field Incident header and the ecosystem wording | Verified (local); deployed; partly verified (production, anonymous); the three reported issues are developer-confirmed and closed. Remaining production checks: Section 19.3 |
+| Mandatory password change could not be completed (regression `a237d2f`) | Resolved: deployed at `f7984f6`; the Staff workflow is developer-confirmed in production (12.13) |
 | Ordinance retire/reactivate has no screen; Icon Manager can't add or edit icons | Current implementation limitation |
 | Revising an existing boundary requires pasting GeoJSON text (typed coordinates only for new MPAs); no draft discard; approval requests can't be cancelled | Current implementation limitation |
 | Some System Settings toggles have no effect (notification preferences, assessment frequencies, "show conservation overview") | Current implementation limitation |
@@ -1317,7 +1374,7 @@ This fits an Agile-style SDLC description: short iterations, continuous feedback
 | Protected Authority nomination, step-down and revocation have no screens; first holder via command line | Accepted (security scope freeze) |
 | Institutional or break-glass authority recovery; authority `transfer`/`recovery`; approval action `delete`; MPA `pending`/`review`; ordinance sections and provenance tables; `mpa_geometries` | Dormant or reserved functionality |
 | Full 7-day session; multi-tab and device PWA persistence in production; throttle behaviour behind Render's proxy; production performance; final Android PWA install outcome; staging checklist execution | Unverified production behaviour |
-| `ThemeTransition` browser test is intermittently flaky; three `apps.api.tests` failures not re-run; no full regression after 2026-11-23 | Unverified or open test items |
+| `ThemeTransition` browser test is intermittently flaky; three historical `apps.api.tests` failures remain (re-run 2026-11-29); no full frontend browser regression after 2026-11-23 | Unverified or open test items |
 | Reason for the Nov 3 rollback; contents of the empty files; roadmap Phases 3–4; ChatGPT-side manuscript discussions | Information unavailable from the source code or records |
 | Four research objectives; proposal-stage design; evaluation instruments and results; official MEAT guidebook conformance; official contact details | Research information requiring confirmation from the research group |
 
