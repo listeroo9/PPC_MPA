@@ -1,16 +1,19 @@
-"""Regression tests for the Django REST framework 3.18.3 security correction (backend/README.md, "Request, geometry, and result limits").
+"""Regression tests for the Django REST framework 3.18.3 and UTF-8 security corrections (backend/README.md, "Request, geometry, and result limits").
 
 Inputs are small on purpose: the tests count work and decoded size instead of exhausting anything.
 """
 import bz2
 import codecs
+import encodings.aliases
 import json
 import zlib
+from io import BytesIO
 from unittest.mock import patch
 
 from django.core.cache import cache
 from django.http.response import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.urls import resolve
 from django.utils.http import parse_header_parameters
 from rest_framework.exceptions import NotAcceptable, ParseError
 from rest_framework.negotiation import DefaultContentNegotiation
@@ -50,7 +53,7 @@ class RequestBodyCharsetTests(SimpleTestCase):
 
     def test_ordinary_json_requests_still_parse(self):
         text = '{"name":"Señor ₱"}'
-        for body, content_type in ((text.encode(), "application/json"), (text.encode(), "application/json; charset=utf-8"), (text.encode(), 'application/json; charset="UTF-8"'), (b"{}", "application/json;charset=us-ascii")):
+        for body, content_type in ((text.encode(), "application/json"), (text.encode(), "application/json; charset=utf-8"), (text.encode(), 'application/json; charset="UTF-8"')):
             with self.subTest(content_type):
                 self.assertEqual(parse(body, content_type), json.loads(body))
 
@@ -64,6 +67,69 @@ class RequestBodyCharsetTests(SimpleTestCase):
         self.assertEqual(parse(b'{"a":"' + b"x" * 24 + b'"}', "application/json"), {"a": "x" * 24})
         with self.assertRaises(PayloadTooLarge):
             parse(b'{"a":"' + b"x" * 25 + b'"}', "application/json")
+
+
+class Utf8OnlyTests(SimpleTestCase):
+    """JSON request bodies are decoded as UTF-8 only, whatever the client declares."""
+
+    def test_utf8_declarations_and_aliases_are_accepted(self):
+        body = '{"name":"Señor ₱ 海"}'.encode()
+        for content_type in ("application/json", "application/json;", "application/json; version=1", *(f"application/json; charset={name}" for name in ("utf-8", "UTF-8", "utf8", "UTF_8", "Utf8", '"utf-8"', "cp65001"))):
+            with self.subTest(content_type):
+                self.assertEqual(parse(body, content_type), {"name": "Señor ₱ 海"})
+
+    def test_every_other_charset_is_refused_before_anything_is_decoded(self):
+        aliases = {name for name in (*encodings.aliases.aliases.values(), "idna", "punycode", "utf_7", "unicode_escape", "raw_unicode_escape", "utf_8_sig", "undefined") if name != "utf_8"}
+        self.assertGreater(len(aliases), 90)
+        for name in (*sorted(aliases), "no-such-charset", "utf-9", '""', "utf-8x"):
+            with self.subTest(name), patch("rest_framework.parsers.codecs.getreader", wraps=codecs.getreader) as reader, patch.object(BoundedJSONParser, "_ensure_bounded_nesting") as nesting:
+                with self.assertRaisesMessage(ParseError, "Unsupported charset in request Content-Type header. Use UTF-8."):
+                    parse(b"{}", f"application/json; charset={name}")
+                reader.assert_not_called()
+                nesting.assert_not_called()
+
+    def test_the_resolved_encoding_is_checked_too(self):
+        for encoding in ("utf-16", "punycode", "zlib_codec"):
+            with self.subTest(encoding), self.assertRaises(ParseError):
+                BoundedJSONParser().parse(BytesIO(b"{}"), "application/json", {"encoding": encoding})
+        self.assertEqual(BoundedJSONParser().parse(BytesIO(b"{}"), "application/json", {"encoding": "utf8"}), {})
+
+    @override_settings(DEFAULT_CHARSET="latin-1")
+    def test_the_body_is_utf8_even_if_the_response_charset_is_not(self):
+        self.assertEqual(BoundedJSONParser().parse(BytesIO('"ñ"'.encode()), "application/json"), "ñ")
+
+    def test_an_encoded_charset_parameter_is_refused(self):
+        with self.assertRaises(ParseError):
+            parse(b"{}", "application/json; charset*=us-ascii''utf-16")
+
+    def test_the_last_of_several_charsets_decides(self):
+        with self.assertRaises(ParseError):
+            parse(b"{}", "application/json; charset=utf-8; charset=utf-7")
+
+    def test_other_charsets_cannot_hide_nesting_from_the_limit(self):
+        deep = '{"a":' + "[" * 150 + "]" * 150 + "}"
+        for charset, body in (("utf-7", deep.replace("[", "+AFs-").replace("]", "+AF0-").encode()), ("cp037", deep.encode("cp037")), ("cp500", deep.encode("cp500")),
+                              ("unicode_escape", deep.encode()), ("utf-16", deep.encode("utf-16")), ("utf-32", deep.encode("utf-32"))):
+            with self.subTest(charset), self.assertRaises(ParseError):
+                parse(body, f"application/json; charset={charset}")
+
+    def test_malformed_utf8_is_a_controlled_error(self):
+        for body in (b"\xff", b'{"a":"\xff"}', b'{"a":"\xc3"}', b'{"a":"\xc0\xaf"}', b'{"a":"\xed\xa0\x80"}', b'{"a":"\xf4\x90\x80\x80"}', '{"a":1}'.encode("utf-16"), b"\xef\xbb\xbf{}"):
+            with self.subTest(body), self.assertRaises(ParseError):
+                parse(body, "application/json")
+
+    def test_endpoints_refuse_it_with_400_and_still_answer_ordinary_requests(self):
+        login = resolve("/api/v1/auth/login/").func
+        for content_type, status, key in (("application/json", 400, "password"), ("application/json; charset=utf-8", 400, "password"), ("application/json; charset=utf-7", 400, "detail"),
+                                          ("application/json; charset=no-such-charset", 400, "detail"), ("application/x-www-form-urlencoded", 415, "detail")):
+            with self.subTest(content_type):
+                cache.clear()
+                response = login(factory.generic("POST", "/api/v1/auth/login/", b'{"email":"a@example.invalid"}', content_type=content_type))
+                self.assertEqual(response.status_code, status)
+                self.assertIn(key, response.data)
+
+    def test_requests_without_a_body_ignore_the_charset(self):
+        self.assertEqual(health(factory.get("/api/v1/health/", CONTENT_TYPE="application/json; charset=utf-16")).status_code, 200)
 
 
 class ContentNegotiationTests(SimpleTestCase):

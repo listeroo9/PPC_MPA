@@ -211,7 +211,9 @@ server-side only; no browser/CDN cache headers are added.
 API JSON request bodies are limited to 2 MiB by default (`API_MAX_REQUEST_BYTES`).
 The limit is checked from `Content-Length` before view processing when supplied,
 and again by the bounded JSON parser when the length is missing or understated.
-JSON nesting is capped at 100 levels. The API accepts JSON only; there are no
+JSON nesting is capped at 100 levels. Request bodies are decoded as UTF-8 only:
+a missing charset or any UTF-8 spelling is accepted, every other declared charset
+is refused with 400. The API accepts JSON only; there are no
 multipart or file-upload endpoints. Django's upload-memory, field-count, and
 file-count safeguards are also configured, but the memory threshold is not a
 total-file upload limit.
@@ -254,6 +256,9 @@ only after verifying the trusted proxy chain and how it sets forwarded headers.
 
 3.18.2 is skipped: 3.18.3 repairs a content-negotiation helper that 3.18.2 broke. No exploitation is known or claimed.
 
+- **UTF-8 request bodies.** A separate correction in `BoundedJSONParser`, kept because the DRF correction alone does not limit the accepted
+  text charsets. A client that declared another charset, such as Latin-1 or US-ASCII, must send UTF-8. The frontend declares none.
+  Covered by `Utf8OnlyTests`.
 - **Compatibility setting.** `LIST_SERIALIZER_ERRORS_AS_DICT = False` keeps nested list errors as a list with one entry per item. It is
   **deprecated and removed in DRF 3.20**. Before that upgrade, let the API and the frontend (`proposalSafeguards.ts`) use the dictionary
   format, then delete the setting. Do not go past 3.19 without this change.
