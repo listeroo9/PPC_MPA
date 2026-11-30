@@ -289,7 +289,7 @@ only after verifying the trusted proxy chain and how it sets forwarded headers.
   suite: 1,194 tests with the same 1 failure and 2 errors as before. 2,337 of 2,340 recorded responses (every route, three roles) are identical
   on both versions; the other three are the coordinate message above. Login, code, restricted-session, public map and approval
   browser flows passed with the deployed frontend.
-- **Production (2026-11-30, API only, commit `38aa55a`).** Render deploy log: Docker image built, `djangorestframework` 3.18.3, Django 5.2.18
+- **Production (2026-11-30, commit `38aa55a`; Render also redeployed the unchanged frontend automatically, before Auto-Deploy was turned off).** Render deploy log: Docker image built, `djangorestframework` 3.18.3, Django 5.2.18
   and Gunicorn 23.0.0 installed, GDAL 3.6.2 and GEOS 3.11.1 loaded, repeated 200 from `/api/v1/health/`. Confirmed by the owner in production: Admin
   login with its emailed code, session after a reload, public map with MPA and ordinance information, dashboard and records, Researcher API
   retrieval, logout.
@@ -687,8 +687,8 @@ only supporting files; no Blueprint or other framework is involved.
   `docker build -t ppc-mpa-api backend`, then run it with the production
   variables supplied through `--env-file` or `-e` from a file kept outside the
   repository, and request `/api/v1/health/`.
-- **Verified on Render:** the image builds and runs (latest confirmed: `38aa55a`, 2026-11-30). It has not been built in this repository's
-  environment (no Docker was available). The build with Pillow is not verified yet.
+- **Verified on Render:** the image builds and runs (latest confirmed: `56f2b31` with Pillow 13.0.0, 2026-12-01). It has not been built in this repository's
+  environment (no Docker was available).
 
 ### Start command and health check
 

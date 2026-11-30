@@ -1,10 +1,10 @@
-# Migration 019 — Persistent custom activity icons (NOT applied to `ppc_mpa` or production; needs separate approval)
+# Migration 019 — Persistent custom activity icons (applied to production on 2026-12-01)
 
 Migration: `019_activity_icons.sql` (validation: `019_activity_icons_validation.sql`).
 
 **Purpose.** Stores custom activity icons in PostgreSQL and lets ordinance rules reference them safely. The earlier browser-local icon storage was retired and never replaced.
 
-**Status.** Verified on disposable databases and rehearsed on a recovered copy of production (below). **Not applied to production.**
+**Status.** Verified on disposable databases and rehearsed on a recovered copy of production (below). **Applied to production on 2026-12-01: 6 of 6 checks, 42 compared tables unchanged.** Do not run it there again. The steps below are kept for other databases and for reference.
 
 > **Rollout order matters.** Apply this migration **before** running the updated backend. Back up first.
 
@@ -100,7 +100,7 @@ COMMIT;
 **Read-only preflight on production (2026-11-30):** TLS verify-full; read-only session and transaction; PostgreSQL 18.7, PostGIS 3.6.2; 11 MPAs, 12 ordinances,
 158 rules; all twelve checks true; `ordinance_rules` 128 kB; about 4.89 GB free against 150 MB required. Nothing was changed.
 
-**Rehearsal on a Point-in-Time Recovery instance** (recovery time 2026-11-30 23:15 UTC+8, 0.1 CPU, 256 MB, 5 GB; no service connected): **18 of 18 checks passed.**
+**Rehearsal on a Point-in-Time Recovery instance** (no service connected; deleted afterward): **18 of 18 checks passed.**
 
 | Verified | Result |
 |---|---|
@@ -112,6 +112,10 @@ COMMIT;
 | Repeatability | Applied again in 2 s; a third run was harmless |
 
 - **Not verified by it:** the logical export (created and kept in Render, **not restore-tested**), the new application code on Render, the Docker build with Pillow.
+
+**Production (2026-12-01).** Guarded read-only preflight 12 of 12, then the migration: 6 of 6 checks in 3.2 s including the connection; existing records identical. The
+behavioural validation and the schema rollback were **not** run on production. The application release followed (`56f2b31`): the Docker build with Pillow 13.0.0 succeeded,
+health 200, icon library without login 401, unknown public icon 404. A custom icon exists there, so the schema rollback script below refuses by design.
 - Render's dashboard states that databases are billed and prorated by the second.
 
 ## Limits

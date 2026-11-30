@@ -75,7 +75,8 @@ psql $env:PPC_DB_URL -f database/ppc_mpa_backend_readiness.sql
 python manage.py check_database
 python manage.py check
 ```
-Expected state of a fresh database (observed in the rehearsal): extensions `postgis`, `pgcrypto`; 43 public tables including the
+Expected state of a fresh database (observed in the rehearsal): extensions `postgis`, `pgcrypto`; 44 public tables (43 were observed
+before migration 019 added `activity_icons`) including the
 three `identity_*` tables and `django_migrations` (4 identity rows only); no `auth_*` or `django_content_type` tables; roles
 `admin` and `staff`; 48 MEAT catalog items; **0** users, MPAs, ordinances, audit rows, notifications, system settings,
 authority holders and research clients; no invalid indexes. Several constraints are listed by `pg_constraint` as *not validated*:

@@ -1,6 +1,8 @@
 # PPC MPA — Render staging runbook (P4A, preparation only)
 
-Status: **prepared, not executed.** No Render service has been created, the Docker image has never been built, no database has been
+> **Historical preparation document.** Production has been running on Render since 2026-11-24; the current state is Section 20 of `docs/PPC_MPA_COMPLETE_SYSTEM_KNOWLEDGE_BASE.md`. The text below describes the plan before the first deployment.
+
+Status when written: **prepared, not executed.** No Render service has been created, the Docker image has never been built, no database has been
 initialized and no email has been sent. Everything marked *verify* is an assumption taken from Render's documentation that must be
 confirmed on the first real deploy. Placeholders in `<angle brackets>` are filled in by the operator; **never write real secrets,
 domains or credentials into this repository.**
@@ -236,8 +238,8 @@ The full procedure, with failure and recovery guidance, is in `database/FRESH_DA
 | Step | Where | Command / action |
 |---|---|---|
 | a. Confirm server and extensions | operator machine with `psql` | `psql "<EXTERNAL_DATABASE_URL>" -c "select version();"` — expect PostgreSQL 18; confirm `postgis` and `pgcrypto` are available. |
-| b. Base schema, then migrations `001`–`018` in numeric order | operator machine with `psql` (the SQL files are deliberately **not** in the image) | One file at a time with `-v ON_ERROR_STOP=1 -f <file>`; no `--single-transaction`. |
-| c. Validation scripts `008`–`018` + schema validation | same | Before any account exists (each ends in `ROLLBACK`; `017` needs zero holders). |
+| b. Base schema, then migrations `001`–`019` in numeric order | operator machine with `psql` (the SQL files are deliberately **not** in the image) | One file at a time with `-v ON_ERROR_STOP=1 -f <file>`; no `--single-transaction`. |
+| c. Validation scripts `008`–`019` + schema validation | same | Before any account exists (each ends in `ROLLBACK`; `017` needs zero holders). |
 | d. Django identity tables only | **API service → Shell** (paid) | `python manage.py migrate identity` — never a bare `migrate`. |
 | e. First Admin | API Shell (interactive) | `python manage.py create_first_admin` (prompts; password typed twice, never shown). *Verify* the Render Shell provides a real terminal. |
 | f. First sign-in | browser, **real mailbox** | Sign in → emailed verification code → continue. SMTP must already work. |
