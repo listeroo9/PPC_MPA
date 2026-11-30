@@ -289,7 +289,12 @@ only after verifying the trusted proxy chain and how it sets forwarded headers.
   suite: 1,194 tests with the same 1 failure and 2 errors as before. 2,337 of 2,340 recorded responses (every route, three roles) are identical
   on both versions; the other three are the coordinate message above. Login, code, restricted-session, public map and approval
   browser flows passed with the deployed frontend.
-- **Not verified:** the Docker build, Render and production.
+- **Production (2026-11-30, API only, commit `38aa55a`).** Render deploy log: Docker image built, `djangorestframework` 3.18.3, Django 5.2.18
+  and Gunicorn 23.0.0 installed, GDAL 3.6.2 and GEOS 3.11.1 loaded, repeated 200 from `/api/v1/health/`. Confirmed by the owner in production: Admin
+  login with its emailed code, session after a reload, public map with MPA and ordinance information, dashboard and records, Researcher API
+  retrieval, logout.
+- **Not verified in production:** everything else in the local verification above (for example Staff proposals, restricted sessions, GeoJSON
+  negotiation, throttling and the refusals themselves).
 - **Release (API only; no migration, no frontend change).** Turn off Auto-Deploy, deploy the reviewed commit, then check `/api/v1/health/`, a
   login with its emailed code, the public map and one research request. **Rollback:** redeploy the previous image; no data is involved, but the
   advisories apply again.
@@ -682,8 +687,8 @@ only supporting files; no Blueprint or other framework is involved.
   `docker build -t ppc-mpa-api backend`, then run it with the production
   variables supplied through `--env-file` or `-e` from a file kept outside the
   repository, and request `/api/v1/health/`.
-- **Not verified:** this image has not been built in this repository's
-  environment (no Docker was available) and has not run on Render.
+- **Verified on Render:** the image builds and runs (latest confirmed: `38aa55a`, 2026-11-30). It has not been built in this repository's
+  environment (no Docker was available). The build with Pillow is not verified yet.
 
 ### Start command and health check
 
@@ -695,7 +700,8 @@ gunicorn config.wsgi:application --config config/gunicorn_conf.py
 
 The checked-in configuration binds to `0.0.0.0:$PORT` (Render supplies `PORT`,
 normally `10000`) and uses two synchronous workers by default. `WEB_CONCURRENCY`
-sets the worker count. `GUNICORN_TIMEOUT`, `GUNICORN_GRACEFUL_TIMEOUT`, and
+sets the worker count. **In production Render sets `WEB_CONCURRENCY=1`, so one worker
+runs** (deploy log, 2026-11-30): one slow request delays every other one. `GUNICORN_TIMEOUT`, `GUNICORN_GRACEFUL_TIMEOUT`, and
 `GUNICORN_KEEPALIVE` tune the corresponding Gunicorn timeouts. Request logging
 goes to stdout/stderr and deliberately records the path without query strings.
 Tune the worker count against the Render instance size and database/cache

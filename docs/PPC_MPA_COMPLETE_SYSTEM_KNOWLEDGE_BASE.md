@@ -98,7 +98,7 @@ Not part of the system, and verified absent from the code:
 
 ### 1.4 Current status (2026-11-28)
 - **Implementation:** all modules above are implemented. Known partial implementations are listed in Section 24.
-- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend and the API run the public ordinance corrections of `6796639` (verified (production, anonymous), 2026-11-29). On 2026-11-30 the developer deployed both services at `f7984f6` (authentication corrections).
+- **Deployment:** live on Render since 2026-11-24 (developer-confirmed). The frontend and the API run the public ordinance corrections of `6796639` (verified (production, anonymous), 2026-11-29). On 2026-11-30 the developer deployed both services at `f7984f6` (authentication corrections), then the API only at `38aa55a` (security release). The frontend stays at `f7984f6`.
 - **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c (Section 21).
 
 ---
@@ -132,7 +132,7 @@ Not part of the system, and verified absent from the code:
 |---|---|---|
 | Python | 3.13 | Runtime |
 | Django | 5.2.18 | Web framework; GeoDjango for PostGIS |
-| Django REST Framework | 3.18.3 (security correction, see `backend/README.md`; not deployed yet) | REST API, permissions, throttling, pagination |
+| Django REST Framework | 3.18.3 (security correction, see `backend/README.md`; deployed 2026-11-30) | REST API, permissions, throttling, pagination |
 | djangorestframework-simplejwt / PyJWT | 5.5.1 / 2.15.1 | JWT access and refresh tokens |
 | django-cors-headers | 4.9.0 | CORS allow-list |
 | psycopg (binary) | 3.3.6 | PostgreSQL driver |
@@ -1205,11 +1205,18 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 - **Integrated:** real production build, real Django, isolated PostgreSQL database with 019. All management operations; stored pixels checked for proportions, edges and transparency; reassignment; archived, No icon, approval, concurrency and disclosure rules. The backend ran as its own process and was stopped and started again with an empty cache: icons and assignments were identical (database persistence, not browser cache). Public map and Icon Library in Chromium, Firefox and WebKit.
 - **Other engines (interface suite):** Firefox 13 of 14 (the damaged-PNG difference in 7.4). WebKit 14 of 14 in a scratch variant that opens the delete dialog from the keyboard, waits for filtered lists and allows 60 s page loads; unmodified it fails 7, because WebKit does not focus a button on a mouse click and some checks do not wait. WebKit on Windows is **not** a test on Safari devices.
 - **Final acceptance (same day):** real backend and production build in Chromium: complete Admin lifecycle, rejected and approved proposals, amendment on the public map, keyboard use. Picker, library, editor, MPA record and public panel inspected and scanned with axe in both themes on phone, tablet and desktop sizes. It found and corrected three picker and editor defects: a squeezed picker heading on phones, cut-off icon names in the picker, and an icon button whose accessible name hid the current icon. Migration, backup, restore and rollback were rehearsed (see the migration 019 procedure).
-- **Known dependency advisories (not caused by this feature):** djangorestframework 3.16.1 and react-router 7.13.0 have published advisories; upgrading is separate work.
+- **Dependency advisories:** djangorestframework was corrected separately (3.18.3, deployed). The published react-router 7.13.0 and dompurify 3.4.14 advisories do not apply to how this application uses them.
+
+**2026-11-30, security release and combined branch:**
+- **Security branch (local):** full backend suite on the first commit, 1,194 tests, only the three historical problems; 23 permanent security tests; targeted suites and login, public and approval browser flows after the second commit.
+- **Render build:** the Docker image built and started with DRF 3.18.3 (without Pillow and without Icon Management).
+- **Production (developer-confirmed):** Admin login with code, session after reload, public map and ordinance information, dashboard records, Researcher API retrieval, logout. Other locally tested scenarios were not checked in production.
+- **Combined branch (local, Icon Management with the security release):** 1,266 tests, only the three historical problems; TypeScript and production build clean; icon upload, assignment, proposal, approval, public map and new-MPA flows passed on the combined code.
 - **Public map selection:** one earlier failure of "clicking a boundary selects its MPA" during a run with other work in parallel. Clean run on an idle machine 30 of 30 and 3 of 3 alone. Not reproduced: heavy CPU load made the test fail in other ways. **Intermittent; cause not proven.** The test and its code path were not changed.
 
 ### 19.3 Not yet verified
-- Activity Icon Management in production: migration 019, the Docker build with Pillow, storage, caching behind Render's CDN, physical phones and Safari.
+- Activity Icon Management in production: migration 019, the Docker build with Pillow, the PostgreSQL version and storage, caching behind Render's CDN, physical phones and Safari.
+- The security release in production beyond the seven confirmed checks.
 - Public ordinance corrections (`6796639`), on production:
   - the legal accuracy of the 9 production ordinances against their official texts (no review is recorded);
   - switching between MPAs, Do's/Don'ts, Retry and penalty display in the browser;
@@ -1236,7 +1243,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 | Component | Render service | Details |
 |---|---|---|
 | Frontend | **Static Site** `ppc-mpa-frontend` → `https://ppc-mpa-frontend.onrender.com` | Build `npm ci && npm run build`, publish `dist`. `VITE_API_BASE_URL` is set at build time. A rewrite `/* → /index.html` serves the app for every route. Cache headers are set per path (`/sw.js` no-cache, `/version.json` no-store, `/assets/*` immutable for one year, `/icons/*` with `max-age=86400, no-transform`) |
-| API | **Docker Web Service** `ppc-mpa-api` → `https://ppc-mpa-api.onrender.com/api/v1` | `backend/Dockerfile` (`python:3.13-slim-bookworm` with GDAL, GEOS, PROJ; runs as a non-root user) started by **Gunicorn** (`config/gunicorn_conf.py`). Health check at `/api/v1/health/` |
+| API | **Docker Web Service** `ppc-mpa-api` → `https://ppc-mpa-api.onrender.com/api/v1` | `backend/Dockerfile` (`python:3.13-slim-bookworm` with GDAL, GEOS, PROJ; runs as a non-root user) started by **Gunicorn** (`config/gunicorn_conf.py`) with **one worker** (Render sets `WEB_CONCURRENCY=1`). Health check at `/api/v1/health/` |
 | Database | Render **PostgreSQL** with **PostGIS** | Set up by an operator: base schema → migrations 001–018 → validation scripts → `manage.py migrate identity` → `create_first_admin` → first sign-in with email verification → `bootstrap_protected_authority` → enrollment (`database/FRESH_DATABASE_INITIALIZATION.md`) |
 | Cache | Render **Key Value** (Redis-compatible), `CACHE_URL` | Required for production startup |
 | Email | **Gmail SMTP** (app password, TLS) | Sends OTPs, enrollment codes and research notices |
@@ -1256,6 +1263,7 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
   - 2026-11-28: the authentication fixes (`52540ff`, `1fd7189`) were deployed. The frontend bundle was checked anonymously (12.12 lists the developer-confirmed behaviour).
   - 2026-11-29: `6796639` and `7e2841e` were pushed and deployed by the developer. Both services were checked anonymously (Section 19).
   - 2026-11-30: `fad0315`, `80aca17` and `f7984f6` were pushed. The developer deployed both services at `f7984f6` and confirmed the mandatory password change (12.13). No migration, configuration or infrastructure change.
+  - 2026-11-30: `e635bca` and `38aa55a` (DRF 3.18.3 and UTF-8 request bodies) were pushed and the developer deployed the **API only**. Render log: Docker build and start succeeded, one Gunicorn worker. Developer-confirmed: the seven checks in `backend/README.md` ("Dependency security"). No migration.
 - **Out of date:** `deploy/RENDER_STAGING_RUNBOOK.md` still says "prepared, not executed". That status line was written before deployment and is out of date.
 - **Leftover files:** `deploy/rewrite-compat/` is a throwaway test harness from Phase D1 (the cookie architecture that was cancelled). It is not part of production.
 

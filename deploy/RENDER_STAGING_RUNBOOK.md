@@ -55,8 +55,8 @@ own pages showed when this was prepared.
 | Service | Staging choice | Cost notes |
 |---|---|---|
 | Static Site | Free | Global CDN, automatic TLS; each deploy atomically invalidates the CDN cache. |
-| API Web Service | **Paid instance (Starter or above)** | [Free web services block outbound SMTP ports 25/465/587](https://render.com/changelog/free-web-services-will-no-longer-allow-outbound-traffic-to-smtp-ports), spin down when idle (~1 minute to wake), and have no Shell, so Gmail OTP email and the first-Admin commands cannot work on Free. Starter was listed at about $7/month (512 MB). **Memory:** the image runs 2 Gunicorn workers by default; if 512 MB proves tight, set `WEB_CONCURRENCY=1` or pick a larger instance. |
-| Postgres | Paid basic tier for anything that must persist; **Free only for a throw-away rehearsal** | [Free Postgres expires after 30 days (14-day grace, then deleted), has no backups and allows one per workspace](https://render.com/docs/free). Paid instances are billed per instance type plus storage and are backed up for point-in-time recovery (window depends on the workspace plan). Check the connection limit of the chosen tier against `2 workers × 1 connection` plus operator sessions. PostGIS is [supported on PostgreSQL 13+](https://render.com/docs/postgresql-extensions); run `SELECT PostGIS_full_version()` to confirm. |
+| API Web Service | **Paid instance (Starter or above)** | [Free web services block outbound SMTP ports 25/465/587](https://render.com/changelog/free-web-services-will-no-longer-allow-outbound-traffic-to-smtp-ports), spin down when idle (~1 minute to wake), and have no Shell, so Gmail OTP email and the first-Admin commands cannot work on Free. Starter was listed at about $7/month (512 MB). **Memory:** the image's own default is 2 Gunicorn workers, but Render sets `WEB_CONCURRENCY=1` on the production instance, so 1 worker runs (confirmed 2026-11-30). |
+| Postgres | Paid basic tier for anything that must persist; **Free only for a throw-away rehearsal** | [Free Postgres expires after 30 days (14-day grace, then deleted), has no backups and allows one per workspace](https://render.com/docs/free). Paid instances are billed per instance type plus storage and are backed up for point-in-time recovery (window depends on the workspace plan). Check the connection limit of the chosen tier against `1 worker × 1 connection` (production, 2026-11-30; the image default is 2 workers) plus operator sessions. PostGIS is [supported on PostgreSQL 13+](https://render.com/docs/postgresql-extensions); run `SELECT PostGIS_full_version()` to confirm. |
 | Key Value | Free is acceptable for staging | Free: one per workspace, 25 MB, 50 connections, **memory only (data lost on restart)**. Here it only holds throttle counters and public-cache entries, which rebuild themselves; the app pool is 5 connections per worker. Use a paid instance if persistence or more connections matter. |
 
 Minimum staging that exercises everything (email, shell, persistence) therefore needs **a paid web service and a paid database**;
@@ -193,7 +193,7 @@ offline (a password manager or `python -c "import secrets; print(secrets.token_u
 | `EMAIL_TIMEOUT` | Default 10 s (max 120). |
 
 ### 4.5 API — optional tuning (defaults are safe)
-`WEB_CONCURRENCY` (2), `GUNICORN_TIMEOUT` (60), `GUNICORN_GRACEFUL_TIMEOUT`, `GUNICORN_KEEPALIVE`, `DB_CONN_MAX_AGE` (60),
+`WEB_CONCURRENCY` (2; Render sets 1 in production), `GUNICORN_TIMEOUT` (60), `GUNICORN_GRACEFUL_TIMEOUT`, `GUNICORN_KEEPALIVE`, `DB_CONN_MAX_AGE` (60),
 `DB_CONNECT_TIMEOUT_SECONDS` (5), `DB_STATEMENT_TIMEOUT_MS` (30000, must stay > 0), `DJANGO_SECURE_HSTS_SECONDS` (3600; raise only after
 HTTPS and the final domain are verified), `ACCESS_TOKEN_MINUTES` (10), `REFRESH_TOKEN_DAYS` (7), the `*_RATE` / `*_THROTTLE_RATE` limits,
 OTP settings (`MFA_OTP_TTL_SECONDS` 300, `EMAIL_VERIFICATION_OTP_TTL_SECONDS` 300, attempts and cooldowns), request/geometry limits and

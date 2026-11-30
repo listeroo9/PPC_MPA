@@ -27,7 +27,7 @@ SHOW server_version;                                                          --
 SELECT count(*) FROM ordinance_rules WHERE icon_key ~* '^\s*custom:';         -- must be 0; otherwise 019 refuses
 SELECT count(*), pg_size_pretty(pg_total_relation_size('ordinance_rules')) FROM ordinance_rules;
 SELECT pg_size_pretty(pg_database_size(current_database()));                  -- see Storage
-SELECT pid, state, now() - xact_start AS age, left(query, 80) FROM pg_stat_activity WHERE xact_start IS NOT NULL ORDER BY 3 DESC;
+SELECT pid, state, now() - xact_start AS age FROM pg_stat_activity WHERE xact_start IS NOT NULL ORDER BY 3 DESC;  -- without query text: it can contain personal data
 ```
 Confirm a recent backup **and** that restoring it works before continuing.
 
@@ -38,9 +38,12 @@ Confirm a recent backup **and** that restoring it works before continuing.
 
 ## Backup and restore check
 1. Note the row counts of `ordinances`, `ordinance_rules`, `approval_requests`, `users` and `mpas`.
-2. Create the provider's backup **and** a logical one: `pg_dump --format=custom --no-owner --file=<private path outside the repository>.dump "<connection string from a secret store>"`.
-3. Restore it into a **new, empty, separate** PostGIS database of the same major version: `pg_restore --no-owner --exit-on-error --dbname=<restored copy> <file>`.
-4. Compare the row counts, then on the copy: apply 019, run `019_activity_icons_validation.sql`, and start the new backend against it once.
+2. On Render (paid database): create a logical **export** on the database's Recovery page (kept seven days) and, for the rehearsal, use **Point-in-Time Recovery**,
+   which creates a **new, separate** instance and leaves the original untouched. No production data leaves Render that way. Free databases have neither.
+   Without Point-in-Time Recovery: `pg_dump --format=custom --no-owner --no-acl --file=<private path outside the repository>.dump`, with the connection in the
+   `PG*` environment variables (never in the command line), then `pg_restore --no-owner --no-acl --exit-on-error` into a new empty database.
+3. **Never** use Render's documented restore command for logical exports against the production database: it drops and recreates objects.
+4. Compare the row counts and checksums, then on the copy: apply 019, run `019_activity_icons_validation.sql`, and start the new backend against it once.
 5. Keep the dump until the release is accepted. Never commit it.
 
 ## Apply and verify
@@ -89,6 +92,7 @@ COMMIT;
 - 019 took under a second, changed no existing row, and is repeatable. Behind a long transaction it stopped at 10 s and left nothing.
 - The previous backend returned identical responses before and after 019 and could still write ordinances. The new backend returned the same responses.
 - Code rollback with icons in use: the previous backend reads and edits those rules and keeps their icon keys.
+- Repeated against the deployed security release (`38aa55a`) and the combined code, with the same results. A read-only session refuses 019.
 - The fixtures are synthetic. Production data, storage and timing were not part of it.
 
 ## Limits
