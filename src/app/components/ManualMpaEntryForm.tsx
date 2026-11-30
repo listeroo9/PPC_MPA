@@ -15,8 +15,10 @@ import { RecordEcosystemSummary, RecordRuleList } from "./RecordOrdinanceRules";
 import type { RecordRuleSummary } from "../lib/recordOrdinanceRules";
 import type { EcosystemTypeSummary } from "../lib/recordEcosystemSummary";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
+import { ActivityIcon } from "./ds/ActivityIcon";
+import { ActivityIconLabel } from "./ActivityIconLabel";
 import { OrdinanceIconSelector } from "./OrdinanceIconSelector";
-import { getBundledOrdinanceIcons, type OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
+import type { OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
 import type { ManualCoordinateRow } from "../lib/manualCoordinates";
 import {
   buildManualMpaSpatialFields,
@@ -49,7 +51,7 @@ import { listOrdinances, type LegalResolutionState, type OrdinanceSummary } from
 import { mpaStandingLabel } from "../lib/ordinanceLegalEffect.ts";
 import "../../styles/manual-mpa-modal.css";
 
-type ActivityRow = { id: string; name: string; description: string; iconKey?: string; iconName?: string; iconUrl?: string };
+type ActivityRow = { id: string; name: string; description: string; iconKey?: string };
 type RestrictionRow = { id: string; restriction: string; description: string };
 type PenaltyRow = { id: string; offense: string; description: string; amount: string };
 type ManagementType = "locally-managed" | "nipas-seascape";
@@ -181,14 +183,11 @@ function activityRowsFromMpa(existingMpa: MPA | undefined, kind: "permitted" | "
     ? existingMpa?.ordinanceDetails?.permittedActivities
     : existingMpa?.ordinanceDetails?.prohibitedActivities;
   return (entries || []).map((entry) => {
-    const icon = getBundledOrdinanceIcons().find((item) => item.iconKey === entry.iconKey);
     return {
       id: entry.id,
       name: kind === "prohibited" ? entry.name || entry.offense || "" : entry.name || "",
       description: entry.description || "",
       iconKey: entry.iconKey,
-      iconName: icon?.name,
-      iconUrl: icon?.imageUrl,
     };
   });
 }
@@ -285,9 +284,7 @@ export function ManualMpaEntryForm({
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
   // What "discard" leads to: closing the whole dialog, or (Edit-mode Cancel) returning to the read-only record (Phase 2E-F).
   const [discardTarget, setDiscardTarget] = useState<"close" | "view">("close");
-  const iconPreviewUrls = useRef<Set<string>>(new Set());
   const nestedPortalDismissRef = useRef(false);
-  useEffect(() => () => iconPreviewUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
   const [validationMessage, setValidationMessage] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [ordinanceCandidates, setOrdinanceCandidates] = useState<OrdinanceSummary[]>([]);
@@ -690,11 +687,9 @@ export function ManualMpaEntryForm({
     setter((rows) => rows.map((row) => row.id === rowId ? { ...row, [field]: value } : row));
   };
 
-  const setActivityIcon = (kind: "permitted" | "prohibited", rowId: string, icon: { iconKey: string; name: string; imageUrl?: string; imageBlob?: Blob }) => {
+  const setActivityIcon = (kind: "permitted" | "prohibited", rowId: string, iconKey: string | undefined) => {
     const setter = kind === "permitted" ? setPermittedActivities : setProhibitedActivities;
-    const previewUrl = icon.imageBlob ? URL.createObjectURL(icon.imageBlob) : icon.imageUrl;
-    if (previewUrl?.startsWith("blob:")) iconPreviewUrls.current.add(previewUrl);
-    setter((rows) => rows.map((row) => row.id === rowId ? { ...row, iconKey: icon.iconKey, iconName: icon.name, iconUrl: previewUrl } : row));
+    setter((rows) => rows.map((row) => row.id === rowId ? { ...row, iconKey } : row));
     setIconSelectorTarget(null);
   };
 
@@ -726,7 +721,7 @@ export function ManualMpaEntryForm({
             <div className="grid gap-2 sm:grid-cols-2 text-sm text-fg">
               {row.name && <p>{row.name}</p>}
               {row.description && <p>{row.description}</p>}
-              {row.iconName && <p className="text-xs text-fg-secondary">Icon: {row.iconName}</p>}
+              {row.iconKey && <p className="text-xs text-fg-secondary">Icon: <ActivityIconLabel iconKey={row.iconKey} /></p>}
             </div>
           ) : <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -734,8 +729,8 @@ export function ManualMpaEntryForm({
               <Input aria-label={`${prefix} ${index + 1} description`} placeholder="Description / condition" className={inputClass} value={row.description} onChange={(event) => updateActivityRow(setter, row.id, "description", event.target.value)} />
             </div>
             <Button type="button" variant="secondary" className="h-auto min-h-12 w-full justify-start rounded-md px-3 py-2 text-left" onClick={() => setIconSelectorTarget({ rowId: row.id, category, kind })}>
-              {row.iconUrl ? <img src={row.iconUrl} alt="" className="size-9 shrink-0 rounded-sm bg-surface object-contain p-0.5" /> : <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface text-xs text-fg-secondary">Icon</span>}
-              <span className="min-w-0"><span className="block text-xs text-fg-secondary">Icon</span><span className="block truncate text-sm font-semibold">{row.iconName || "Select icon"}</span><span className="sr-only"> for {prefix} {index + 1}</span></span>
+              {row.iconKey ? <ActivityIcon iconKey={row.iconKey} showUnavailable /> : <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface text-xs text-fg-secondary">Icon</span>}
+              <span className="min-w-0"><span className="block text-xs text-fg-secondary">Icon</span><span className="block truncate text-sm font-semibold">{row.iconKey ? <ActivityIconLabel iconKey={row.iconKey} /> : "Select icon"}</span><span className="sr-only"> for {prefix} {index + 1}</span></span>
             </Button>
           </>}
         </div>
@@ -1350,10 +1345,9 @@ export function ManualMpaEntryForm({
       category={iconSelectorTarget.category}
       selectedIconKey={(iconSelectorTarget.kind === "permitted" ? permittedActivities : prohibitedActivities).find((row) => row.id === iconSelectorTarget.rowId)?.iconKey}
       role={role}
-      actorId={actorId}
       darkTheme
-      allowManagement
-      onSelect={(icon) => setActivityIcon(iconSelectorTarget.kind, iconSelectorTarget.rowId, icon)}
+      onSelect={(icon) => setActivityIcon(iconSelectorTarget.kind, iconSelectorTarget.rowId, icon.iconKey)}
+      onClear={() => setActivityIcon(iconSelectorTarget.kind, iconSelectorTarget.rowId, undefined)}
     />}</DialogPresence>
     </>
   );

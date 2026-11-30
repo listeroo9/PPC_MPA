@@ -11,9 +11,11 @@ import { scanAccessibility } from "../test-utils/axe.ts";
  * Phase 2F-C regressions, against mocked APIs:
  *  - UI-003: the Icon Library's nested dialogs hand focus back and Escape closes only the topmost layer (including the Library itself).
  *  - UI-004: the Add Icon dialog has no invalid ARIA (a <label> with aria-required) and still conveys "required".
- *  - UI-005: the Add Icon dialog says plainly that icon storage does not exist and offers no Save.
+ *  - UI-005: the Add Icon dialog is functional: it can be saved and no longer says that icon storage does not exist.
  *  - UI-007: Analytics & Reports renders without a React DOM-nesting warning.
  */
+
+const ICON = { id: "00000000-0000-4000-8000-000000000001", icon_key: "custom:00000000-0000-4000-8000-000000000001", name: "Snorkeling", category: "allowed", is_active: true, width: 1, height: 1 };
 
 async function withServer(fn: (browser: Browser, base: string) => Promise<void>) {
   const vite: ViteDevServer = await createServer({ configFile: resolve(process.cwd(), "vite.config.ts"), logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
@@ -43,6 +45,9 @@ async function openAdmin(browser: Browser, base: string, theme: "dark" | "light"
     let response: unknown = list;
     if (p.endsWith("/auth/refresh/")) response = { access: "a", refresh: "icon-focus-refresh" };
     else if (p.endsWith("/auth/me/")) response = { id: "admin-1", email: "admin@example.test", name: "Test Admin", role: "Admin", status: "active", mustChangePassword: false };
+    else if (p.endsWith("/activity-icons/")) response = { results: [ICON] };
+    else if (p.includes("/public/activity-icons/")) return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII=", "base64") });
+    else if (p.includes("/activity-icons/")) response = { ...ICON, usage: { rules: 0, pending_proposals: 0 } };
     else if (p.endsWith("/notifications/")) response = { ...list, unread_count: 0, unreadCount: 0 };
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(response) });
   });
@@ -81,7 +86,7 @@ async function openIconLibrary(page: Page) {
 }
 
 for (const theme of ["dark", "light"] as const) {
-  test(`UI-003/004/005 Icon Library (${theme}): nested dialogs restore focus, Escape closes one layer at a time, Add Icon has valid ARIA and an honest unavailable state`, { timeout: 240_000 }, async () => {
+  test(`UI-003/004/005 Icon Library (${theme}): nested dialogs restore focus, Escape closes one layer at a time, Add Icon has valid ARIA and can be saved`, { timeout: 240_000 }, async () => {
     await withServer(async (browser, base) => {
       const { page, context } = await openAdmin(browser, base, theme, "/dashboard/map/edit");
       await openIconLibrary(page);
@@ -125,12 +130,12 @@ for (const theme of ["dark", "light"] as const) {
       await page.getByRole("button", { name: "Icon Library" }).click();
       await settle(page, [RECORD, "Icon Library"]);
 
-      // Add Icon: honest unavailable state, no Save, valid ARIA, requirement still conveyed.
+      // Add Icon: functional, valid ARIA, requirement still conveyed.
       await page.getByRole("button", { name: "Add Icon" }).click();
       await settle(page, [RECORD, "Icon Library", "Add Icon"]);
       const editor = page.getByRole("dialog", { name: "Add Icon" });
-      assert.ok(await editor.getByText("Adding icons is not available yet.").isVisible());
-      assert.equal(await editor.getByRole("button", { name: /Save/ }).count(), 0, "nothing can be saved, so there is no Save");
+      assert.equal(await editor.getByText(/not available yet|has not been set up/).count(), 0);
+      assert.ok(await editor.getByRole("button", { name: "Save Icon" }).isEnabled());
       assert.equal(await editor.locator("label[aria-required]").count(), 0, "a label cannot carry aria-required");
       assert.ok(await editor.getByRole("tablist", { name: /Icon Category.*required/ }).isVisible(), "the category group is named, and named as required");
       assert.equal(await editor.locator("#ordinance-icon-name").evaluate((input) => (input as HTMLInputElement).required), true, "the name input keeps its native required state");

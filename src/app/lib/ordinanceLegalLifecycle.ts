@@ -86,7 +86,7 @@ export interface LegalLayerReview {
   dates: string[];
   associations: Array<{ id: string; label: string }>;
   sections: Array<{ key: string; label: string; content: string }>;
-  rules: Array<{ key: string; label: string; type: string; description: string }>;
+  rules: Array<{ key: string; label: string; type: string; description: string; iconKey: string | null }>;
 }
 
 function list(value: unknown): Array<Record<string, unknown>> {
@@ -132,7 +132,7 @@ export function reviewLegalLayer(action: LegalLifecycleAction, previousSnapshot:
       return { id, label: `${mpaNames?.(id) || id} (${formatValue(row.relationship_scope)}${row.is_primary ? ", primary" : ""})` };
     }),
     sections: list(payload.sections).map((row, index) => ({ key: String(row.client_key ?? index), label: formatValue(row.section_label), content: formatValue(row.content) })),
-    rules: list(payload.rules).map((row, index) => ({ key: String(index), label: formatValue(row.rule_label), type: formatValue(row.rule_type), description: formatValue(row.description) })),
+    rules: list(payload.rules).map((row, index) => ({ key: String(index), label: formatValue(row.rule_label), type: formatValue(row.rule_type), description: formatValue(row.description), iconKey: typeof row.icon_key === "string" && row.icon_key.trim() ? row.icon_key : null })),
   };
 }
 

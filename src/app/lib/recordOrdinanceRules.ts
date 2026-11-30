@@ -39,6 +39,8 @@ export interface RecordRuleView {
   scope: RecordRuleScope;
   /** Exactly as recorded: the amount string and the currency, or null when no amount was recorded. */
   penalty: { amount: string; currency: string | null } | null;
+  /** The recorded icon key: an identifier for `ActivityIcon`, never shown as text. */
+  iconKey: string | null;
 }
 
 export interface RecordRuleSummary {
@@ -99,6 +101,7 @@ export function summarizeRecordRules(rules: readonly OrdinanceRule[], components
       sectionReference: blankToNull(rule.sectionReference?.label),
       scope,
       penalty: blankToNull(rule.penaltyAmount) ? { amount: rule.penaltyAmount!.trim(), currency: blankToNull(rule.penaltyCurrency) } : null,
+      iconKey: blankToNull(rule.iconKey),
     });
   }
   return { bySection, otherMpaRuleCount };

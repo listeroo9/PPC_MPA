@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
@@ -43,9 +44,10 @@ const rule = (id: string, type: string, label: string | null, description: strin
 });
 const onComponent = (id: string, name: string) => ({ scope_type: "component", spatial_component_id: id, component: { component_id: id, name, status: "active" } });
 const section = (label: string) => ({ section_reference: { section_id: `s-${label}`, section_label: label } });
+const CUSTOM_ICON = "custom:00000000-0000-4000-8000-000000000009";
 const RULES = [
-  rule("r-perm", "permitted", "Snorkeling", "Snorkeling is permitted in daylight.", section("Section 4")),
-  rule("r-core", "prohibited", "Anchoring", "Anchoring is prohibited in the core zone.", { ...section("Section 5"), ...onComponent("comp-core", "Core Zone") }),
+  rule("r-perm", "permitted", "Snorkeling", "Snorkeling is permitted in daylight.", { ...section("Section 4"), icon_key: CUSTOM_ICON }),
+  rule("r-core", "prohibited", "Anchoring", "Anchoring is prohibited in the core zone.", { ...section("Section 5"), icon_key: "no_anchoring.png", ...onComponent("comp-core", "Core Zone") }),
   rule("r-elsewhere", "prohibited", "Fishing (other MPA)", "Fishing in the Other Reef core zone is prohibited.", onComponent("comp-other-mpa", "Other Reef Core")),
   rule("r-cond", "conditional", null, "Boats must keep within marked channels.", { scope: "Navigation lanes" }),
   rule("r-long", "management", "Buffer transit", LONG_RULE, section("Section 6")),
@@ -135,6 +137,7 @@ async function open(browser: Browser, base: string, role: "Admin" | "Staff", opt
       };
     } else if (p === "/api/v1/ordinances/ord-7/rules/") response = list(RULES);
     else if (p === "/api/v1/ordinances/ord-7/relationships/") response = list([]);
+    else if (p === `/api/v1/public/activity-icons/${CUSTOM_ICON.slice(7)}/image/`) return route.fulfill({ status: 200, contentType: "image/png", body: readFileSync("src/assets/threats/no_fishing.png") });
     else if (p === "/api/v1/ecosystems/") response = list(ECOSYSTEMS);
     else status = 404;
     await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(response) });
@@ -238,6 +241,16 @@ test("sections B, D and E–H show the authoritative data read-only and identica
     assert.equal(await dialog.getByTestId("recorded-rules-note").count(), 4, "each rule section says where its data comes from");
     assert.match(await dialog.getByTestId("rules-completeness-note").innerText(), /rules recorded on Ordinance 7 only[\s\S]*not a complete legal interpretation/);
     assert.match(await card("Permitted researchers may enter").innerText(), /Exception[\s\S]*Applies to: Component: Old Buffer \(retired\)/);
+
+    // The recorded pictograms (custom and bundled) are shown beside the rules; a rule without one shows none; keys are never text.
+    for (const text of ["Snorkeling is permitted", "Anchoring is prohibited"]) {
+      const image = card(text).locator("img");
+      await image.waitFor();
+      await page.waitForFunction((element) => (element as HTMLImageElement).naturalWidth > 0, await image.elementHandle());
+      assert.equal(await image.getAttribute("alt"), "", "decorative: the activity text is beside it");
+    }
+    assert.equal(await card("Boats must keep").locator("img").count(), 0);
+    assert.doesNotMatch((await dialog.textContent()) ?? "", /custom:|no_anchoring/);
 
     // D: declared versus calculated area, and ecosystem records summarised without invented totals.
     await dialog.getByText("10.250 ha", { exact: true }).waitFor();

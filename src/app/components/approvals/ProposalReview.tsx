@@ -32,6 +32,7 @@ import {
   type FieldChange,
   type ItemChange,
 } from "../../lib/approvalReview.ts";
+import { ActivityIconReference } from "../ActivityIconLabel";
 import { InlineAlert } from "../ds/InlineAlert";
 import { Badge } from "../ui/badge";
 
@@ -67,8 +68,8 @@ export function ChangeList({ rows, emptyText = "No field changes were proposed."
               {row.changed ? <Badge variant="warning">Changed</Badge> : <Badge variant="muted">Unchanged</Badge>}
             </div>
             <dl className="mt-1 grid gap-2 sm:grid-cols-2">
-              <div className="min-w-0"><dt className="text-xs text-fg-secondary">Current</dt><dd className="whitespace-pre-wrap break-words text-fg-secondary">{row.current}</dd></div>
-              <div className="min-w-0"><dt className="text-xs text-fg-secondary">Proposed</dt><dd className="whitespace-pre-wrap break-words font-medium text-fg">{row.proposed}</dd></div>
+              <div className="min-w-0"><dt className="text-xs text-fg-secondary">Current</dt><dd className="whitespace-pre-wrap break-words text-fg-secondary">{row.icon ? <ActivityIconReference iconKey={row.icon.current} /> : row.current}</dd></div>
+              <div className="min-w-0"><dt className="text-xs text-fg-secondary">Proposed</dt><dd className="whitespace-pre-wrap break-words font-medium text-fg">{row.icon ? <ActivityIconReference iconKey={row.icon.proposed} /> : row.proposed}</dd></div>
             </dl>
           </li>
         ))}
@@ -376,7 +377,7 @@ function MpaCreateReviewPanel({ request }: { request: ApprovalRequestDetail }) {
         <KeyValues rows={review.ordinance.rows} />
         {review.ordinance.distinctInstrumentConfirmed && <p className="text-xs text-warning">The requester confirmed a legally distinct instrument with a reused number.</p>}
         {review.dates.length > 0 && <p className="text-sm text-fg-secondary">{review.dates.join(" · ")}</p>}
-        {review.rules.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-fg">{review.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>}
+        {review.rules.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-fg">{review.rules.map((rule, index) => <li key={`${index}-${rule}`}>{rule}{review.ruleIcons[index] && <> · <ActivityIconReference iconKey={review.ruleIcons[index]} /></>}</li>)}</ul>}
       </ReviewSection>
       <ReviewSection title="Component hierarchy" description="Proposed geometry becomes unpublished boundary drafts owned by the requester; publishing needs a separate boundary approval.">
         <ul className="space-y-1 text-sm" aria-label="Proposed components">
@@ -436,7 +437,7 @@ function OrdinanceCreateReviewPanel({ request }: { request: ApprovalRequestDetai
         <ReviewSection title="Rules">
           <ul className="space-y-2 text-sm">
             {review.rules.map((rule) => (
-              <li key={rule.key}><p className="font-medium text-fg">{rule.label} <Badge variant="neutral">{rule.type}</Badge></p><p className="text-fg-secondary">{rule.description} · {rule.scope}{rule.section ? ` · section ${rule.section}` : ""}</p></li>
+              <li key={rule.key}><p className="font-medium text-fg">{rule.label} <Badge variant="neutral">{rule.type}</Badge></p><p className="text-fg-secondary">{rule.description} · {rule.scope}{rule.section ? ` · section ${rule.section}` : ""}</p>{rule.iconKey && <p className="mt-1 text-fg-secondary"><ActivityIconReference iconKey={rule.iconKey} /></p>}</li>
             ))}
           </ul>
         </ReviewSection>
@@ -587,7 +588,7 @@ function LegalLayerReviewPanel({ request }: { request: ApprovalRequestDetail }) 
           ? <ul className="list-disc space-y-1 pl-5 text-sm text-fg" data-testid="legal-proposed-mpas">{review.associations.map((row) => <li key={row.id}>{row.label}</li>)}</ul>
           : <p className="text-sm text-fg-secondary">No MPA associations proposed.</p>}
         {review.sections.length > 0 && <ul className="space-y-1 text-sm">{review.sections.map((section) => <li key={section.key}><span className="font-medium text-fg">{section.label}</span> <span className="text-fg-secondary">{section.content}</span></li>)}</ul>}
-        {review.rules.length > 0 && <ul className="space-y-1 text-sm">{review.rules.map((rule) => <li key={rule.key}><span className="font-medium text-fg">{rule.label}</span> <Badge variant="neutral">{rule.type}</Badge> <span className="text-fg-secondary">{rule.description}</span></li>)}</ul>}
+        {review.rules.length > 0 && <ul className="space-y-1 text-sm">{review.rules.map((rule) => <li key={rule.key}><span className="font-medium text-fg">{rule.label}</span> <Badge variant="neutral">{rule.type}</Badge> <span className="text-fg-secondary">{rule.description}</span>{rule.iconKey && <> <ActivityIconReference iconKey={rule.iconKey} /></>}</li>)}</ul>}
       </ReviewSection>
 
       {pending && outcome && (

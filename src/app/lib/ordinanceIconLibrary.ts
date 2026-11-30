@@ -1,9 +1,8 @@
+import type { ActivityIconDto } from "../api/activityIcons";
+import { apiBaseUrl } from "../api/client";
+import { bundledIconName, customIconId } from "./activityIconKeys";
 import type { OrdinanceIconCategory } from "./ordinanceIconValidation";
-export {
-  MAX_ORDINANCE_ICON_BYTES,
-  validateOrdinanceIconEditor,
-  validateOrdinanceIconImage,
-} from "./ordinanceIconValidation";
+
 export type { OrdinanceIconCategory } from "./ordinanceIconValidation";
 
 export type OrdinanceIconSource = "bundled" | "custom";
@@ -15,17 +14,7 @@ export interface OrdinanceIconRecord {
   category: OrdinanceIconCategory;
   source: OrdinanceIconSource;
   isActive: boolean;
-  imageUrl?: string;
-  imageBlob?: Blob;
-  createdBy?: string;
-  createdAt?: string;
-  updatedAt?: string;
-  deleted?: boolean;
-}
-
-export interface LoadedOrdinanceIconLibrary {
-  icons: OrdinanceIconRecord[];
-  release: () => void;
+  imageUrl: string;
 }
 
 const bundledIconUrls = import.meta.glob("../../assets/threats/*.png", {
@@ -36,11 +25,10 @@ const bundledIconUrls = import.meta.glob("../../assets/threats/*.png", {
 
 const bundledIcons: OrdinanceIconRecord[] = Object.entries(bundledIconUrls).map(([path, imageUrl]) => {
   const fileName = path.split("/").pop() || path;
-  const name = fileName.replace(/\.png$/i, "").split("_").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
   return {
     id: `bundled:${fileName}`,
     iconKey: fileName,
-    name,
+    name: bundledIconName(fileName),
     category: "prohibited",
     source: "bundled",
     isActive: true,
@@ -52,13 +40,21 @@ export function getBundledOrdinanceIcons(): OrdinanceIconRecord[] {
   return bundledIcons.map((icon) => ({ ...icon }));
 }
 
-/** The bundled image for a rule's icon key (file name or `bundled:` id); undefined when none is assigned or the key is unknown. */
+const customImageUrl = (id: string) => `${apiBaseUrl}/public/activity-icons/${id}/image/`;
+
+/** The image for a rule's icon key: a bundled file, or a custom icon's public image. Undefined for a missing, legacy or malformed key. */
 export function resolveOrdinanceIconUrl(iconKey?: string | null): string | undefined {
   if (!iconKey) return undefined;
+  const custom = customIconId(iconKey);
+  if (custom) return customImageUrl(custom);
   const key = iconKey.trim().replace(/^bundled:/, "");
   return bundledIcons.find((icon) => icon.iconKey === key)?.imageUrl;
 }
 
-export async function loadOrdinanceIconLibrary(): Promise<LoadedOrdinanceIconLibrary> {
-  return { icons: getBundledOrdinanceIcons(), release: () => undefined };
+/** Bundled icons first, then custom ones by name; archived custom icons last. */
+export function combineOrdinanceIcons(custom: readonly ActivityIconDto[]): OrdinanceIconRecord[] {
+  const uploaded = custom
+    .map((icon): OrdinanceIconRecord => ({ ...icon, source: "custom", imageUrl: customImageUrl(icon.id) }))
+    .sort((left, right) => Number(right.isActive) - Number(left.isActive) || left.name.localeCompare(right.name));
+  return [...getBundledOrdinanceIcons(), ...uploaded];
 }

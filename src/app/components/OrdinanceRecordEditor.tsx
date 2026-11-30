@@ -36,6 +36,7 @@ import { createClientKey } from "../lib/clientKey.ts";
 import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import type { OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
 import { ActivityIcon } from "./ds/ActivityIcon";
+import { ActivityIconLabel } from "./ActivityIconLabel";
 import {
   getOrdinanceRuleScope,
   getPersistedRuleScopeOptions,
@@ -209,7 +210,7 @@ function RuleList({
             </Button>}
           </div>
           <div className="flex items-start gap-3">
-            {hasIcons && <ActivityIcon iconKey={row.iconKey} />}
+            {hasIcons && <ActivityIcon iconKey={row.iconKey} showUnavailable />}
             <div className="grid min-w-0 flex-1 gap-3 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
               <div className="space-y-1.5 md:col-span-2">
                 <Label htmlFor={`${uid}-${row.id}-scope`} className="text-fg-secondary">Rule applies to</Label>
@@ -258,8 +259,8 @@ function RuleList({
                 </>
               )}
               {hasIcons && (
-                <Button type="button" variant="secondary" className="h-10 justify-start self-end pointer-coarse:h-11" aria-label={`${rowNoun} ${index + 1} icon`} onClick={() => onChooseIcon(group, row.id)}>
-                  <ImagePlus className="mr-2 size-4" /> {row.iconKey ? `Change icon (${row.iconKey})` : "Choose icon"}
+                <Button type="button" variant="secondary" className="h-10 justify-start self-end pointer-coarse:h-11" onClick={() => onChooseIcon(group, row.id)}>
+                  <ImagePlus className="mr-2 size-4" /> <span className="sr-only">{`${rowNoun} ${index + 1} icon: `}</span>{row.iconKey ? <span className="min-w-0 truncate">Change icon (<ActivityIconLabel iconKey={row.iconKey} />)</span> : "Choose icon"}
                 </Button>
               )}
             </div>
@@ -1043,11 +1044,11 @@ export function OrdinanceRecordEditor({
         category={iconTarget.group === "permittedActivities" ? "allowed" satisfies OrdinanceIconCategory : "prohibited"}
         selectedIconKey={rules[iconTarget.group].find((rule) => rule.id === iconTarget.rowId)?.iconKey}
         role={role}
-        actorId={actorId}
         darkTheme
         onSelect={(icon) => {
           updateRules(iconTarget.group, rules[iconTarget.group].map((rule) => rule.id === iconTarget.rowId ? { ...rule, iconKey: icon.iconKey } : rule));
         }}
+        onClear={() => updateRules(iconTarget.group, rules[iconTarget.group].map((rule) => rule.id === iconTarget.rowId ? { ...rule, iconKey: undefined } : rule))}
       />}</DialogPresence>
     </>
   );
@@ -1133,7 +1134,7 @@ export function OrdinanceRecordDetails({
         <ul className="mt-3 space-y-2">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-start gap-3 rounded-md border border-line bg-surface p-3">
-              {showIcons && <ActivityIcon iconKey={entry.iconKey} />}
+              {showIcons && <ActivityIcon iconKey={entry.iconKey} showUnavailable />}
               <div className="min-w-0 text-sm text-fg-secondary">
                 {(entry.name || showMissingRuleNames) && <p className="font-semibold text-fg">{entry.name || "Not specified"}</p>}
                 {showRuleScope && <p className="mt-1 text-xs text-fg-secondary">Applies to: {ruleScopeDisplayLabel(entry, linkedMpa)}</p>}

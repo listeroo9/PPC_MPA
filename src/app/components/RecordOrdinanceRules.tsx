@@ -1,3 +1,4 @@
+import { ActivityIcon } from "./ds/ActivityIcon";
 import { formatArea } from "../lib/formatArea";
 import { hasEcosystemRecords, type EcosystemTypeSummary } from "../lib/recordEcosystemSummary";
 import { recordRuleScopeLabel, type RecordRuleView } from "../lib/recordOrdinanceRules";
@@ -12,32 +13,35 @@ export function RecordRuleList({ rules, emptyText, label }: { rules: readonly Re
   return (
     <ul className="space-y-2" aria-label={label}>
       {rules.map((rule) => (
-        <li key={rule.id} className="rounded-lg border border-line bg-surface p-3 text-sm" data-testid="record-rule">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            {rule.label
-              ? <p className="min-w-0 break-words font-semibold text-fg">{rule.label}</p>
-              : <p className="text-xs text-fg-secondary">No rule label recorded</p>}
-            <span className="shrink-0 text-xs text-fg-secondary">{rule.typeLabel}</span>
-          </div>
-          <p className="mt-1 whitespace-pre-line break-words text-fg">{rule.description}</p>
-          {rule.penalty && (
-            <p className="mt-1 text-fg">
-              <span className="text-fg-secondary">Recorded amount: </span>
-              {rule.penalty.currency ? `${rule.penalty.currency} ` : ""}{rule.penalty.amount}
-            </p>
-          )}
-          <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-secondary">
-            <div className="min-w-0 break-words">
-              <dt className="inline">Applies to: </dt>
-              <dd className="inline text-fg">{recordRuleScopeLabel(rule.scope)}</dd>
+        <li key={rule.id} className="flex items-start gap-3 rounded-lg border border-line bg-surface p-3 text-sm" data-testid="record-rule">
+          <ActivityIcon iconKey={rule.iconKey} showUnavailable />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              {rule.label
+                ? <p className="min-w-0 break-words font-semibold text-fg">{rule.label}</p>
+                : <p className="text-xs text-fg-secondary">No rule label recorded</p>}
+              <span className="shrink-0 text-xs text-fg-secondary">{rule.typeLabel}</span>
             </div>
-            {rule.sectionReference && (
-              <div className="min-w-0 break-words">
-                <dt className="inline">Ordinance section: </dt>
-                <dd className="inline text-fg">{rule.sectionReference}</dd>
-              </div>
+            <p className="mt-1 whitespace-pre-line break-words text-fg">{rule.description}</p>
+            {rule.penalty && (
+              <p className="mt-1 text-fg">
+                <span className="text-fg-secondary">Recorded amount: </span>
+                {rule.penalty.currency ? `${rule.penalty.currency} ` : ""}{rule.penalty.amount}
+              </p>
             )}
-          </dl>
+            <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-secondary">
+              <div className="min-w-0 break-words">
+                <dt className="inline">Applies to: </dt>
+                <dd className="inline text-fg">{recordRuleScopeLabel(rule.scope)}</dd>
+              </div>
+              {rule.sectionReference && (
+                <div className="min-w-0 break-words">
+                  <dt className="inline">Ordinance section: </dt>
+                  <dd className="inline text-fg">{rule.sectionReference}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
         </li>
       ))}
     </ul>

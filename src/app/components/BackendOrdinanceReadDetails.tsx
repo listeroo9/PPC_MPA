@@ -181,7 +181,6 @@ export function BackendOrdinanceReadDetails({
               dark={dark}
             />
             <RelationshipList
-              ordinanceId={currentId}
               relationships={relationships[currentId]}
               loading={relationshipLoading[currentId]}
               error={relationshipErrors[currentId]}
@@ -238,7 +237,7 @@ export function BackendOrdinanceReadDetails({
             })}
           </div>
           <RuleList cacheKey={currentRuleKey} rules={ordinanceRules} loading={ruleLoading[currentRuleKey]} error={ruleErrors[currentRuleKey]} dark={dark} />
-          <RelationshipList ordinanceId={ordinanceId} relationships={ordinanceRelationships} loading={relationshipLoading[ordinanceId]} error={relationshipErrors[ordinanceId]} dark={dark} />
+          <RelationshipList relationships={ordinanceRelationships} loading={relationshipLoading[ordinanceId]} error={relationshipErrors[ordinanceId]} dark={dark} />
         </>
       )}
     </section>
@@ -282,7 +281,7 @@ function RuleList({
                 <ul className="mt-1 space-y-1">
                   {group.map((rule) => (
                     <li key={rule.id} className={`flex items-start gap-3 rounded border p-2 text-xs ${dark ? "border-line-strong bg-surface text-fg-secondary" : "border-line bg-surface text-fg-secondary"}`}>
-                      <ActivityIcon iconKey={rule.iconKey} />
+                      <ActivityIcon iconKey={rule.iconKey} showUnavailable />
                       <div className="min-w-0">
                         {rule.label && rule.label !== rule.description && <p className="font-semibold text-fg">{rule.label}</p>}
                         <p>{rule.description}</p>
@@ -305,13 +304,11 @@ function RuleList({
 }
 
 function RelationshipList({
-  ordinanceId,
   relationships,
   loading,
   error,
   dark,
 }: {
-  ordinanceId: string;
   relationships?: ReturnType<typeof useOrdinances>["relationships"][string];
   loading?: boolean;
   error?: string;
@@ -347,7 +344,6 @@ function RelationshipList({
             );
           })}
         </ul>}
-      <span className="sr-only">Relationships loaded for {ordinanceId}</span>
     </div>
   );
 }

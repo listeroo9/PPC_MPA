@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
@@ -55,6 +56,8 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
           status: "pending",
           target_boundary_version_id: "manual-mpa-page-test-draft",
         };
+      } else if (pathname === "/api/v1/activity-icons/") {
+        body = { results: [] };
       } else if (pathname === "/api/v1/approvals/") {
         body = { count: 0, next: null, previous: null, results: [] };
       } else if (pathname.endsWith("/auth/refresh/")) {
@@ -318,8 +321,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     assert.ok(await iconLibrary.getByText("Reusable icons for permitted and prohibited activities.").isVisible());
     assert.ok(await iconLibrary.getByRole("button", { name: "Add Icon" }).isVisible());
     assert.ok(await iconLibrary.getByText("Bundled", { exact: true }).first().isVisible());
-    assert.ok(await iconLibrary.getByRole("button", { name: /^Edit icon / }).first().isVisible());
-    assert.ok(await iconLibrary.getByRole("button", { name: /^Delete icon / }).first().isVisible());
+    assert.equal(await iconLibrary.getByRole("button", { name: /^(Edit|Archive|Delete) icon / }).count(), 0, "built-in icons are protected");
 
     const search = iconLibrary.getByRole("textbox", { name: "Search icon library" });
     await search.fill("anchoring");
@@ -333,25 +335,10 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     await page.getByRole("option", { name: "Prohibited", exact: true }).click();
     assert.ok(await iconLibrary.getByText("No Anchoring", { exact: true }).isVisible());
 
-    await iconLibrary.getByRole("button", { name: /^Edit icon / }).first().click();
-    await page.getByRole("heading", { name: "Edit Icon" }).waitFor();
-    assert.ok(await page.getByRole("tab", { name: "Prohibited" }).isVisible());
-    assert.ok(await page.getByRole("textbox", { name: "Icon Name" }).isVisible());
-    assert.ok(await page.getByLabel("Icon Image").isVisible());
-    assert.equal(await page.getByRole("button", { name: "Save Icon" }).count(), 0, "no Save: nothing can be persisted");
-    assert.ok(await page.getByText(/Editing icons is not available yet/).isVisible());
-    await page.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("heading", { name: "Icon Library" }).waitFor();
-
-    await iconLibrary.getByRole("button", { name: /^Delete icon / }).first().click();
-    await page.getByRole("heading", { name: "Delete icon?" }).waitFor();
-    assert.ok(await page.getByText("Bundled system icons are protected and cannot be deleted.").isVisible());
-    await page.getByRole("button", { name: "Cancel" }).click();
-
     await iconLibrary.getByRole("button", { name: "Add Icon" }).click();
     await page.getByRole("heading", { name: "Add Icon" }).waitFor();
     assert.ok(await page.getByText("Manage a reusable activity icon for ordinance entries.").isVisible());
-    assert.ok(await page.getByText("PNG, JPEG, WebP, or GIF; maximum 5 MB.").isVisible());
+    assert.ok(await page.getByText("PNG, JPEG, or WebP; maximum 5 MB.", { exact: false }).isVisible());
     assert.ok(await page.getByRole("tab", { name: "Allowed" }).isVisible());
     await page.getByRole("textbox", { name: "Icon Name" }).fill("New local icon preview");
     const imageInput = page.getByLabel("Icon Image");
@@ -360,15 +347,14 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
       mimeType: "text/plain",
       buffer: Buffer.from("not an image"),
     });
-    assert.ok(await page.getByRole("alert").getByText("Choose a PNG, JPEG, WebP, or GIF image.").isVisible());
+    assert.ok(await page.getByRole("alert").getByText("Choose a PNG, JPEG, or WebP image.").isVisible());
     await imageInput.setInputFiles({
       name: "preview.png",
       mimeType: "image/png",
-      buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII=", "base64"),
+      buffer: readFileSync("src/assets/threats/no_fishing.png"),
     });
-    assert.ok(await page.getByText("Selected file: preview.png").isVisible());
-    assert.equal(await page.getByRole("button", { name: "Save Icon" }).count(), 0, "no Save: nothing can be persisted");
-    assert.ok(await page.getByText(/Adding icons is not available yet/).isVisible());
+    await page.getByText("256 × 256 pixels", { exact: true }).waitFor();
+    assert.ok(await page.getByRole("button", { name: "Save Icon" }).isEnabled());
     await page.getByRole("button", { name: "Cancel" }).click();
     await iconLibrary.waitFor({ state: "visible" });
 

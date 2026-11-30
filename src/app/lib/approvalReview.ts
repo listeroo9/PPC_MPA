@@ -4,6 +4,7 @@
  * Pure functions over the backend's request detail (`proposed_payload`, `previous_snapshot`, `approved_snapshot`). The backend
  * re-validates every proposal at approval time and remains the authority; nothing here decides whether a change is allowed.
  */
+import { iconKeyFallbackLabel } from "./activityIconKeys.ts";
 import { ApiError } from "../api/errors.ts";
 import type { ApprovalAction, ApprovalRequestSummary, ApprovalRequestType } from "../api/approvals.ts";
 
@@ -125,6 +126,8 @@ export interface FieldChange {
   current: string;
   proposed: string;
   changed: boolean;
+  /** Set for an icon field: the stored keys, so the review can show the pictograms. The texts above never contain a key. */
+  icon?: { current: string | null; proposed: string | null };
 }
 
 export type FieldLabels = Record<string, string>;
@@ -146,6 +149,17 @@ export function compareFields(
   return Object.keys(proposed)
     .filter((field) => field in labels)
     .map((field) => {
+      if (field === "icon_key") {
+        const icon = { current: text(current[field]), proposed: text(proposed[field]) };
+        return {
+          field,
+          label: labels[field],
+          current: iconKeyFallbackLabel(icon.current),
+          proposed: iconKeyFallbackLabel(icon.proposed),
+          changed: comparable(current[field]) !== comparable(proposed[field]),
+          icon,
+        };
+      }
       const lookup = options.ids?.[field];
       const before = lookup ? describeId(current[field], lookup) : current[field];
       const after = lookup ? describeId(proposed[field], lookup) : proposed[field];
@@ -388,7 +402,7 @@ export interface OrdinanceCreateReview {
   dates: string[];
   associations: string[];
   sections: Array<{ key: string; label: string; title: string | null; content: string }>;
-  rules: Array<{ key: string; label: string; type: string; description: string; scope: string; section: string | null }>;
+  rules: Array<{ key: string; label: string; type: string; description: string; scope: string; section: string | null; iconKey: string | null }>;
   distinctInstrumentConfirmed: boolean;
 }
 
@@ -416,6 +430,7 @@ export function reviewOrdinanceCreate(proposedPayload: unknown, mpaNames?: NameL
       description: formatValue(row.description),
       scope: row.scope_type === "component" ? `Component ${formatValue(row.spatial_component_id)}` : "Entire MPA",
       section: text(row.section_key),
+      iconKey: text(row.icon_key),
     })),
     distinctInstrumentConfirmed: payload.confirm_distinct_instrument === true,
   };
@@ -440,6 +455,8 @@ export interface MpaCreateReview {
   components: ProposedComponent[];
   ecosystems: string[];
   rules: string[];
+  /** The icon key of each entry of `rules`, in the same order. */
+  ruleIcons: Array<string | null>;
   distinctMpaConfirmed: boolean;
 }
 
@@ -506,6 +523,7 @@ export function reviewMpaCreate(proposedPayload: unknown): MpaCreateReview {
     ecosystems: asList(payload.ecosystems).map((row) =>
       `${formatValue(row.ecosystem_type)}${row.area_value != null ? ` · ${formatValue(row.area_value)} ${formatValue(row.area_unit ?? "hectares")}` : ""}`),
     rules: asList(payload.rules).map((row) => `${formatValue(row.rule_type)}: ${formatValue(row.rule_label)}`),
+    ruleIcons: asList(payload.rules).map((row) => text(row.icon_key)),
     distinctMpaConfirmed: payload.confirm_distinct_mpa === true,
   };
 }

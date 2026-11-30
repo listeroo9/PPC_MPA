@@ -10,11 +10,10 @@ test("icon image validation accepts supported image formats through the 5 MB lim
   assert.equal(validateOrdinanceIconImage({ type: "image/png", size: MAX_ORDINANCE_ICON_BYTES }), undefined);
   assert.equal(validateOrdinanceIconImage({ type: "image/jpeg", size: 12 }), undefined);
   assert.equal(validateOrdinanceIconImage({ type: "image/webp", size: 12 }), undefined);
-  assert.equal(validateOrdinanceIconImage({ type: "image/gif", size: 12 }), undefined);
 });
 
 test("icon image validation rejects unsupported, oversized, and empty files", () => {
-  assert.equal(validateOrdinanceIconImage({ type: "text/plain", size: 10 }), "Choose a PNG, JPEG, WebP, or GIF image.");
+  for (const type of ["text/plain", "image/gif", "image/svg+xml", ""]) assert.equal(validateOrdinanceIconImage({ type, size: 10 }), "Choose a PNG, JPEG, or WebP image.", type);
   assert.equal(validateOrdinanceIconImage({ type: "image/png", size: MAX_ORDINANCE_ICON_BYTES + 1 }), "Icon images must be 5 MB or smaller.");
   assert.equal(validateOrdinanceIconImage({ type: "image/png", size: 0 }), "Choose a non-empty image file.");
 });

@@ -27,14 +27,15 @@ const THIS_MPA = [
 
 test("each rule keeps its recorded label, type, section reference and penalty exactly as recorded", () => {
   const summary = summarizeRecordRules([
-    rule({ id: "r1", type: "permitted", label: "Snorkeling", description: "Allowed in daylight.", sectionReference: { id: "s1", label: "Section 4(a)" } }),
+    rule({ id: "r1", type: "permitted", label: "Snorkeling", description: "Allowed in daylight.", iconKey: " no_fishing.png ", sectionReference: { id: "s1", label: "Section 4(a)" } }),
     rule({ id: "r2", type: "penalty", label: "First offense", description: "Fine and confiscation.", penaltyAmount: "2500.00", penaltyCurrency: "PHP" }),
     rule({ id: "r3", type: "penalty", label: null, description: "Imprisonment of up to six months." }),
   ], THIS_MPA);
   assert.deepEqual(summary.bySection.permitted[0], {
     id: "r1", section: "permitted", type: "permitted", typeLabel: "Permitted", label: "Snorkeling", description: "Allowed in daylight.",
-    sectionReference: "Section 4(a)", scope: { kind: "entire-mpa", text: null }, penalty: null,
+    sectionReference: "Section 4(a)", scope: { kind: "entire-mpa", text: null }, penalty: null, iconKey: "no_fishing.png",
   });
+  assert.equal(summary.bySection.penalties[0].iconKey, null, "no icon recorded, none shown");
   assert.deepEqual(summary.bySection.penalties[0].penalty, { amount: "2500.00", currency: "PHP" }, "amount and currency as recorded");
   assert.equal(summary.bySection.penalties[1].label, null, "a missing label is not invented");
   assert.equal(summary.bySection.penalties[1].penalty, null, "no amount recorded, none shown");
