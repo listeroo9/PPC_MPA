@@ -132,7 +132,7 @@ Not part of the system, and verified absent from the code:
 |---|---|---|
 | Python | 3.13 | Runtime |
 | Django | 5.2.18 | Web framework; GeoDjango for PostGIS |
-| Django REST Framework | 3.16.1 | REST API, permissions, throttling, pagination |
+| Django REST Framework | 3.18.3 (security correction, see `backend/README.md`; not deployed yet) | REST API, permissions, throttling, pagination |
 | djangorestframework-simplejwt / PyJWT | 5.5.1 / 2.15.1 | JWT access and refresh tokens |
 | django-cors-headers | 4.9.0 | CORS allow-list |
 | psycopg (binary) | 3.3.6 | PostgreSQL driver |

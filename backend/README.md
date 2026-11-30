@@ -240,6 +240,36 @@ Client identity currently ignores `X-Forwarded-For` (`NUM_PROXIES=0`) rather
 than trusting a client-supplied header. At deployment, configure proxy identity
 only after verifying the trusted proxy chain and how it sets forwarded headers.
 
+### Dependency security
+
+**2026-11-30: `djangorestframework` 3.16.1 to 3.18.3** (GitHub-reviewed advisories; all corrected in 3.18.3, none open on that date).
+
+| Advisory | Severity | Affected | Corrected in | Applies to this API |
+|---|---|---|---|---|
+| CVE-2026-114136 | High | 3.6.4 to 3.18.1 | 3.18.2 | Yes, availability only, no login needed |
+| CVE-2026-114138 | High | before 3.18.2 | 3.18.2 | Yes, availability only, no login needed |
+| CVE-2026-114137 | High | 3.12.0 to 3.18.1 | 3.18.2 | No (`authtoken` is not installed) |
+| CVE-2026-73228 | Medium | before 3.17.2 | 3.17.2 | Not as described (`BoundedJSONParser` and the request-size middleware) |
+| CVE-2026-73229 | Medium | up to 3.17.1 | 3.17.2 | No (`AdminRenderer` is not used) |
+
+3.18.2 is skipped: 3.18.3 repairs a content-negotiation helper that 3.18.2 broke. No exploitation is known or claimed.
+
+- **Compatibility setting.** `LIST_SERIALIZER_ERRORS_AS_DICT = False` keeps nested list errors as a list with one entry per item. It is
+  **deprecated and removed in DRF 3.20**. Before that upgrade, let the API and the frontend (`proposalSafeguards.ts`) use the dictionary
+  format, then delete the setting. Do not go past 3.19 without this change.
+- **Visible differences.** A `Content-Type` over 256 characters is refused with 415. `Accept` is read up to 8 KB and 64 entries, and an entry
+  over 256 characters is ignored. A non-finite incident coordinate is still refused with 400, but the message is now on `latitude` and
+  `longitude` instead of `location`; a browser cannot send such a value.
+- **Verification (local, isolated databases).** `apps.core.test_drf_security` fails on 3.16.1 and passes on 3.18.3. Full backend
+  suite: 1,194 tests with the same 1 failure and 2 errors as before. 2,337 of 2,340 recorded responses (every route, three roles) are identical
+  on both versions; the other three are the coordinate message above. Login, code, restricted-session, public map and approval
+  browser flows passed with the deployed frontend.
+- **Not verified:** the Docker build, Render and production.
+- **Release (API only; no migration, no frontend change).** Turn off Auto-Deploy, deploy the reviewed commit, then check `/api/v1/health/`, a
+  login with its emailed code, the public map and one research request. **Rollback:** redeploy the previous image; no data is involved, but the
+  advisories apply again.
+- **Maintenance.** Check the advisories of every pinned package before each release.
+
 Start the API from `backend\`:
 
 ```powershell
