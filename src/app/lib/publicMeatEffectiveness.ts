@@ -24,7 +24,8 @@ export interface PublicMeatEffectivenessResult {
   mpaLevelAchieved: PublicMeatEffectivenessLevel;
   totalCumulativeScore: number;
   overallRating: MeatOverallRating;
-  assessmentDate: string;
+  /** Null when the public projection withholds assessment dates. */
+  assessmentDate: string | null;
   managementFocus: PublicMeatEffectivenessFocus[];
 }
 
@@ -79,7 +80,7 @@ export function getPublicMeatEffectivenessFromProjections(
 ): PublicMeatEffectiveness {
   const latest = assessments
     .filter((assessment) => assessment.mpa_id === mpaId)
-    .sort((left, right) => right.assessment_date.localeCompare(left.assessment_date))[0];
+    .sort((left, right) => (right.assessment_date ?? '').localeCompare(left.assessment_date ?? ''))[0];
   if (!latest) return { available: false, mpaId, label: 'No Reviewed Assessment' };
   if (!latest.result) return { available: false, mpaId, label: 'Result Unavailable' };
   return {

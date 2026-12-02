@@ -90,14 +90,15 @@ export function presentMeatResult(
     const { managementLevelAchieved, overallRating, totalCumulativeScore } = item.result;
     return {
       kind: "calculable",
-      text: `${managementLevelAchieved} · ${overallRating} · total score ${totalCumulativeScore} · reviewed assessment of ${item.assessmentDate}`,
+      text: `${managementLevelAchieved} · ${overallRating} · total score ${totalCumulativeScore}${item.assessmentDate ? ` · reviewed assessment of ${item.assessmentDate}` : ""}`,
     };
   }
+  const reviewed = item.assessmentDate ? `Reviewed ${item.assessmentDate}` : "Reviewed";
   return {
     kind: "notCalculable",
     text: options.establishmentRecorded === false
-      ? `Reviewed ${item.assessmentDate} — not calculable: establishment date not recorded`
-      : `Reviewed ${item.assessmentDate} — result unavailable`,
+      ? `${reviewed} — not calculable: establishment date not recorded`
+      : `${reviewed} — result unavailable`,
   };
 }
 
@@ -108,7 +109,8 @@ export function periodLabel(year: AssessmentYear): string {
 
 /**
  * The backend's public "latest reviewed assessment" of an MPA (reviewed only, one per MPA, chosen by the backend) in the shape the
- * presentation helpers use. The public projection has no evaluator, review time or assessment id.
+ * presentation helpers use. The public projection has no evaluator, review time or assessment id. A withheld public date
+ * (System Settings showAssessmentDates off) becomes "", which the presentation omits.
  */
 export function reviewedResultFromPublic(projection: PublicMeatAssessmentProjection, mpaName = ""): ReviewedMeatResult {
   const result = projection.result;
@@ -116,8 +118,8 @@ export function reviewedResultFromPublic(projection: PublicMeatAssessmentProject
     id: `latest-reviewed:${projection.mpa_id}`,
     mpaId: projection.mpa_id,
     mpaName,
-    assessmentDate: projection.assessment_date,
-    updatedAt: projection.assessment_date,
+    assessmentDate: projection.assessment_date ?? "",
+    updatedAt: projection.assessment_date ?? "",
     reviewedAt: null,
     evaluatorName: "",
     result: result

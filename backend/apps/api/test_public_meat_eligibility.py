@@ -137,3 +137,40 @@ class PublicMeatEligibilityTests(TestCase):
             self.assessment(mpa, status=status)
         self.assertEqual(self.listed(), {})
         self.assertEqual(self.api.get(detail_url(mpa)).status_code, 404)
+
+    def test_show_assessment_dates_setting_withholds_dates_from_both_endpoints_immediately(self):
+        mpa = self.mpa("Dated")
+        self.assessment(mpa, when=date(2023, 1, 1))
+        latest = self.assessment(mpa, when=date(2024, 6, 1))
+        admin = APIClient()
+        admin.force_authenticate(user=self.admin)
+
+        shown = self.listed()[str(mpa.mpa_id)]
+        self.assertEqual(shown["assessment_date"], "2024-06-01")
+        self.assertEqual(shown["result"]["age_years"], 14)
+
+        changed = admin.patch("/api/v1/system-settings/", {"effectiveness": {"showAssessmentDates": False}}, format="json")
+        self.assertEqual(changed.status_code, 200, changed.content)
+        withheld = self.listed()[str(mpa.mpa_id)]
+        detail = self.api.get(detail_url(mpa))
+        self.assertEqual(detail.status_code, 200, detail.content)
+        for row in (withheld, detail.json()):
+            self.assertIsNone(row["assessment_date"])
+            self.assertIsNone(row["result"]["age_years"])
+            # Everything else is unchanged: the same latest assessment and backend result.
+            self.assertEqual({**row["result"], "age_years": 14}, shown["result"])
+        self.assertNotIn("2024-06-01", detail.content.decode())
+
+        # Authenticated assessment records keep their dates.
+        record = admin.get(f"/api/v1/meat-assessments/{latest.assessment_id}/")
+        self.assertEqual(record.status_code, 200, record.content)
+        self.assertEqual(record.json()["assessment_date"], "2024-06-01")
+
+        # Re-enabling restores the dates on the next request (the public MEAT responses are not cached).
+        admin.patch("/api/v1/system-settings/", {"effectiveness": {"showAssessmentDates": True}}, format="json")
+        self.assertEqual(self.listed()[str(mpa.mpa_id)]["assessment_date"], "2024-06-01")
+        # Ineligible MPAs stay excluded while dates are withheld.
+        admin.patch("/api/v1/system-settings/", {"effectiveness": {"showAssessmentDates": False}}, format="json")
+        hidden = self.mpa("Archived", status="archived", archived_at=timezone.now(), archive_reason="closed")
+        self.assessment(hidden)
+        self.assertEqual(list(self.listed()), [str(mpa.mpa_id)])

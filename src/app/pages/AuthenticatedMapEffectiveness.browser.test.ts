@@ -34,7 +34,7 @@ async function withServer(fn: (browser: Browser, base: string) => Promise<void>)
   try { await fn(browser, `http://127.0.0.1:${address.port}`); } finally { await browser.close(); await vite.close(); }
 }
 
-async function open(browser: Browser, base: string, role: "Staff" | "Admin", options: { meatFails?: boolean; theme?: "dark" | "light" } = {}) {
+async function open(browser: Browser, base: string, role: "Staff" | "Admin", options: { meatFails?: boolean; theme?: "dark" | "light"; datesWithheld?: boolean } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await context.addInitScript((theme) => { try { localStorage.setItem("mpa-theme", theme); } catch { /* ignore */ } }, options.theme ?? "dark");
   await seedAuthenticatedSession(context, "map-meat-refresh");
@@ -53,7 +53,7 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin", opt
     else if (/^\/api\/v1\/mpas\/[^/]+\/$/.test(p)) body = mpa(ids.indexOf(p.split("/")[4]));
     else if (p === "/api/v1/public/meat-effectiveness/") {
       state.meatRequests += 1;
-      if (options.meatFails) { status = 503; body = { detail: "Service unavailable" }; } else body = PUBLIC_MEAT;
+      if (options.meatFails) { status = 503; body = { detail: "Service unavailable" }; } else body = options.datesWithheld ? PUBLIC_MEAT.map((row) => ({ ...row, assessment_date: null })) : PUBLIC_MEAT;
     } else if (p.startsWith("/api/v1/meat-assessments/")) state.authenticatedMeatRequests += 1;
     else if (/\/(current-boundary|boundaries)\/$/.test(p)) { status = 404; body = { detail: "Not found." }; }
     else if (p.includes("system-settings")) body = {};
@@ -100,6 +100,20 @@ test("Admin, light theme: a failed load reads as unavailable, never as no assess
     assert.doesNotMatch(await summary(page).innerText(), /No published reviewed assessment/);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
     assert.deepEqual(await scanAccessibility(page, { include: '[data-testid="map-effectiveness-summary"]' }), [], "light theme: no axe findings in the summary");
+    await context.close();
+  });
+});
+
+test("withheld public assessment dates (showAssessmentDates off): the result shows without a date or placeholder", { timeout: 120_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context } = await open(browser, base, "Staff", { datesWithheld: true });
+    await select(page, NAMES[1]);
+    const calculable = await summaryText(page);
+    assert.match(calculable, /Sustained · Very Good Total score 52 \(MEAT 2011, backend result\)/);
+    await select(page, NAMES[0]);
+    const notCalculable = await summaryText(page);
+    assert.match(notCalculable, /Reviewed — not calculable: establishment date not recorded/);
+    for (const text of [calculable, notCalculable]) assert.doesNotMatch(text, /reviewed assessment of|null|undefined|Invalid Date/);
     await context.close();
   });
 });

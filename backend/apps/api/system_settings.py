@@ -275,6 +275,13 @@ class SystemSettingsView(APIView):
         return Response(payload)
 
 
+def public_assessment_dates_shown() -> bool:
+    """effectiveness.showAssessmentDates, read per request (the public MEAT responses are not cached)."""
+    effectiveness = _ensure_default_settings().get("effectiveness")
+    value = effectiveness.get("showAssessmentDates", True) if isinstance(effectiveness, dict) else True
+    return value is not False
+
+
 def get_public_system_settings():
     return get_or_build_public_payload(
         PUBLIC_SYSTEM_SETTINGS_CACHE_KEY,

@@ -143,9 +143,21 @@ class EmptyMeatCommandSerializer(StrictSerializer):
 
 
 class PublicMeatAssessmentSerializer(serializers.Serializer):
+    """Public projection. Context ``show_assessment_dates`` (System Settings effectiveness.showAssessmentDates,
+    default True): when False the evaluation date is withheld (null), and so is the result's ``age_years``,
+    which with the public date established would reveal it."""
+
     mpa_id = serializers.UUIDField()
     assessment_date = serializers.DateField()
     result = serializers.SerializerMethodField()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not self.context.get("show_assessment_dates", True):
+            data["assessment_date"] = None
+            if data["result"] is not None:
+                data["result"] = {**data["result"], "age_years": None}
+        return data
 
     def get_result(self, instance):
         items = list(MeatItem.objects.order_by("sequence_number", "meat_item_id"))

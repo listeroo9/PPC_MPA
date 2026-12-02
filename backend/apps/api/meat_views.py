@@ -19,6 +19,7 @@ from apps.domain.services.meat import (
 )
 from apps.identity.permissions import IsAdmin, IsAdminOrStaff, IsStaff
 from .public_mpa_views import public_mpa_payload
+from .system_settings import public_assessment_dates_shown
 from .pagination import OperationalPageNumberPagination
 
 from .meat_serializers import (
@@ -218,7 +219,11 @@ class PublicLatestMeatAssessmentView(APIView):
         assessment = assessments.first()
         if assessment is None:
             raise NotFound({"code": "reviewed_meat_assessment_not_found"})
-        return Response(PublicMeatAssessmentSerializer(assessment).data)
+        return Response(
+            PublicMeatAssessmentSerializer(
+                assessment, context={"show_assessment_dates": public_assessment_dates_shown()}
+            ).data
+        )
 
 
 class PublicLatestMeatAssessmentListView(APIView):
@@ -235,5 +240,6 @@ class PublicLatestMeatAssessmentListView(APIView):
             PublicMeatAssessmentSerializer(
                 list(latest_by_mpa.values()),
                 many=True,
+                context={"show_assessment_dates": public_assessment_dates_shown()},
             ).data
         )

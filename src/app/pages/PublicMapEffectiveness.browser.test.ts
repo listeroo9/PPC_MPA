@@ -46,7 +46,7 @@ const reviewed = (n: number, level: string | null) => ({
   result: level === null ? null : { management_level_achieved: level, total_cumulative_score: 40, overall_rating: "Good", management_focus_scores: {} },
 });
 const LEVELS = ["Under Establishment", "Established", "Strengthened", "Sustained", "Institutionalized"];
-type Scenario = "none" | "one" | "unavailable" | "mixed" | "all";
+type Scenario = "none" | "one" | "unavailable" | "mixed" | "all" | "datesWithheld";
 const MEAT: Record<Scenario, unknown[]> = {
   none: [],
   one: [reviewed(1, "Sustained")],
@@ -54,6 +54,8 @@ const MEAT: Record<Scenario, unknown[]> = {
   // MPAs 6 and 7 only have Draft/submitted assessments, which the backend never returns
   mixed: [reviewed(1, "Established"), reviewed(2, "Under Establishment"), reviewed(3, null)],
   all: [1, 2, 3, 4, 5].map((n) => reviewed(n, LEVELS[n - 1])),
+  // System Settings showAssessmentDates off: the backend withholds the date (null) and the result's age
+  datesWithheld: [{ ...reviewed(3, "Sustained"), assessment_date: null }],
 };
 
 interface Opened { page: Page; close: () => Promise<void>; meatRequests: () => number; failMeat: (on: boolean) => void }
@@ -309,6 +311,27 @@ test("if the effectiveness data cannot load, the map says so, keeps classificati
     await modeButton(page, "Management Effectiveness").click();
     await page.locator(".mpa-effectiveness").first().waitFor({ state: "attached" });
     assert.equal(await page.getByRole("alert").filter({ hasText: "Management effectiveness results unavailable" }).count(), 0, "the warning clears once it loads");
+    await close();
+  });
+});
+
+test("withheld assessment dates (showAssessmentDates off): the details show the level, score and rating with no date and no placeholder", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, close } = await openMap(browser, base, { scenario: "datesWithheld" });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await expandList(page);
+    await page.getByRole("button", { name: /Napsan Seascape/ }).first().click();
+    const trigger = page.locator("[data-state][aria-controls]", { hasText: "Management Effectiveness" }).first();
+    await trigger.waitFor({ timeout: 30_000 });
+    if ((await trigger.getAttribute("data-state")) !== "open") await trigger.click();
+    const panel = page.locator(`[id="${await trigger.getAttribute("aria-controls")}"]`);
+    await panel.getByText("Sustained").waitFor({ timeout: 30_000 });
+    const text = await panel.innerText();
+    assert.match(text, /40 \/ 84/);
+    assert.match(text, /Good/);
+    assert.doesNotMatch(text, /Evaluation Date|Not available|null|undefined|Invalid Date/);
+    assert.deepEqual(errors, []);
     await close();
   });
 });

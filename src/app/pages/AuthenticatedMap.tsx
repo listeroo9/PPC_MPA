@@ -185,7 +185,7 @@ export function AuthenticatedMap() {
             {result ? (
               <>
                 <p><span className="font-medium">{result.managementLevelAchieved}</span> · {result.overallRating}</p>
-                <p className="text-xs text-fg-secondary">Total score {result.totalCumulativeScore} · reviewed assessment of {latest.assessmentDate} (MEAT 2011, backend result)</p>
+                <p className="text-xs text-fg-secondary">Total score {result.totalCumulativeScore}{latest.assessmentDate ? ` · reviewed assessment of ${latest.assessmentDate}` : ""} (MEAT 2011, backend result)</p>
               </>
             ) : (
               <p className="text-xs text-fg-secondary">{presentMeatResult(latest, { establishmentRecorded: Boolean(selectedMpa.dateEstablished) }).text}</p>

@@ -77,7 +77,8 @@ interface PublicMeatResultDto {
 
 export interface PublicMeatAssessmentProjection {
   mpa_id: string;
-  assessment_date: string;
+  /** Null when System Settings withhold assessment dates from public effectiveness views (showAssessmentDates). */
+  assessment_date: string | null;
   result: PublicMeatResultDto | null;
 }
 
@@ -371,7 +372,7 @@ export async function listPublicLatestMeatAssessments(
     if (
       !isRecord(raw)
       || typeof raw.mpa_id !== "string"
-      || typeof raw.assessment_date !== "string"
+      || !(raw.assessment_date === null || typeof raw.assessment_date === "string")
       || !(raw.result === null || isRecord(raw.result))
     ) {
       throw invalidResponse("The server returned invalid public MEAT data.", "INVALID_PUBLIC_MEAT");

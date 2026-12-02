@@ -163,3 +163,11 @@ test("the public latest-reviewed projection maps onto the same presentation; a n
   assert.equal(missing.result, null);
   assert.equal(presentMeatResult(missing, { establishmentRecorded: false }).text, "Reviewed 2026-01-12 — not calculable: establishment date not recorded");
 });
+
+test("a withheld public assessment date (showAssessmentDates off) is omitted, never shown as null or an invalid date", () => {
+  const calculable = reviewedResultFromPublic({ mpa_id: "m1", assessment_date: null, result: { management_level_achieved: "Sustained", overall_rating: "Very Good", total_cumulative_score: 52, management_focus_scores: {} } });
+  assert.equal(presentMeatResult(calculable).text, "Sustained · Very Good · total score 52");
+  const missing = reviewedResultFromPublic({ mpa_id: "m1", assessment_date: null, result: null });
+  assert.equal(presentMeatResult(missing, { establishmentRecorded: false }).text, "Reviewed — not calculable: establishment date not recorded");
+  for (const text of [presentMeatResult(calculable).text, presentMeatResult(missing).text]) assert.doesNotMatch(text, /null|undefined|Invalid/);
+});
