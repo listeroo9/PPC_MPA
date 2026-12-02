@@ -362,3 +362,67 @@ test("phone and desktop, Dark and Light: the legal dates fit, stay labelled and 
     }
   });
 });
+
+// Guided validation (lib/guidedValidation): a blocked save marks every invalid field, focuses the first and sends nothing.
+const invalidIds = (scope: Locator) => scope.evaluate((root) => [...root.querySelectorAll('[aria-invalid="true"]')].map((element) => element.id));
+async function guidedTo(page: Page, id: string) {
+  await page.waitForFunction((expected) => document.activeElement?.id === expected, id, { timeout: 10_000 });
+  await page.waitForTimeout(700);
+  const inView = await page.evaluate(() => {
+    const rect = (document.activeElement as HTMLElement).getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= window.innerHeight;
+  });
+  assert.equal(inView, true, `${id} is scrolled into view`);
+}
+
+test("guided validation: registration marks number, title and issuing body; the first is focused; blank dates stay optional", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Admin", { theme: "light" });
+    await page.getByRole("button", { name: "Register Ordinance", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Register Ordinance" });
+    await dialog.waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual(await invalidIds(dialog), [], "an untouched form shows no field errors");
+    await dialog.getByRole("button", { name: "Register Ordinance", exact: true }).click();
+    await guidedTo(page, "ordinance-editor-number");
+    assert.deepEqual(await invalidIds(dialog), ["ordinance-editor-number", "ordinance-editor-title", "ordinance-editor-issuing-body"]);
+    assert.equal(await dialog.locator("#ordinance-editor-title-error").innerText(), "Ordinance Title is required.");
+    assert.equal(await dialog.getByTestId("ordinance-save-error").innerText(), "Ordinance number, title and issuing body are required.", "the general message stays");
+    assert.deepEqual(await scanAccessibility(page, { include: '[role="dialog"]' }), [], "axe (Light) with errors shown");
+    await dialog.getByLabel(/Ordinance Number/).fill("501");
+    assert.deepEqual(await invalidIds(dialog), ["ordinance-editor-title", "ordinance-editor-issuing-body"], "the corrected field clears");
+    assert.equal(sent.length, 0, "a blocked registration sends nothing");
+    await fillIdentity(dialog, "501");
+    assert.deepEqual(await invalidIds(dialog), []);
+    await dialog.getByRole("button", { name: "Register Ordinance", exact: true }).click();
+    await dialog.getByText(/Recorded by the test/).first().waitFor();
+    assert.equal(sent.length, 1, "the valid registration (dates left blank) is sent");
+    assert.equal(sent[0].path, "/api/v1/ordinances/");
+    await context.close();
+  });
+});
+
+test("guided validation: a correction without a title, reason or source marks each and focuses the first in form order", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Admin");
+    await page.getByRole("button", { name: "More actions for Ordinance 100" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: "Correct Ordinance record" });
+    await dialog.waitFor();
+    await page.waitForTimeout(500);
+    await dialog.getByLabel(/Ordinance Title/).fill("");
+    await dialog.getByLabel("Source / Legal Reference").fill("");
+    await dialog.getByRole("button", { name: "Save Correction" }).click();
+    await guidedTo(page, "ordinance-editor-title");
+    assert.deepEqual(await invalidIds(dialog), ["ordinance-editor-title", "ordinance-related-legal-reference", "ordinance-correction-reason"]);
+    assert.equal(await dialog.locator("#ordinance-correction-reason-error").innerText(), "Enter the reason for this correction.");
+    await dialog.getByLabel(/Ordinance Title/).fill("Corrected title");
+    await dialog.getByLabel("Source / Legal Reference").fill("City Gazette 2026, p. 9");
+    assert.deepEqual(await invalidIds(dialog), ["ordinance-correction-reason"]);
+    await dialog.getByRole("button", { name: "Save Correction" }).click();
+    await guidedTo(page, "ordinance-correction-reason");
+    assert.equal(await dialog.getByLabel(/Ordinance Title/).inputValue(), "Corrected title", "values are kept");
+    assert.equal(sent.length, 0, "a blocked correction sends nothing");
+    await context.close();
+  });
+});

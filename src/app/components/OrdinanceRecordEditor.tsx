@@ -56,6 +56,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Textarea } from "./ui/textarea";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./ui/alert-dialog";
 import { NativeSelect } from "./ui/native-select";
+import { FieldErrorText } from "./ds/Field";
+import { useGuidedValidation } from "./ds/useGuidedValidation";
+import { invalidControlProps, type FieldErrors } from "../lib/guidedValidation";
 
 export type OrdinanceRuleGroup = "permittedActivities" | "prohibitedActivities" | "restrictions" | "penalties";
 
@@ -281,9 +284,12 @@ function OrdinanceInformationSection({
   onChange,
   legalStatus,
   legalProposal = false,
+  fieldErrors = {},
 }: {
   ordinance: Ordinance;
   mode: OrdinanceEditorMode;
+  /** Field messages shown after a blocked save, keyed by control id (lib/guidedValidation). */
+  fieldErrors?: FieldErrors;
   onChange?: (changes: Partial<Ordinance>) => void;
   legalStatus?: OrdinanceStatus;
   /** Staff proposing an amendment, replacement or repeal: the reference is a written citation, required and unverified. */
@@ -319,7 +325,8 @@ function OrdinanceInformationSection({
       </Label>
       {readOnly
         ? <p className={readonlyValueClass}>{ordinance.sourceReference || "Not recorded"}</p>
-        : <Input id="ordinance-related-legal-reference" required={legalProposal} className={inputClass} value={ordinance.sourceReference || ""} aria-describedby={legalProposal ? "ordinance-citation-note" : undefined} onChange={(event) => onChange?.({ sourceReference: event.target.value })} />}
+        : <Input id="ordinance-related-legal-reference" required={legalProposal} className={inputClass} value={ordinance.sourceReference || ""} {...invalidControlProps("ordinance-related-legal-reference", fieldErrors["ordinance-related-legal-reference"], legalProposal ? "ordinance-citation-note" : undefined)} onChange={(event) => onChange?.({ sourceReference: event.target.value })} />}
+      {!readOnly && <FieldErrorText id="ordinance-related-legal-reference" error={fieldErrors["ordinance-related-legal-reference"] || null} />}
       {legalProposal && <p id="ordinance-citation-note" className="text-sm text-fg-muted" data-testid="citation-unverified-note">{CITATION_UNVERIFIED_NOTE}</p>}
       {mode === "correct" && <p className="text-sm text-fg-muted">A correction needs a source: this reference, or a verified source document chosen below.</p>}
     </div>
@@ -344,7 +351,7 @@ function OrdinanceInformationSection({
             // Adoption and approval are stored role records and stay read-only in a correction (UX-11B D3). Enacted and effectivity
             // corrections are checked by the server against the recorded legal relationships (and may need a confirmation).
             disabled={mode === "correct" && (label === "Adoption Date" || label === "Approval Date")}
-            aria-describedby={showRecordedNote ? noteId : undefined}
+            {...invalidControlProps(fieldIds[label], fieldErrors[fieldIds[label]], showRecordedNote ? noteId : undefined)}
             onChange={(event) => onChange?.(
               label === "Ordinance Number" ? { number: event.target.value }
                 : label === "Ordinance Title" ? { title: event.target.value }
@@ -355,6 +362,7 @@ function OrdinanceInformationSection({
                           : { effectivity: event.target.value },
             )}
           />}
+        {!readOnly && <FieldErrorText id={fieldIds[label]} error={fieldErrors[fieldIds[label]] || null} />}
         {showRecordedNote && <p id={noteId} className="text-xs text-fg-secondary">Recorded: {recorded}</p>}
       </div>
     );
@@ -895,6 +903,30 @@ export function OrdinanceRecordEditor({
     if (!discardOpen && !iconTarget) requestClose();
   };
 
+  // Field-level problems (the same rules as save() below), shown after a blocked save and cleared as each value becomes valid.
+  const guidedLegalProposal = proposal && isLegalLifecycleAction(mode);
+  const guidedFieldErrors: Record<string, string> = {};
+  if (form && mode !== "view") {
+    if (!form.number.trim()) guidedFieldErrors["ordinance-editor-number"] = "Ordinance Number is required.";
+    if (!form.title.trim()) guidedFieldErrors["ordinance-editor-title"] = "Ordinance Title is required.";
+    if (!(form.issuingBody ?? "").trim()) guidedFieldErrors["ordinance-editor-issuing-body"] = "Issuing Body is required.";
+    if (guidedLegalProposal) {
+      const citation = citationProblem(form.sourceReference);
+      if (citation) guidedFieldErrors["ordinance-related-legal-reference"] = citation;
+    }
+    if (mode === "correct" && !form.sourceReference?.trim() && !sourceDocumentId) {
+      guidedFieldErrors["ordinance-related-legal-reference"] = "Enter a source reference, or choose a verified source document below.";
+    }
+    if (guidedLegalProposal) {
+      const dateProblem = effectiveDateProblem(effectiveDate, targetOrdinance?.effectivity || targetOrdinance?.dateEnacted || null);
+      if (dateProblem) guidedFieldErrors["ordinance-relationship-effective-date"] = dateProblem;
+    }
+    if (mode === "correct" && !correctionReason.trim()) guidedFieldErrors["ordinance-correction-reason"] = "Enter the reason for this correction.";
+  }
+  const guided = useGuidedValidation<HTMLDivElement>(guidedFieldErrors);
+  const resetGuided = guided.reset;
+  useEffect(() => { resetGuided(); }, [resetGuided, mode, open, ordinance?.id]);
+
   if (!form || !rules) return null;
   const updateInformation = (changes: Partial<Ordinance>) => setForm((current) => current ? { ...current, ...changes } : current);
   const updateRules = (group: OrdinanceRuleGroup, rows: OrdinanceRuleDraft[]) => setRules((current) => current ? { ...current, [group]: rows } : current);
@@ -904,6 +936,8 @@ export function OrdinanceRecordEditor({
   const legalProposal = proposal && isLegalLifecycleAction(mode);
   const save = () => {
     if (mode === "view") return;
+    // Marks every invalid field and guides to the first; the footer keeps the existing first-problem message below.
+    const fieldsValid = guided.check();
     if (!form.number.trim() || !form.title.trim() || !(form.issuingBody ?? "").trim()) {
       fail("Ordinance number, title and issuing body are required.");
       return;
@@ -964,12 +998,14 @@ export function OrdinanceRecordEditor({
         return;
       }
     }
+    if (!fieldsValid) return;
     onSave(ordinanceWithRules(form, rules), correctionReason.trim(), effectiveDate, relationshipNote.trim(), sourceDocumentId || undefined, legalProposal ? scopeIds : undefined);
   };
   return (
     <>
       <Dialog open={open} modal onOpenChange={(nextOpen) => { if (!nextOpen) requestClose(); }}>
         <DialogContent
+          ref={guided.rootRef}
           data-testid="ordinance-view-details"
           size="lg"
           overlayClassName="bg-scrim"
@@ -1038,7 +1074,7 @@ export function OrdinanceRecordEditor({
                 {legalProposalBanner(mode, { number: targetOrdinance.number, title: targetOrdinance.title })}
               </div>
             )}
-            <OrdinanceInformationSection ordinance={form} mode={mode} onChange={updateInformation} legalProposal={legalProposal} />
+            <OrdinanceInformationSection ordinance={form} mode={mode} onChange={updateInformation} legalProposal={legalProposal} fieldErrors={guided.shown} />
             <SubjectAreaSection
               legalProposal={legalProposal}
               mode={mode}
@@ -1093,7 +1129,8 @@ export function OrdinanceRecordEditor({
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="ordinance-relationship-effective-date" className="text-fg-secondary">Legal relationship effective date{legalProposal && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-                    <Input id="ordinance-relationship-effective-date" required={legalProposal} type="date" className="h-10 pointer-coarse:h-11" value={effectiveDate} aria-describedby={legalProposal ? "ordinance-effective-date-note" : undefined} onChange={(event) => setEffectiveDate(event.target.value)} />
+                    <Input id="ordinance-relationship-effective-date" required={legalProposal} type="date" className="h-10 pointer-coarse:h-11" value={effectiveDate} {...guided.controlProps("ordinance-relationship-effective-date", legalProposal ? "ordinance-effective-date-note" : undefined)} onChange={(event) => setEffectiveDate(event.target.value)} />
+                    <FieldErrorText id="ordinance-relationship-effective-date" error={guided.errorFor("ordinance-relationship-effective-date")} />
                     {legalProposal && <p id="ordinance-effective-date-note" className="text-sm text-fg-muted">Required. A future date keeps the event scheduled until it takes effect.</p>}
                   </div>
                   <div className="space-y-1.5">
@@ -1108,7 +1145,8 @@ export function OrdinanceRecordEditor({
                 <h3 id="ordinance-editor-correction" className="border-b border-line pb-2 text-base font-semibold text-fg">Correction</h3>
                 <div className="space-y-1.5">
                   <Label htmlFor="ordinance-correction-reason" className="text-fg-secondary">Reason for correction<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
-                  <Textarea id="ordinance-correction-reason" rows={2} required value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} />
+                  <Textarea id="ordinance-correction-reason" rows={2} required {...guided.controlProps("ordinance-correction-reason")} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} />
+                  <FieldErrorText id="ordinance-correction-reason" error={guided.errorFor("ordinance-correction-reason")} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ordinance-correction-source-document" className="text-fg-secondary">Verified source document</Label>

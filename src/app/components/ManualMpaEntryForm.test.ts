@@ -235,7 +235,10 @@ test("manual coordinate entry renders latitude first for DD, DDM, and DMS", () =
 });
 
 test("save eligibility reports required fields and permits blank optional form sections", () => {
-  assert.match(formSource, /const saveBlockReason = !form\.name\.trim\(\)/);
+  assert.match(formSource, /const requiredFieldReason = !form\.name\.trim\(\)/);
+  assert.match(formSource, /const saveBlockReason = requiredFieldReason \|\| enteredDataReason/);
+  // Guided validation: missing required entries are reported only after a save attempt; entered-data problems at once.
+  assert.match(formSource, /\(attempted \? saveBlockReason : enteredDataReason\) \|\| validationMessage/);
   assert.match(formSource, /mode === "create" && !form\.ordinanceNumber\.trim\(\)/);
   assert.match(formSource, /mode === "create" && !form\.ordinanceTitle\.trim\(\)/);
   assert.match(formSource, /mode === "create" && !form\.issuingBody\.trim\(\)/);

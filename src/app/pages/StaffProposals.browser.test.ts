@@ -673,14 +673,16 @@ test("Staff propose an amendment, a replacement and a repeal of an existing ordi
       await editor.getByLabel(/Ordinance Title/).fill(`Instrument ${action}`);
       await editor.getByLabel(/Issuing Body/).fill("City Council");
       await editor.getByRole("button", { name: "Submit proposal" }).click();
-      await editor.getByText(/Enter the written legal citation/).waitFor();
+      // The footer keeps the first problem; guided validation also shows each field's message inline (lib/guidedValidation).
+      await editor.getByTestId("ordinance-save-error").getByText(/Enter the written legal citation/).waitFor();
+      assert.match(await editor.locator("#ordinance-related-legal-reference-error").innerText(), /Enter the written legal citation/);
       assert.equal(await editor.getByLabel(/Ordinance Title/).inputValue(), `Instrument ${action}`);
       await editor.getByLabel(/Written legal citation/).fill("N/A");
       await editor.getByRole("button", { name: "Submit proposal" }).click();
-      await editor.getByText(/A placeholder is not enough/).waitFor();
+      await editor.getByTestId("ordinance-save-error").getByText(/A placeholder is not enough/).waitFor();
       await editor.getByLabel(/Written legal citation/).fill("Ordinance No. 101, Series of 2023, Section 4");
       await editor.getByRole("button", { name: "Submit proposal" }).click();
-      await editor.getByText(/An effective date is required/).waitFor();
+      await editor.getByTestId("ordinance-save-error").getByText(/An effective date is required/).waitFor();
       assert.equal(await editor.getByLabel(/Written legal citation/).inputValue(), "Ordinance No. 101, Series of 2023, Section 4");
       assert.equal(proposals(sent).filter((item) => ["amend", "replace", "repeal"].includes(String(item.body.action))).length, ["amend", "replace", "repeal"].indexOf(action), "nothing is sent while it is incomplete");
 

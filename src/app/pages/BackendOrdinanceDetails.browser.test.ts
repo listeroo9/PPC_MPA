@@ -403,7 +403,9 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
     const saveError = registerDialog.getByTestId("ordinance-save-error");
     await saveError.waitFor();
     assert.equal(await saveError.innerText(), "Ordinance number, title and issuing body are required.");
-    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-slot="dialog-footer"]') !== null || document.activeElement?.contains(document.querySelector('[data-testid="ordinance-save-error"]')) === true), true, "focus moves to the error so it is announced and visible");
+    // Guided validation: the footer alert stays, and focus moves to the first invalid field (marked, with its own inline message).
+    await page.waitForFunction(() => document.activeElement?.id === "ordinance-editor-number", null, { timeout: 10_000 });
+    assert.equal(await registerDialog.locator("#ordinance-editor-number").getAttribute("aria-describedby"), "ordinance-editor-number-error", "focus lands on the first invalid field, which reads its message")
     if (process.env.UI4B_SHOTS) await page.screenshot({ path: `${process.env.UI4B_SHOTS}/ordinance-editor-register-footer-error.png` });
     await registerDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await registerDialog.waitFor({ state: "detached" });

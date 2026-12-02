@@ -27,6 +27,14 @@ export interface FieldProps {
   children: ReactNode;
 }
 
+/**
+ * The inline message of an invalid control (`${id}-error`, referenced by its `aria-describedby`; see lib/guidedValidation). Not an alert:
+ * a blocked submission can mark several fields at once, and focus moves to the first, which reads its own message.
+ */
+export function FieldErrorText({ id, error, className }: { id: string; error?: string | null; className?: string }) {
+  return error ? <p id={`${id}-error`} data-field-error="" className={cn("text-sm text-danger", className)}>{error}</p> : null;
+}
+
 /** Label + control + helper + error with the ARIA wiring done once. */
 export function Field({ id, label, hint, error, optional, required, requiredNote, className, children }: FieldProps) {
   return (

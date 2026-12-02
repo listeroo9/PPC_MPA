@@ -45,6 +45,9 @@ import {
 import { ensureInitialBoundaryVersions } from "../lib/mpaBoundaryVersions";
 import { validateBoundaryVersions } from "../lib/mpaBoundaryVersions";
 import { ManualBoundaryComponentCard } from "./ManualBoundaryComponentCard";
+import { useGuidedFocus } from "./ds/useGuidedValidation";
+import { FieldErrorText } from "./ds/Field";
+import { invalidControlProps } from "../lib/guidedValidation";
 import { formatArea } from "../lib/formatArea";
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
 import { listOrdinances, type LegalResolutionState, type OrdinanceSummary } from "../api/ordinances.ts";
@@ -298,6 +301,9 @@ export function ManualMpaEntryForm({
   const nestedPortalDismissRef = useRef(false);
   const [validationMessage, setValidationMessage] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  /** A save was blocked by field validation: every invalid field shows its message (lib/guidedValidation). */
+  const [attempted, setAttempted] = useState(false);
+  const { rootRef: guidedRootRef, requestFocus: focusFirstInvalidField } = useGuidedFocus<HTMLDivElement>();
   const [ordinanceCandidates, setOrdinanceCandidates] = useState<OrdinanceSummary[]>([]);
   const [ordinanceLookupError, setOrdinanceLookupError] = useState("");
 
@@ -378,6 +384,7 @@ export function ManualMpaEntryForm({
     setDiscardDialogOpen(false);
     setValidationMessage("");
     setTouched({});
+    setAttempted(false);
     previousBaselineRef.current = null;
   }, [existingMpa, mode]);
 
@@ -464,6 +471,13 @@ export function ManualMpaEntryForm({
     && boundaryErrors.length === 0
     && hierarchyErrors.length === 0;
   const boundaryError = boundaryErrors[0] || hierarchyErrors[0] || "";
+  /** The component name / role messages above: required entries, reported after a save attempt (guided validation). */
+  const boundaryRequiredMessages = boundaryEvaluations.flatMap((evaluation, index) => (
+    !evaluation.draft.name.trim() ? [`Component ${index + 1} name is required.`]
+      : !evaluation.draft.componentType.trim() ? [`Component ${index + 1}: Component Role / Zone Type is required.`]
+        : []
+  ));
+  const enteredBoundaryError = boundaryErrors.find((message) => !boundaryRequiredMessages.includes(message)) || hierarchyErrors[0] || "";
   const incompleteRule = mode === "create" && [
     ...permittedActivities.map((row) => ({ label: row.name, description: row.description, hasValue: false })),
     ...prohibitedActivities.map((row) => ({ label: row.name, description: row.description, hasValue: false })),
@@ -484,7 +498,8 @@ export function ManualMpaEntryForm({
   const requiresDistinctInstrumentConfirmation = sameNumberOrdinances.length > 0
     && exactIdentityOrdinances.length === 0
     && !form.existingOrdinanceId;
-  const saveBlockReason = !form.name.trim()
+  /** Missing required entries: shown (in the general warning as on the fields) only after a save attempt. */
+  const requiredFieldReason = !form.name.trim()
     ? "MPA Name / Complete Name is required."
     : mode === "create" && !form.ordinanceNumber.trim()
       ? "Ordinance Number is required."
@@ -494,11 +509,17 @@ export function ManualMpaEntryForm({
           ? "Issuing Body is required."
           : mode === "create" && requiresDistinctInstrumentConfirmation && !form.confirmDistinctInstrument
             ? "Confirm that the same-number Ordinance from another issuing body is legally distinct."
-            : !boundaryCanSave
-            ? boundaryError || "Resolve spatial component validation errors."
-            : declaredAreaError || ecosystemError || penaltyAmountError
-              || (incompleteRule ? "Each entered ordinance rule needs both a label and a description." : "");
+            : boundaryRequiredMessages[0] || "";
+  /** Problems in what has been entered (boundaries, areas, rules): shown as soon as they occur, as before. */
+  const enteredDataReason = (!boundaryCanSave
+    && (enteredBoundaryError || (boundaryRequiredMessages.length === 0 ? "Resolve spatial component validation errors." : "")))
+    || declaredAreaError || ecosystemError || penaltyAmountError
+    || (incompleteRule ? "Each entered ordinance rule needs both a label and a description." : "");
+  const saveBlockReason = requiredFieldReason || enteredDataReason;
   const canSave = !saveBlockReason;
+  const distinctInstrumentError = attempted && !isViewMode && mode === "create" && requiresDistinctInstrumentConfirmation && !form.confirmDistinctInstrument
+    ? "Confirm that this is a legally distinct instrument, or select the existing Ordinance."
+    : "";
 
   useEffect(() => {
     onPreviewChange(previewCoordinates);
@@ -846,6 +867,12 @@ export function ManualMpaEntryForm({
   };
 
   const handleSubmit = (action: "draft" | "approval" | "publish") => {
+    if (!canSave) {
+      // Blocked: mark every invalid field and guide to the first; nothing is created or sent.
+      setAttempted(true);
+      focusFirstInvalidField();
+      return;
+    }
     const mpa = createMpa();
     if (!mpa) return;
     if (action === "draft") onSaveDraft(mpa);
@@ -892,7 +919,7 @@ export function ManualMpaEntryForm({
     "issuing-body": form.issuingBody,
   };
   /** Shown only after the person has left the field, so an untouched form is not a wall of errors. */
-  const requiredError = (id: string) => !isViewMode && touched[id] && id in requiredLabels && !requiredValues[id].trim()
+  const requiredError = (id: string) => !isViewMode && (touched[id] || attempted) && id in requiredLabels && !requiredValues[id].trim()
     ? `${requiredLabels[id]} is required.`
     : "";
   const requiredProps = (id: string) => ({
@@ -919,7 +946,7 @@ export function ManualMpaEntryForm({
   const sectionHeaderClass = "mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2";
   const currentValidationMessage = isViewMode
     ? ""
-    : saveBlockReason || validationMessage;
+    : (attempted ? saveBlockReason : enteredDataReason) || validationMessage;
   const currentAreaHa = existingMpa
     ? analyzeMpaSpatialExtent(getMpaSpatialComponents(existingMpa)).areaHa
     : undefined;
@@ -927,6 +954,7 @@ export function ManualMpaEntryForm({
     <>
     <Dialog open={open} modal onOpenChange={(next) => { if (!next) requestMainModalClose(); }}>
       <DialogContent
+        ref={guidedRootRef}
         data-testid="mpa-record-dialog"
         size="lg"
         overlayClassName="!z-[1990] bg-scrim"
@@ -1074,9 +1102,10 @@ export function ManualMpaEntryForm({
               </p>
               <p className="mt-1 text-xs">If the entered title or dates conflict with an existing record, the system will require you to use it, correct it separately, or confirm that this is a distinct instrument.</p>
               <label className="mt-3 flex items-start gap-2">
-                <Checkbox checked={form.confirmDistinctInstrument} onCheckedChange={(checked) => updateForm("confirmDistinctInstrument", checked === true)} />
+                <Checkbox id="confirm-distinct-instrument" {...invalidControlProps("confirm-distinct-instrument", distinctInstrumentError)} checked={form.confirmDistinctInstrument} onCheckedChange={(checked) => updateForm("confirmDistinctInstrument", checked === true)} />
                 <span>I confirm this is a legally distinct instrument and must be registered separately.</span>
               </label>
+              <FieldErrorText id="confirm-distinct-instrument" error={distinctInstrumentError} className="mt-1" />
             </div>
           )}
         </section>
@@ -1132,6 +1161,8 @@ export function ManualMpaEntryForm({
                 onSubmitDraft={onSubmitBoundaryDraft}
                 currentUserId={actorId}
                 onApplyDraft={onApplyBoundaryDraft}
+                nameError={attempted && !isViewMode && !component.name.trim() ? "Component name is required." : undefined}
+                typeError={attempted && !isViewMode && !component.componentType.trim() ? "Component Role / Zone Type is required." : undefined}
               />;
             })}
           </div>
@@ -1336,8 +1367,8 @@ export function ManualMpaEntryForm({
               <Button type="button" variant="secondary" className="sm:min-w-24" onClick={mode === "edit" && onCancelEdit ? requestCancelEdit : requestMainModalClose}>Cancel</Button>
               {isStaff ? <>
                 {/* No server-side drafts exist: a Staff entry is submitted as an mpa/create proposal for Admin review. */}
-                <Button type="button" disabled={!canSave} onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
-              </> : <Button type="button" className="sm:min-w-32" disabled={!canSave} onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
+                <Button type="button" onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
+              </> : <Button type="button" className="sm:min-w-32" onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
             </div>
           </div>
         </DialogFooter>}

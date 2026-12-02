@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
+import { createServer, type ViteDevServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
+import { scanAccessibility } from "../test-utils/axe.ts";
+
+/**
+ * Guided validation (lib/guidedValidation): a blocked submission marks every invalid field (aria-invalid + an inline message), scrolls the
+ * first into view inside its own scroll container and focuses it; values are kept, each error clears when its value becomes valid, and
+ * nothing is written. Manual MPA entry (Admin and Staff), MPA metadata, and the Staff field incident form. Mocked API; writes are recorded.
+ * (Ordinance registration and correction: OrdinanceLegalDates.browser.test.ts.)
+ */
+
+const SHOTS = process.env.GUIDED_SHOTS_DIR;
+
+async function withServer(fn: (browser: Browser, base: string) => Promise<void>) {
+  const vite: ViteDevServer = await createServer({ configFile: resolve(process.cwd(), "vite.config.ts"), logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  await vite.listen();
+  const address = vite.httpServer?.address();
+  assert.ok(address && typeof address !== "string");
+  const browser = await chromium.launch({ headless: true });
+  try { await fn(browser, `http://127.0.0.1:${address.port}`); } finally { await browser.close(); await vite.close(); }
+}
+
+const list = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results });
+const MPA = {
+  id: "mpa-1", name: "Reef Sanctuary of Santa Lourdes", short_name: null, municipality: "Puerto Princesa City", province: "Palawan", mpa_type: "locally-managed", sitio: null, barangay: "Santa Lourdes",
+  declared_area_ha: "10.2500", status: "active", date_established: null, archived: false, archived_at: null, component_count: 0, location_description: null,
+  public_description: null, public_history: null, archive_reason: null, primary_ordinance_status: "available", primary_ordinance: null,
+};
+
+async function open(browser: Browser, base: string, path: string, role: "Admin" | "Staff", theme: "dark" | "light" = "dark") {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await context.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, theme);
+  await seedAuthenticatedSession(context, "guided-refresh");
+  const page = await context.newPage();
+  const writes: string[] = [];
+  await page.route((url) => url.hostname !== "127.0.0.1", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const p = new URL(request.url()).pathname;
+    const method = request.method();
+    let status = 200;
+    let body: unknown = list([]);
+    if (method !== "GET" && !p.endsWith("/auth/refresh/")) writes.push(`${method} ${p}`);
+    if (p.endsWith("/auth/refresh/")) body = { access: "a", refresh: "guided-refresh" };
+    else if (p.endsWith("/auth/me/")) body = { id: "user-1", email: "user@example.test", name: `Test ${role}`, role, status: "active", mustChangePassword: false };
+    else if (p.endsWith("/notifications/")) body = { ...list([]), unread_count: 0, unreadCount: 0 };
+    else if (method === "PATCH" && p === "/api/v1/mpas/mpa-1/") body = { ...MPA, ...(request.postDataJSON() as object) };
+    else if (method !== "GET") { status = 400; body = { detail: "Not handled by this mock." }; }
+    else if (p === "/api/v1/mpas/") body = list([MPA]);
+    else if (p === "/api/v1/mpas/mpa-1/") body = MPA;
+    else if (/current-boundary/.test(p)) { status = 404; body = { detail: "No current authoritative boundary." }; }
+    else if (p.includes("system-settings")) body = {};
+    await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  await page.goto(`${base}${path}`);
+  await page.locator("main").waitFor();
+  return { page, context, writes };
+}
+
+const invalidIds = (scope: Locator) => scope.evaluate((root) => [...root.querySelectorAll('[aria-invalid="true"]')].map((element) => element.id));
+const activeId = (page: Page) => page.evaluate(() => document.activeElement?.id ?? "");
+/** The focused control is on screen, inside the viewport and inside every scrolling ancestor. */
+const focusedInView = (page: Page) => page.evaluate(() => {
+  const element = document.activeElement as HTMLElement | null;
+  if (!element) return false;
+  const rect = element.getBoundingClientRect();
+  if (rect.top < 0 || rect.bottom > window.innerHeight) return false;
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    if (!/(auto|scroll)/.test(style.overflowY)) continue;
+    const box = parent.getBoundingClientRect();
+    if (rect.top < box.top - 1 || rect.bottom > box.bottom + 1) return false;
+  }
+  return true;
+});
+async function guided(page: Page, expectedFirst: string) {
+  await page.waitForFunction((id) => document.activeElement?.id === id, expectedFirst, { timeout: 10_000 });
+  await page.waitForTimeout(700); // the smooth scroll settles
+  assert.equal(await focusedInView(page), true, `${expectedFirst} is scrolled into view`);
+}
+const errorText = (scope: Locator, id: string) => scope.locator(`[id="${id}-error"]`).innerText();
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: resolve(SHOTS, `${name}.png`) });
+}
+
+for (const role of ["Admin", "Staff"] as const) {
+  test(`Manual MPA entry (${role}): a blocked save marks the required fields, focuses the first and sends nothing`, { timeout: 180_000 }, async () => {
+    await withServer(async (browser, base) => {
+      const { page, context, writes } = await open(browser, base, "/dashboard/map/edit", role, role === "Admin" ? "dark" : "light");
+      await page.getByRole("button", { name: role === "Admin" ? "Add MPA Record" : "Propose MPA Record" }).first().click();
+      const dialog = page.getByTestId("mpa-record-dialog");
+      await dialog.getByText("Manual encoded entry", { exact: true }).waitFor();
+      await page.waitForTimeout(600);
+      assert.deepEqual(await invalidIds(dialog), [], "an untouched form shows no field errors");
+      assert.equal(await dialog.getByTestId("mpa-validation-message").count(), 0, "and no premature required-field warning");
+      // an optional field stays blank throughout: Date established is not required
+      const submit = dialog.getByRole("button", { name: role === "Admin" ? "Save MPA Record" : "Send to Admin", exact: true });
+      assert.equal(await submit.isEnabled(), true, "the action stays available so it can explain what is missing");
+      await submit.click();
+      await guided(page, "mpa-name");
+      const invalid = await invalidIds(dialog);
+      for (const id of ["mpa-name", "ordinance-number", "ordinance-title", "issuing-body"]) assert.ok(invalid.includes(id), `${id} is marked`);
+      assert.ok(invalid.some((id) => id.endsWith("-name") && id !== "mpa-name"), "the component name is marked");
+      assert.equal(await errorText(dialog, "mpa-name"), "MPA Name / Complete Name is required.");
+      assert.equal(await dialog.getByTestId("mpa-validation-message").innerText(), "MPA Name / Complete Name is required.", "the general warning appears after the attempt");
+      assert.equal(await dialog.locator("#mpa-name").getAttribute("aria-describedby"), "mpa-name-error");
+      await shot(page, `manual-mpa-${role.toLowerCase()}-${role === "Admin" ? "dark" : "light"}`);
+      assert.deepEqual(await scanAccessibility(page, { include: '[data-testid="mpa-record-dialog"]' }).then((found) => found.filter((item) => item.impact === "critical" || item.impact === "serious").map((item) => item.id)), [], "axe: no serious findings with errors shown");
+
+      await dialog.locator("#mpa-name").fill("Guided Reef");
+      await page.waitForTimeout(200);
+      assert.equal(await dialog.locator("#mpa-name").getAttribute("aria-invalid"), null, "the corrected field clears");
+      assert.equal(await dialog.locator("#mpa-name-error").count(), 0);
+      assert.ok((await invalidIds(dialog)).includes("ordinance-number"), "the others stay marked");
+      assert.equal(await activeId(page), "mpa-name", "typing never moves focus");
+      await submit.click();
+      await guided(page, "ordinance-number");
+      assert.equal(await dialog.locator("#mpa-name").inputValue(), "Guided Reef", "entered values are kept");
+      assert.deepEqual(writes, [], "a blocked save sends nothing");
+      await context.close();
+    });
+  });
+}
+
+test("MPA metadata: a blank name and an invalid area are marked, the first focused; correcting them saves", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, writes } = await open(browser, base, "/dashboard/map/edit", "Admin", "light");
+    await page.getByText(MPA.name, { exact: true }).first().click({ timeout: 30_000 });
+    await page.waitForTimeout(900);
+    await page.getByRole("button", { name: "Edit MPA metadata" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit MPA metadata" });
+    await dialog.waitFor();
+    await page.waitForTimeout(500);
+    await dialog.getByLabel("MPA name").fill("");
+    await dialog.getByLabel("Declared legal area (ha)").fill("-4");
+    await dialog.getByLabel("Short name").fill("GR");
+    assert.deepEqual(await invalidIds(dialog), [], "no errors before a save is attempted");
+    await dialog.getByRole("button", { name: "Save metadata" }).click();
+    await guided(page, "mpa-metadata-name");
+    assert.deepEqual(await invalidIds(dialog), ["mpa-metadata-name", "mpa-metadata-declared-area"]);
+    assert.equal(await errorText(dialog, "mpa-metadata-name"), "MPA name is required.");
+    assert.equal(await dialog.locator("#mpa-metadata-declared-area").getAttribute("aria-describedby"), "mpa-metadata-declared-area-hint mpa-metadata-declared-area-error", "the hint is kept");
+    assert.equal(await dialog.getByLabel("Short name").inputValue(), "GR");
+    await shot(page, "mpa-metadata-light");
+    assert.deepEqual(writes, []);
+    await dialog.getByLabel("MPA name").fill("Renamed reef");
+    assert.deepEqual(await invalidIds(dialog), ["mpa-metadata-declared-area"]);
+    await dialog.getByLabel("Declared legal area (ha)").fill("");
+    assert.deepEqual(await invalidIds(dialog), [], "a blank optional area is accepted");
+    await dialog.getByRole("button", { name: "Save metadata" }).click();
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, { timeout: 15_000 });
+    assert.deepEqual(writes, ["PATCH /api/v1/mpas/mpa-1/"], "the valid save is sent once");
+    await context.close();
+  });
+});
+
+test("Field incident (Staff): submit marks every submission requirement in form order; a draft checks only the coordinate pair", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, writes } = await open(browser, base, "/dashboard/field-incident-log", "Staff");
+    const form = page.locator("form").filter({ has: page.locator("#incident-type") });
+    await form.waitFor({ timeout: 30_000 });
+    await form.locator("#incident-type").fill("Illegal fishing");
+    assert.deepEqual(await invalidIds(form), []);
+    await page.getByRole("button", { name: "Submit for review" }).click();
+    await guided(page, "incident-mpa");
+    assert.deepEqual(await invalidIds(form), ["incident-mpa", "report-source", "severity", "priority", "narrative"], "location certainty 'unknown' needs no location");
+    assert.equal(await errorText(form, "narrative"), "Incident narrative is required.");
+    await shot(page, "field-incident-dark");
+
+    // conditional requirements follow the location certainty
+    await form.locator("#location-certainty").selectOption("approximate");
+    assert.ok((await invalidIds(form)).includes("location-description"));
+    await form.locator("#location-certainty").selectOption("exact");
+    assert.ok((await invalidIds(form)).includes("latitude") && (await invalidIds(form)).includes("longitude"));
+    assert.equal(await form.locator("#incident-type").inputValue(), "Illegal fishing", "values are kept");
+    assert.deepEqual(writes, [], "a blocked submission saves and sends nothing");
+    const summary = page.getByText("Complete the highlighted fields to submit this report for review.", { exact: true });
+    assert.equal(await summary.count(), 1, "the general summary is shown");
+    await form.locator("#location-certainty").selectOption("unknown");
+    await form.locator("#incident-mpa").selectOption("mpa-1");
+    for (const id of ["report-source", "severity", "priority"]) await form.locator(`#${id}`).selectOption({ index: 1 });
+    await form.locator("#narrative").fill("Observed at dawn.");
+    assert.deepEqual(await invalidIds(form), []);
+    assert.equal(await summary.count(), 0, "the summary clears once its field errors are resolved");
+    assert.deepEqual(writes, []);
+
+    // Save draft stays permissive: only a half-entered coordinate pair blocks it
+    await form.locator("#latitude").fill("9.75");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await guided(page, "longitude");
+    assert.deepEqual(await invalidIds(form), ["longitude"]);
+    assert.deepEqual(writes, []);
+    await form.locator("#latitude").fill("");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.waitForTimeout(800);
+    assert.deepEqual(writes, ["POST /api/v1/incidents/"], "an incomplete draft is still saved");
+    await context.close();
+  });
+});

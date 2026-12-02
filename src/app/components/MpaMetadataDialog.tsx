@@ -13,6 +13,8 @@ import { Textarea } from "./ui/textarea";
 import { NativeSelect } from "./ui/native-select";
 import { DiscardChangesDialog } from "./DiscardChangesDialog";
 import { formDiffers } from "../lib/unsavedChanges.ts";
+import { FieldErrorText } from "./ds/Field";
+import { useGuidedValidation } from "./ds/useGuidedValidation";
 
 interface MpaMetadataDialogProps {
   open: boolean;
@@ -93,14 +95,24 @@ export function MpaMetadataDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [discardOpen, setDiscardOpen] = useState(false);
+  const trimmedArea = form.declaredAreaHa.trim();
+  // The same rules as handleSubmit: shown after a blocked save, cleared as each value becomes valid (lib/guidedValidation).
+  const guided = useGuidedValidation<HTMLDivElement>({
+    "mpa-metadata-name": !form.name.trim() && "MPA name is required.",
+    "mpa-metadata-type": !form.mpaType.trim() && "Select a whole-MPA classification.",
+    "mpa-metadata-declared-area": Boolean(trimmedArea) && (!Number.isFinite(Number(trimmedArea)) || Number(trimmedArea) < 0)
+      && "Enter a non-negative number of hectares, or leave it blank.",
+  });
+  const resetGuided = guided.reset;
 
   useEffect(() => {
     if (open) {
       setForm(initialValues(existingMpa));
       setError("");
       setDiscardOpen(false);
+      resetGuided();
     }
-  }, [existingMpa, open]);
+  }, [existingMpa, open, resetGuided]);
 
   // Cancel, Escape, the X and the backdrop all land here: close at once when nothing changed, otherwise ask. A save in flight is never interrupted.
   const dirty = formDiffers(form, initialValues(existingMpa), ["declaredAreaHa"]);
@@ -117,6 +129,11 @@ export function MpaMetadataDialog({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!guided.check()) {
+      // Every invalid field is marked and the first is focused; the existing summary message stays.
+      setError(!form.name.trim() ? "Enter an MPA name." : !form.mpaType.trim() ? "Select an MPA type." : "Declared legal area must be a non-negative number of hectares.");
+      return;
+    }
     if (!form.name.trim()) {
       setError("Enter an MPA name.");
       return;
@@ -151,7 +168,7 @@ export function MpaMetadataDialog({
       if (nextOpen) onOpenChange(true);
       else requestClose();
     }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent ref={guided.rootRef} className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{proposal ? "Propose MPA metadata change" : existingMpa ? "Edit MPA metadata" : "Create MPA record"}</DialogTitle>
           <DialogDescription>
@@ -160,7 +177,8 @@ export function MpaMetadataDialog({
               : "Save core MPA metadata to the management service. Spatial boundaries, components, ecosystems, and ordinance records are not changed here."}
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+        {/* noValidate: the guided messages replace the browser's validation bubble (the `required` attributes stay for assistive technology). */}
+        <form className="space-y-4" noValidate onSubmit={(event) => void handleSubmit(event)}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="mpa-metadata-name">MPA name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
@@ -171,7 +189,9 @@ export function MpaMetadataDialog({
                 value={form.name}
                 onChange={(event) => update("name", event.target.value)}
                 disabled={saving}
+                {...guided.controlProps("mpa-metadata-name")}
               />
+              <FieldErrorText id="mpa-metadata-name" error={guided.errorFor("mpa-metadata-name")} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="mpa-metadata-short-name">Short name</Label>
@@ -188,6 +208,7 @@ export function MpaMetadataDialog({
               <NativeSelect
                 id="mpa-metadata-type"
                 required
+                {...guided.controlProps("mpa-metadata-type")}
                 value={form.mpaType}
                 onChange={(event) => update("mpaType", event.target.value)}
                 disabled={saving}
@@ -200,6 +221,7 @@ export function MpaMetadataDialog({
                   <option key={type} value={type}>{type}</option>
                 ))}
               </NativeSelect>
+              <FieldErrorText id="mpa-metadata-type" error={guided.errorFor("mpa-metadata-type")} />
               <p className="text-xs text-muted-foreground">
                 Select the whole-MPA classification, not an internal zone or spatial component type.
               </p>
@@ -252,8 +274,9 @@ export function MpaMetadataDialog({
                 value={form.declaredAreaHa}
                 onChange={(event) => update("declaredAreaHa", event.target.value)}
                 disabled={saving}
-                aria-describedby="mpa-metadata-declared-area-hint"
+                {...guided.controlProps("mpa-metadata-declared-area", "mpa-metadata-declared-area-hint")}
               />
+              <FieldErrorText id="mpa-metadata-declared-area" error={guided.errorFor("mpa-metadata-declared-area")} />
               <p id="mpa-metadata-declared-area-hint" className="text-xs text-muted-foreground">
                 The legal area from the ordinance. Changing it requires a justification and a legal source.
               </p>
@@ -300,7 +323,7 @@ export function MpaMetadataDialog({
             <Button type="button" variant="secondary" disabled={saving} onClick={requestClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || !form.name.trim() || !form.mpaType.trim()}>
+            <Button type="submit" disabled={saving}>
               {saving ? "Saving…" : proposal ? "Submit proposal" : existingMpa ? "Save metadata" : "Create MPA"}
             </Button>
           </DialogFooter>

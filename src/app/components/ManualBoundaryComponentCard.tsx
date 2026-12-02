@@ -9,6 +9,8 @@ import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundarySta
 import { spatialComponentTypeLabel, SUPPORTED_SPATIAL_COMPONENT_TYPES } from "../lib/spatialComponentTypes.ts";
 import { getParentApplyDependency, type ParentBoundaryOption } from "../lib/parentApplyDependency.ts";
 import { InlineAlert } from "./ds/InlineAlert";
+import { FieldErrorText } from "./ds/Field";
+import { invalidControlProps } from "../lib/guidedValidation";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
@@ -42,6 +44,9 @@ interface ManualBoundaryComponentCardProps {
   /** Current user: Staff may edit/submit only drafts they created; Admins may act on any draft. */
   currentUserId?: string;
   onApplyDraft?: (componentId: string, versionId: string) => void;
+  /** Inline required-field messages, shown after a blocked save (lib/guidedValidation). */
+  nameError?: string;
+  typeError?: string;
 }
 
 const formatLabels: Record<ManualCoordinateFormat, string> = {
@@ -75,6 +80,8 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   canMoveUp,
   canMoveDown,
   inputClass,
+  nameError,
+  typeError,
   onChange,
   onCoordinateChange,
   onAddPoint,
@@ -312,15 +319,17 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
           <>
             <div className="space-y-1">
               <Label htmlFor={`${component.id}-name`}>Component Name<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
-              <Input id={`${component.id}-name`} required className={inputClass} value={component.name} onChange={(event) => onChange(component.id, { name: event.target.value })} placeholder="e.g. North reef" />
+              <Input id={`${component.id}-name`} required {...invalidControlProps(`${component.id}-name`, nameError)} className={inputClass} value={component.name} onChange={(event) => onChange(component.id, { name: event.target.value })} placeholder="e.g. North reef" />
+              <FieldErrorText id={`${component.id}-name`} error={nameError} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${component.id}-type`}>Component Role / Zone Type<span aria-hidden="true" className="ml-0.5 text-danger">*</span></Label>
-              <NativeSelect id={`${component.id}-type`} required value={component.componentType} onChange={(event) => onChange(component.id, { componentType: event.target.value })} className={`${inputClass} w-full`}>
+              <NativeSelect id={`${component.id}-type`} required value={component.componentType} {...invalidControlProps(`${component.id}-type`, typeError)} onChange={(event) => onChange(component.id, { componentType: event.target.value })} className={`${inputClass} w-full`}>
                 {!component.componentType && <option value="">Select a role / zone type</option>}
                 {existingTypeIsLegacy && <option value={component.componentType}>{component.componentType} (existing type)</option>}
                 {SUPPORTED_SPATIAL_COMPONENT_TYPES.map((type) => <option key={type} value={type}>{spatialComponentTypeLabel(type)}</option>)}
               </NativeSelect>
+              <FieldErrorText id={`${component.id}-type`} error={typeError} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${component.id}-parent`}>Parent Boundary</Label>

@@ -226,7 +226,7 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     assert.equal(await page.getByRole("textbox", { name: "Adoption Date" }).count(), 1);
     assert.equal(await page.getByRole("textbox", { name: "Approval Date" }).count(), 1);
     assert.equal(await page.getByRole("note").count(), 0);
-    assert.ok(await page.getByText("MPA Name / Complete Name is required.", { exact: true }).isVisible());
+    assert.equal(await page.getByText("MPA Name / Complete Name is required.", { exact: true }).count(), 0, "no required-field warning before a save attempt");
     assert.equal(await page.getByRole("textbox", { name: "Source ordinance ID (optional)" }).count(), 0);
     assert.equal(await page.getByText("MPA Type / Zone Type", { exact: true }).count(), 0);
     assert.ok(await page.getByText("MPA-wide Ecosystem Summary", { exact: true }).isVisible());
@@ -374,7 +374,10 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     const penaltyAmount = page.getByRole("spinbutton", { name: "Penalty 1 amount" });
     await penaltyAmount.fill("100");
     await page.getByText("Each entered ordinance rule needs both a label and a description.", { exact: true }).waitFor();
-    assert.ok(await page.getByRole("button", { name: "Save MPA Record", exact: true }).isDisabled());
+    // Guided validation: Save stays available; a blocked save keeps the dialog open with the message and creates nothing.
+    await page.getByRole("button", { name: "Save MPA Record", exact: true }).click();
+    await page.getByText("Each entered ordinance rule needs both a label and a description.", { exact: true }).waitFor();
+    assert.equal(await mpaName.inputValue(), "Nested icon UI test MPA", "a blocked save keeps every entered value");
     await penaltyAmount.fill("");
     const saveButton = page.getByRole("button", { name: "Save MPA Record", exact: true });
     assert.ok(await saveButton.isEnabled(), "Required fields with optional fields blank should be saveable.");
@@ -393,7 +396,9 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     await firstComponent.getByRole("button", { name: "Add row" }).click();
     const minimumBoundaryMessage = "Component 1 requires at least 3 valid boundary points.";
     await page.getByText(minimumBoundaryMessage, { exact: true }).waitFor();
-    assert.ok(await saveButton.isDisabled());
+    await saveButton.click();
+    await page.getByText(minimumBoundaryMessage, { exact: true }).waitFor();
+    assert.equal(typeof manualEntryPayload, "undefined", "a blocked save (too few boundary points) sends nothing");
 
     await pointInput(3, "latitude", "degrees").fill("9");
     await pointInput(3, "latitude", "decimal minutes").fill("59.15");
@@ -401,7 +406,8 @@ test("Add MPA Record opens the restored Manual Encoded Entry form", { timeout: 9
     await pointInput(3, "longitude", "decimal minutes").fill("0");
     await pointInput(4, "longitude", "degrees").fill("118");
     await page.getByText(/Component 1: Point 4: Complete degrees and decimal minutes for longitude\./).waitFor();
-    assert.ok(await saveButton.isDisabled());
+    await saveButton.click();
+    assert.equal(typeof manualEntryPayload, "undefined", "a blocked save (incomplete point) sends nothing");
     await pointInput(4, "longitude", "degrees").fill("");
     assert.ok(await saveButton.isEnabled(), "A completely blank extra row must not invalidate the boundary.");
 
