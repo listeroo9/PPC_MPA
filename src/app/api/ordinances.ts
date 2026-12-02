@@ -345,6 +345,8 @@ export interface OrdinanceCorrectionInput {
   sourceReference: string;
   /** A verified source document of this ordinance (alternative or addition to the written reference). */
   sourceDocumentId?: string | null;
+  /** UX-11B: the server's fingerprint for the legal-standing impact the user confirmed (sent only after confirming it). */
+  legalImpactConfirmation?: string;
   metadata?: Partial<OrdinanceWriteInput>;
   rules?: Array<{
     ruleId: string;
@@ -943,6 +945,7 @@ export function correctionPayload(input: OrdinanceCorrectionInput): Record<strin
     correction_reason: input.correctionReason,
     source_reference: input.sourceReference,
     ...(input.sourceDocumentId ? { source_document_id: input.sourceDocumentId } : {}),
+    ...(input.legalImpactConfirmation ? { legal_impact_confirmation: input.legalImpactConfirmation } : {}),
     ...(input.metadata ? {
       metadata: {
         ...(input.metadata.number !== undefined ? { ordinance_number: input.metadata.number } : {}),

@@ -37,6 +37,7 @@ from apps.domain.models.enums import (
 from apps.domain.services.activity_icons import validate_rule_icon_change, validate_rule_icons
 from apps.domain.services.errors import DomainValidationError, ValidationResult
 from apps.domain.services.legal import validate_ordinance_relationship
+from apps.domain.services.legal_date_integrity import LegalDateCorrection, changed_legal_dates
 from apps.domain.services.scope import validate_rule_scope
 
 
@@ -250,6 +251,7 @@ def correct_ordinance(
     rules=None,
     sections=None,
     mpa_associations=None,
+    legal_impact_confirmation=None,
 ):
     reason = correction_reason.strip() if isinstance(correction_reason, str) else ""
     evidence_reference = (
@@ -329,6 +331,25 @@ def correct_ordinance(
                         field="source_document_id",
                     )
                     result.raise_if_invalid()
+
+            # UX-11B: a change of the enactment or effectivity date (including clearing one) is assessed against the legal
+            # history; the rows it depends on are locked here, before anything is written. Other corrections are not assessed.
+            date_changes = changed_legal_dates(ordinance, metadata)
+            date_assessment = (
+                LegalDateCorrection(
+                    ordinance,
+                    date_changes,
+                    # MPAs this same correction links, unlinks or re-links: assessed together with the MPAs linked now.
+                    association_mpa_ids=[
+                        mpa_id
+                        for item in (mpa_associations or [])
+                        for mpa_id in (item.get("mpa_id"), item.get("replacement_mpa_id"))
+                        if mpa_id is not None
+                    ],
+                )
+                if date_changes
+                else None
+            )
 
             metadata_before = {
                 field: _correction_snapshot_value(getattr(ordinance, field))
@@ -635,6 +656,12 @@ def correct_ordinance(
                 changed_resources.append("sections")
             if mpa_associations:
                 changed_resources.append("mpa_associations")
+            # Refuses (and rolls back every write above) an inconsistent or unconfirmed legal-date correction.
+            legal_date_summary = (
+                date_assessment.finish(ordinance, confirmation=legal_impact_confirmation)
+                if date_assessment is not None
+                else None
+            )
             _record_audit(
                 actor=actor,
                 ordinance=ordinance,
@@ -660,6 +687,11 @@ def correct_ordinance(
                         "before": association_before,
                         "after": association_after,
                     },
+                    **(
+                        {"legal_date_assessment": legal_date_summary}
+                        if legal_date_summary is not None
+                        else {}
+                    ),
                 },
             )
             invalidate_public_cache_on_commit(PUBLIC_MPA_LEGAL_CACHE_KEY)

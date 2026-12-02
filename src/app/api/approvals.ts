@@ -110,6 +110,8 @@ export interface ApprovalDecision {
   source_checked?: boolean;
   /** Sent only after the Admin explicitly confirms the MPA the server named. */
   public_visibility_acknowledgement?: { mpa_id: string };
+  /** UX-11B: sent only after the Admin confirms the CURRENT legal-standing impact the server reported for an ordinance correction. */
+  legal_impact_confirmation?: string;
 }
 
 export interface ApprovalPage<T> {

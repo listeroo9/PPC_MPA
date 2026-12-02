@@ -7,6 +7,7 @@ import { BackendSpatialDetails } from "../components/BackendSpatialDetails";
 import { BackendBoundaryDraftDialog } from "../components/BackendBoundaryDraftDialog";
 import { SpatialComponentMetadataDialog } from "../components/SpatialComponentMetadataDialog";
 import { formatArea } from "../lib/formatArea";
+import { recordedLegalDates, recordedLegalDateText, singleRecordedDate } from "../lib/ordinanceLegalDates.ts";
 import { MPA, MpaSpatialComponent, type Ordinance } from "../data/mockData";
 import { useAuth } from "../contexts/AuthContext";
 import { loadSystemSettings } from "../lib/systemSettings";
@@ -339,15 +340,22 @@ function manualMpaForEditing(
   const restrictions = rules
     .filter((rule) => !["permitted", "prohibited", "penalty"].includes(rule.type))
     .map(manualEntryRule);
+  // UX-11B: stored role dates include historical role names; differing recorded values are shown, never reduced to one.
+  const adoptionDates = recordedLegalDates(ordinance?.dateRoles, "adoption");
+  const approvalDates = recordedLegalDates(ordinance?.dateRoles, "approval");
   const mappedOrdinance = ordinance ? {
     ordinanceId: ordinance.id,
     relatedLegalBasis: ordinance.number,
     ordinanceNumber: ordinance.number,
     title: ordinance.title,
     issuingBody: ordinance.issuingBody,
-    adoptionDate: ordinance.dateRoles?.find((item) => item.role === "adoption")?.value,
-    approvalDate: ordinance.dateRoles?.find((item) => item.role === "approval")?.value,
-    dateApproved: ordinance.dateRoles?.find((item) => item.role === "approval")?.value,
+    adoptionDate: singleRecordedDate(adoptionDates) || undefined,
+    approvalDate: singleRecordedDate(approvalDates) || undefined,
+    dateApproved: singleRecordedDate(approvalDates) || undefined,
+    adoptionDateText: recordedLegalDateText(adoptionDates, "adoption"),
+    approvalDateText: recordedLegalDateText(approvalDates, "approval"),
+    dateEnacted: ordinance.dateEnacted ?? undefined,
+    effectivityDate: ordinance.effectivityDate ?? undefined,
     legalStatus: ordinance.legalStatus,
     permittedActivities,
     prohibitedActivities,

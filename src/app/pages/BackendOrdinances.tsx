@@ -119,9 +119,10 @@ function aggregateInput(
       title: ordinance.title.trim(),
       issuingBody: ordinance.issuingBody?.trim() ?? "",
       summary: ordinance.summary.trim() || null,
-      // Adoption and approval live only in role-tagged dates, not the legacy scalar.
-      dateEnacted: null,
-      effectivityDate: ordinance.effectivity || null,
+      // UX-11B: enactment and effectivity are recorded as entered (blank stays null). Adoption and approval are separate role-tagged
+      // dates below; no date is ever copied from another.
+      dateEnacted: ordinance.dateEnacted?.trim() || null,
+      effectivityDate: ordinance.effectivity?.trim() || null,
       sourceReference: ordinance.sourceReference?.trim() || null,
     },
     dateRoles: [
@@ -447,7 +448,12 @@ export function BackendOrdinances() {
           request_type: "ordinance",
           action: submission.action,
           target_ordinance_id: submission.ordinanceId,
-          proposed_payload: { ...submission.payload, ...(extras.confirmDistinctInstrument ? { confirm_distinct_instrument: true } : {}) },
+          proposed_payload: {
+            ...submission.payload,
+            ...(extras.confirmDistinctInstrument ? { confirm_distinct_instrument: true } : {}),
+            // A Staff acknowledgement of a correction's legal impact; the reviewing Admin confirms the current impact separately.
+            ...(submission.action === "update" && extras.legalImpactConfirmation ? { legal_impact_confirmation: extras.legalImpactConfirmation } : {}),
+          },
         }));
     } catch (error) {
       throw proposalRefused(error);
@@ -545,7 +551,13 @@ export function BackendOrdinances() {
           await submitOrdinanceProposal({ action: "update", ordinanceId: editorRecord.id, payload: correctionPayload(correctionInput) });
           return;
         }
-        saved = await correctOrdinance(editorRecord.id, correctionInput);
+        // UX-11B: the server checks a date correction against the legal relationships; a valid change in legal standing is saved
+        // only after the user confirms the impact it reported (an invalid correction is refused and the form keeps its entries).
+        const correctionId = editorRecord.id;
+        saved = await runSafeguarded((extras) => correctOrdinance(correctionId, {
+          ...correctionInput,
+          ...(extras.legalImpactConfirmation ? { legalImpactConfirmation: extras.legalImpactConfirmation } : {}),
+        }));
       } else {
         if (editorMode === "view") {
           throw new Error("Choose a supported Ordinance operation before saving.");

@@ -53,6 +53,11 @@ class ApprovalDecisionSerializer(serializers.Serializer):
     public_visibility_acknowledgement = PublicVisibilityAcknowledgementSerializer(
         required=False
     )
+    # UX-11B: the reviewer's own confirmation of the CURRENT legal-standing impact of an ordinance correction (the Staff
+    # acknowledgement stored with the proposal never stands in for it).
+    legal_impact_confirmation = serializers.CharField(
+        required=False, max_length=64, trim_whitespace=True
+    )
 
     def to_internal_value(self, data):
         if hasattr(data, "keys"):

@@ -46,6 +46,7 @@ from django.utils import timezone
 
 from apps.domain.models import ApprovalRequest, Ordinance, OrdinanceMpa, OrdinanceRelationship
 from apps.domain.selectors import legal as legal_selectors
+from apps.domain.services.legal import effective_date_floor_issue
 from apps.domain.services.ordinance_commands import (
     OrdinanceCommandConflict,
     amend_ordinance,
@@ -140,14 +141,13 @@ def _validate_for(spec):
 
 
 def _check_effective_date(target, payload):
-    effective = payload.get("effective_date")
-    floor = target.effectivity_date or target.date_enacted
-    if effective is not None and floor is not None and effective < floor:
+    # The same rule the Admin direct legal-layer commands apply (services.legal.validate_ordinance_relationship).
+    issue = effective_date_floor_issue(target, payload.get("effective_date"))
+    if issue is not None:
         raise workflow_error(
             ApprovalRequestConflict,
             "legal_effective_date_invalid",
-            f"The effective date {effective.isoformat()} is earlier than the target ordinance's own "
-            f"{'effectivity' if target.effectivity_date else 'enactment'} date {floor.isoformat()}.",
+            issue,
             field="effective_date",
         )
 

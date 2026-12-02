@@ -74,6 +74,7 @@ function DecisionProblemAlert({ problem, onRejectOutdated }: { problem: Decision
 }
 
 interface VisibilityPrompt { requestId: string; mpaId: string; mpaName: string | null; message: string }
+interface LegalImpactPrompt { requestId: string; confirmation: string; impacts: string[]; message: string }
 
 export default function AdminApprovals() {
   const { isAdmin } = useAuth();
@@ -102,6 +103,9 @@ export default function AdminApprovals() {
   const [decisionProblem, setDecisionProblem] = useState<DecisionProblem | null>(null);
   const [visibilityPrompt, setVisibilityPrompt] = useState<VisibilityPrompt | null>(null);
   const [visibilityConfirmed, setVisibilityConfirmed] = useState(false);
+  // UX-11B: the server's assessed legal-standing impact of an ordinance correction, confirmed by this reviewer for this request only.
+  const [legalImpactPrompt, setLegalImpactPrompt] = useState<LegalImpactPrompt | null>(null);
+  const [legalImpactConfirmed, setLegalImpactConfirmed] = useState(false);
   // A row-menu decision opens only the decision dialog: opening the detail dialog in the same tick would leave both modals hidden from
   // assistive technology (each hides the other).
   const [quickDecision, setQuickDecision] = useState(false);
@@ -119,6 +123,7 @@ export default function AdminApprovals() {
   const decisionBusy = Boolean(decidingRequestId);
   const filtersActive = typeFilter !== "all" || statusFilter !== "pending" || search.trim() !== "";
   const activePrompt = visibilityPrompt && visibilityPrompt.requestId === selectedId ? visibilityPrompt : null;
+  const activeLegalImpact = legalImpactPrompt && legalImpactPrompt.requestId === selectedId ? legalImpactPrompt : null;
 
   useEffect(() => {
     // A confirmation is tied to one request and one server response; never carry it to another request.
@@ -189,6 +194,14 @@ export default function AdminApprovals() {
       setDecisionError(null);
       return;
     }
+    if (problem.kind === "legalImpact" && selectedId) {
+      // The server reassessed the correction against the current record: confirm exactly this impact (a new one replaces any older one).
+      setLegalImpactPrompt({ requestId: selectedId, confirmation: problem.confirmation, impacts: problem.impacts, message: problem.message });
+      setLegalImpactConfirmed(false);
+      setDecisionProblem(null);
+      setDecisionError(null);
+      return;
+    }
     if (problem.kind === "acknowledgementUnexpected") {
       setVisibilityPrompt(null);
       setVisibilityConfirmed(false);
@@ -213,6 +226,10 @@ export default function AdminApprovals() {
       setDecisionError("A rejection reason is required.");
       return;
     }
+    if (decisionDialog === "approve" && activeLegalImpact && !legalImpactConfirmed) {
+      setDecisionError("Confirm the change in legal standing described above, or cancel.");
+      return;
+    }
     if (decisionDialog === "approve" && activePrompt && !visibilityConfirmed) {
       setDecisionError(`Confirm that ${activePrompt.mpaName || "this MPA"} will be removed from the public map, or cancel.`);
       return;
@@ -228,6 +245,8 @@ export default function AdminApprovals() {
           ...(boundary ? { source_checked: true } : {}),
           // Only after the Admin confirmed the exact MPA named by the server for this request.
           ...(activePrompt && visibilityConfirmed ? { public_visibility_acknowledgement: { mpa_id: activePrompt.mpaId } } : {}),
+          // Only the impact this reviewer confirmed; the server refuses it if the current impact differs.
+          ...(activeLegalImpact && legalImpactConfirmed ? { legal_impact_confirmation: activeLegalImpact.confirmation } : {}),
         });
         toast.success("Approval recorded by the backend.");
       } else {
@@ -236,6 +255,8 @@ export default function AdminApprovals() {
       }
       setVisibilityPrompt(null);
       setVisibilityConfirmed(false);
+      setLegalImpactPrompt(null);
+      setLegalImpactConfirmed(false);
       closeRequest();
     } catch (error) {
       handleDecisionError(error);
@@ -408,6 +429,28 @@ export default function AdminApprovals() {
                 </div>
               </InlineAlert>
             )}
+            {decisionDialog === "approve" && activeLegalImpact && (
+              <InlineAlert tone="warning" role="alert" motion="enter" data-testid="legal-impact-confirmation">
+                <p className="font-semibold">Change in legal standing</p>
+                <p>{activeLegalImpact.message}</p>
+                {activeLegalImpact.impacts.length > 0 && (
+                  <ul className="mt-1 list-disc pl-5 text-sm" aria-label="Legal-standing changes">
+                    {activeLegalImpact.impacts.map((impact) => <li key={impact}>{impact}</li>)}
+                  </ul>
+                )}
+                <div className="mt-2 flex items-start gap-2">
+                  <Checkbox
+                    id="approval-legal-impact-confirm"
+                    checked={legalImpactConfirmed}
+                    onCheckedChange={(checked) => { setLegalImpactConfirmed(checked === true); if (decisionError) setDecisionError(null); }}
+                    className="mt-0.5"
+                  />
+                  <label htmlFor="approval-legal-impact-confirm" className="text-sm text-fg">
+                    I have reviewed this change in legal standing and confirm the correction.
+                  </label>
+                </div>
+              </InlineAlert>
+            )}
             <Field
               id="approval-decision-note"
               label={decisionDialog === "reject" ? "Rejection reason" : selectedRequest?.requestType === "mpa_boundary" ? "Verification note (optional)" : "Decision note (optional)"}
@@ -436,6 +479,7 @@ export default function AdminApprovals() {
               disabled={decisionBusy
                 || (decisionDialog === "reject" && !decisionText.trim())
                 || (decisionDialog === "approve" && Boolean(activePrompt) && !visibilityConfirmed)
+                || (decisionDialog === "approve" && Boolean(activeLegalImpact) && !legalImpactConfirmed)
                 || (decisionDialog === "approve" && (decisionProblem?.kind === "stale" || decisionProblem?.kind === "revalidation"))}
             >
               {decisionBusy
@@ -443,7 +487,7 @@ export default function AdminApprovals() {
                 : decisionDialog === "approve"
                   ? selectedRequest?.requestType === "mpa_boundary"
                     ? "Confirm boundary approval"
-                    : activePrompt ? "Confirm approval and public map change" : "Confirm approval"
+                    : activePrompt ? "Confirm approval and public map change" : activeLegalImpact ? "Confirm approval and legal-standing change" : "Confirm approval"
                   : "Confirm rejection"}
             </Button>
           </DialogFooter>

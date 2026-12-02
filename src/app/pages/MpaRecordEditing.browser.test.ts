@@ -392,6 +392,8 @@ test("Date established: shown in View, editable in Edit, sent only when changed,
     };
     const saved = async () => page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
     assert.match(await dialog.innerText(), /Date established\s*2004-06-15/, "View shows the stored date");
+    // UX-11B: the linked ordinance's four legal dates are shown read-only in Legal Basis (this ordinance records none)
+    assert.match(await dialog.innerText(), /Adoption Date\s*Not recorded\s*Approval Date\s*Not recorded\s*Enacted Date\s*Not recorded\s*Effectivity Date\s*Not recorded/);
 
     // The stored date loads; an unrelated edit leaves it out of the request.
     await edit();

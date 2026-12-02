@@ -4,6 +4,7 @@ import { ordinanceRuleCacheKey, useOrdinances } from "../contexts/OrdinanceConte
 import { useSpatial } from "../contexts/SpatialContext";
 import type { Ordinance } from "../data/mockData";
 import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
+import { recordedLegalDates, singleRecordedDate } from "../lib/ordinanceLegalDates.ts";
 import { OrdinanceRecordDetails } from "./OrdinanceRecordEditor";
 
 export function OrdinanceDetailsPresentation({ ordinanceId }: { ordinanceId: string }) {
@@ -112,8 +113,11 @@ export function asHistoricalOrdinance(detail: OrdinanceDetail, rules: OrdinanceR
     number: detail.number,
     title: detail.title,
     dateEnacted: detail.dateEnacted ?? "",
-    adoptionDate: detail.dateRoles?.find(({ role }) => role === "adoption")?.value ?? "",
-    approvalDate: detail.dateRoles?.find(({ role }) => role === "approval")?.value ?? "",
+    // Stored role rows, including historical role names; differing recorded values are kept apart (no single date is chosen).
+    adoptionDate: singleRecordedDate(recordedLegalDates(detail.dateRoles, "adoption")),
+    approvalDate: singleRecordedDate(recordedLegalDates(detail.dateRoles, "approval")),
+    recordedAdoptionDates: recordedLegalDates(detail.dateRoles, "adoption"),
+    recordedApprovalDates: recordedLegalDates(detail.dateRoles, "approval"),
     effectivity: detail.effectivityDate ?? "",
     mpaId: detail.linkedMpas.find(({ isPrimary }) => isPrimary)?.mpa.id,
     sourceReference: detail.sourceReference ?? undefined,

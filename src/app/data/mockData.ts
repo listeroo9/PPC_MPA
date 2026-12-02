@@ -1,4 +1,5 @@
 // Mock data for Puerto Princesa MPA System
+import type { RecordedLegalDate } from "../lib/ordinanceLegalDates";
 import { normalizeImportedOrdinanceData, type GeometryStatus, type ImportedCoordinatePoint, type ImportedOrdinanceData, type ProjectedCrsVerification, type ProjectedUnits, type SpatialSourceType, type VerificationStatus } from "../lib/ordinanceImport";
 
 export interface MpaCoordinateSource {
@@ -173,6 +174,12 @@ export interface MpaOrdinanceDetails {
   adoptionDate?: string;
   approvalDate?: string;
   dateApproved?: string;
+  /** UX-11B: how the stored adoption/approval dates read when they need more than one date (historical role name, differing values). */
+  adoptionDateText?: string;
+  approvalDateText?: string;
+  /** UX-11B: the ordinance's recorded enactment and effectivity dates (separate legal facts; never inferred). */
+  dateEnacted?: string;
+  effectivityDate?: string;
   legalStatus?: OrdinanceStatus;
   permittedActivities: OrdinanceRuleEntry[];
   prohibitedActivities: OrdinanceRuleEntry[];
@@ -204,6 +211,9 @@ export interface Ordinance {
   dateEnacted: string;
   adoptionDate?: string;
   approvalDate?: string;
+  /** UX-11B: every stored adoption/approval date (historical role names included, differing values kept apart), for display only. */
+  recordedAdoptionDates?: RecordedLegalDate[];
+  recordedApprovalDates?: RecordedLegalDate[];
   effectivity?: string;
   mpaId?: string;
   sourceReference?: string;

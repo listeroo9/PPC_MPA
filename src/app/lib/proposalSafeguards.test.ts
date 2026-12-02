@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ApiError } from "../api/errors.ts";
 import {
+  applySafeguardAnswer,
   changedFields,
   describeProposalError,
   promptForSafeguard,
@@ -89,4 +90,18 @@ test("refused proposals keep the server's field-level reasons in a displayable A
   assert.equal(proposalRefused(cancelled), cancelled);
   assert.ok(cancelled instanceof ApiError, "cancellation displays through ApiError-aware forms");
   assert.equal(proposalRefused(new Error("network down")).message, "network down");
+});
+
+test("UX-11B: a legal-impact confirmation prompt lists the server's summaries and answers with its exact fingerprint", () => {
+  const issue = {
+    code: "legal_impact_confirmation_required",
+    detail: "This correction changes calculated legal standing.",
+    context: { confirmation: "fp-123", impacts: [{ summary: "MPA A as of 2026-12-02: current → amended." }, { kind: "public_effectivity" }] },
+  };
+  const prompt = promptForSafeguard(issue);
+  assert.equal(prompt?.kind, "confirm");
+  assert.deepEqual(prompt && prompt.kind === "confirm" ? prompt.details : null, ["MPA A as of 2026-12-02: current → amended."]);
+  assert.deepEqual(applySafeguardAnswer({}, prompt!, issue, true), { legalImpactConfirmation: "fp-123" });
+  assert.equal(promptForSafeguard({ code: "legal_date_correction_conflict", detail: "Inconsistent.", context: {} }), null, "an invalid correction is never confirmable");
+  assert.equal(promptForSafeguard({ code: "legal_impact_confirmation_required", detail: "x", context: {} }), null, "no fingerprint, no confirmation");
 });

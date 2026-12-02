@@ -44,6 +44,23 @@ def _existing_ordinance_conflicts(ordinance, *, title, adoption_date, approval_d
     return conflicts
 
 
+_RECORDED_DATE_LABELS = {"date_enacted": "enacted date", "effectivity_date": "effectivity date"}
+
+
+def _reused_ordinance_date_conflicts(ordinance, ordinance_values):
+    """
+    Enacted and effectivity dates supplied for an Ordinance that is being reused (UX-11B). They take no part in identity matching;
+    they are only checked against the stored record, which stays authoritative: a supplied date that differs from the stored one, or
+    that the stored record does not have, is refused (never overwritten or silently filled in). A date left blank is not a conflict.
+    """
+    conflicts = []
+    for field, label in _RECORDED_DATE_LABELS.items():
+        supplied = ordinance_values.get(field)
+        if supplied is not None and getattr(ordinance, field) != supplied:
+            conflicts.append(label)
+    return conflicts
+
+
 def _resolve_existing_ordinance(
     *,
     ordinance_values,
@@ -151,6 +168,14 @@ def create_manual_mpa_entry(
     reused_ordinance = ordinance is not None
     ordinance_values.pop("existing_ordinance_id", None)
     ordinance_values.pop("confirm_distinct_instrument", None)
+    if reused_ordinance:
+        date_conflicts = _reused_ordinance_date_conflicts(ordinance, ordinance_values)
+        if date_conflicts:
+            raise OrdinanceCommandConflict(
+                f"The existing Ordinance {ordinance.ordinance_number} has a different recorded "
+                f"{' and '.join(date_conflicts)} (or none). Leave the date blank to link this Ordinance, or change the "
+                "registered record through the Ordinance correction workflow."
+            )
 
     mpa = create_mpa(actor=actor, **mpa_values)
     if ordinance is None:

@@ -51,7 +51,8 @@ test("confirmation close clears transient state and page restores the selected O
 });
 
 test("dependency conflict uses one compact page-owned blocked step before Force Delete", () => {
-  assert.match(registrySource, /"editor" \| "delete-confirm" \| "delete-blocked" \| "force-delete-confirm" \| null/);
+  // UX-11 added the MPA metadata dialog opened from the Ordinance details, as one more page-owned step of the same hand-off.
+  assert.match(registrySource, /"editor" \| "delete-confirm" \| "delete-blocked" \| "force-delete-confirm" \| "mpa-metadata" \| null/);
   assert.match(registrySource, /activeModal === "delete-blocked" && Boolean\(editorRecord\) && isAdmin/);
   assert.match(registrySource, /onBack=\{\(\) => handoff\.goTo\("delete-confirm"\)\}/);
   assert.match(registrySource, /setForceDeleteReason\(deleteReason\);\s*handoff\.goTo\("force-delete-confirm"\)/);
@@ -103,13 +104,16 @@ test("Ordinance editor uses Manual MPA legal labels and preserves date roles", (
     assert.ok(editorSource.includes(label), `Ordinance editor is missing ${label}`);
     assert.ok(manualEntrySource.includes(label), `Manual MPA entry is missing ${label}`);
   }
-  assert.match(editorSource, /\{readOnly && field\("Effectivity Date", ordinance\.effectivity\)\}/);
-  assert.match(editorSource, /Adoption Date[\s\S]*Approval Date[\s\S]*\{readOnly && field\("Effectivity Date"/);
-  assert.doesNotMatch(editorSource, /Date Enacted/);
-  assert.match(editorSource, /disabled=\{mode === "correct" && \["Adoption Date", "Approval Date"\]\.includes\(label\)\}/);
-  assert.match(presentationSource, /adoptionDate: detail\.dateRoles\?\.find\(\(\{ role \}\) => role === "adoption"\)\?\.value/);
-  assert.match(presentationSource, /approvalDate: detail\.dateRoles\?\.find\(\(\{ role \}\) => role === "approval"\)\?\.value/);
-  assert.match(registrySource, /dateEnacted: null/);
+  // UX-11B: four separate legal dates in every mode (Adoption, Approval, Enacted, Effectivity); none is ever copied from another.
+  assert.match(editorSource, /field\("Adoption Date"[\s\S]*field\("Approval Date"[\s\S]*field\("Enacted Date", ordinance\.dateEnacted\)[\s\S]*field\("Effectivity Date", ordinance\.effectivity\)/);
+  assert.doesNotMatch(editorSource, /readOnly && field\("Effectivity Date"/, "effectivity is no longer view-only");
+  assert.doesNotMatch(editorSource, /Date Enacted \/ Approved/, "enactment is not merged with approval");
+  // A correction never changes adoption/approval (role records); enactment/effectivity are corrected under the server's safeguard.
+  assert.match(editorSource, /disabled=\{mode === "correct" && \(label === "Adoption Date" \|\| label === "Approval Date"\)\}/);
+  assert.match(presentationSource, /adoptionDate: singleRecordedDate\(recordedLegalDates\(detail\.dateRoles, "adoption"\)\)/);
+  assert.match(presentationSource, /approvalDate: singleRecordedDate\(recordedLegalDates\(detail\.dateRoles, "approval"\)\)/);
+  assert.match(registrySource, /dateEnacted: ordinance\.dateEnacted\?\.trim\(\) \|\| null/);
+  assert.doesNotMatch(registrySource, /dateEnacted: null/, "registration no longer discards the enacted date");
   assert.match(registrySource, /if \(updated\.effectivity !== editorRecord\.effectivity\) metadata\.effectivityDate/);
   assert.match(registrySource, /role: "adoption"/);
   assert.match(registrySource, /role: "approval"/);

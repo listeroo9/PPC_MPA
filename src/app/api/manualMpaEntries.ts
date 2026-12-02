@@ -122,6 +122,9 @@ export function buildManualMpaEntryPayload(
       source_reference: details.relatedLegalBasis ?? null,
       ...(details.ordinanceId ? { existing_ordinance_id: details.ordinanceId } : {}),
       confirm_distinct_instrument: details.confirmDistinctInstrument === true,
+      // UX-11B: recorded on a new ordinance; for a linked existing one the server refuses a value that differs from its record
+      date_enacted: details.dateEnacted?.trim() || null,
+      effectivity_date: details.effectivityDate?.trim() || null,
     },
     adoption_date: details.adoptionDate ?? null,
     approval_date: details.approvalDate ?? details.dateApproved ?? null,

@@ -74,6 +74,9 @@ interface ManualMpaFormState {
   confirmDistinctInstrument: boolean;
   adoptionDate: string;
   approvalDate: string;
+  /** UX-11B: the ordinance's enacted and effectivity dates (Legal Basis; separate from the MPA's date established). */
+  dateEnacted: string;
+  effectivityDate: string;
   legalStatus: OrdinanceStatus;
   declaredAreaHa: string;
   ecosystemsProtected: string[];
@@ -139,6 +142,8 @@ const initialForm: ManualMpaFormState = {
   confirmDistinctInstrument: false,
   adoptionDate: "",
   approvalDate: "",
+  dateEnacted: "",
+  effectivityDate: "",
   legalStatus: "active",
   declaredAreaHa: "",
   ecosystemsProtected: [],
@@ -169,6 +174,8 @@ function formStateFromMpa(existingMpa: MPA | undefined, mode: "create" | "view" 
     approvalDate: existingMpa.ordinanceDetails?.approvalDate
       || existingMpa.ordinanceDetails?.dateApproved
       || "",
+    dateEnacted: existingMpa.ordinanceDetails?.dateEnacted || "",
+    effectivityDate: existingMpa.ordinanceDetails?.effectivityDate || "",
     legalStatus: existingMpa.ordinanceDetails?.legalStatus || "active",
     declaredAreaHa: existingMpa.declaredAreaHa === undefined ? "" : String(existingMpa.declaredAreaHa),
     ecosystemsProtected: existingMpa.ecosystemsProtected || [
@@ -785,6 +792,8 @@ export function ManualMpaEntryForm({
       adoptionDate: form.adoptionDate || undefined,
       approvalDate: form.approvalDate || undefined,
       dateApproved: form.approvalDate || undefined,
+      dateEnacted: form.dateEnacted || undefined,
+      effectivityDate: form.effectivityDate || undefined,
       legalStatus: form.legalStatus,
       permittedActivities: toRuleEntries(permittedActivities, (row) => row.name),
       prohibitedActivities: toRuleEntries(prohibitedActivities, (row) => row.name),
@@ -1008,8 +1017,15 @@ export function ManualMpaEntryForm({
             {fieldRow("ordinance-title", "Ordinance Title", <Input id="ordinance-title" {...requiredProps("ordinance-title")} required={mode === "create"} className={inputClass} value={form.ordinanceTitle} onChange={(event) => updateForm("ordinanceTitle", event.target.value)} />, mode === "create", "", form.ordinanceTitle || "Not recorded", legalBasisReadOnly)}
             {fieldRow("issuing-body", "Issuing Body", <Input id="issuing-body" {...requiredProps("issuing-body")} required={mode === "create"} className={inputClass} value={form.issuingBody} onChange={(event) => updateForm("issuingBody", event.target.value)} />, mode === "create", "", form.issuingBody || "Not recorded", legalBasisReadOnly)}
             {fieldRow("legal-status", legalBasisReadOnly ? "Recorded Legal Status" : "Legal Status", <Select value={form.legalStatus} disabled={mode === "create"} onValueChange={(value) => updateForm("legalStatus", value as OrdinanceStatus)}><SelectTrigger id="legal-status" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="active">Active</SelectItem><SelectItem value="amended">Amended</SelectItem><SelectItem value="repealed">Repealed</SelectItem><SelectItem value="replaced">Replaced</SelectItem></SelectContent></Select>, "none", "", form.legalStatus, legalBasisReadOnly)}
-            {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", form.adoptionDate || "Not recorded", legalBasisReadOnly)}
-            {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", form.approvalDate || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("adoption-date", "Adoption Date", <Input id="adoption-date" type="date" className={inputClass} value={form.adoptionDate} onChange={(event) => updateForm("adoptionDate", event.target.value)} />, false, "", existingMpa?.ordinanceDetails?.adoptionDateText || form.adoptionDate || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("approval-date", "Approval Date", <Input id="approval-date" type="date" className={inputClass} value={form.approvalDate} onChange={(event) => updateForm("approvalDate", event.target.value)} />, false, "", existingMpa?.ordinanceDetails?.approvalDateText || form.approvalDate || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("enacted-date", "Enacted Date", <Input id="enacted-date" type="date" className={inputClass} value={form.dateEnacted} onChange={(event) => updateForm("dateEnacted", event.target.value)} aria-describedby="legal-dates-help" />, false, "", form.dateEnacted || "Not recorded", legalBasisReadOnly)}
+            {fieldRow("effectivity-date", "Effectivity Date", <Input id="effectivity-date" type="date" className={inputClass} value={form.effectivityDate} onChange={(event) => updateForm("effectivityDate", event.target.value)} aria-describedby="legal-dates-help" />, false, "", form.effectivityDate || "Not recorded", legalBasisReadOnly)}
+            {!legalBasisReadOnly && (
+              <p id="legal-dates-help" className="text-xs text-fg-secondary sm:col-span-2" data-testid="legal-dates-help">
+                Ordinance dates are separate legal facts; leave a date blank when the source does not record it. When an existing Ordinance is linked, its recorded dates are kept: a different date is refused, and a missing one is not filled in from here.
+              </p>
+            )}
             {fieldRow("related-legal-basis", "Source / Legal Reference", <Input id="related-legal-basis" className={inputClass} value={form.relatedLegalBasis} onChange={(event) => updateForm("relatedLegalBasis", event.target.value)} placeholder="Citation or source note" />, false, "sm:col-span-2", form.relatedLegalBasis || "Not recorded", legalBasisReadOnly)}
           </div>
           {isViewMode && (

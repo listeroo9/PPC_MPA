@@ -488,6 +488,39 @@ test("Date established is part of the new-MPA entry: Staff proposals and the Adm
   });
 });
 
+test("UX-11B: the new-MPA Legal Basis sends the ordinance's enacted and effectivity dates (blank as null) for Staff and Admin", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    let { page, context, sent } = await open(browser, base, "Staff", "/dashboard/map/edit");
+    await page.getByRole("button", { name: "Propose MPA Record" }).click();
+    let dialog = await fillNewMpaForm(page, "Legal Dates Sanctuary");
+    const legalBasis = dialog.getByRole("heading", { name: "B. LEGAL BASIS" }).locator("xpath=ancestor::section[1]");
+    for (const label of ["Adoption Date", "Approval Date", "Enacted Date", "Effectivity Date"]) await legalBasis.getByLabel(label, { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole("heading", { name: "A. MPA BASIC INFORMATION" }).locator("xpath=ancestor::section[1]").getByLabel("Enacted Date").count(), 0, "ordinance dates are not MPA information");
+    assert.match(await legalBasis.getByTestId("legal-dates-help").innerText(), /separate legal facts[\s\S]*a different date is refused/);
+    await legalBasis.getByLabel("Enacted Date", { exact: true }).fill("2009-02-02");
+    await legalBasis.getByLabel("Effectivity Date", { exact: true }).fill("2009-03-01");
+    await dialog.getByRole("button", { name: "Send to Admin" }).click();
+    await page.getByText('New MPA "Legal Dates Sanctuary" proposed.').waitFor();
+    const proposal = proposals(sent).find((item) => item.body.request_type === "mpa" && item.body.action === "create")!;
+    const ordinance = (proposal.body.proposed_payload as Record<string, unknown>).ordinance as Record<string, unknown>;
+    assert.deepEqual([ordinance.date_enacted, ordinance.effectivity_date], ["2009-02-02", "2009-03-01"]);
+    await context.close();
+
+    ({ page, context, sent } = await open(browser, base, "Admin", "/dashboard/map/edit"));
+    await page.getByRole("button", { name: "Add MPA Record" }).click();
+    dialog = await fillNewMpaForm(page, "Existing Sanctuary");
+    await dialog.getByRole("button", { name: "Save MPA Record", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Possible duplicate MPA" });
+    await confirm.waitFor();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    const entry = sent.find((item) => item.path === "/api/v1/manual-mpa-entries/")!;
+    const entryOrdinance = entry.body.ordinance as Record<string, unknown>;
+    assert.deepEqual([entryOrdinance.date_enacted, entryOrdinance.effectivity_date], [null, null], "blank dates are sent as null, never inferred");
+    assert.equal(entry.body.adoption_date, null, "adoption stays its own field");
+    await context.close();
+  });
+});
+
 test("Staff metadata proposals include short name, municipality and province, and a refusal keeps the dialog and its values", { timeout: 240_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, context, sent } = await open(browser, base, "Staff", "/dashboard/map/edit");

@@ -43,7 +43,11 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
     formSource.indexOf('<section aria-labelledby="spatial-components">'),
   );
 
-  assert.doesNotMatch(sectionA, /Year \/ Date Established|date-established/);
+  // UX-11: the MPA's own date established is MPA identity (Section A); the ordinance's legal dates stay in Section B (UX-11B: all four).
+  assert.match(sectionA, /fieldRow\(\s*"date-established",\s*"Date established"/);
+  assert.doesNotMatch(sectionA, /Year \/ Date Established|adoption-date|approval-date|enacted-date|effectivity-date/);
+  assert.doesNotMatch(sectionB, /date-established/);
+  for (const id of ["adoption-date", "approval-date", "enacted-date", "effectivity-date"]) assert.match(sectionB, new RegExp(`fieldRow\\("${id}"`));
   assert.doesNotMatch(sectionA, /fieldRow\("mpa-status"/);
   assert.match(sectionA, /Sitio/);
   assert.match(sectionA, /Location \/ Area Covered/);

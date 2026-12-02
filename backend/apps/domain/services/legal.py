@@ -10,6 +10,28 @@ from apps.domain.selectors.legal import (
 from .errors import LegalValidationError, ValidationResult
 
 
+def effective_date_floor(ordinance):
+    """The earliest date a relationship's EXPLICIT effective date may have for this target: its effectivity, else its enactment."""
+    return getattr(ordinance, "effectivity_date", None) or getattr(ordinance, "date_enacted", None)
+
+
+def effective_date_floor_issue(target_ordinance, effective_date):
+    """
+    The existing Phase 2B rule (first enforced for Staff legal-layer proposals), now shared by every legal-layer path (UX-11B):
+    an explicit relationship effective date may not precede the target's own effectivity, else enactment, date. No floor applies
+    when the relationship has no explicit date (the source instrument's own dates then apply) or the target records neither date.
+    Returns the refusal message, or None.
+    """
+    floor = effective_date_floor(target_ordinance)
+    if effective_date is None or floor is None or effective_date >= floor:
+        return None
+    basis = "effectivity" if getattr(target_ordinance, "effectivity_date", None) else "enactment"
+    return (
+        f"The effective date {effective_date.isoformat()} is earlier than the target ordinance's own "
+        f"{basis} date {floor.isoformat()}."
+    )
+
+
 def validate_ordinance_relationship(
     source_ordinance,
     target_ordinance,
@@ -33,6 +55,13 @@ def validate_ordinance_relationship(
             relationship_type=relationship_type,
         )
         return result
+    floor_issue = effective_date_floor_issue(target_ordinance, effective_date)
+    if floor_issue is not None:
+        result.add_error(
+            "legal_effective_date_invalid",
+            floor_issue,
+            field="effective_date",
+        )
     try:
         source_mpas = set(
             OrdinanceMpa.objects.filter(ordinance_id=source_id).values_list(

@@ -164,6 +164,12 @@ test("ordinance create and new-MPA summaries cover every proposed part", () => {
   // the establishment date is shown in the proposal review, or "Not recorded" when the proposal leaves it blank
   const dated = reviewMpaCreate({ mpa: { name: "Dated", date_established: "2004-06-15" }, ordinance: {}, components: [], ecosystems: [], rules: [] });
   assert.deepEqual(dated.mpa.find((row) => row.label === "Date established"), { label: "Date established", value: "2004-06-15" });
+  // UX-11B: the proposed new ordinance's enacted and effectivity dates are reviewed with its other details
+  const ordinanceDates = reviewMpaCreate({ mpa: { name: "Dated" }, ordinance: { ordinance_number: "9", date_enacted: "2009-02-02", effectivity_date: null }, components: [], ecosystems: [], rules: [] });
+  assert.deepEqual(ordinanceDates.ordinance.rows.filter((row) => /Enacted|Effectivity/.test(row.label)), [
+    { label: "Enacted date", value: "2009-02-02" },
+    { label: "Effectivity date", value: "Not recorded" },
+  ]);
   const undated = reviewMpaCreate({ mpa: { name: "Undated", date_established: null }, ordinance: {}, components: [], ecosystems: [], rules: [] });
   assert.deepEqual(undated.mpa.find((row) => row.label === "Date established"), { label: "Date established", value: "Not recorded" });
   assert.deepEqual(componentHierarchy([{ client_key: "x", parent_client_key: "missing", name: "Orphan" }]).map((row) => row.depth), [0]);

@@ -120,6 +120,17 @@ class ManualMpaEntrySerializerTests(SimpleTestCase):
         )
         self.assertTrue(only_adoption.is_valid(), only_adoption.errors)
 
+    def test_ordinance_enacted_and_effectivity_dates_are_optional_dates(self):
+        payload = valid_payload()
+        payload["ordinance"].update(date_enacted="2007-04-10", effectivity_date=None)
+        serializer = ManualMpaEntryCreateSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["ordinance"]["date_enacted"], date(2007, 4, 10))
+        payload["ordinance"]["effectivity_date"] = "not-a-date"
+        invalid = ManualMpaEntryCreateSerializer(data=payload)
+        self.assertFalse(invalid.is_valid())
+        self.assertIn("effectivity_date", invalid.errors["ordinance"])
+
     def test_internal_ordinance_uuid_is_rejected(self):
         payload = valid_payload()
         payload["ordinance"]["ordinance_id"] = str(uuid.uuid4())
@@ -206,6 +217,74 @@ class ManualMpaEntryIntegrationTests(TestCase):
                 ordinance=ordinance, mpa_id=response.data["mpa_id"], is_primary=True
             ).exists()
         )
+
+    def test_new_ordinance_persists_enacted_and_effectivity_dates(self):
+        payload = valid_payload()
+        payload["ordinance"].update(
+            ordinance_number="DATES-1", date_enacted="2007-04-10", effectivity_date="2007-06-01"
+        )
+        response = self.client.post("/api/v1/manual-mpa-entries/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        ordinance = Ordinance.objects.get(pk=response.data["ordinance_id"])
+        self.assertEqual(ordinance.date_enacted, date(2007, 4, 10))
+        self.assertEqual(ordinance.effectivity_date, date(2007, 6, 1))
+        # adoption and approval stay separate role rows; nothing is copied between the dates
+        self.assertEqual(
+            set(OrdinanceDate.objects.filter(ordinance=ordinance).values_list("date_role", "date_value")),
+            {("adoption", date(2007, 4, 16)), ("approval", date(2007, 5, 21))},
+        )
+        undated = valid_payload(adoption_date=None, approval_date=None)
+        undated["ordinance"].update(ordinance_number="DATES-2", date_enacted=None)
+        undated["mpa"]["name"] = "Undated Legal Basis Sanctuary"
+        response = self.client.post("/api/v1/manual-mpa-entries/", undated, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        ordinance = Ordinance.objects.get(pk=response.data["ordinance_id"])
+        self.assertIsNone(ordinance.date_enacted, "no date is invented")
+        self.assertIsNone(ordinance.effectivity_date)
+
+    def test_reused_ordinance_dates_are_never_overwritten_or_filled(self):
+        ordinance = create_ordinance(
+            actor=self.user,
+            metadata={
+                "ordinance_number": "REUSE-DATES",
+                "title": "Lacson Reef Marine Sanctuary",
+                "issuing_body": "Puerto Princesa City Council",
+                "date_enacted": date(2007, 4, 10),
+            },
+        )
+
+        def entry(name, **dates):
+            payload = valid_payload()
+            payload["mpa"]["name"] = name
+            payload["ordinance"].update(ordinance_number="REUSE-DATES", **dates)
+            payload.pop("rules", None)
+            return payload
+
+        mpas_before = Mpa.objects.count()
+        for name, dates in (
+            ("Different Enacted Sanctuary", {"date_enacted": "2008-01-01"}),
+            ("Filled Effectivity Sanctuary", {"effectivity_date": "2007-06-01"}),
+        ):
+            # implicit reuse (same number and issuing body) and explicit selection are both refused
+            for explicit in (False, True):
+                payload = entry(name, **dates)
+                if explicit:
+                    payload["ordinance"]["existing_ordinance_id"] = str(ordinance.ordinance_id)
+                response = self.client.post("/api/v1/manual-mpa-entries/", payload, format="json")
+                self.assertEqual(response.status_code, 409, (name, explicit, response.data))
+        self.assertEqual(Mpa.objects.count(), mpas_before, "a refused entry creates nothing")
+        ordinance.refresh_from_db()
+        self.assertEqual(ordinance.date_enacted, date(2007, 4, 10))
+        self.assertIsNone(ordinance.effectivity_date, "a missing date is not filled in from an entry")
+
+        # the same stored date, or a blank one, links the existing Ordinance unchanged
+        for name, dates in (("Matching Enacted Sanctuary", {"date_enacted": "2007-04-10"}), ("Blank Dates Sanctuary", {"date_enacted": None, "effectivity_date": None})):
+            response = self.client.post("/api/v1/manual-mpa-entries/", entry(name, **dates), format="json")
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(response.data["ordinance_id"], ordinance.ordinance_id)
+        ordinance.refresh_from_db()
+        self.assertEqual((ordinance.date_enacted, ordinance.effectivity_date), (date(2007, 4, 10), None))
+        self.assertEqual(Ordinance.objects.filter(ordinance_number="REUSE-DATES").count(), 1)
 
     def test_admin_can_apply_selected_manual_entry_boundary_without_approval(self):
         payload = valid_payload()

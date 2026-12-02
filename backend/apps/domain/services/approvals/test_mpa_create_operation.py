@@ -416,6 +416,32 @@ class MpaCreateProposalTests(TransactionTestCase):
             ).exists()
         )
 
+    def test_staff_proposal_carries_enacted_and_effectivity_dates_to_the_new_ordinance(self):
+        payload = entry_payload()
+        payload["ordinance"].update(date_enacted="2007-04-10", effectivity_date="2007-06-01")
+        request = self._submit(payload)
+        self.assertEqual(request.proposed_payload["ordinance"]["date_enacted"], "2007-04-10")
+        self.assertFalse(Ordinance.objects.filter(ordinance_number="345").exists(), "nothing is created while pending")
+        approved = approve_request(request.pk, self.admin)
+        ordinance = Ordinance.objects.get(
+            ordinance_id=OrdinanceMpa.objects.get(mpa_id=approved.result_mpa_id).ordinance_id
+        )
+        self.assertEqual((ordinance.date_enacted.isoformat(), ordinance.effectivity_date.isoformat()), ("2007-04-10", "2007-06-01"))
+
+    def test_staff_proposal_cannot_change_a_selected_ordinance_date(self):
+        payload = entry_payload()
+        payload["ordinance"] = {
+            "ordinance_number": "500",
+            "title": "Shared Sanctuaries Ordinance",
+            "issuing_body": "Puerto Princesa City Council",
+            "existing_ordinance_id": str(self.existing_ordinance_id),
+            "effectivity_date": "2010-01-01",
+        }
+        payload["rules"] = []
+        with self.assertRaises(ApprovalRequestConflict):
+            self._submit(payload)
+        self.assertIsNone(Ordinance.objects.get(pk=self.existing_ordinance_id).effectivity_date)
+
     def test_ordinance_rules_from_manual_entry_are_enforced(self):
         different_body = entry_payload()
         different_body["ordinance"] = {

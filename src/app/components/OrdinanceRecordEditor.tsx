@@ -33,6 +33,7 @@ import {
   resolveCurrentOrdinanceForMpa,
 } from "../lib/ordinanceRelationships";
 import { createClientKey } from "../lib/clientKey.ts";
+import { recordedLegalDateText, type LegalDateRole } from "../lib/ordinanceLegalDates.ts";
 import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import type { OrdinanceIconCategory } from "../lib/ordinanceIconLibrary";
 import { ActivityIcon } from "./ds/ActivityIcon";
@@ -298,6 +299,15 @@ function OrdinanceInformationSection({
     "Issuing Body": "ordinance-editor-issuing-body",
     "Adoption Date": "ordinance-editor-adoption-date",
     "Approval Date": "ordinance-editor-approval-date",
+    "Enacted Date": "ordinance-editor-enacted-date",
+    "Effectivity Date": "ordinance-editor-effectivity-date",
+  };
+  // UX-11B: four separate legal dates. A correction never changes them: adoption and approval are stored role records with their own
+  // provenance, and correcting enactment or effectivity waits for a legal-relationship safeguard (those controls are shown, not enabled).
+  const dateLabels = ["Adoption Date", "Approval Date", "Enacted Date", "Effectivity Date"];
+  const recordedText = (role: LegalDateRole) => {
+    const dates = role === "adoption" ? ordinance.recordedAdoptionDates : ordinance.recordedApprovalDates;
+    return dates ? recordedLegalDateText(dates, role) : undefined;
   };
   const requiredLabels = ["Ordinance Number", "Ordinance Title", "Issuing Body"];
   const sourceReference = (
@@ -314,29 +324,41 @@ function OrdinanceInformationSection({
       {mode === "correct" && <p className="text-sm text-fg-muted">A correction needs a source: this reference, or a verified source document chosen below.</p>}
     </div>
   );
-  const field = (label: string, value: string | null | undefined) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={readOnly ? undefined : fieldIds[label]} className={labelClass}>{label}{!readOnly && requiredLabels.includes(label) && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-      {readOnly
-        ? <p className={readonlyValueClass}>{value || "Not recorded"}</p>
-        : <Input
-          id={fieldIds[label]}
-          required={requiredLabels.includes(label)}
-          type={["Adoption Date", "Approval Date"].includes(label) ? "date" : "text"}
-          className={`${inputClass}${["Adoption Date", "Approval Date"].includes(label) ? " [color-scheme:dark]" : ""}`}
-          value={value || ""}
-          disabled={mode === "correct" && ["Adoption Date", "Approval Date"].includes(label)}
-          onChange={(event) => onChange?.(
-            label === "Ordinance Number" ? { number: event.target.value }
-              : label === "Ordinance Title" ? { title: event.target.value }
-                : label === "Issuing Body" ? { issuingBody: event.target.value }
-                  : label === "Adoption Date" ? { adoptionDate: event.target.value }
-                    : label === "Approval Date" ? { approvalDate: event.target.value }
-                      : { effectivity: event.target.value },
-          )}
-        />}
-    </div>
-  );
+  /** `recorded`: how stored role dates read when they need more than one plain date (historical role name, differing values). */
+  const field = (label: string, value: string | null | undefined, recorded?: string) => {
+    const isDate = dateLabels.includes(label);
+    const noteId = `${fieldIds[label]}-recorded`;
+    const showRecordedNote = !readOnly && recorded && recorded !== (value || "");
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={readOnly ? undefined : fieldIds[label]} className={labelClass}>{label}{!readOnly && requiredLabels.includes(label) && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
+        {readOnly
+          ? <p className={readonlyValueClass}>{recorded || value || "Not recorded"}</p>
+          : <Input
+            id={fieldIds[label]}
+            required={requiredLabels.includes(label)}
+            type={isDate ? "date" : "text"}
+            // the modal's own theme-aware color-scheme applies (a forced dark scheme hid the calendar icon in Light mode)
+            className={inputClass}
+            value={value || ""}
+            // Adoption and approval are stored role records and stay read-only in a correction (UX-11B D3). Enacted and effectivity
+            // corrections are checked by the server against the recorded legal relationships (and may need a confirmation).
+            disabled={mode === "correct" && (label === "Adoption Date" || label === "Approval Date")}
+            aria-describedby={showRecordedNote ? noteId : undefined}
+            onChange={(event) => onChange?.(
+              label === "Ordinance Number" ? { number: event.target.value }
+                : label === "Ordinance Title" ? { title: event.target.value }
+                  : label === "Issuing Body" ? { issuingBody: event.target.value }
+                    : label === "Adoption Date" ? { adoptionDate: event.target.value }
+                      : label === "Approval Date" ? { approvalDate: event.target.value }
+                        : label === "Enacted Date" ? { dateEnacted: event.target.value }
+                          : { effectivity: event.target.value },
+            )}
+          />}
+        {showRecordedNote && <p id={noteId} className="text-xs text-fg-secondary">Recorded: {recorded}</p>}
+      </div>
+    );
+  };
   return (
     <section aria-labelledby="ordinance-editor-identity" className={readOnly ? "space-y-4 rounded-md border border-line bg-surface-raised p-4 sm:p-5" : "space-y-4"}>
       <h3 id="ordinance-editor-identity" className={readOnly ? "border-b border-line pb-3 text-sm font-bold uppercase tracking-wide text-fg" : "border-b border-line pb-2 text-base font-semibold text-fg"}>A. Ordinance Information</h3>
@@ -344,9 +366,16 @@ function OrdinanceInformationSection({
         {field("Ordinance Number", ordinance.number)}
         {field("Ordinance Title", ordinance.title)}
         {field("Issuing Body", ordinance.issuingBody)}
-        {field("Adoption Date", ordinance.adoptionDate)}
-        {field("Approval Date", ordinance.approvalDate)}
-        {readOnly && field("Effectivity Date", ordinance.effectivity)}
+        {field("Adoption Date", ordinance.adoptionDate, recordedText("adoption"))}
+        {field("Approval Date", ordinance.approvalDate, recordedText("approval"))}
+        {field("Enacted Date", ordinance.dateEnacted)}
+        {field("Effectivity Date", ordinance.effectivity)}
+        {!readOnly && mode !== "correct" && (
+          <p className="text-sm text-fg-muted md:col-span-2" data-testid="legal-dates-note">
+            Each date is a separate legal fact; leave a date blank when the source does not record it.
+            {isLegalLifecycleAction(mode) && " The legal relationship effective date (below) is when this change takes legal effect and takes precedence over this instrument's effectivity date."}
+          </p>
+        )}
         {sourceReference}
         <div className="space-y-1.5 md:col-span-2">
           <Label htmlFor="ordinance-summary" className={labelClass}>Summary / Purpose</Label>
@@ -355,7 +384,9 @@ function OrdinanceInformationSection({
             : <Textarea id="ordinance-summary" rows={3} className="min-h-24" value={ordinance.summary} onChange={(event) => onChange?.({ summary: event.target.value })} />}
         </div>
         {mode === "correct" && (
-          <p className="text-sm text-fg-muted md:col-span-2">Adoption and approval date roles are read-only in the correction workflow.</p>
+          <p className="text-sm text-fg-muted md:col-span-2" data-testid="legal-dates-correction-note">
+            Adoption and approval date roles are read-only in the correction workflow. Changing the enacted or effectivity date can change legal ordering, scheduled legal changes and public ordinance information: it is checked against the recorded legal relationships when you save, and a change in calculated legal standing must be confirmed.
+          </p>
         )}
         {readOnly && legalStatus && (
           <div className="space-y-1.5">
@@ -1062,7 +1093,7 @@ export function OrdinanceRecordEditor({
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="ordinance-relationship-effective-date" className="text-fg-secondary">Legal relationship effective date{legalProposal && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-                    <Input id="ordinance-relationship-effective-date" required={legalProposal} type="date" className="h-10 pointer-coarse:h-11 [color-scheme:dark]" value={effectiveDate} aria-describedby={legalProposal ? "ordinance-effective-date-note" : undefined} onChange={(event) => setEffectiveDate(event.target.value)} />
+                    <Input id="ordinance-relationship-effective-date" required={legalProposal} type="date" className="h-10 pointer-coarse:h-11" value={effectiveDate} aria-describedby={legalProposal ? "ordinance-effective-date-note" : undefined} onChange={(event) => setEffectiveDate(event.target.value)} />
                     {legalProposal && <p id="ordinance-effective-date-note" className="text-sm text-fg-muted">Required. A future date keeps the event scheduled until it takes effect.</p>}
                   </div>
                   <div className="space-y-1.5">

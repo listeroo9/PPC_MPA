@@ -576,6 +576,10 @@ class ManualMpaOrdinanceSerializer(StrictMetadataSerializer):
     title = serializers.CharField(trim_whitespace=True)
     issuing_body = serializers.CharField(max_length=255, trim_whitespace=True)
     summary = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    # UX-11B: the recorded enactment and effectivity dates of a NEW ordinance (optional; never inferred). For a reused ordinance a
+    # supplied value must equal the stored one: it is never written onto, or filled into, an existing record.
+    date_enacted = serializers.DateField(required=False, allow_null=True)
+    effectivity_date = serializers.DateField(required=False, allow_null=True)
     source_reference = serializers.CharField(
         required=False, allow_null=True, allow_blank=True
     )
@@ -914,6 +918,11 @@ class OrdinanceCorrectionSerializer(StrictMetadataSerializer):
     sections = OrdinanceSectionCorrectionSerializer(many=True, required=False)
     mpa_associations = OrdinanceAssociationCorrectionSerializer(
         many=True, required=False
+    )
+    # UX-11B: the fingerprint the server returned with ``legal_impact_confirmation_required``, sent back to confirm exactly that
+    # assessed change in legal standing. It never overrides an invalid correction; a different assessment needs a new one.
+    legal_impact_confirmation = serializers.CharField(
+        required=False, max_length=64, trim_whitespace=True
     )
 
     def validate(self, attrs):

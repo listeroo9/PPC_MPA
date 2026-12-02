@@ -9,14 +9,17 @@
       "municipality": "Puerto Princesa City",
       "province": "Palawan",
       "location_description": "Sitio Uno, Puerto Princesa City, Palawan",
-      "declared_area_ha": 400
+      "declared_area_ha": 400,
+      "date_established": null
     },
     "ordinance": {
       "ordinance_number": "B6-345",
       "title": "B6 Flow Sanctuary Ordinance",
       "issuing_body": "City Council",
       "source_reference": "Ordinance B6-345",
-      "confirm_distinct_instrument": false
+      "confirm_distinct_instrument": false,
+      "date_enacted": null,
+      "effectivity_date": null
     },
     "adoption_date": "2026-01-05",
     "approval_date": null,

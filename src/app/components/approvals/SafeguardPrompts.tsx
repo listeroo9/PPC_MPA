@@ -122,6 +122,11 @@ function ConfirmDialog({ prompt, onDone }: { prompt: Extract<SafeguardPrompt, { 
           <DialogTitle>{prompt.title}</DialogTitle>
           <DialogDescription>{prompt.message}</DialogDescription>
         </DialogHeader>
+        {prompt.details && prompt.details.length > 0 && (
+          <ul className="list-disc space-y-1 pl-5 text-sm text-fg" aria-label="Changes to review">
+            {prompt.details.map((detail) => <li key={detail}>{detail}</li>)}
+          </ul>
+        )}
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={() => onDone(false)}>Cancel</Button>
           <Button type="button" onClick={() => onDone(true)}>{prompt.confirmLabel}</Button>

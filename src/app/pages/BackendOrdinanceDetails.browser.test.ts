@@ -340,8 +340,12 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
       "Source / Legal Reference",
       "Summary / Purpose",
     ]) await registerDialog.getByLabel(label).waitFor();
-    assert.equal(await registerDialog.getByLabel("Effectivity Date").count(), 0);
-    assert.equal(await registerDialog.getByLabel("Date Enacted").count(), 0);
+    // UX-11B: registration offers all four legal dates, each optional and empty (none is inferred from another).
+    for (const label of ["Enacted Date", "Effectivity Date"]) {
+      assert.equal(await registerDialog.getByLabel(label, { exact: true }).isEnabled(), true, `${label} can be entered`);
+      assert.equal(await registerDialog.getByLabel(label, { exact: true }).inputValue(), "");
+    }
+    assert.equal(await registerDialog.getByLabel("Date Enacted").count(), 0, "no combined Date Enacted / Approved field");
     assert.equal(await registerDialog.getByText("Legal Status", { exact: true }).count(), 0);
     await registerDialog.getByText("Encode an existing ordinance and its legal, geographic, and management information.", { exact: true }).waitFor();
     for (const heading of [
@@ -498,7 +502,10 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
         "F. Penalties / Fines",
       ]) await dialog.getByRole("heading", { name: heading, exact: true }).waitFor();
       const correctionArea = dialog.getByRole("heading", { name: "B. Subject / Area Covered", exact: true }).locator("..");
-      assert.equal(await dialog.getByLabel("Effectivity Date").count(), 0);
+      // UX-11B: a correction keeps adoption and approval read-only; enacted and effectivity are corrected under the server's legal-date safeguard.
+      for (const label of ["Adoption Date", "Approval Date"]) assert.equal(await dialog.getByLabel(label, { exact: true }).isDisabled(), true, `${label} is not editable in a correction`);
+      for (const label of ["Enacted Date", "Effectivity Date"]) assert.equal(await dialog.getByLabel(label, { exact: true }).isEnabled(), true, `${label} can be corrected`);
+      await dialog.getByTestId("legal-dates-correction-note").waitFor();
       await correctionArea.getByText("Test MPA", { exact: true }).last().waitFor();
       await correctionArea.getByText("Barangay A", { exact: true }).waitFor();
       await correctionArea.getByText("Coastal waters off Barangay A", { exact: true }).waitFor();
@@ -569,8 +576,10 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
           "Source / Legal Reference",
           "Summary / Purpose",
         ]) await operationDialog.getByLabel(label).waitFor();
-        assert.equal(await operationDialog.getByLabel("Effectivity Date").count(), 0);
-        assert.equal(await operationDialog.getByLabel("Date Enacted").count(), 0);
+        // UX-11B: the new instrument's own enacted and effectivity dates, separate from the relationship's effective date.
+        for (const label of ["Enacted Date", "Effectivity Date"]) assert.equal(await operationDialog.getByLabel(label, { exact: true }).isEnabled(), true, `${label} can be entered`);
+        await operationDialog.getByLabel(/Legal relationship effective date/).waitFor();
+        assert.match(await operationDialog.getByTestId("legal-dates-note").innerText(), /takes precedence over this instrument's effectivity date/);
         const operationArea = operationDialog.getByRole("heading", { name: "B. Subject / Area Covered", exact: true }).locator("..");
         await operationArea.getByText("Test MPA", { exact: true }).last().waitFor();
         await operationArea.getByText("Barangay A", { exact: true }).waitFor();

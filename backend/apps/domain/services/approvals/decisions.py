@@ -90,8 +90,17 @@ def approve_request(
     verification_note=None,
     source_checked=None,
     public_visibility_acknowledgement=None,
+    legal_impact_confirmation=None,
 ):
     validate_acknowledgement_shape(public_visibility_acknowledgement)
+    if legal_impact_confirmation is not None and (
+        not isinstance(legal_impact_confirmation, str) or not 0 < len(legal_impact_confirmation) <= 64
+    ):
+        raise workflow_error(
+            ApprovalRequestConflict,
+            "approval_payload_invalid",
+            "legal_impact_confirmation must be the confirmation returned for this request.",
+        )
     if request_id is None:
         raise workflow_error(
             ApprovalRequestNotFound,
@@ -142,6 +151,12 @@ def approve_request(
                 was_visible = mpa_is_publicly_visible(request.target_mpa_id)
             else:
                 refuse_unexpected_acknowledgement(public_visibility_acknowledgement)
+            if legal_impact_confirmation is not None and (request.request_type, request.action) != ("ordinance", "update"):
+                raise workflow_error(
+                    ApprovalRequestConflict,
+                    "legal_impact_confirmation_unexpected",
+                    "A legal-impact confirmation applies only to an ordinance correction.",
+                )
             if operation is not None:
                 applied = approve_proposal(
                     request,
@@ -149,6 +164,7 @@ def approve_request(
                     operation,
                     verification_note=verification_note,
                     source_checked=source_checked,
+                    legal_impact_confirmation=legal_impact_confirmation,
                 )
             else:
                 applied = apply_approval(

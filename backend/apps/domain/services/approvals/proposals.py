@@ -67,6 +67,8 @@ class ProposalVerification:
 
     note: str | None = None
     source_checked: bool | None = None
+    # UX-11B: the reviewer's confirmation of an ordinance correction's assessed legal-standing impact.
+    legal_impact_confirmation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -373,6 +375,7 @@ def approve_proposal(
     *,
     verification_note=None,
     source_checked=None,
+    legal_impact_confirmation=None,
 ):
     try:
         validated = operation.validate_payload(request.proposed_payload)
@@ -395,7 +398,9 @@ def approve_proposal(
             payload=validated,
             target=target,
             verification=ProposalVerification(
-                note=verification_note, source_checked=source_checked
+                note=verification_note,
+                source_checked=source_checked,
+                legal_impact_confirmation=legal_impact_confirmation,
             ),
         )
     if not isinstance(applied, AppliedApproval):

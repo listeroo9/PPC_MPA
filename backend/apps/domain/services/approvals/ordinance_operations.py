@@ -42,6 +42,8 @@ from apps.domain.models import (
     OrdinanceSection,
     SourceDocument,
 )
+from apps.domain.services.errors import LegalValidationError
+from apps.domain.services.legal_date_integrity import LEGAL_DATE_CODES
 from apps.domain.services.ordinance_commands import (
     OrdinanceCommandConflict,
     correct_ordinance,
@@ -63,6 +65,9 @@ from .proposals import (
 )
 
 CONFIRM_DISTINCT_KEY = "confirm_distinct_instrument"
+# UX-11B: the Staff requester's acknowledgement of a correction's legal-standing impact, stored with the proposal. It is checked at
+# submission only; approval always reassesses and needs the reviewer's own confirmation (ProposalVerification).
+LEGAL_IMPACT_KEY = "legal_impact_confirmation"
 
 
 def _payload_error(message, **details):
@@ -92,7 +97,7 @@ def _validator(serializer_name):
 
 
 def _command_values(payload):
-    return {key: value for key, value in payload.items() if key != CONFIRM_DISTINCT_KEY}
+    return {key: value for key, value in payload.items() if key not in (CONFIRM_DISTINCT_KEY, LEGAL_IMPACT_KEY)}
 
 
 def _command_conflict(exc):
@@ -373,24 +378,34 @@ def _update_base(target, *, payload):
     return ordinance_aggregate_snapshot(target.ordinance_id)
 
 
-def _correct(target, payload, actor):
+def _correct(target, payload, actor, *, legal_impact_confirmation=None):
     try:
         corrected = correct_ordinance(
-            ordinance_id=target.ordinance_id, actor=actor, **_command_values(payload)
+            ordinance_id=target.ordinance_id,
+            actor=actor,
+            legal_impact_confirmation=legal_impact_confirmation,
+            **_command_values(payload),
         )
     except OrdinanceCommandConflict as exc:
         raise _command_conflict(exc) from exc
+    except LegalValidationError as exc:
+        # The legal-date safeguard reports the same codes and details to Staff and reviewers as to Admin direct corrections.
+        issue = next((item for item in exc.result.errors if item.code in LEGAL_DATE_CODES), None)
+        if issue is None:
+            raise
+        raise workflow_error(ApprovalRequestConflict, issue.code, issue.message, **issue.details) from exc
     if corrected is None:
         raise _target_missing("The target ordinance is no longer active.")
     return corrected
 
 
 def _preflight_update(*, target, payload, requester):
-    dry_run(lambda: _correct(target, payload, requester))
+    dry_run(lambda: _correct(target, payload, requester, legal_impact_confirmation=payload.get(LEGAL_IMPACT_KEY)))
 
 
 def _apply_update(*, request, reviewer, payload, target, verification):
-    corrected = _correct(target, payload, reviewer)
+    # Reassessed against the current state; only the reviewer's confirmation counts (never the requester's stored one).
+    corrected = _correct(target, payload, reviewer, legal_impact_confirmation=verification.legal_impact_confirmation)
     ordinance = Ordinance.objects.get(pk=corrected.ordinance_id)
     context = approval_context(
         request,

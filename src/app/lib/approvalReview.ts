@@ -512,6 +512,8 @@ export function reviewMpaCreate(proposedPayload: unknown): MpaCreateReview {
         ["title", "Title"],
         ["issuing_body", "Issuing body"],
         ["summary", "Summary"],
+        ["date_enacted", "Enacted date"],
+        ["effectivity_date", "Effectivity date"],
         ["source_reference", "Source reference"],
       ].filter(([field]) => field in ordinance).map(([field, label]) => ({ label, value: formatValue(ordinance[field]) })),
       distinctInstrumentConfirmed: ordinance.confirm_distinct_instrument === true,
@@ -552,6 +554,7 @@ export function mayHideFromPublicMap(request: { requestType: ApprovalRequestType
 
 export type DecisionProblem =
   | { kind: "visibility"; mpaId: string; mpaName: string | null; message: string }
+  | { kind: "legalImpact"; confirmation: string; impacts: string[]; reassessed: boolean; message: string }
   | { kind: "acknowledgementUnexpected"; message: string }
   | { kind: "stale"; changedFields: string[]; message: string }
   | { kind: "revalidation"; issues: string[]; message: string }
@@ -588,6 +591,18 @@ export function classifyDecisionError(error: unknown): DecisionProblem {
       mpaId: context.mpa_id,
       mpaName: typeof context.mpa_name === "string" ? context.mpa_name : null,
       message: text(first.detail) ?? "Approving this request removes an MPA from the public map.",
+    };
+  }
+  if (code === "legal_impact_confirmation_required" && typeof context.confirmation === "string") {
+    const impacts = Array.isArray(context.impacts) ? context.impacts : [];
+    return {
+      kind: "legalImpact",
+      confirmation: context.confirmation,
+      impacts: impacts.map((item) => text(asRecord(item).summary)).filter((value): value is string => Boolean(value)),
+      reassessed: context.reassessed === true,
+      message: context.reassessed === true
+        ? "The legal-standing impact changed since it was assessed, so nothing was approved. Review the current impact below."
+        : "Approving this correction changes calculated legal standing. Review the current impact below.",
     };
   }
   if (code === "public_visibility_acknowledgement_unexpected") {
