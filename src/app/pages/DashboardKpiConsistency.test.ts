@@ -17,6 +17,17 @@ test("both roles render their KPIs through the same StatStrip/Stat components", 
   assert.equal(/<Card\b|CardDescription|border-t-4/.test(dashboard), false, "no card-per-KPI markup");
 });
 
+test("every page's top-level number strip is its page header's summary (one container), never a separate box", () => {
+  const pages = ["AdminApprovals", "BackendOrdinances", "Dashboard", "FieldIncidentManagement", "UserManagement"];
+  for (const name of pages) {
+    const source = readFileSync(new URL(`./${name}.tsx`, import.meta.url), "utf8");
+    const strips = source.match(/<StatStrip\b[^>]*>/g) ?? [];
+    assert.ok(strips.length > 0, `${name} has a number strip`);
+    for (const strip of strips) assert.match(strip, /\bembedded\b/, `${name}: ${strip} is embedded`);
+    assert.equal((source.match(/summary=\{\(\s*<StatStrip /g) ?? []).length, strips.length, `${name}: each strip is the header's summary`);
+  }
+});
+
 test("equivalent KPIs keep the same semantic tone in both roles", () => {
   const blocks = [...dashboard.matchAll(/const kpis: [^=]+= \[([\s\S]*?)\n {4}\];/g)].map((match) => match[1]);
   assert.equal(blocks.length, 2, "one KPI list per role");

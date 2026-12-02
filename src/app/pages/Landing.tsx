@@ -58,7 +58,7 @@ export default function Landing() {
     <>
     <div ref={page} className="page-wash min-h-dvh text-fg">
       <a href="#home" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-fg">Skip to main content</a>
-      <PublicHeader systemName={settings.systemInformation.name} current="home" about="page" signedIn={isAuthenticated} links={[]} accountLabel="Admin &amp; Staff Login" accountVariant="secondary" />
+      <PublicHeader systemName={settings.systemInformation.name} current="home" about="page" signedIn={isAuthenticated} links={[]} accountLabel="Admin &amp; Staff Login" accountVariant="secondary" navPlacement="end" />
 
       <main id="home" tabIndex={-1} className="outline-none">
         {/* The hero sits on dark ocean imagery in BOTH themes: it re-applies the dark tokens for its subtree (the marine identity stays; everything below it follows the theme). */}

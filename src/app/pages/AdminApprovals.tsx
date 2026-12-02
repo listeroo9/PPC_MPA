@@ -256,6 +256,15 @@ export default function AdminApprovals() {
             <RefreshCw className={listLoading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />Refresh
           </Button>
         )}
+        summary={(
+          <StatStrip label="Pending requests by type" embedded>
+            <Stat label="Total pending" value={figure(pendingCount)} tone="warning" />
+            <Stat label="Boundary updates" value={figure(pendingBoundaryCount)} />
+            <Stat label="MPA records" value={figure(pendingMpaCount)} />
+            <Stat label="Components" value={figure(pendingComponentCount)} />
+            <Stat label="Ordinances" value={figure(pendingOrdinanceCount)} />
+          </StatStrip>
+        )}
       />
 
       {listError && (
@@ -266,14 +275,6 @@ export default function AdminApprovals() {
           </div>
         </InlineAlert>
       )}
-
-      <StatStrip label="Pending requests by type">
-        <Stat label="Total pending" value={figure(pendingCount)} tone="warning" />
-        <Stat label="Boundary updates" value={figure(pendingBoundaryCount)} />
-        <Stat label="MPA records" value={figure(pendingMpaCount)} />
-        <Stat label="Components" value={figure(pendingComponentCount)} />
-        <Stat label="Ordinances" value={figure(pendingOrdinanceCount)} />
-      </StatStrip>
 
       <FilterBar
         search={{ label: "Search approval requests", placeholder: "Search request, MPA, component, ordinance, or requester", value: search, onChange: setSearch }}

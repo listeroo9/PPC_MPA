@@ -396,11 +396,11 @@ export function Login() {
             {/* The Terms treat signing in as acceptance ("Purpose and acceptance"); the Privacy Policy is a notice to acknowledge. Both stay open to read before signing in. */}
             <p id="login-agreement" className="text-center text-sm leading-6 text-fg-secondary">
               By logging in, you agree to our{" "}
-              <button type="button" onClick={() => setShowTerms(true)} className="rounded font-medium text-link underline underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-brand">
+              <button type="button" onClick={() => setShowTerms(true)} className="cursor-pointer rounded font-semibold text-link no-underline underline-offset-4 outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-brand">
                 Terms and Conditions
               </button>{" "}
               and acknowledge our{" "}
-              <button type="button" onClick={() => setShowPrivacy(true)} className="rounded font-medium text-link underline underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-brand">
+              <button type="button" onClick={() => setShowPrivacy(true)} className="cursor-pointer rounded font-semibold text-link no-underline underline-offset-4 outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-brand">
                 Privacy Policy
               </button>
               .

@@ -126,6 +126,12 @@ test("landing: no overflow at any size, axe-clean, one h1, working navigation, p
       assert.equal(await login.count(), wide ? 1 : 0, `${size.name}: one login link in the header`);
       assert.equal(await banner.getByRole("link", { name: "About" }).count(), wide ? 1 : 0, `${size.name}: About stays in the header, as a link to the #about section`);
       if (wide) {
+        // the brand on the left; About, the theme toggle and the login grouped on the right, in that order and in one row
+        const order = await banner.locator("a:visible, button:visible").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { name: (e.getAttribute("aria-label") || e.textContent || "").trim(), l: r.left, r: r.right, mid: r.top + r.height / 2 }; }).sort((a, b) => a.l - b.l));
+        assert.deepEqual(order.slice(1).map((item) => item.name.replace(/^Switch to .*$/, "theme")), ["About", "theme", "Admin & Staff Login"], `${size.name}: right-hand group order`);
+        assert.ok(order[1]!.l > size.width / 2, `${size.name}: About sits with the controls on the right, not in the middle`);
+        assert.ok(order[2]!.l - order[1]!.r <= 24 && order[3]!.l - order[2]!.r <= 24, `${size.name}: the right-hand controls are one group`);
+        assert.ok(Math.max(...order.map((item) => item.mid)) - Math.min(...order.map((item) => item.mid)) <= 2, `${size.name}: one aligned row`);
         const boxes = await banner.locator("a:visible, button:visible").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, cut: e.scrollWidth > e.clientWidth + 1 }; }).sort((a, b) => a.l - b.l));
         boxes.forEach((box, i) => { assert.ok(i === 0 || box.l >= boxes[i - 1]!.r - 1, `${size.name}: header controls do not overlap`); assert.equal(box.cut, false, `${size.name}: no header control is clipped`); });
       } else {

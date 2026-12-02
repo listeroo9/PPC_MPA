@@ -537,16 +537,18 @@ export function BackendOrdinances() {
         ) : (
           <Badge variant="neutral" className="w-fit">Read-only · ordinance changes require Admin access</Badge>
         )}
+        summary={(
+          <StatStrip label="Ordinance totals" className="xl:grid-cols-6" embedded>
+            <Stat label="Matching ordinances" value={count} description="Backend result count across all pages" />
+            <Stat label="Amended" value={legalCounts.amended} tone="warning" description="Relationship effect, current result set" />
+            <Stat label="Replaced" value={legalCounts.replaced} description="Relationship effect, current result set" />
+            <Stat label="Repealed" value={legalCounts.repealed} tone="danger" description="Relationship effect, current result set" />
+            <Stat label="Change scheduled" value={legalCounts.scheduled} description="Future-dated, not yet in effect" />
+            <Stat label="Ambiguous" value={legalCounts.ambiguous} description="Needs legal review" />
+          </StatStrip>
+        )}
       />
-
-      <StatStrip label="Ordinance totals" className="xl:grid-cols-6">
-        <Stat label="Matching ordinances" value={count} description="Backend result count across all pages" />
-        <Stat label="Amended" value={legalCounts.amended} tone="warning" description="Relationship effect, current result set" />
-        <Stat label="Replaced" value={legalCounts.replaced} description="Relationship effect, current result set" />
-        <Stat label="Repealed" value={legalCounts.repealed} tone="danger" description="Relationship effect, current result set" />
-        <Stat label="Change scheduled" value={legalCounts.scheduled} description="Future-dated, not yet in effect" />
-        <Stat label="Ambiguous" value={legalCounts.ambiguous} description="Needs legal review" />
-      </StatStrip>
+      {/* The note explains the counts above it, so it stays directly under the header. */}
       <p className="text-xs text-fg-secondary" data-testid="legal-effect-counts-note">
         Counts show each ordinance's relationship effect, derived from its recorded amendment, replacement and repeal relationships as of today. It is not a universal status: an ordinance can be amended or replaced in one MPA and current in another, so legal standing is shown per MPA in the details. The recorded status is shown separately
         {legalCounts.recordedMismatch > 0 ? ` and differs from the relationships for ${legalCounts.recordedMismatch} ordinance${legalCounts.recordedMismatch === 1 ? "" : "s"} in this result` : ""}.

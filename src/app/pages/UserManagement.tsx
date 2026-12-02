@@ -434,14 +434,15 @@ export default function UserManagement() {
             <UserPlus aria-hidden="true" />Add User
           </Button>
         )}
+        summary={(
+          <StatStrip label="Account counts" embedded>
+            <Stat label="Matching users" value={userCount} />
+            <Stat label="Active Admins on this page" value={users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length} />
+            <Stat label="Staff on this page" value={users.filter((candidate) => candidate.role === "staff").length} />
+            <Stat label="Active users on this page" value={users.filter((candidate) => candidate.status === "active").length} tone="success" />
+          </StatStrip>
+        )}
       />
-
-      <StatStrip label="Account counts">
-        <Stat label="Matching users" value={userCount} />
-        <Stat label="Active Admins on this page" value={users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length} />
-        <Stat label="Staff on this page" value={users.filter((candidate) => candidate.role === "staff").length} />
-        <Stat label="Active users on this page" value={users.filter((candidate) => candidate.status === "active").length} tone="success" />
-      </StatStrip>
 
       <FilterBar
         search={{ label: "Search users", placeholder: "Search by name or email", value: search, onChange: (value) => { setSearch(value) } }}

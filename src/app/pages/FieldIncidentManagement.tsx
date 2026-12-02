@@ -190,14 +190,15 @@ export default function FieldIncidentManagement() {
             {user?.role === "staff" && <Button type="button" onClick={() => navigate("/dashboard/field-incident-log")}><Plus aria-hidden="true" />New report</Button>}
           </>
         )}
+        summary={(
+          <StatStrip label="Incident figures" embedded>
+            <Stat label="Reports matching filters" value={count} />
+            <Stat label="Pending review on this page" value={incidents.filter((incident) => incident.reviewStatus === "pending_review").length} tone="info" />
+            <Stat label="Open / investigating on this page" value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["Open", "Investigating"].includes(incident.status)).length} tone="warning" />
+            <Stat label="High priority on this page" value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["HIGH", "CRITICAL"].includes(incident.priority || "")).length} tone="danger" />
+          </StatStrip>
+        )}
       />
-
-      <StatStrip label="Incident figures">
-        <Stat label="Reports matching filters" value={count} />
-        <Stat label="Pending review on this page" value={incidents.filter((incident) => incident.reviewStatus === "pending_review").length} tone="info" />
-        <Stat label="Open / investigating on this page" value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["Open", "Investigating"].includes(incident.status)).length} tone="warning" />
-        <Stat label="High priority on this page" value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["HIGH", "CRITICAL"].includes(incident.priority || "")).length} tone="danger" />
-      </StatStrip>
 
       <FilterBar
         search={{ label: "Search incidents", placeholder: "Search reports", value: search, onChange: (value) => { setSearch(value) } }}

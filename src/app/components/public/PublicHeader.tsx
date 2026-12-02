@@ -29,7 +29,7 @@ const linkClass = (active: boolean) => cn(
  * Compact public navigation. Only routes that exist are linked. Below 768px the links move into a menu sheet (modal, so focus
  * is trapped while it is open); every target is at least 44px tall on touch.
  */
-export function PublicHeader({ systemName, current, about, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true, accountLabel = "Log in", accountVariant = "default" }: {
+export function PublicHeader({ systemName, current, about, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true, accountLabel = "Log in", accountVariant = "default", navPlacement = "center" }: {
   systemName: string;
   current?: PublicNavKey;
   /** "page": the Landing itself (scrolls to its #about section); "link": any other public page (goes to /#about on the Landing). */
@@ -48,6 +48,8 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
   accountLabel?: string;
   /** `secondary` where the page's own actions lead (the Landing hero). */
   accountVariant?: "default" | "secondary";
+  /** `end`: the desktop links join the controls on the right (the Landing, whose only link is About, would leave it alone in the middle). */
+  navPlacement?: "center" | "end";
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // About chosen in the menu, on the Landing itself: the open sheet traps focus and gives it back to its button when it closes, so the move waits for that.
@@ -61,6 +63,14 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
     )
     : <Link to={{ pathname: "/", hash: "#about" }} className={className} onClick={onNavigate}>About</Link>;
   const accountLink = signedIn ? { to: "/dashboard", label: "Dashboard" } : { to: "/login", label: accountLabel };
+  const desktopNav = hasMenu && (
+    <nav aria-label="Public navigation" className="hidden items-center gap-1 md:flex">
+      {items.map((item) => (
+        <Link key={item.key} to={item.to} aria-current={current === item.key ? "page" : undefined} className={linkClass(current === item.key)}>{item.label}</Link>
+      ))}
+      {about && aboutLink(linkClass(false))}
+    </nav>
+  );
   return (
     <header data-shell="canvas" className="sticky top-0 z-40 border-b border-line pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
       <div className={cn("mx-auto flex min-h-14 items-center justify-between gap-3 px-4 sm:px-6", wide ? "max-w-[1600px]" : "max-w-7xl")}>
@@ -69,14 +79,10 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
           <span className="min-w-0 truncate text-sm font-semibold text-fg">{systemName}</span>
         </Link>
 
-        {hasMenu && <nav aria-label="Public navigation" className="hidden items-center gap-1 md:flex">
-          {items.map((item) => (
-            <Link key={item.key} to={item.to} aria-current={current === item.key ? "page" : undefined} className={linkClass(current === item.key)}>{item.label}</Link>
-          ))}
-          {about && aboutLink(linkClass(false))}
-        </nav>}
+        {navPlacement === "center" && desktopNav}
 
         <div className="flex items-center gap-2">
+          {navPlacement === "end" && desktopNav}
           {trailing}
           <ThemeToggle />
           {!hasMenu && about && aboutLink(cn(linkClass(false), "pointer-coarse:min-h-11"))}

@@ -140,13 +140,16 @@ test("glass depth: the header and sidebar are restrained glass over the wallpape
       const inner = await css(page, "[data-glass-depth] [role=group]", "background-color", "backdrop-filter", "border-left-width", "box-shadow");
       assert.deepEqual([inner["background-color"], inner["backdrop-filter"], inner["border-left-width"], inner["box-shadow"]], ["rgba(0, 0, 0, 0)", "none", "0px", "none"], `${theme}: the embedded strip has no surface of its own`);
       assert.equal(await page.locator("[data-glass-depth] [data-glass-depth]").count(), 0, `${theme}: no nested glass`);
-      // a stand-alone metric strip (Admin Approvals)
+      // every page's figures are a header summary now (Admin Approvals): the band is the depth glass, the strip inside it has no surface of its own
       const other = await open(browser, base, "/dashboard/admin-approvals", { theme });
       await shellReady(other.page, theme);
-      const strip = await css(other.page, "[role=group][data-glass-depth]", "background-color", "backdrop-filter");
+      const strip = await css(other.page, "[data-glass-depth]:has([role=group])", "background-color", "backdrop-filter");
+      const otherInner = await css(other.page, "[data-glass-depth] [role=group]", "background-color", "backdrop-filter", "border-left-width", "box-shadow");
+      assert.equal(await other.page.locator("[role=group][data-glass-depth], [data-glass-depth] [data-glass-depth]").count(), 0, `${theme}: no stand-alone or nested metric glass`);
       await other.context.close();
-      assert.match(strip["backdrop-filter"]!, /^blur\(5px\)$/, `${theme}: metric strip blur`);
-      assert.match(strip["background-color"]!, /^rgba\(/, `${theme}: metric strip is translucent`);
+      assert.match(strip["backdrop-filter"]!, /^blur\(5px\)$/, `${theme}: metric band blur`);
+      assert.match(strip["background-color"]!, /^rgba\(/, `${theme}: metric band is translucent`);
+      assert.deepEqual([otherInner["background-color"], otherInner["backdrop-filter"], otherInner["border-left-width"], otherInner["box-shadow"]], ["rgba(0, 0, 0, 0)", "none", "0px", "none"], `${theme}: Admin Approvals' strip has no surface of its own`);
       const band = await fill("[data-glass-depth]:not([role=group])");
       assert.match(band["backdrop-filter"]!, /^blur\(5px\)$/, `${theme}: page-header band blur`);
       // no universal value: three different fills across the chrome, the depth surfaces and the (opaque) content
@@ -248,8 +251,8 @@ test("TEXT CONTRAST from rendered pixels: every text token keeps >= 4.5:1 over t
         const tokens = await page.evaluate(() => Object.fromEntries(["--text-primary", "--text-secondary", "--text-muted", "--success", "--warning", "--danger", "--info", "--brand-text", "--shell-side-label"].map((name) => [name, getComputedStyle(document.documentElement).getPropertyValue(name).trim()])));
         const targets: Array<[string, string]> = [["header", '[data-shell="app-header"]'], ["page-header band", "[data-glass-depth]:not([role=group])"], ["figures in the header band", "[data-glass-depth]:has([role=group])"], ["bare page area", "main#app-main"]];
         if (!touch) targets.push(["sidebar", '[data-shell="app-sidebar"]']);
-        // last: the stand-alone strip lives on another page
-        targets.push(["metric strip", "[role=group][data-glass-depth]"]);
+        // last: a second page's integrated figures (Admin Approvals)
+        targets.push(["metric strip", "[data-glass-depth]:has([role=group])"]);
         for (const [name, selector] of targets) {
           if (name === "metric strip") { await page.goto(`${base}/dashboard/admin-approvals`); await shellReady(page, theme); await page.locator(selector).waitFor(); await page.waitForTimeout(300); }
           const range = await backdropRange(page, scratch, selector);
