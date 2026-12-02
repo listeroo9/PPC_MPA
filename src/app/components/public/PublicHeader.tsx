@@ -1,5 +1,5 @@
 import { LogIn, Menu } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { followAboutAnchor } from "../../lib/sectionAnchor";
@@ -29,7 +29,7 @@ const linkClass = (active: boolean) => cn(
  * Compact public navigation. Only routes that exist are linked. Below 768px the links move into a menu sheet (modal, so focus
  * is trapped while it is open); every target is at least 44px tall on touch.
  */
-export function PublicHeader({ systemName, current, about, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true }: {
+export function PublicHeader({ systemName, current, about, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true, accountLabel = "Log in", accountVariant = "default" }: {
   systemName: string;
   current?: PublicNavKey;
   /** "page": the Landing itself (scrolls to its #about section); "link": any other public page (goes to /#about on the Landing). */
@@ -44,8 +44,14 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
   links?: PublicNavKey[];
   /** Show the Log in / Dashboard link. Off where the page body already presents it. */
   showAccount?: boolean;
+  /** What the login link is called ("Dashboard" when someone is signed in). */
+  accountLabel?: string;
+  /** `secondary` where the page's own actions lead (the Landing hero). */
+  accountVariant?: "default" | "secondary";
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // About chosen in the menu, on the Landing itself: the open sheet traps focus and gives it back to its button when it closes, so the move waits for that.
+  const aboutAfterClose = useRef(false);
   const items = NAV.filter((item) => links.includes(item.key));
   // With nothing but About to offer, a menu would only hide one control: show it directly instead.
   const hasMenu = items.length > 0 || showAccount;
@@ -54,7 +60,7 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
       <a href="#about" className={className} onClick={(event) => followAboutAnchor(event, onNavigate)}>About</a>
     )
     : <Link to={{ pathname: "/", hash: "#about" }} className={className} onClick={onNavigate}>About</Link>;
-  const accountLink = signedIn ? { to: "/dashboard", label: "Dashboard" } : { to: "/login", label: "Log in" };
+  const accountLink = signedIn ? { to: "/dashboard", label: "Dashboard" } : { to: "/login", label: accountLabel };
   return (
     <header data-shell="canvas" className="sticky top-0 z-40 border-b border-line pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
       <div className={cn("mx-auto flex min-h-14 items-center justify-between gap-3 px-4 sm:px-6", wide ? "max-w-[1600px]" : "max-w-7xl")}>
@@ -75,7 +81,7 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
           <ThemeToggle />
           {!hasMenu && about && aboutLink(cn(linkClass(false), "pointer-coarse:min-h-11"))}
           {showAccount && (
-            <Button asChild size="sm" className="hidden md:inline-flex">
+            <Button asChild size="sm" variant={accountVariant} className="hidden md:inline-flex">
               <Link to={accountLink.to}><LogIn aria-hidden="true" />{accountLink.label}</Link>
             </Button>
           )}
@@ -88,7 +94,15 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
       </div>
 
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <SheetContent side="right" className="w-[min(20rem,100%)] gap-0 border-line bg-surface p-0 pb-[var(--safe-bottom)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
+        <SheetContent
+          side="right"
+          onCloseAutoFocus={(event) => {
+            if (!aboutAfterClose.current) return;
+            aboutAfterClose.current = false;
+            followAboutAnchor(event);
+          }}
+          className="w-[min(20rem,100%)] gap-0 border-line bg-surface p-0 pb-[var(--safe-bottom)] pr-[var(--safe-right)] pt-[var(--safe-top)]"
+        >
           <SheetHeader className="border-b border-line pr-14 text-left">
             <SheetTitle>Menu</SheetTitle>
             <SheetDescription className="sr-only">Public navigation links.</SheetDescription>
@@ -97,8 +111,14 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
             {items.map((item) => (
               <Link key={item.key} to={item.to} aria-current={current === item.key ? "page" : undefined} onClick={() => setMenuOpen(false)} className={cn(linkClass(current === item.key), "min-h-12 text-base")}>{item.label}</Link>
             ))}
-            {about && aboutLink(cn(linkClass(false), "min-h-12 text-left text-base"), () => setMenuOpen(false))}
-            {showAccount && <Link to={accountLink.to} onClick={() => setMenuOpen(false)} className={cn(linkClass(false), "mt-2 min-h-12 border-t border-line pt-1 text-base")}>{accountLink.label}</Link>}
+            {about === "page"
+              ? <a href="#about" className={cn(linkClass(false), "min-h-12 text-left text-base")} onClick={(event) => { event.preventDefault(); aboutAfterClose.current = true; setMenuOpen(false); }}>About</a>
+              : about && aboutLink(cn(linkClass(false), "min-h-12 text-left text-base"), () => setMenuOpen(false))}
+            {showAccount && (
+              <Link to={accountLink.to} onClick={() => setMenuOpen(false)} className={cn(linkClass(false), "mt-2 min-h-12 border-t border-line pt-1 text-base")}>
+                {accountVariant === "secondary" && <LogIn className="mr-2 size-4" aria-hidden="true" />}{accountLink.label}
+              </Link>
+            )}
           </nav>
         </SheetContent>
       </Sheet>

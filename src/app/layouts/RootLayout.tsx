@@ -351,7 +351,8 @@ export function RootLayout() {
             {!sidebarCollapsed && <p data-shell-divider="" data-shell-label="" className="border-t px-4 py-3 text-xs">Metrics use saved records.</p>}
           </div>
 
-          <main id="app-main" ref={mainRef} data-scroll-root="" tabIndex={-1} className="shell-main relative min-h-0 min-w-0 flex-1 overflow-y-auto focus:outline-none">
+          {/* A Tab stop: a page with nothing focusable in it (an error or empty state) must still scroll by keyboard. The ring is inset because the shell clips what is outside main. */}
+          <main id="app-main" ref={mainRef} data-scroll-root="" tabIndex={0} className="shell-main relative min-h-0 min-w-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2">
             <RouteStage className="min-h-full">
             <PageContainer fullBleed={meta.fullBleed}>
               {isLoadingMpas && (

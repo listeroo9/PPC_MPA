@@ -75,7 +75,6 @@ const shakes = (page: Page) => page.evaluate(() => (window as unknown as { __sha
 const fillCredentials = async (page: Page) => {
   await page.getByLabel("Email Address").fill("staff@example.test");
   await page.getByLabel("Password", { exact: true }).fill("secret-pass");
-  await page.getByLabel(/I agree to the/).check();
 };
 const submitCredentials = (page: Page) => page.getByRole("button", { name: "Log in", exact: true }).click();
 /** Horizontal position and width of the card. (An error alert makes the card taller and re-centres it vertically, so only the horizontal axis says whether a shake left it where it was.) */
@@ -154,24 +153,17 @@ test("a rejected verification code shakes, stays on the code stage with its erro
   });
 });
 
-test("no shake for anything that is not a rejected attempt: empty fields, the unchecked agreement, a rate limit, a server error or a network failure", { timeout: 300_000 }, async () => {
+test("no shake for anything that is not a rejected attempt: empty fields, a rate limit, a server error or a network failure", { timeout: 300_000 }, async () => {
   await withBrowser(async ({ browser, base }) => {
     const { page, context, modes } = await openLogin(browser, base, { login: 429, verify: 401 });
-    // client-side: empty fields (Enter submits the form; the button itself is disabled until the agreement is ticked)
-    await page.getByLabel(/I agree to the/).check();
+    // client-side: empty fields (Enter submits the form)
     await page.getByLabel("Email Address").focus();
     await page.keyboard.press("Enter");
     await page.getByRole("alert").filter({ hasText: "Enter your email address and password." }).waitFor();
     assert.equal(await shakes(page), 0, "empty required fields do not shake");
-    // client-side: the agreement not ticked
-    await page.getByLabel(/I agree to the/).uncheck();
-    await page.getByLabel("Email Address").fill("staff@example.test");
-    await page.getByLabel("Password", { exact: true }).fill("secret-pass");
-    // (the submit button is disabled until the agreement is ticked, so the form is submitted directly to reach the client-side check)
-    await page.evaluate(() => (document.querySelector("form") as HTMLFormElement).requestSubmit());
-    await page.getByRole("alert").filter({ hasText: "Please agree to the Terms and Conditions." }).waitFor();
-    assert.equal(await shakes(page), 0, "the unchecked agreement does not shake");
-    await page.getByLabel(/I agree to the/).check();
+    // there is no agreement checkbox any more: the notice under the button is not a control and cannot fail
+    assert.equal(await page.getByRole("checkbox").count(), 0, "no agreement checkbox");
+    await fillCredentials(page);
     for (const mode of [429, 503, "network"] as const) {
       modes.login = mode;
       await submitCredentials(page);

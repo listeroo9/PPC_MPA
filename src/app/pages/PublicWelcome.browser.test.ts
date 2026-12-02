@@ -389,7 +389,7 @@ test("once per tab: no replay on About anchor, Login and back, Researcher Portal
     const none = async (label: string) => { await page.waitForTimeout(250); assert.equal(await scene(page).count(), 0, `no welcome ${label}`); };
     await page.locator("header a[href='#about']").first().click();
     await none("after the About anchor");
-    await page.getByRole("button", { name: "Log in" }).first().click();
+    await page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click();
     await page.waitForURL("**/login");
     await page.goBack();
     await page.getByRole("heading", { name: "Marine Protected Areas", level: 1 }).waitFor();

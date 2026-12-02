@@ -158,11 +158,11 @@ test("reveal: the hero never reveals; each lower composition is one unit that re
   });
 });
 
-test("glass: the restricted-access card and the researcher callout, nothing else; opaque under reduced transparency", { timeout: 100_000 }, async () => {
+test("glass: the researcher callout, nothing else; opaque under reduced transparency", { timeout: 100_000 }, async () => {
   await withServer(async ({ browser, base }) => {
     const { page, context } = await open(browser, base, "/");
-    assert.equal(await page.locator(".glass-soft, .glass-strong, .glass-overlay").count(), 2);
-    assert.ok(await page.locator("aside.glass-strong").isVisible());
+    assert.equal(await page.locator(".glass-soft, .glass-strong, .glass-overlay").count(), 1);
+    assert.equal(await page.locator("aside.glass-strong").count(), 0, "the restricted-access card is gone");
     assert.equal(await page.locator("section[aria-labelledby=researchers-title] .glass-soft").count(), 1);
     assert.equal(await page.locator("section:not([aria-labelledby=researchers-title]) .glass-soft, [id=about] [class*=glass-], [aria-labelledby=understand-title] [class*=glass-]").count(), 0);
     await context.close();
@@ -172,7 +172,7 @@ test("glass: the restricted-access card and the researcher callout, nothing else
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
     await reducedPage.route("**/api/v1/**", (route) => route.fulfill({ status: 401, contentType: "application/json", body: "{}" }));
     await reducedPage.goto(`${base}/`);
-    await reducedPage.locator("aside.glass-strong").waitFor();
+    await reducedPage.locator("section[aria-labelledby=researchers-title] .glass-soft").waitFor();
     assert.equal(await reducedPage.locator("section[aria-labelledby=researchers-title] .glass-soft").evaluate((e) => getComputedStyle(e).backdropFilter), "none");
     await reduced.close();
   });

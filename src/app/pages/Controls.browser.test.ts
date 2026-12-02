@@ -220,10 +220,9 @@ test("Back to Home: a real button surface (not floating text), keyboard reachabl
       assert.ok(rect.height >= (touch ? 44 : 40), `${width}: ${rect.height}px tall`);
       assert.ok(rect.x >= 0 && rect.x + rect.width <= width, `${width}: inside the viewport`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0, true, `${width}: no overflow`);
-      // quieter than the primary Login button (enable it first: a disabled primary is a flat surface)
+      // quieter than the primary Login button (enabled, as it is whenever nothing is being submitted)
       await page.getByLabel(/Email/i).fill("someone@example.test");
       await page.getByLabel(/^Password/i).fill("not-a-real-password");
-      await page.getByLabel(/I agree to the/).check();
       await page.waitForFunction(() => !(document.querySelector("form button[type=submit]") as HTMLButtonElement).disabled);
       await page.waitForTimeout(350); // let the colour transition from the disabled look finish
       const primary = await style(page, "form button[type=submit]", "background-color");

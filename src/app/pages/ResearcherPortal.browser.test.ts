@@ -269,7 +269,7 @@ test("navigation and request form: public, only implemented datasets, safe error
     await page.goto(`${base}/`);
     // UI-6: the landing page offers real links (header, hero and footer) to the Researcher Portal
     await page.getByRole("link", { name: "Researcher Portal" }).first().waitFor();
-    assert.ok(await page.getByRole("button", { name: "Log in", exact: true }).count() >= 1, "Admin/Staff login card is unchanged");
+    assert.equal(await page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).count(), 1, "the Admin & Staff login is in the header");
     await page.locator("section[aria-labelledby=landing-title]").getByRole("link", { name: "Researcher Portal" }).click();
     await page.waitForURL("**/researchers");
     await page.getByText("Downloading data does not use up your token.").waitFor();

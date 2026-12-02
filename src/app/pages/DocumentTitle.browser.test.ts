@@ -92,7 +92,7 @@ test("public navigation never leaves the previous title behind: Landing -> Login
     await page.goto(`${base}/`);
     await page.getByRole("heading", { level: 1 }).waitFor();
     await titleIs(page, title(null));
-    await page.getByRole("button", { name: "Log in", exact: true }).click();
+    await page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click();
     await titleIs(page, title("Management Login"));
     await page.getByRole("link", { name: /Back to Home/ }).first().click();
     await titleIs(page, title(null));
@@ -172,7 +172,6 @@ test("sign-in: the code stage keeps Management Login, a successful sign-in switc
       await titleIs(page, title("Management Login"));
       await page.getByLabel("Email Address").fill("t@example.test");
       await page.getByLabel("Password", { exact: true }).fill("secret-pass");
-      await page.getByLabel(/I agree to the/).check();
       await page.getByRole("button", { name: "Log in", exact: true }).click();
       await page.getByRole("heading", { level: 1, name: "Verify your login" }).waitFor();
       assert.equal(await page.title(), title("Management Login"), "the code stage is still the Management Login page");

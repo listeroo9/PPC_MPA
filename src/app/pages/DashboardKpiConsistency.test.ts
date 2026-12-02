@@ -11,7 +11,8 @@ const dashboard = readFileSync(new URL("./Dashboard.tsx", import.meta.url), "utf
 const stat = readFileSync(new URL("../components/ds/Stat.tsx", import.meta.url), "utf8");
 
 test("both roles render their KPIs through the same StatStrip/Stat components", () => {
-  assert.equal((dashboard.match(/<StatStrip label="Key figures">/g) ?? []).length, 2, "one strip per role");
+  assert.equal((dashboard.match(/<StatStrip label="Key figures" embedded>/g) ?? []).length, 2, "one strip per role, inside the page header");
+  assert.equal((dashboard.match(/summary=\{\(\s*<StatStrip /g) ?? []).length, 2, "both strips are the header's summary");
   assert.equal((dashboard.match(/<Stat key=\{kpi\.label\}/g) ?? []).length, 2);
   assert.equal(/<Card\b|CardDescription|border-t-4/.test(dashboard), false, "no card-per-KPI markup");
 });

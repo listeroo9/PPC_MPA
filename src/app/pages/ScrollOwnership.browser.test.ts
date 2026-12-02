@@ -26,15 +26,16 @@ const list = (results: unknown[], extra = {}) => ({ count: results.length, next:
 const notification = (n: number) => ({ id: `n-${n}`, userId: "user-1", type: "approval_submitted", title: `Approval request ${n}`, message: "A Staff member submitted a request for review.", rejectionReason: null, read: n % 2 === 0, createdAt: "2026-11-09T01:00:00Z", readAt: null, requestId: null, mpaId: null, mpaName: null, ordinanceId: null, ordinanceNumber: null, spatialComponentId: null, boundaryVersionId: null, entityId: `ap-${n}` });
 const audit = (n: number) => ({ id: `log-${n}`, timestamp: "2026-11-01T10:00:00Z", user: "admin@example.test", role: "admin", action: `Updated MPA record ${n}`, target: `Reef ${n}`, mpaId: null, mpaName: null, details: "Changed the lifecycle status.", status: "success", ipAddress: "10.0.0.9", device: "Desktop", browser: "Chrome", severity: "info", module: "MPA System" });
 
-async function open(browser: Browser, base: string, route: string, size: { width: number; height: number }) {
+async function open(browser: Browser, base: string, route: string, size: { width: number; height: number }, options: { role?: "Admin" | "Staff"; theme?: "dark" | "light" } = {}) {
   const context = await browser.newContext({ viewport: size, hasTouch: size.width < 1000 });
+  if (options.theme) await context.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, options.theme);
   await seedAuthenticatedSession(context, "scroll-refresh");
   const page = await context.newPage();
   await page.route("**/api/v1/**", async (r) => {
     const url = new URL(r.request().url());
     let body: unknown = list([]);
     if (url.pathname.endsWith("/auth/refresh/")) body = { access: "a", refresh: "scroll-refresh" };
-    else if (url.pathname.endsWith("/auth/me/")) body = { id: "user-1", email: "admin@example.test", name: "Test Admin", role: "Admin", status: "active", mustChangePassword: false };
+    else if (url.pathname.endsWith("/auth/me/")) body = { id: "user-1", email: "admin@example.test", name: "Test Admin", role: options.role ?? "Admin", status: "active", mustChangePassword: false };
     else if (url.pathname.endsWith("/notifications/")) body = list(Array.from({ length: 25 }, (_, i) => notification(i + 1)), { unread_count: 12 });
     else if (url.pathname.endsWith("/audit-logs/")) body = list(Array.from({ length: 25 }, (_, i) => audit(i + 1)));
     else if (url.pathname.includes("system-settings")) body = {};
@@ -84,6 +85,109 @@ test("every authenticated screen: the document never scrolls, main is the only v
     }
   });
 });
+
+/** Every page that renders the shared PageHeader. The incident form is Staff only; the Overview has one variant per role. */
+const HEADER_PAGES: Array<[string, "Admin" | "Staff"]> = [
+  ...ROUTES.filter((route) => !["reports", "map", "field-incident-log"].includes(route)).map((route): [string, "Admin"] => [route, "Admin"]),
+  ["", "Staff"], ["field-incident-log", "Staff"], ["ordinances", "Staff"], ["effectiveness", "Staff"], ["field-incidents", "Staff"],
+];
+
+for (const theme of ["dark", "light"] as const) {
+  test(`page header (${theme}): clear of the content below it, as wide as that content, and nothing overflows or overlaps inside it`, { timeout: 500_000 }, async () => {
+    await withServer(async ({ browser, base }) => {
+      for (const [route, role] of HEADER_PAGES) {
+        const { page, context } = await open(browser, base, route, { width: 1440, height: 900 }, { role, theme });
+        const check = async (label: string) => {
+          const box = await page.evaluate(() => {
+            const band = [...document.querySelectorAll<HTMLElement>("#app-main [data-glass-depth]")].find((element) => element.querySelector("h1"));
+            if (!band) return null;
+            let next = band.nextElementSibling;
+            while (next && next.getBoundingClientRect().height <= 1) next = next.nextElementSibling;
+            if (!next) return null;
+            const a = band.getBoundingClientRect(), b = next.getBoundingClientRect();
+            const main = document.querySelector<HTMLElement>("#app-main")!;
+            const parts = [...band.querySelectorAll("h1, p, button, a")].map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
+            const overlaps = parts.some((x, i) => parts.slice(i + 1).some((y) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1));
+            const spills = parts.some((rect) => rect.left < a.left - 1 || rect.right > a.right + 1 || rect.top < a.top - 1 || rect.bottom > a.bottom + 1);
+            return { gap: b.top - a.bottom, left: a.left - b.left, right: a.right - b.right, overlaps, spills, overflow: main.scrollWidth - main.clientWidth };
+          });
+          assert.ok(box, `${label}: a page header followed by content`);
+          assert.ok(box.gap >= 16, `${label}: ${box.gap}px between the header and the content`);
+          assert.ok(Math.abs(box.left) <= 1 && Math.abs(box.right) <= 1, `${label}: edges differ from the content by ${box.left} / ${box.right}px`);
+          assert.equal(box.overlaps, false, `${label}: title, description and actions do not overlap`);
+          assert.equal(box.spills, false, `${label}: everything stays inside the band`);
+          assert.ok(box.overflow <= 0, `${label}: ${box.overflow}px of horizontal overflow`);
+        };
+        for (const width of [1440, 1024, 768, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.waitForTimeout(300);
+          await check(`/${route} ${role} ${theme} @ ${width}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.getByRole("button", { name: "Collapse sidebar" }).click();
+        await page.waitForTimeout(400);
+        await check(`/${route} ${role} ${theme} @ 1440, sidebar collapsed`);
+        await context.close();
+      }
+    });
+  });
+}
+
+for (const theme of ["dark", "light"] as const) {
+  test(`keyboard (${theme}): main is a visible Tab stop that scrolls a page with nothing focusable in it, and Tab / Shift+Tab pass through every screen type without a trap`, { timeout: 300_000 }, async () => {
+    await withServer(async ({ browser, base }) => {
+      for (const [route, size] of [["effectiveness", { width: 844, height: 390 }], ["", { width: 1366, height: 768 }], ["map", { width: 1366, height: 768 }], ["system-settings", { width: 390, height: 844 }]] as const) {
+        const label = `/${route} ${theme} @ ${size.width}`;
+        const { page, context } = await open(browser, base, route, size, { theme });
+        if (route === "effectiveness") {
+          // the error state: no control in the page, and taller than a phone held sideways
+          await page.route("**/api/v1/meat-*/**", (r) => r.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Not found." }) }));
+          await page.reload();
+          await page.getByText(/Backend MEAT data is unavailable/).first().waitFor();
+          await page.waitForTimeout(1000);
+        }
+        const current = () => page.evaluate(() => {
+          const element = document.activeElement as HTMLElement | null;
+          if (!element || element === document.body) return null;
+          const w = window as unknown as { __ids?: Map<Element, number> };
+          w.__ids ??= new Map();
+          if (!w.__ids.has(element)) w.__ids.set(element, w.__ids.size);
+          return `${w.__ids.get(element)}:${element.id || element.tagName.toLowerCase()}`;
+        });
+        const forward: string[] = [];
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        for (let step = 0; step < 150; step += 1) {
+          await page.keyboard.press("Tab");
+          const at = await current();
+          if (at === null || at === forward[0]) break;
+          assert.ok(!forward.includes(at), `${label}: ${at} is reached twice (a trap)`);
+          forward.push(at);
+          if (at.endsWith(":app-main")) {
+            const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement!); return [s.outlineStyle, s.outlineWidth, s.outlineOffset]; });
+            assert.deepEqual(ring, ["solid", "2px", "-2px"], `${label}: main shows its focus ring inside its own box`);
+            if (route === "effectiveness") {
+              assert.ok(await page.evaluate(() => { const m = document.querySelector("#app-main")!; return m.scrollHeight > m.clientHeight; }), `${label}: the page is taller than the screen`);
+              await page.keyboard.press("ArrowDown");
+              await page.waitForFunction(() => document.querySelector("#app-main")!.scrollTop > 0);
+              await page.keyboard.press("End");
+              await page.waitForFunction(() => { const m = document.querySelector("#app-main")!; return m.scrollTop + m.clientHeight >= m.scrollHeight - 1; });
+            }
+          }
+        }
+        assert.equal(forward.filter((at) => at.endsWith(":app-main")).length, 1, `${label}: main is one stop`);
+        assert.ok(forward.length < 150, `${label}: the tab order ends`);
+        // back from the last stop: the same stops in reverse
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        const last = forward[forward.length - 1]!;
+        await page.evaluate((id) => { const w = window as unknown as { __ids: Map<HTMLElement, number> }; for (const [element, n] of w.__ids) if (n === id) element.focus(); }, Number(last.split(":")[0]));
+        const back = [last];
+        while (back.length < forward.length) { await page.keyboard.press("Shift+Tab"); back.push((await current()) ?? "body"); }
+        assert.deepEqual(back, [...forward].reverse(), `${label}: Shift+Tab walks the same stops backwards`);
+        await context.close();
+      }
+    });
+  });
+}
 
 test("audit logs with many rows: the per-row sr-only text no longer makes the page scroll twice; the detail sheet keeps its own scroll", { timeout: 200_000 }, async () => {
   await withServer(async ({ browser, base }) => {

@@ -3,7 +3,7 @@
  * or the map; the app stays a calm, solid instrument panel. Three variants, no more:
  *
  *   glass-soft     contextual surface over the map (compass, legend)         fill 80%  blur 5px
- *   glass-strong   a card that overlays hero imagery (restricted access)     fill 88%  blur 8px
+ *   glass-strong   a card over imagery (its values: the Login card in Light)  fill 88%  blur 8px
  *   glass-overlay  dialogs on desktop, over the dimmed page                  fill 94%  blur 4px
  *
  * Contract (checked by lib/glass.test.ts):

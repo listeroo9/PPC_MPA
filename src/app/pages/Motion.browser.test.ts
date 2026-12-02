@@ -279,7 +279,8 @@ test("M2: Button presses to 0.98 only while enabled, never shifts neighbours, an
     assert.match(transition["transition-property"], /box-shadow/);
     assert.match(transition["transition-duration"], /0\.1s/, "the press itself runs on the instant token (100ms)");
 
-    // disabled (terms not accepted): pressing does nothing visible
+    // disabled (as it is while a sign-in is checked or sent; set directly here, the rule is about any disabled button): pressing does nothing visible
+    await page.locator(submit).first().evaluate((element) => { (element as HTMLButtonElement).disabled = true; });
     assert.equal(await page.locator(submit).first().isDisabled(), true);
     const box = (await page.locator(submit).first().boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -289,9 +290,9 @@ test("M2: Button presses to 0.98 only while enabled, never shifts neighbours, an
     await page.mouse.up();
 
     // enabled: scale resolves to 0.98 while pressed, neighbours keep their layout, and it releases
-    await page.locator("#terms").click();
+    await page.locator(submit).first().evaluate((element) => { (element as HTMLButtonElement).disabled = false; });
     assert.equal(await page.locator(submit).first().isEnabled(), true);
-    const neighbours = ["#terms", "#password", "form"];
+    const neighbours = ["#login-agreement", "#password", "form"];
     const layout = async () => Promise.all([...neighbours.map((selector) => page.locator(selector).first().boundingBox()), page.locator(submit).first().evaluate((element) => [(element as HTMLElement).offsetWidth, (element as HTMLElement).offsetHeight])]);
     const before = JSON.stringify(await layout());
     const enabledBox = (await page.locator(submit).first().boundingBox())!;
@@ -310,7 +311,6 @@ test("M2: Button presses to 0.98 only while enabled, never shifts neighbours, an
 
     // reduced motion: the pressed state is applied with no travel time
     const reduced = await publicPage(browser, base, "/login", { reducedMotion: "reduce" });
-    await reduced.page.locator("#terms").click();
     const reducedDuration = await computed(reduced.page, submit, ["transition-duration"]);
     assert.ok(Math.max(...reducedDuration["transition-duration"].split(",").map((part) => parseFloat(part))) <= 0.001, "press transition time is neutralised");
     await reduced.context.close();
@@ -887,7 +887,7 @@ test("M3 close -> open (public): book model for forward/back, a layer drop for L
     await shot(page, "m3-book-landing-1280");
 
     // Landing <-> Login: a book. Forward pulls the current page LEFT and the next page arrives from the RIGHT; back is the mirror.
-    await step(page, () => page.getByRole("button", { name: "Log in", exact: true }).click(), { exitClass: "motion-page-exit-fade", entryCategory: "enter", path: "/login", direction: "forward", exitX: "-12px", enterX: "24px" });
+    await step(page, () => page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click(), { exitClass: "motion-page-exit-fade", entryCategory: "enter", path: "/login", direction: "forward", exitX: "-12px", enterX: "24px" });
     await step(page, () => page.getByRole("link", { name: /Back to Home/ }).first().click(), { exitClass: "motion-page-exit", entryCategory: "fade", path: "/", direction: "back", exitX: "12px", enterX: "-24px" });
 
     // Landing -> Researcher Portal: a layer drops in from above (28-40px); Landing only fades and recedes
@@ -984,7 +984,7 @@ test("M3 close -> open under reduced motion: no closing phase, no wait, no slide
     const publicSite = await publicPage(browser, base, "/", { reducedMotion: "reduce" });
     await publicSite.page.getByRole("heading", { level: 1 }).waitFor();
     await recordRouteEntry(publicSite.page, (await routeAnimation(publicSite.page))?.key);
-    await publicSite.page.getByRole("button", { name: "Log in", exact: true }).click();
+    await publicSite.page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click();
     const publicRecord = await routeRecord(publicSite.page);
     assert.equal(publicRecord.exits, 0);
     assert.equal(await publicSite.page.locator("[data-route-content]").evaluate((element) => getComputedStyle(element).animationName), "none");
@@ -1089,7 +1089,6 @@ test("M3 InlineAlert: static by default, finite 150ms entry when opted in, colla
       const { page, context } = await publicPage(browser, base, "/login", { reducedMotion });
       await page.locator("#email").fill("someone@example.org");
       await page.locator("#password").fill("not-a-real-password");
-      await page.locator("#terms").click();
       await page.locator("form button[type=submit]").first().click();
       const alert = page.getByRole("alert").filter({ hasText: /./ }).first();
       await alert.waitFor();
@@ -1230,7 +1229,7 @@ test("M3 public frames (screenshots only): forward, layer drop and layer lift sa
     await page.getByRole("heading", { level: 1 }).waitFor();
     await settleAnimations(page);
     await pauseNewPage(page);
-    await page.getByRole("button", { name: "Log in", exact: true }).click();
+    await page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click();
     await page.waitForFunction(() => document.querySelector("[data-route-content]")?.getAttribute("data-route-content") === "/login"); // the NEW surface, not the one that is leaving
     await sample(page, "m3-frame-forward-open-40", 0.4);
     await context.close();
@@ -1314,7 +1313,11 @@ test("transition stage: public page slides and layers never flash a horizontal s
         assert.deepEqual(result.lock.filter((value) => value === "hidden" || value === "fixed" || value === "clip"), [], `${viewport.width}px ${label}: no scroll lock left on html/body`);
         before = result.settledY;
       };
-      await step("Landing -> Login", () => page.getByRole("button", { name: "Log in", exact: true }).click());
+      await step("Landing -> Login", async () => {
+        if (viewport.width >= 768) { await page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click(); return; }
+        await page.getByRole("button", { name: "Open menu" }).click(); // phones: the login link is in the menu sheet
+        await page.getByRole("dialog").getByRole("link", { name: "Admin & Staff Login" }).click();
+      });
       assert.equal(before, 0, "Login fits its viewport: no scroll after the slide");
       await step("Login -> Landing", () => page.getByRole("link", { name: /Back to Home/ }).first().click());
       await step("Landing -> Researcher Portal", () => page.getByRole("link", { name: "Researcher Portal" }).first().click());
@@ -1436,7 +1439,7 @@ test("D3 completion: Portal -> Data is forward, Data -> Request is neutral, Requ
     const anchor = await landing.page.evaluate(() => ({ exits: (window as unknown as { __route: { exits: number; entry?: unknown } }).__route.exits, entered: Boolean((window as unknown as { __route: { entry?: unknown } }).__route.entry), exiting: document.querySelectorAll("[class*='motion-page-exit']").length, header: Math.round(document.querySelector("header")!.getBoundingClientRect().top) }));
     assert.deepEqual([anchor.exits, anchor.entered, anchor.exiting, anchor.header], [0, false, 0, 0], "an About anchor plays no route transition and the sticky header stays put");
     assert.notEqual(await landing.page.locator("#about").getAttribute("data-reveal"), "pending", "the anchor target is shown");
-    await landing.page.getByRole("button", { name: "Log in", exact: true }).click();
+    await landing.page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click();
     await landing.page.waitForURL("**/login");
     await landing.page.getByRole("link", { name: /Back to Home/ }).first().click();
     await landing.page.waitForURL(base + "/");
@@ -1481,7 +1484,7 @@ test("D4 public history: Back and Forward use the book directions; the Portal la
     const forward = () => page.goForward();
 
     // Landing -> Login, then Back (Login leaves RIGHT, Landing arrives from the LEFT) and Forward (Landing leaves LEFT, Login arrives from the RIGHT)
-    await historyStep(page, () => page.getByRole("button", { name: "Log in", exact: true }).click(), { direction: "forward", path: "/login", exitX: "-12px", enterX: "24px" });
+    await historyStep(page, () => page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click(), { direction: "forward", path: "/login", exitX: "-12px", enterX: "24px" });
     await historyStep(page, back, { direction: "back", path: "/", exitX: "12px", enterX: "-24px" });
     await historyStep(page, forward, { direction: "forward", path: "/login", exitX: "-12px", enterX: "24px" });
     await historyStep(page, back, { direction: "back", path: "/", exitX: "12px", enterX: "-24px" });
@@ -1616,7 +1619,7 @@ test("D4 boundaries: reload and direct loads stay initial, hash navigation is no
     // reduced motion: Back resolves at once, nothing closes, nothing waits
     const reduced = await publicPage(browser, base, "/", { reducedMotion: "reduce" });
     await reduced.page.getByRole("heading", { level: 1 }).waitFor();
-    await reduced.page.getByRole("button", { name: "Log in", exact: true }).click();
+    await reduced.page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }).click();
     await reduced.page.waitForURL("**/login");
     await reduced.page.getByRole("heading", { level: 1 }).waitFor();
     await recordRouteEntry(reduced.page, (await routeAnimation(reduced.page))?.key);

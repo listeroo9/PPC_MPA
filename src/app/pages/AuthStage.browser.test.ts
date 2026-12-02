@@ -112,7 +112,6 @@ const settled = (page: Page) => page.waitForFunction(() => { const stages = docu
 async function submitCredentials(page: Page) {
   await page.getByLabel("Email Address").fill("staff@example.test");
   await page.getByLabel("Password", { exact: true }).fill("secret-pass");
-  await page.getByLabel(/I agree to the/).check();
   await page.getByRole("button", { name: "Log in", exact: true }).click();
 }
 

@@ -238,7 +238,6 @@ test("Landing in Light keeps the marine identity: a dark ocean hero, light secti
     const hero = await css(page, "section[aria-labelledby=landing-title]", "background-color", "color");
     assert.ok(luminance(hero["background-color"]) < 0.05, `the hero is dark ocean in Light too (${hero["background-color"]})`);
     assert.ok(luminance(hero.color) > 0.6, "with light text");
-    assert.ok(luminance((await css(page, "aside.glass-strong", "background-color"))["background-color"]) < 0.1, "the Restricted Access card follows the hero (dark glass)");
     // <body> is transparent now (the shell wallpaper sits at z-index -1, behind it): the light canvas the page sits on is <html>'s
     assert.ok(luminance((await css(page, "html", "background-color"))["background-color"]) > 0.8, "the page below the hero is light");
     // glass below the hero: the researcher callout is white glass with the same restrained blur
@@ -330,13 +329,13 @@ test("Light sweep: every screen is axe-clean and fits at 1366, 768, 390 and 360,
   });
 });
 
-test("Landing hero is a dark CONTEXT: every surface, text, border and blur inside it is identical in Light and Dark, except the two theme-responsive hero surfaces (the Restricted Access card and the Researcher Portal button)", { timeout: 240_000 }, async () => {
+test("Landing hero is a dark CONTEXT: every surface, text, border and blur inside it is identical in Light and Dark, except the theme-responsive Researcher Portal button", { timeout: 240_000 }, async () => {
   await withServer(async ({ browser, base }) => {
     const snapshot = async (theme: "dark" | "light", options: Options) => {
       const { context, page } = await open(browser, base, "/", { ...options, theme });
       await page.locator("section[data-theme=dark]").first().waitFor();
       await page.waitForFunction(() => document.getAnimations().length === 0);
-      const nodes = await page.locator("section[data-theme=dark]").first().evaluate((hero) => [...hero.querySelectorAll<HTMLElement>("*")].filter((element) => !element.matches("[data-hero-surface], [data-hero-cta]")).map((element) => {
+      const nodes = await page.locator("section[data-theme=dark]").first().evaluate((hero) => [...hero.querySelectorAll<HTMLElement>("*")].filter((element) => !element.matches("[data-hero-cta]")).map((element) => {
         const style = getComputedStyle(element);
         return [element.tagName, element.textContent?.trim().slice(0, 24) ?? "", style.backgroundColor, style.color, style.borderTopColor, style.backdropFilter, style.boxShadow, style.outlineColor].join("|");
       }));
@@ -353,18 +352,15 @@ test("Landing hero is a dark CONTEXT: every surface, text, border and blur insid
   });
 });
 
-test("hero surfaces answer the theme subtly: Restricted Access card and Researcher Portal button differ between Light and Dark, stay dark and readable, the primary CTA and the 8px control language are unchanged", { timeout: 240_000 }, async () => {
+test("the hero's secondary action answers the theme subtly: the Researcher Portal button differs between Light and Dark, stays dark and readable, the header login button is a readable secondary in both, the primary CTA and the 8px control language are unchanged", { timeout: 240_000 }, async () => {
   await withServer(async ({ browser, base }) => {
     const measure = async (theme: "dark" | "light", options: Options) => {
       const { context, page } = await open(browser, base, "/", { ...options, theme });
       await page.locator("section[data-theme=dark]").first().waitFor();
       await page.waitForFunction(() => document.getAnimations().length === 0);
-      const card = await css(page, "[data-hero-surface=card]", "background-color", "border-top-color", "color", "border-top-left-radius", "backdrop-filter");
-      const cardHead = await css(page, "[data-hero-surface=card] h2", "color");
-      const cardNote = await css(page, "[data-hero-surface=card] p:last-of-type", "color");
       const secondary = await css(page, "[data-hero-cta=secondary]", "background-color", "border-top-color", "color", "border-top-left-radius", "background-image", "border-top-left-radius", "box-shadow");
       const primary = await css(page, "section[data-theme=dark] a[href='/view-map']", "background-color", "color", "background-image", "border-top-left-radius");
-      const login = await css(page, "[data-hero-surface=card] button", "background-color", "color", "background-image");
+      const login = await css(page, "header a[href='/login']", "background-color", "color", "background-image", "border-top-color");
       const focus = await page.evaluate(async () => {
         const link = document.querySelector<HTMLElement>("[data-hero-cta=secondary]")!;
         link.focus();
@@ -372,26 +368,12 @@ test("hero surfaces answer the theme subtly: Restricted Access card and Research
         return { outline: style.outlineColor, width: style.outlineWidth, boxShadow: style.boxShadow };
       });
       await context.close();
-      return { card, cardHead, cardNote, secondary, primary, login, focus };
+      return { secondary, primary, login, focus };
     };
     for (const options of [{ width: 1366 }, { width: 390, touch: true }] as Options[]) {
       const dark = await measure("dark", options);
       const light = await measure("light", options);
       const label = JSON.stringify(options);
-      // the card: different in the two themes, dark in both, never a light card
-      assert.notEqual(light.card["background-color"], dark.card["background-color"], `${label}: the card surface follows the theme`);
-      assert.notEqual(light.card["border-top-color"], dark.card["border-top-color"], `${label}: the card border follows the theme`);
-      assert.ok(luminance(light.card["background-color"]) > luminance(dark.card["background-color"]), `${label}: Light is the lighter, cooler glass`);
-      assert.ok(luminance(light.card["background-color"]) < 0.12, `${label}: still a dark card in Light (${light.card["background-color"]})`);
-      assert.ok(luminance(light.card["border-top-color"]) > luminance(dark.card["border-top-color"]), `${label}: the Light border is brighter`);
-      assert.ok(luminance(light.card["background-color"]) - luminance(dark.card["background-color"]) < 0.08, `${label}: the difference stays subtle`);
-      // readable text on the card (solid-equivalent: the tests run with the translucent fill over a dark scene, so check against the solid fallback colours below too)
-      for (const [theme, solid] of [["dark", "rgb(10, 27, 43)"], ["light", "rgb(25, 71, 100)"]] as const) {
-        const m = theme === "dark" ? dark : light;
-        assert.ok(ratio(m.cardHead.color, solid) >= 4.5, `${label} ${theme}: heading on the card`);
-        assert.ok(ratio(m.cardNote.color, solid) >= 4.5, `${label} ${theme}: body on the card (${ratio(m.cardNote.color, solid).toFixed(2)})`);
-      }
-      assert.equal(light.card["border-top-left-radius"], dark.card["border-top-left-radius"], "same radius");
       // the Researcher Portal button: differs, subordinate, same shape
       assert.notEqual(light.secondary["background-color"], dark.secondary["background-color"], `${label}: the secondary CTA follows the theme`);
       assert.ok(luminance(light.secondary["background-color"]) > luminance(dark.secondary["background-color"]), `${label}: Light is the brighter marine glass`);
@@ -405,15 +387,17 @@ test("hero surfaces answer the theme subtly: Restricted Access card and Research
       }
       // the primary stays exactly the same in both themes
       assert.deepEqual(light.primary, dark.primary, `${label}: Explore the Map is unchanged`);
-      assert.deepEqual(light.login, dark.login, `${label}: the Log in CTA is unchanged`);
+      for (const m of [dark, light]) {
+        assert.ok(ratio(m.login.color, m.login["background-color"]) >= 4.5, `${label}: header login label contrast`);
+        assert.ok(ratio(m.login["border-top-color"], m.login["background-color"]) >= 3, `${label}: header login button edge`);
+        assert.equal(m.login["background-image"], "none", "no gradient");
+        assert.notEqual(m.login["background-color"], m.primary["background-color"], `${label}: the login button is not a primary action`);
+      }
     }
     // reduced transparency: the opaque solid fallback of each theme, no blur
     for (const theme of ["dark", "light"] as const) {
       const { context, page } = await open(browser, base, "/", { theme, reducedTransparency: true });
       await page.locator("section[data-theme=dark]").first().waitFor();
-      const card = await css(page, "[data-hero-surface=card]", "background-color", "backdrop-filter");
-      assert.equal(card["backdrop-filter"], "none");
-      assert.equal(card["background-color"], theme === "dark" ? "rgb(10, 27, 43)" : "rgb(25, 71, 100)", `${theme}: opaque fallback`);
       assert.deepEqual(await axeIds(page, { include: "section[data-theme=dark]" }), [], `${theme}: axe on the hero`);
       await context.close();
     }

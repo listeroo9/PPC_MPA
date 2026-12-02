@@ -55,14 +55,22 @@ export function Stat({ label, value, description, tone = "default", onClick, siz
 }
 
 /** A labelled group of stats with thin dividers; wraps to 2 then 1 column. A depth glass surface over the marine wallpaper (glass.css [data-glass-depth]; solid under reduced transparency). */
-export function StatStrip({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+export function StatStrip({ label, children, className, embedded = false }: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+  /** Inside a surface that already has the glass, border and radius (PageHeader `summary`): only the grid and its dividers. */
+  embedded?: boolean;
+}) {
   return (
     <div
       role="group"
       aria-label={label}
-      data-glass-depth=""
+      {...(embedded ? {} : { "data-glass-depth": "" })}
       className={cn(
-        "grid grid-cols-1 divide-y divide-line overflow-hidden rounded-lg border border-line shadow-[var(--shadow-surface)] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x",
+        "grid grid-cols-1 divide-y divide-line overflow-hidden sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x",
+        // Embedded: the clip follows the host's bottom corners (its 8px radius less its 1px border), and focus outlines are drawn inside the blocks so it never cuts them.
+        embedded ? "rounded-b-[calc(var(--radius)-1px)] [&_button]:-outline-offset-2" : "rounded-lg border border-line shadow-[var(--shadow-surface)]",
         // 2-column layout: a divider between rows and between columns.
         "[&>*]:border-line sm:[&>*:nth-child(n+3)]:border-t xl:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l xl:[&>*:nth-child(even)]:border-l-0",
         className,

@@ -117,18 +117,45 @@ test("landing: no overflow at any size, axe-clean, one h1, working navigation, p
       assert.ok((await overflow(page)) <= 0, `${size.name}: no horizontal overflow`);
       assert.deepEqual(await axeIds(page), [], `${size.name}: accessibility`);
       if (process.env.UI6_SHOTS) await page.screenshot({ path: `${process.env.UI6_SHOTS}/landing-${size.name}.png` });
-      // header = supplemental navigation only; the body carries each primary action exactly once
+      // header = About and the login link (in the menu below 768px); the body carries each public action exactly once
       const banner = page.getByRole("banner");
       assert.equal(await banner.getByRole("link", { name: /^(Home|Explore MPAs|Researcher Portal|Log in|Dashboard)$/ }).count(), 0, `${size.name}: no destination links in the header`);
-      assert.equal(await banner.getByRole("button", { name: "Open menu" }).count(), 0, `${size.name}: no menu that would only hold About`);
-      assert.equal(await banner.getByRole("link", { name: "About" }).isVisible(), true, `${size.name}: About stays in the header, as a link to the #about section`);
+      const wide = size.width >= 768;
+      const login = banner.getByRole("link", { name: "Admin & Staff Login" });
+      assert.equal(await banner.getByRole("button", { name: "Open menu" }).isVisible(), !wide, `${size.name}: the menu exists only where the links are hidden`);
+      assert.equal(await login.count(), wide ? 1 : 0, `${size.name}: one login link in the header`);
+      assert.equal(await banner.getByRole("link", { name: "About" }).count(), wide ? 1 : 0, `${size.name}: About stays in the header, as a link to the #about section`);
+      if (wide) {
+        const boxes = await banner.locator("a:visible, button:visible").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, cut: e.scrollWidth > e.clientWidth + 1 }; }).sort((a, b) => a.l - b.l));
+        boxes.forEach((box, i) => { assert.ok(i === 0 || box.l >= boxes[i - 1]!.r - 1, `${size.name}: header controls do not overlap`); assert.equal(box.cut, false, `${size.name}: no header control is clipped`); });
+      } else {
+        const trigger = banner.getByRole("button", { name: "Open menu" });
+        await trigger.click();
+        const menu = page.getByRole("dialog", { name: "Menu" });
+        await menu.waitFor();
+        assert.deepEqual((await menu.getByRole("link").allInnerTexts()).map((text) => text.trim()), ["About", "Admin & Staff Login"], `${size.name}: the menu`);
+        for (const item of await menu.getByRole("link").all()) assert.ok((await item.boundingBox())!.height >= 44, `${size.name}: 44px menu targets`);
+        await page.waitForTimeout(500);
+        for (let i = 0; i < 6; i += 1) { await page.keyboard.press("Tab"); assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest("[role=dialog]"))), true, `${size.name}: focus stays in the open menu`); }
+        assert.deepEqual(await axeIds(page), [], `${size.name}: accessibility of the open menu`);
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open menu");
+        // About from the menu: the sheet closes, then the section is shown with focus on its heading
+        await trigger.click();
+        await menu.getByRole("link", { name: "About" }).click();
+        await page.waitForFunction(() => document.activeElement?.id === "about-title" && Math.abs(document.querySelector("#about")!.getBoundingClientRect().top) < 120);
+        assert.equal(new URL(page.url()).hash, "#about", `${size.name}: About from the menu`);
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      }
       // the hero carries each primary action once (the closing band repeats the three choices once more, further down)
       const hero = page.locator("section[aria-labelledby=landing-title]");
       assert.equal(await hero.getByRole("link", { name: "Explore the map" }).count(), 1);
       assert.equal(await hero.getByRole("link", { name: "Researcher Portal" }).count(), 1);
-      assert.equal(await page.getByRole("button", { name: "Log in", exact: true }).count(), 1);
+      assert.equal(await hero.locator("aside, a[href='/login'], button").count(), 0, `${size.name}: no login card in the hero`);
+      const column = await hero.getByRole("heading", { level: 1 }).evaluate((h1) => { const r = h1.parentElement!.getBoundingClientRect(); const brand = document.querySelector("header img")!.getBoundingClientRect(); return { width: r.width, offset: r.left - brand.left }; });
+      assert.ok(column.width <= 672 && column.offset >= -1 && column.offset <= 9, `${size.name}: the hero text keeps its measure and stays on the left edge (${JSON.stringify(column)})`);
       assert.equal(await hero.getByRole("link", { name: "Explore the map" }).isVisible(), true);
-      assert.equal(await page.getByRole("button", { name: "Log in", exact: true }).isVisible(), true);
       assert.equal(await hero.getByRole("link", { name: "Researcher Portal" }).isVisible(), true);
       await context.close();
     }
@@ -154,7 +181,7 @@ test("landing: no overflow at any size, axe-clean, one h1, working navigation, p
     for (const [control, target] of [
       [(page: Page) => page.locator("section[aria-labelledby=landing-title]").getByRole("link", { name: "Explore the map" }), "**/view-map"],
       [(page: Page) => page.locator("section[aria-labelledby=landing-title]").getByRole("link", { name: "Researcher Portal" }), "**/researchers"],
-      [(page: Page) => page.getByRole("button", { name: "Log in", exact: true }), "**/login"],
+      [(page: Page) => page.getByRole("banner").getByRole("link", { name: "Admin & Staff Login" }), "**/login"],
     ] as const) {
       const cta = await openPublic(browser, base, "/", SIZES[0]);
       await control(cta.page).click();
@@ -192,8 +219,26 @@ test("login: validation, inline errors, show/hide password, then verification co
       if (process.env.UI6_SHOTS) await page.screenshot({ path: `${process.env.UI6_SHOTS}/login-${size.name}.png` });
 
       const signIn = page.getByRole("button", { name: "Log in", exact: true });
-      assert.equal(await signIn.isDisabled(), true, "log in stays disabled until the terms are accepted (unchanged rule)");
+      assert.equal(await signIn.isEnabled(), true, `${size.name}: nothing to tick first: Log in is available as soon as the page is`);
       assert.ok(((await signIn.boundingBox())!).height >= 44, `${size.name}: primary action is at least 44px`);
+      // the agreement is a notice under the button, not a control: exact wording, after the button, describing it, with both policies one press away
+      assert.equal(await page.getByRole("checkbox").count(), 0, `${size.name}: no agreement checkbox`);
+      const notice = page.locator("#login-agreement");
+      assert.equal((await notice.innerText()).replace(/\s+/g, " ").trim(), "By logging in, you agree to our Terms and Conditions and acknowledge our Privacy Policy.");
+      assert.equal(await signIn.getAttribute("aria-describedby"), "login-agreement", `${size.name}: the notice describes the Log in button`);
+      assert.ok(((await notice.boundingBox())!).y >= ((await signIn.boundingBox())!).y + ((await signIn.boundingBox())!).height, `${size.name}: the notice is below the button`);
+      assert.equal(await page.evaluate(() => { const order = [...document.querySelectorAll("form button, form input")].map((e) => e.id || e.textContent?.trim()); return order.slice(-3).join(" | "); }), "Log in | Terms and Conditions | Privacy Policy", `${size.name}: Tab order: the button, then the two policies`);
+      for (const name of ["Terms and Conditions", "Privacy Policy"]) {
+        const opener = notice.getByRole("button", { name });
+        await opener.click();
+        const dialog = page.getByRole("dialog", { name });
+        await dialog.waitFor();
+        await page.waitForFunction(() => Boolean(document.activeElement?.closest("[role=dialog]")));
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        await page.waitForFunction((label) => document.activeElement?.textContent?.trim() === label, name);
+      }
+      assert.equal(requests.filter((entry) => entry.endsWith("/auth/login/")).length, 0, `${size.name}: reading the policies sends nothing`);
 
       // show/hide password
       const password = page.getByLabel("Password", { exact: true });
@@ -206,7 +251,6 @@ test("login: validation, inline errors, show/hide password, then verification co
       await password.fill("");
 
       // client-side validation: field-level state, persistent alert, focus on the first invalid control
-      await page.getByLabel(/I agree to the/).check();
       await signIn.click();
       const alert = page.getByRole("alert").filter({ hasText: "Enter your email address and password." });
       await alert.waitFor();
@@ -218,8 +262,9 @@ test("login: validation, inline errors, show/hide password, then verification co
       // continue to the verification stage
       await page.getByLabel("Email Address").fill("staff@example.test");
       await password.fill("secret-pass");
-      await signIn.click();
+      await password.press("Enter"); // Enter submits, as before
       await page.getByRole("heading", { level: 1, name: "Verify your login" }).waitFor();
+      assert.equal(requests.filter((entry) => entry === "POST /api/v1/auth/login/").length, 1, `${size.name}: exactly one login request`);
       assert.equal(await page.evaluate(() => document.activeElement?.id), "login-otp", "the code field is focused");
       const otp = page.getByLabel("6-digit login verification code");
       assert.equal(await otp.getAttribute("inputmode"), "numeric");
@@ -263,7 +308,6 @@ test("login: validation, inline errors, show/hide password, then verification co
     const resendRun = await openPublic(browser, base, "/login", SIZES[0], { behaviour });
     await resendRun.page.getByLabel("Email Address").fill("staff@example.test");
     await resendRun.page.getByLabel("Password", { exact: true }).fill("secret-pass");
-    await resendRun.page.getByLabel(/I agree to the/).check();
     await resendRun.page.getByRole("button", { name: "Log in", exact: true }).click();
     await resendRun.page.getByRole("heading", { level: 1, name: "Verify your login" }).waitFor();
     const resendButton = resendRun.page.getByRole("button", { name: "Resend code", exact: true });
@@ -281,7 +325,6 @@ test("login: validation, inline errors, show/hide password, then verification co
       const run = await openPublic(browser, base, "/login", SIZES[0], { behaviour: { login: () => failure } });
       await run.page.getByLabel("Email Address").fill("staff@example.test");
       await run.page.getByLabel("Password", { exact: true }).fill("secret-pass");
-      await run.page.getByLabel(/I agree to the/).check();
       await run.page.getByRole("button", { name: "Log in", exact: true }).click();
       const inline = run.page.getByRole("alert").filter({ hasText: failure.expected });
       await inline.waitFor();

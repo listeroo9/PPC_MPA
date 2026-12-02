@@ -157,7 +157,6 @@ async function showLoginToast(page: Page, base: string, insets?: Insets) {
   if (insets) await page.evaluate((i) => { const root = document.documentElement.style; root.setProperty("--safe-top", `${i.top}px`); root.setProperty("--safe-right", `${i.right}px`); root.setProperty("--safe-bottom", `${i.bottom}px`); root.setProperty("--safe-left", `${i.left}px`); }, insets);
   await page.locator("#email").fill("someone@example.org");
   await page.locator("#password").fill("not-a-real-password");
-  await page.locator("#terms").click();
   await page.locator("form button[type=submit]").first().click();
 }
 

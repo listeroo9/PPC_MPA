@@ -75,7 +75,6 @@ async function open(browser: Browser, base: string, options: { account?: Account
 async function signIn(page: Page) {
   await page.getByLabel("Email Address").fill(EMAIL);
   await page.getByLabel("Password", { exact: true }).fill("secret-pass");
-  await page.getByLabel(/I agree to the/).check();
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await page.getByRole("heading", { level: 1, name: "Verify your login" }).waitFor();
   await page.locator("#login-otp").fill("123456");
@@ -419,7 +418,6 @@ test("Welcome: the 'code sent' toast lives while the code stage is active and is
     const codeToast = page.getByText("A login verification code has been sent.");
     await page.getByLabel("Email Address").fill(EMAIL);
     await page.getByLabel("Password", { exact: true }).fill("secret-pass");
-    await page.getByLabel(/I agree to the/).check();
     await page.getByRole("button", { name: "Log in", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Verify your login" }).waitFor();
     await codeToast.waitFor();

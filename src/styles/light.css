@@ -83,26 +83,10 @@ header[data-shell] { border-width: 0 0 1px 0; }
 :root[data-theme="light"] :is([data-slot="dialog-content"], [data-slot="sheet-content"]) { box-shadow: var(--shadow-3); }
 
 /*
- * Landing hero surfaces. The hero is a dark ocean scene in BOTH themes (it re-applies the dark tokens for its subtree), but the elevated surfaces
- * inside it answer the global theme a little, so Light does not look as if those elements ignored it. `:root[data-theme]` is read from the
- * document element, which the hero's own data-theme does not change.
- *   Dark  : deeper navy glass, restrained border.
- *   Light : a slightly lighter, cooler blue glass with a brighter cool border. It is still a DARK card (light text) and never a white one.
- * Only fills, borders and the secondary button's surface change; the blur stays in glass.css and the primary CTA keeps its teal.
- * Reduced transparency / forced colours use --glass-strong-solid exactly as every other glass surface does.
+ * Landing hero secondary action. The hero is a dark ocean scene in BOTH themes (it re-applies the dark tokens for its subtree), but this button
+ * answers the global theme a little, so Light does not look as if it ignored it: a slightly lighter, cooler blue with a brighter border, still dark
+ * (light text). `:root[data-theme]` is read from the document element, which the hero's own data-theme does not change. The primary CTA keeps its teal.
  */
-[data-hero-surface="card"] {
-  --glass-strong-fill: rgba(8, 25, 40, 0.88);
-  --glass-strong-solid: #0a1b2b;
-  --glass-strong-lite: rgba(10, 27, 43, 0.95);
-  --glass-border: rgba(151, 207, 218, 0.16);
-}
-:root[data-theme="light"] [data-hero-surface="card"] {
-  --glass-strong-fill: rgba(25, 71, 100, 0.72);
-  --glass-strong-solid: #194764;
-  --glass-strong-lite: rgba(25, 71, 100, 0.94);
-  --glass-border: rgba(176, 226, 242, 0.4);
-}
 [data-hero-cta="secondary"] {
   --button-secondary: #0e2536;
   --button-secondary-hover: #143349;

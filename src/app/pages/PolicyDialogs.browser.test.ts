@@ -125,8 +125,9 @@ for (const [kind, label, headings, mustMention] of [
         await dialog.getByRole("button", { name: "Close" }).click();
         await dialog.waitFor({ state: "detached" });
         await page.waitForFunction((name) => document.activeElement?.textContent?.includes(name), label);
-        // the agreement on the Login page is untouched by opening the policy
-        assert.equal(await page.getByLabel(/I agree to the/).isChecked(), false, "opening a policy does not tick the agreement");
+        // opening a policy changes nothing on the Login page: no checkbox, the notice is still described by the Log in button
+        assert.equal(await page.getByRole("checkbox").count(), 0, "no agreement checkbox");
+        assert.equal(await page.locator("form button[type=submit]").getAttribute("aria-describedby"), "login-agreement");
         await context.close();
       }
     });

@@ -136,7 +136,15 @@ test("glass depth: the header and sidebar are restrained glass over the wallpape
       assert.match(sidebar["backdrop-filter"]!, /^blur\(6px\)$/, `${theme}: sidebar blur`);
       assert.equal(sidebar["background-color"], "rgba(0, 0, 0, 0)", `${theme}: the sidebar's base is transparent (glass)`);
       assert.match(sidebar["background-image"]!, /linear-gradient[\s\S]*rgba\(/, `${theme}: a translucent marine gradient`);
-      const strip = await fill("[role=group][data-glass-depth]");
+      // the Overview's figures live inside the header band: one glass surface, with no second fill, blur, border or shadow
+      const inner = await css(page, "[data-glass-depth] [role=group]", "background-color", "backdrop-filter", "border-left-width", "box-shadow");
+      assert.deepEqual([inner["background-color"], inner["backdrop-filter"], inner["border-left-width"], inner["box-shadow"]], ["rgba(0, 0, 0, 0)", "none", "0px", "none"], `${theme}: the embedded strip has no surface of its own`);
+      assert.equal(await page.locator("[data-glass-depth] [data-glass-depth]").count(), 0, `${theme}: no nested glass`);
+      // a stand-alone metric strip (Admin Approvals)
+      const other = await open(browser, base, "/dashboard/admin-approvals", { theme });
+      await shellReady(other.page, theme);
+      const strip = await css(other.page, "[role=group][data-glass-depth]", "background-color", "backdrop-filter");
+      await other.context.close();
       assert.match(strip["backdrop-filter"]!, /^blur\(5px\)$/, `${theme}: metric strip blur`);
       assert.match(strip["background-color"]!, /^rgba\(/, `${theme}: metric strip is translucent`);
       const band = await fill("[data-glass-depth]:not([role=group])");
@@ -238,13 +246,16 @@ test("TEXT CONTRAST from rendered pixels: every text token keeps >= 4.5:1 over t
         await page.waitForTimeout(300);
         const scratch = await context.newPage();
         const tokens = await page.evaluate(() => Object.fromEntries(["--text-primary", "--text-secondary", "--text-muted", "--success", "--warning", "--danger", "--info", "--brand-text", "--shell-side-label"].map((name) => [name, getComputedStyle(document.documentElement).getPropertyValue(name).trim()])));
-        const targets: Array<[string, string]> = [["header", '[data-shell="app-header"]'], ["page-header band", "[data-glass-depth]:not([role=group])"], ["metric strip", "[role=group][data-glass-depth]"], ["bare page area", "main#app-main"]];
+        const targets: Array<[string, string]> = [["header", '[data-shell="app-header"]'], ["page-header band", "[data-glass-depth]:not([role=group])"], ["figures in the header band", "[data-glass-depth]:has([role=group])"], ["bare page area", "main#app-main"]];
         if (!touch) targets.push(["sidebar", '[data-shell="app-sidebar"]']);
+        // last: the stand-alone strip lives on another page
+        targets.push(["metric strip", "[role=group][data-glass-depth]"]);
         for (const [name, selector] of targets) {
+          if (name === "metric strip") { await page.goto(`${base}/dashboard/admin-approvals`); await shellReady(page, theme); await page.locator(selector).waitFor(); await page.waitForTimeout(300); }
           const range = await backdropRange(page, scratch, selector);
           for (const [token, value] of Object.entries(tokens)) {
             // status colours only appear on the metric strip and bare content; the three text tokens appear everywhere
-            if (!/text-/.test(token) && token !== "--shell-side-label" && !["metric strip", "bare page area"].includes(name)) continue;
+            if (!/text-/.test(token) && token !== "--shell-side-label" && !["metric strip", "figures in the header band", "bare page area"].includes(name)) continue;
             // the sidebar draws its text in --text-primary/secondary and its own label colour; it never uses --text-muted
             if (name === "sidebar" && token === "--text-muted") continue;
             if (token === "--shell-side-label" && name !== "sidebar") continue;

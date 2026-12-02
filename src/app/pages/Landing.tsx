@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { FlaskConical, LogIn, Map } from 'lucide-react';
+import { FlaskConical, Map } from 'lucide-react';
 
 import { authTokenStore } from '../api/tokenStore';
 import { useAuth } from '../contexts/AuthContext';
@@ -58,13 +58,13 @@ export default function Landing() {
     <>
     <div ref={page} className="page-wash min-h-dvh text-fg">
       <a href="#home" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-fg">Skip to main content</a>
-      <PublicHeader systemName={settings.systemInformation.name} current="home" about="page" signedIn={isAuthenticated} links={[]} showAccount={false} />
+      <PublicHeader systemName={settings.systemInformation.name} current="home" about="page" signedIn={isAuthenticated} links={[]} accountLabel="Admin &amp; Staff Login" accountVariant="secondary" />
 
       <main id="home" tabIndex={-1} className="outline-none">
         {/* The hero sits on dark ocean imagery in BOTH themes: it re-applies the dark tokens for its subtree (the marine identity stays; everything below it follows the theme). */}
         <section aria-labelledby="landing-title" data-theme="dark" className="relative isolate overflow-hidden border-b border-line bg-canvas text-fg">
           <HeroMedia />
-          <div className="motion-page-enter relative mx-auto grid min-h-[calc(100dvh-3.5rem)] max-w-7xl content-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,.8fr)] lg:items-center lg:gap-16 lg:px-8 lg:py-20">
+          <div className="motion-page-enter relative mx-auto grid min-h-[calc(100dvh-3.5rem)] max-w-7xl content-center px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
             <div className="max-w-2xl">
               <p className="flex items-center gap-3 text-sm font-medium uppercase tracking-[0.18em] text-fg-secondary">
                 Puerto Princesa
@@ -85,15 +85,6 @@ export default function Landing() {
                 </Button>
               </div>
             </div>
-
-            <aside aria-labelledby="restricted-title" data-hero-surface="card" className="glass-strong w-full max-w-md rounded-lg p-6 lg:ml-auto">
-              <p className="text-sm font-medium text-fg-secondary">Restricted access</p>
-              <h2 id="restricted-title" className="mt-2 text-xl font-semibold text-fg">Admin &amp; Staff login</h2>
-              <p className="mt-2 text-sm text-fg-secondary">Authorized management tools for the MPA management office.</p>
-              <Button type="button" className="mt-5 h-12 w-full text-base" onClick={() => navigate('/login')}>
-                <LogIn aria-hidden="true" />Log in
-              </Button>
-            </aside>
           </div>
         </section>
 

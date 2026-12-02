@@ -57,13 +57,25 @@ const look = (page: Page, selector: string): Promise<Look> => page.locator(selec
 const blurPx = (backdrop: string) => Number(/blur\((\d+(?:\.\d+)?)px\)/.exec(backdrop)?.[1] ?? 0);
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 const axeIds = async (page: Page) => { await page.waitForTimeout(450); return (await scanAccessibility(page, {})).map((finding) => finding.id); };
-const CARD = "aside[aria-labelledby=restricted-title]";
+const CARD = "#glass-strong-probe";
+/** No page uses the `glass-strong` card at present: its contract is measured on a probe placed over the Landing hero. */
+const probeCard = async (page: Page) => {
+  await page.locator("#landing-title").waitFor();
+  await page.evaluate(() => {
+    const card = document.createElement("div");
+    card.id = "glass-strong-probe";
+    card.className = "glass-strong rounded-lg p-6";
+    card.textContent = "Probe";
+    document.querySelector("#landing-title")!.parentElement!.appendChild(card);
+  });
+  await page.locator(CARD).waitFor();
+};
 
-test("landing restricted-access card: strong glass on desktop, near-opaque without blur on touch, never overflowing, axe-clean", { timeout: 200_000 }, async () => {
+test("strong glass over the landing hero: strong glass on desktop, near-opaque without blur on touch, never overflowing, axe-clean", { timeout: 200_000 }, async () => {
   await withServer(async ({ browser, base }) => {
     for (const size of SIZES) {
       const { page, context } = await open(browser, base, "/", size);
-      await page.locator(CARD).waitFor();
+      await probeCard(page);
       const card = await look(page, CARD);
       if (size.touch) {
         assert.equal(blurPx(card.backdrop), 0, `${size.name}: no blur on touch`);
@@ -76,9 +88,10 @@ test("landing restricted-access card: strong glass on desktop, near-opaque witho
       const box = await page.locator(CARD).boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= size.width, `${size.name}: the card sits inside the viewport`);
       await page.keyboard.press("Tab");
-      await page.getByRole("button", { name: "Log in" }).focus();
-      const ring = await page.getByRole("button", { name: "Log in" }).evaluate((element) => { const s = getComputedStyle(element); return `${s.outlineStyle}|${s.boxShadow}`; });
-      assert.notEqual(ring, "none|none", `${size.name}: the focus ring is still drawn on glass`);
+      const login = page.getByRole("banner").getByRole(size.width >= 768 ? "link" : "button", { name: size.width >= 768 ? "Admin & Staff Login" : "Open menu" });
+      await login.focus();
+      const ring = await login.evaluate((element) => { const s = getComputedStyle(element); return `${s.outlineStyle}|${s.boxShadow}`; });
+      assert.notEqual(ring, "none|none", `${size.name}: the focus ring of the login control is drawn on the header`);
       assert.deepEqual(await axeIds(page), [], `${size.name}: accessibility`);
       await context.close();
     }
@@ -88,7 +101,7 @@ test("landing restricted-access card: strong glass on desktop, near-opaque witho
 test("reduced transparency and a browser without backdrop-filter give the opaque surface", { timeout: 100_000 }, async () => {
   await withServer(async ({ browser, base }) => {
     const { page, context } = await open(browser, base, "/", SIZES[0], { reducedTransparency: true });
-    await page.locator(CARD).waitFor();
+    await probeCard(page);
     const supported = await page.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches);
     if (supported) {
       const card = await look(page, CARD);
@@ -99,7 +112,7 @@ test("reduced transparency and a browser without backdrop-filter give the opaque
 
     // No backdrop-filter support: delete the @supports block the way a browser without it would ignore it.
     const plain = await open(browser, base, "/", SIZES[0]);
-    await plain.page.locator(CARD).waitFor();
+    await probeCard(plain.page);
     const removed = await plain.page.evaluate(() => {
       let count = 0;
       const walk = (rules: CSSRuleList, owner: CSSStyleSheet | CSSGroupingRule) => {

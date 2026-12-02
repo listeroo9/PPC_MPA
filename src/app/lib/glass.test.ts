@@ -81,7 +81,7 @@ test("guardrails: blur lives only in glass.css, and glass is never put on dense 
     assert.equal(/backdrop-blur|backdrop-filter|backdrop-saturate/.test(stripped), false, `${path}: blur belongs in glass.css (use glass-soft/strong/overlay)`);
   }
   const used = files.filter(([path, text]) => /\bglass-(soft|strong|overlay)\b/.test(text) && !path.endsWith(".css")).map(([path]) => path.split("/src/app/")[1] ?? path).sort();
-  assert.deepEqual(used, ["components/MapView.tsx", "components/NorthArrow.tsx", "components/landing/ProgramSections.tsx", "components/ui/dialog.tsx", "pages/Landing.tsx", "pages/ResearcherPortal.tsx"], "the migrated surfaces are an explicit short list");
+  assert.deepEqual(used, ["components/MapView.tsx", "components/NorthArrow.tsx", "components/landing/ProgramSections.tsx", "components/ui/dialog.tsx", "pages/ResearcherPortal.tsx"], "the migrated surfaces are an explicit short list");
   for (const dense of ["components/ds/DataTable.tsx", "components/ui/input.tsx", "components/ui/select.tsx", "components/ui/textarea.tsx", "layouts/shell/SidebarNav.tsx"]) {
     assert.equal(/glass-/.test(read(new URL(`../${dense}`, import.meta.url))), false, `${dense} stays solid`);
   }

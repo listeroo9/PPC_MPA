@@ -4,7 +4,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, Dia
 /**
  * A long, structured policy in a dialog built for reading: the title stays put, the content scrolls inside the dialog (never the page), the
  * size is the same however long the text is (a centered panel on desktop, a full-screen sheet on phones), and the lines are held to a
- * comfortable length (it fills the dialog body, left-aligned with the title, and is only capped at about 86 characters in a wider dialog) with real headings. Read-only: it has no acceptance control (the Login page owns the agreement) and closes with the X, Escape or the backdrop.
+ * comfortable length (it fills the dialog body, left-aligned with the title, and is only capped at about 86 characters in a wider dialog) with real headings. Read-only: it has no acceptance control (the Login page states the agreement under its Log in button) and closes with the X, Escape or the backdrop.
  */
 function PolicyDialog({ open, onOpenChange, title, description, sections, testId }: {
   open: boolean;

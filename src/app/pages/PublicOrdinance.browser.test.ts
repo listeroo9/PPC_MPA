@@ -234,9 +234,10 @@ test("New Field Incident header: the back button is inside the band, uncovered, 
       assert.ok(box.band, `${tag}: the button is inside the band`);
       assert.deepEqual(box.hits, [true, true, true, true], `${tag}: nothing covers the button`);
       assert.ok(box.title.left - box.button.right >= 8, `${tag}: a clear gap before the title`);
-      // the band has a 1px border, hence the tolerance
-      assert.ok(Math.abs(box.button.left - box.form.left) <= 1.5, `${tag}: button left ${box.button.left} vs form ${box.form.left}`);
-      assert.ok(box.band!.right >= box.form.right, `${tag}: the band spans the form`);
+      // the band is exactly as wide as the form, and the button sits inside it at the band's inset (16px, 20px from 640px, plus the 1px border)
+      assert.ok(Math.abs(box.band!.left - box.form.left) <= 1, `${tag}: band left ${box.band!.left} vs form ${box.form.left}`);
+      assert.ok(Math.abs(box.band!.right - box.form.right) <= 1, `${tag}: band right ${box.band!.right} vs form ${box.form.right}`);
+      assert.ok(Math.abs(box.button.left - box.band!.left - (width < 640 ? 17 : 21)) <= 1, `${tag}: button inset ${box.button.left - box.band!.left}`);
       assert.ok(box.button.top >= box.band!.top && box.button.bottom <= box.band!.bottom, `${tag}: the button fits the band`);
       assert.ok(box.form.top - box.band!.bottom >= 8, `${tag}: the band ends ${box.band!.bottom}, above the form at ${box.form.top}`);
       assert.ok(box.overflow <= 0, `${tag}: no horizontal overflow`);

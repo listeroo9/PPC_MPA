@@ -21,12 +21,14 @@ export interface PageHeaderProps {
   titleRef?: Ref<HTMLHeadingElement>;
   titleTabIndex?: number;
   className?: string;
-  /** A control before the title (a back button). It belongs INSIDE the band: the band bleeds past the content edges and would cover a sibling beside it. */
+  /** A control before the title (a back button). It belongs INSIDE the band, so that the band keeps the full content width. */
   leading?: ReactNode;
+  /** `page` only: content inside the same band, under a divider (an `embedded` StatStrip). It brings no surface of its own. */
+  summary?: ReactNode;
 }
 
 /** Title (+ breadcrumbs on nested routes, + description and actions). Used by the shell bar and by every migrated page. */
-export function PageHeader({ title, breadcrumbs = [], as: Title = "h1", description, actions, size = "bar", titleClassName, titleRef, titleTabIndex, className, leading }: PageHeaderProps) {
+export function PageHeader({ title, breadcrumbs = [], as: Title = "h1", description, actions, size = "bar", titleClassName, titleRef, titleTabIndex, className, leading, summary }: PageHeaderProps) {
   const text = (
     <div className="min-w-0 space-y-1">
       <Breadcrumbs items={breadcrumbs} />
@@ -44,10 +46,23 @@ export function PageHeader({ title, breadcrumbs = [], as: Title = "h1", descript
     </div>
   );
   const heading = leading ? <div className="flex min-w-0 items-start gap-3">{leading}{text}</div> : text;
-  // The in-page heading is a glass band over the marine wallpaper (glass.css [data-glass-depth]): it extends 12-16px beyond the content edges so the
-  // text stays aligned with the content below, and its padding is cancelled by a negative margin so the band adds NO height (a page that fit its viewport must still fit). The shell bar (`size="bar"`) is not a band.
-  const band = size === "page" ? "-mx-3 -my-2.5 rounded-lg px-3 py-2.5 sm:-mx-4 sm:px-4" : undefined;
+  // The in-page heading is a glass band over the marine wallpaper (glass.css [data-glass-depth]): an ordinary box as wide as the content below it, with the
+  // same insets as Stat and Section. It must not set its own margins: they replace the gap that the page's `space-y-*` puts on it and the band would
+  // overlap the next block. The shell bar (`size="bar"`) is not a band.
+  const inset = "px-4 py-3 sm:px-5";
+  const band = size === "page" ? cn("rounded-lg", inset) : undefined;
   const depth = size === "page" ? { "data-glass-depth": "" } : {};
+  if (size === "page" && summary) {
+    return (
+      <div {...depth} className={cn("min-w-0 rounded-lg", className)}>
+        <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3", inset)}>
+          {heading}
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+        <div className="border-t border-line">{summary}</div>
+      </div>
+    );
+  }
   if (!actions) return <div {...depth} className={cn("min-w-0", band, className)}>{heading}</div>;
   return (
     <div {...depth} className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3", band, className)}>

@@ -251,15 +251,20 @@ export function Dashboard() {
 
     return (
       <div className="space-y-8">
-        <PageHeader size="page" title="Management Overview" description="Monitor Marine Protected Area activities, pending actions, assessments, and system activity." />
+        <PageHeader
+          size="page"
+          title="Management Overview"
+          description="Monitor Marine Protected Area activities, pending actions, assessments, and system activity."
+          summary={(
+            <StatStrip label="Key figures" embedded>
+              {kpis.map((kpi) => (
+                <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
+              ))}
+            </StatStrip>
+          )}
+        />
         {incidentError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend incident data unavailable: {incidentError}</p></InlineAlert>}
         {auditError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend audit history unavailable: {auditError}</p></InlineAlert>}
-
-        <StatStrip label="Key figures">
-          {kpis.map((kpi) => (
-            <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
-          ))}
-        </StatStrip>
 
         <Section
           variant="framed"
@@ -409,17 +414,18 @@ export function Dashboard() {
               <Button variant="secondary" onClick={() => navigate("/dashboard/field-incident-log")}>Log Field Incident</Button>
             </>
           )}
+          summary={(
+            <StatStrip label="Key figures" embedded>
+              {kpis.map((kpi) => (
+                <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
+              ))}
+            </StatStrip>
+          )}
         />
         {notificationError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend notifications are unavailable: {notificationError}</p></InlineAlert>}
         {incidentError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend incident data unavailable: {incidentError}</p></InlineAlert>}
         {meatError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend MEAT data unavailable: {meatError}</p></InlineAlert>}
         {auditError && <InlineAlert tone="danger" role="alert" motion="enter"><p>Backend audit history unavailable: {auditError}</p></InlineAlert>}
-
-        <StatStrip label="Key figures">
-          {kpis.map((kpi) => (
-            <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
-          ))}
-        </StatStrip>
 
         {returnedAssessments.length > 0 && (
           <InlineAlert tone="warning">

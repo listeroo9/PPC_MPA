@@ -101,7 +101,6 @@ export function Login() {
   const [otp, setOtp] = useState("");
   const [stage, setStage] = useState<LoginStage>({ kind: "credentials" });
   const [clock, setClock] = useState(Date.now());
-  const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState("");
@@ -123,7 +122,6 @@ export function Login() {
   const otpInputRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
-  const termsRef = useRef<HTMLInputElement>(null);
   /** Which control a client-side validation message is about, so the invalid control is marked and receives focus. */
   // The card keeps ONE height across stages (the taller of the two): it is vertically centred, so a shorter stage would re-centre it and move the
   // logo. A floor covers the usual copy; the tallest stage seen extends it.
@@ -136,7 +134,7 @@ export function Login() {
   const announceCode = (message: string) => { codeToastIds.current.push(toast.success(message)); };
   const dismissCodeToasts = () => { for (const id of codeToastIds.current) toast.dismiss(id); codeToastIds.current = []; };
   const challengeRef = useRef<Exclude<LoginStage, { kind: "credentials" }> | null>(null);
-  const [invalidField, setInvalidField] = useState<"email" | "password" | "terms" | "otp" | null>(null);
+  const [invalidField, setInvalidField] = useState<"email" | "password" | "otp" | null>(null);
   if (stage.kind !== "credentials") challengeRef.current = stage;
   const policyContact = {
     systemName: settings.systemInformation.name,
@@ -157,9 +155,8 @@ export function Login() {
     if (!error) return;
     const target = invalidField === "email" ? emailRef.current
       : invalidField === "password" ? document.getElementById("password")
-        : invalidField === "terms" ? termsRef.current
-          : invalidField === "otp" ? otpInputRef.current
-            : alertRef.current;
+        : invalidField === "otp" ? otpInputRef.current
+          : alertRef.current;
     target?.focus();
   }, [error, invalidField]);
 
@@ -177,11 +174,6 @@ export function Login() {
     if (!email.trim() || !password) {
       setInvalidField(!email.trim() ? "email" : "password");
       setError("Enter your email address and password.");
-      return;
-    }
-    if (!agreedToTerms) {
-      setInvalidField("terms");
-      setError("Please agree to the Terms and Conditions.");
       return;
     }
 
@@ -396,32 +388,23 @@ export function Login() {
               />
             </Field>
 
-            <div className="flex items-start gap-3">
-              <input
-                ref={termsRef}
-                id="terms"
-                type="checkbox"
-                checked={agreedToTerms}
-                onChange={(e) => setAgreedToTerms(e.target.checked)}
-                aria-invalid={invalidField === "terms" ? true : undefined}
-                className="mt-0.5 size-5 shrink-0 rounded border-line-strong accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-              />
-              <label htmlFor="terms" className="text-sm leading-6 text-fg-secondary">
-                I agree to the{" "}
-                <button type="button" onClick={() => setShowTerms(true)} className="rounded font-medium text-link underline underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-brand">
-                  Terms and Conditions
-                </button>{" "}
-                and{" "}
-                <button type="button" onClick={() => setShowPrivacy(true)} className="rounded font-medium text-link underline underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-brand">
-                  Privacy Policy
-                </button>
-              </label>
-            </div>
-
-            <Button type="submit" className="h-12 w-full text-base" disabled={authLoading || isSubmitting || !agreedToTerms}>
+            <Button type="submit" className="h-12 w-full text-base" disabled={authLoading || isSubmitting} aria-describedby="login-agreement">
               {(authLoading || isSubmitting) && <Loader2 className="animate-spin" aria-hidden="true" />}
               {authLoading ? "Checking session..." : isSubmitting ? "Logging in..." : "Log in"}
             </Button>
+
+            {/* The Terms treat signing in as acceptance ("Purpose and acceptance"); the Privacy Policy is a notice to acknowledge. Both stay open to read before signing in. */}
+            <p id="login-agreement" className="text-center text-sm leading-6 text-fg-secondary">
+              By logging in, you agree to our{" "}
+              <button type="button" onClick={() => setShowTerms(true)} className="rounded font-medium text-link underline underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-brand">
+                Terms and Conditions
+              </button>{" "}
+              and acknowledge our{" "}
+              <button type="button" onClick={() => setShowPrivacy(true)} className="rounded font-medium text-link underline underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-brand">
+                Privacy Policy
+              </button>
+              .
+            </p>
           </form>
           </>
         ) : (
