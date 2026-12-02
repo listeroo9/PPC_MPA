@@ -406,3 +406,122 @@ export async function listPublicLatestMeatAssessments(
     };
   });
 }
+
+// --- Reviewed MEAT results for Analytics & Reports ---------------------------------------------------------------------
+
+export const MEAT_MANAGEMENT_LEVELS = ["Under Establishment", "Established", "Strengthened", "Sustained", "Institutionalized"] as const;
+export const MEAT_OVERALL_RATINGS = ["Fair", "Good", "Very Good", "Excellent", "Unresolved (24)"] as const;
+export type MeatManagementLevel = typeof MEAT_MANAGEMENT_LEVELS[number];
+export type MeatOverallRating = typeof MEAT_OVERALL_RATINGS[number];
+
+/** The backend's MEAT 2011 result (`calculate_meat_result`, the only scoring authority): only the fields reports present. */
+export interface MeatBackendResult {
+  managementLevelAchieved: MeatManagementLevel;
+  overallRating: MeatOverallRating;
+  totalCumulativeScore: number;
+}
+
+/** One reviewed assessment as Analytics & Reports uses it. `result` is null when the backend could not calculate one. */
+export interface ReviewedMeatResult {
+  id: string;
+  mpaId: string;
+  mpaName: string;
+  assessmentDate: string;
+  updatedAt: string;
+  reviewedAt: string | null;
+  evaluatorName: string;
+  result: MeatBackendResult | null;
+}
+
+function parseBackendResult(value: unknown): MeatBackendResult | null {
+  if (value === null) return null;
+  if (
+    !isRecord(value)
+    || !MEAT_MANAGEMENT_LEVELS.includes(value.management_level_achieved as MeatManagementLevel)
+    || !MEAT_OVERALL_RATINGS.includes(value.overall_rating as MeatOverallRating)
+    || typeof value.total_cumulative_score !== "number"
+    || !Number.isInteger(value.total_cumulative_score)
+    || value.total_cumulative_score < 0
+  ) {
+    throw invalidResponse("The server returned an invalid MEAT result.", "INVALID_MEAT_RESULT");
+  }
+  return {
+    managementLevelAchieved: value.management_level_achieved as MeatManagementLevel,
+    overallRating: value.overall_rating as MeatOverallRating,
+    totalCumulativeScore: value.total_cumulative_score,
+  };
+}
+
+interface AssessmentListRow {
+  id: string;
+  status: string;
+  row: ReviewedMeatResult;
+}
+
+function parseResultRow(value: unknown): AssessmentListRow {
+  if (
+    !isRecord(value)
+    || typeof value.assessment_id !== "string"
+    || typeof value.mpa_id !== "string"
+    || typeof value.mpa_name !== "string"
+    || typeof value.assessment_date !== "string"
+    || typeof value.updated_at !== "string"
+    || typeof value.status !== "string"
+    || typeof value.evaluator_name !== "string"
+    || !(typeof value.reviewed_at === "string" || value.reviewed_at === null)
+    || !("result" in value)
+  ) {
+    throw invalidResponse("The server returned an invalid MEAT assessment.", "INVALID_MEAT_ASSESSMENT");
+  }
+  return {
+    id: value.assessment_id,
+    status: value.status,
+    row: {
+      id: value.assessment_id,
+      mpaId: value.mpa_id,
+      mpaName: value.mpa_name,
+      assessmentDate: value.assessment_date,
+      updatedAt: value.updated_at,
+      reviewedAt: value.reviewed_at,
+      evaluatorName: value.evaluator_name,
+      // Only a reviewed assessment's result is ever read, so another status's result is not validated.
+      result: value.status === "reviewed" ? parseBackendResult(value.result) : null,
+    },
+  };
+}
+
+const RESULTS_PAGE_SIZE = 100;
+
+/**
+ * Every REVIEWED assessment with its backend-calculated result (Admin: all assessments). All pages are read, and the
+ * collection is accepted only when it is complete: the number of distinct assessments received must equal the server's
+ * `count` on every page. Anything else (a page missing or added while reading) is an error, never a partial dataset.
+ */
+export async function listReviewedMeatResults(signal?: AbortSignal): Promise<ReviewedMeatResult[]> {
+  const rows = new Map<string, AssessmentListRow>();
+  let expected: number | null = null;
+  let page = 1;
+  for (;;) {
+    const query = buildListQuery({ page, page_size: RESULTS_PAGE_SIZE });
+    const response = parsePaginatedResult(
+      await api.get<unknown>(`/meat-assessments/${query}`, { signal }),
+      parseResultRow,
+      "The server returned an invalid MEAT assessment list.",
+      "INVALID_MEAT_ASSESSMENTS",
+    );
+    if (expected === null) expected = response.count;
+    if (response.count !== expected) {
+      throw invalidResponse("The MEAT assessments changed while they were being read. Retry to load a complete set.", "INCOMPLETE_MEAT_ASSESSMENTS");
+    }
+    for (const item of response.results) rows.set(item.id, item);
+    if (response.next === null) break;
+    page += 1;
+    if (page > Math.ceil(expected / RESULTS_PAGE_SIZE) + 1) {
+      throw invalidResponse("The MEAT assessment list did not end as expected. Retry to load a complete set.", "INCOMPLETE_MEAT_ASSESSMENTS");
+    }
+  }
+  if (rows.size !== expected) {
+    throw invalidResponse("The MEAT assessment list was incomplete. Retry to load a complete set.", "INCOMPLETE_MEAT_ASSESSMENTS");
+  }
+  return [...rows.values()].filter((item) => item.status === "reviewed").map((item) => item.row);
+}

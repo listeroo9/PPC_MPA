@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { MPA, MpaSpatialComponent } from "../data/mockData.ts";
+import { calculatedAreaText, reportSpatialFor, type BoundaryLoadState } from "./reportSpatial.ts";
+
+const square = (x: number, y: number, size: number): [number, number][] => [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]];
+const ORD = { id: "ord-1", number: "Ordinance No. 340", title: "Chicken Island Marine Sanctuary Ordinance" };
+const component = (id: string, extra: Partial<MpaSpatialComponent> = {}): MpaSpatialComponent => ({
+  id, mpaId: "m1", name: id, displayOrder: 0, status: "active",
+  geometry: { type: "MultiPolygon", polygons: [{ exterior: square(118.7, 9.7, 0.01) }] },
+  boundaryVersions: [{ id: `${id}-bv`, componentId: id, status: "current", verificationStatus: "verified", geometry: { type: "MultiPolygon", polygons: [{ exterior: square(118.7, 9.7, 0.01) }] }, sourceOrdinance: ORD, sourceOrdinanceId: ORD.id } as never],
+  ...extra,
+});
+const mpa = (components: MpaSpatialComponent[]): MPA => ({
+  id: "m1", name: "Chicken Island", type: "marine sanctuary", ordinanceNumber: "", dateEstablished: "", area: Number.NaN, coordinates: [], barangay: "",
+  status: "active", ecosystems: { mangrove: Number.NaN, seagrass: Number.NaN, coralReef: Number.NaN }, spatialComponents: components,
+}) as MPA;
+const loaded: (state?: BoundaryLoadState) => (id: string) => BoundaryLoadState = (state = "loaded") => () => state;
+
+test("nothing is counted or measured before the components load, and a failed load is unavailable (never the legacy fallback)", () => {
+  const legacy = mpa([]);
+  const loading = reportSpatialFor(legacy, { kind: "loading" }, loaded());
+  assert.deepEqual([loading.status, loading.componentLabel, loading.areaState, loading.provenance], ["loading", "Loading", "loading", ""]);
+  const failed = reportSpatialFor(legacy, { kind: "unavailable" }, loaded());
+  assert.deepEqual([failed.status, failed.componentLabel, failed.areaState], ["unavailable", "Unavailable", "unavailable"]);
+  for (const result of [loading, failed]) assert.doesNotMatch(result.componentLabel, /1 active \(1 top-level, 0 nested\)/);
+});
+
+test("zero components is stated only when the load established it", () => {
+  const empty = reportSpatialFor(mpa([]), { kind: "loaded", count: 0 }, loaded());
+  assert.equal(empty.componentLabel, "No active components recorded");
+  assert.equal(calculatedAreaText(empty, String), "Not available (no active components)");
+  assert.equal(empty.areaHa, undefined, "no zero area is invented");
+});
+
+test("loaded components: actual counts and hierarchy, the existing area calculation, and each recorded source (prefix not doubled)", () => {
+  const core = component("Core Zone", { establishingOrdinance: ORD, sourceOrdinanceId: ORD.id });
+  const reef = component("Reef Zone", { parentComponentId: "Core Zone", displayOrder: 1, boundaryVersions: [{ id: "r-bv", componentId: "Reef Zone", status: "current", verificationStatus: "verified", geometry: { type: "MultiPolygon", polygons: [] } } as never] });
+  const retired = component("Old Zone", { status: "retired", displayOrder: 2 });
+  const result = reportSpatialFor(mpa([core, reef, retired]), { kind: "loaded", count: 3 }, loaded());
+  assert.equal(result.componentLabel, "2 active (1 top-level, 1 nested)");
+  assert.equal(result.areaState, "value");
+  assert.ok(result.areaHa && result.areaHa > 0, "the calculated area of the top-level component");
+  assert.match(calculatedAreaText(result, (value) => value.toFixed(3)), /^\d+\.\d{3} ha$/);
+  assert.deepEqual(result.components.map((item) => [item.name, item.hierarchy]), [["Core Zone", "top-level"], ["Reef Zone", "nested in Core Zone"]]);
+  assert.equal(result.components[0].established, "Ordinance No. 340 — Chicken Island Marine Sanctuary Ordinance");
+  assert.equal(result.components[1].established, "no establishing source recorded", "a retrieved component without a source");
+  assert.equal(result.components[1].currentBoundary, "no source recorded");
+  assert.doesNotMatch(result.provenance, /Ordinance No\. Ordinance No\./);
+  assert.doesNotMatch(result.provenance, /Old Zone/, "retired components are not listed");
+});
+
+test("a recorded source without details is distinguished from no recorded source; boundary states are truthful", () => {
+  const recordedOnly = component("Zone A", { sourceOrdinanceId: "ord-9" });
+  const result = reportSpatialFor(mpa([recordedOnly]), { kind: "loaded", count: 1 }, loaded());
+  assert.equal(result.components[0].established, "a recorded ordinance whose details are unavailable");
+  const pending = reportSpatialFor(mpa([component("Zone B")]), { kind: "loaded", count: 1 }, loaded("loading"));
+  assert.equal(pending.areaState, "loading");
+  assert.equal(pending.components[0].currentBoundary, "current boundary loading");
+  const failed = reportSpatialFor(mpa([component("Zone C")]), { kind: "loaded", count: 1 }, loaded("unavailable"));
+  assert.equal(failed.areaState, "unavailable");
+  assert.equal(failed.areaHa, undefined);
+  assert.equal(failed.components[0].currentBoundary, "current boundary unavailable");
+  const none = reportSpatialFor(mpa([component("Zone D", { boundaryVersions: [], geometry: { type: "MultiPolygon", polygons: [] } })]), { kind: "loaded", count: 1 }, loaded("none"));
+  assert.equal(none.components[0].currentBoundary, "no current boundary");
+  assert.equal(none.areaState, "notAvailable", "incomplete geometry gives no total, as the existing calculation defines");
+});
