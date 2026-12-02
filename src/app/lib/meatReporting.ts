@@ -3,6 +3,7 @@ import {
   MEAT_OVERALL_RATINGS,
   type MeatManagementLevel,
   type MeatOverallRating,
+  type PublicMeatAssessmentProjection,
   type ReviewedMeatResult,
 } from "../api/meat.ts";
 
@@ -103,4 +104,24 @@ export function presentMeatResult(
 /** The period wording used in labels and empty states. */
 export function periodLabel(year: AssessmentYear): string {
   return year === "all" ? "all assessment years" : `assessment year ${year}`;
+}
+
+/**
+ * The backend's public "latest reviewed assessment" of an MPA (reviewed only, one per MPA, chosen by the backend) in the shape the
+ * presentation helpers use. The public projection has no evaluator, review time or assessment id.
+ */
+export function reviewedResultFromPublic(projection: PublicMeatAssessmentProjection, mpaName = ""): ReviewedMeatResult {
+  const result = projection.result;
+  return {
+    id: `latest-reviewed:${projection.mpa_id}`,
+    mpaId: projection.mpa_id,
+    mpaName,
+    assessmentDate: projection.assessment_date,
+    updatedAt: projection.assessment_date,
+    reviewedAt: null,
+    evaluatorName: "",
+    result: result
+      ? { managementLevelAchieved: result.management_level_achieved, overallRating: result.overall_rating, totalCumulativeScore: result.total_cumulative_score }
+      : null,
+  };
 }

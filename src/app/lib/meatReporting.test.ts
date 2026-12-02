@@ -9,6 +9,7 @@ import {
   meatDistribution,
   periodLabel,
   presentMeatResult,
+  reviewedResultFromPublic,
 } from "./meatReporting.ts";
 
 const result = (level: string, rating: string, total: number) => ({ managementLevelAchieved: level, overallRating: rating, totalCumulativeScore: total }) as ReviewedMeatResult["result"];
@@ -152,4 +153,13 @@ test("a missing result never reads as a score or a level", () => {
     assert.doesNotMatch(text, /total score|Under Establishment|Established|Level/);
   }
   assert.equal(meatDistribution([reviewed("n", "m1", "2026-01-12", { result: null })]).levels["Under Establishment"], 0, "not counted as the lowest level");
+});
+
+test("the public latest-reviewed projection maps onto the same presentation; a null result stays not calculable", () => {
+  const calculable = reviewedResultFromPublic({ mpa_id: "m1", assessment_date: "2026-02-01", result: { management_level_achieved: "Sustained", overall_rating: "Very Good", total_cumulative_score: 52, management_focus_scores: {} } }, "Reef");
+  assert.deepEqual(calculable.result, { managementLevelAchieved: "Sustained", overallRating: "Very Good", totalCumulativeScore: 52 });
+  assert.equal(presentMeatResult(calculable).text, "Sustained · Very Good · total score 52 · reviewed assessment of 2026-02-01");
+  const missing = reviewedResultFromPublic({ mpa_id: "m1", assessment_date: "2026-01-12", result: null });
+  assert.equal(missing.result, null);
+  assert.equal(presentMeatResult(missing, { establishmentRecorded: false }).text, "Reviewed 2026-01-12 — not calculable: establishment date not recorded");
 });

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { ordinanceNumberLabel } from "../lib/ordinanceNumber";
 import { ActivityIcon } from "./ds/ActivityIcon";
 import { ordinanceRuleCacheKey, useOrdinances } from "../contexts/OrdinanceContext";
 import type { LegalResolution, OrdinanceRule } from "../api/ordinances.ts";
@@ -122,7 +123,7 @@ export function BackendOrdinanceReadDetails({
             <ul className={`mt-1 list-inside list-disc text-xs ${secondary}`}>
               {data.ordinances.map((ordinance) => (
                 <li key={ordinance.id}>
-                  Ordinance No. {ordinance.number} — {ordinance.title} (recorded status: {ordinance.legalStatus}; lifecycle: {ordinance.lifecycleStatus})
+                  {ordinanceNumberLabel(ordinance.number)} — {ordinance.title} (recorded status: {ordinance.legalStatus}; lifecycle: {ordinance.lifecycleStatus})
                 </li>
               ))}
             </ul>
@@ -134,7 +135,7 @@ export function BackendOrdinanceReadDetails({
             <ul className={`mt-2 list-inside list-disc ${secondary}`}>
               {resolution.candidateOrdinanceIds.map((id) => {
                 const candidate = data.ordinances.find((item) => item.id === id);
-                return <li key={id}>{candidate ? `Ordinance No. ${candidate.number} — ${candidate.title}` : `Ordinance details unavailable (${id})`}</li>;
+                return <li key={id}>{candidate ? `${ordinanceNumberLabel(candidate.number)} — ${candidate.title}` : `Ordinance details unavailable (${id})`}</li>;
               })}
             </ul>
           </div>
@@ -147,9 +148,9 @@ export function BackendOrdinanceReadDetails({
             {detailErrors[currentId] && <p className="text-sm text-danger" role="alert">Ordinance detail unavailable: {detailErrors[currentId]}</p>}
             <p className={`font-semibold ${text}`}>
               {current
-                ? `Ordinance No. ${current.number} — ${current.title}`
+                ? `${ordinanceNumberLabel(current.number)} — ${current.title}`
                 : currentSummary
-                  ? `Ordinance No. ${currentSummary.number} — ${currentSummary.title}`
+                  ? `${ordinanceNumberLabel(currentSummary.number)} — ${currentSummary.title}`
                   : `Current ordinance details unavailable (${currentId})`}
             </p>
             {current && (
@@ -167,7 +168,7 @@ export function BackendOrdinanceReadDetails({
             {resolution.state === "amended" && (
               <p className={`text-xs ${secondary}`}>
                 Amendment context: {amendment
-                  ? `Ordinance No. ${amendment.number} — ${amendment.title}`
+                  ? `${ordinanceNumberLabel(amendment.number)} — ${amendment.title}`
                   : `ordinance details unavailable (${resolution.latestAmendmentContext?.ordinanceId})`}.
                 Amendment rules are not merged into the governing ordinance rules.
               </p>
@@ -206,7 +207,7 @@ export function BackendOrdinanceReadDetails({
       {detail && (
         <>
           <div className={`rounded-md border p-3 ${surface}`}>
-            <h3 className={`font-semibold ${text}`}>Ordinance No. {detail.number} — {detail.title}</h3>
+            <h3 className={`font-semibold ${text}`}>{ordinanceNumberLabel(detail.number)} — {detail.title}</h3>
             <div className={`mt-2 grid gap-1 text-sm sm:grid-cols-2 ${secondary}`}>
               <p>Issuing body: {detail.issuingBody}</p>
               <p>Recorded legal status: {detail.legalStatus}</p>
@@ -332,10 +333,10 @@ function RelationshipList({
             return (
               <li key={relationship.id} className={`rounded border p-2 text-xs ${dark ? "border-line-strong bg-surface" : "border-line bg-surface"}`}>
                 <span className={`font-medium ${text}`}>
-                  {relationship.direction === "outgoing" ? "This ordinance" : `Ordinance No. ${related.number}`}
+                  {relationship.direction === "outgoing" ? "This ordinance" : ordinanceNumberLabel(related.number)}
                   {` ${relationship.type} `}
                   {relationship.direction === "outgoing"
-                    ? (related.number ? `Ordinance No. ${related.number} — ${related.title}` : `unavailable target (${relationship.targetOrdinance.id})`)
+                    ? (related.number ? `${ordinanceNumberLabel(related.number)} — ${related.title}` : `unavailable target (${relationship.targetOrdinance.id})`)
                     : `this ordinance (No. ${relationship.targetOrdinance.number})`}
                 </span>
                 {relationship.effectiveDate && <p className={secondary}>Effective: {relationship.effectiveDate}</p>}

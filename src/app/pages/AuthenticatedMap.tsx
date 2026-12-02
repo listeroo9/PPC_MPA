@@ -20,11 +20,7 @@ import { useSpatial, useSpatialDemand } from "../contexts/SpatialContext";
 import { MPA } from "../data/mockData";
 import { useSystemSettings } from "../lib/systemSettings";
 import { PublicMpaDetails } from "./PublicMapViewer";
-import {
-  getEffectivenessDisplayBand,
-  getLatestReviewedEffectivenessForMpa,
-  type EffectivenessAssessment,
-} from "../lib/effectivenessStorage";
+import { presentMeatResult, reviewedResultFromPublic } from "../lib/meatReporting";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { toast } from "sonner";
 
@@ -43,13 +39,15 @@ export function AuthenticatedMap() {
   const [baseMap, setBaseMap] = useState<BasemapStyle>(() => settings.publicMap.defaultBasemap);
   const [mapSelectionRequest, setMapSelectionRequest] = useState(0);
   const [colorMode, setColorMode] = useState<MapColorMode>("classification");
-  const effectiveness = useEffectivenessAssessments(colorMode === "effectiveness");
+  // The backend's latest reviewed assessment per MPA (public projection, reviewed only; the same data for Staff and Admin). Loaded once
+  // for the colouring or once an MPA is first selected, and kept: selecting other MPAs makes no further request.
+  const [effectivenessWanted, setEffectivenessWanted] = useState(false);
+  const effectiveness = useEffectivenessAssessments(colorMode === "effectiveness" || effectivenessWanted);
   const effectiveMode: MapColorMode = colorMode === "effectiveness" && effectiveness.assessments ? "effectiveness" : "classification";
   useEffect(() => {
     if (effectiveness.error) setColorMode("classification");
   }, [effectiveness.error]);
   const [showIncidents, setShowIncidents] = useState(false);
-  const assessments: EffectivenessAssessment[] = [];
   const [remoteMatches, setRemoteMatches] = useState<MPA[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -143,12 +141,14 @@ export function AuthenticatedMap() {
       });
   };
   const selectMpa = (mpa: MPA) => {
+    setEffectivenessWanted(true);
     loadMpaDetails(spatialMpasRef.current.find((candidate) => candidate.id === mpa.id) ?? mpa);
     setSelectedComponentId(null);
     setFocusComponentRequest(null);
     setFocusMpaId(mpa.id);
   };
   const selectComponent = (mpa: MPA, componentId: string) => {
+    setEffectivenessWanted(true);
     loadMpaDetails(mpa);
     setSelectedComponentId(componentId);
     setFocusMpaId(null);
@@ -170,19 +170,35 @@ export function AuthenticatedMap() {
   };
 
   const effectivenessSummary = selectedMpa ? (() => {
-    const assessment = getLatestReviewedEffectivenessForMpa(assessments, selectedMpa.id);
-    const band = assessment ? getEffectivenessDisplayBand(assessment.overall) : undefined;
+    const projection = effectiveness.assessments?.find((item) => item.mpa_id === selectedMpa.id);
+    const latest = projection ? reviewedResultFromPublic(projection, selectedMpa.name) : undefined;
+    const result = latest?.result;
     return (
-      <div className="space-y-1 border-t border-line px-4 py-3 text-sm text-fg">
+      <div className="space-y-1 border-t border-line px-4 py-3 text-sm text-fg" data-testid="map-effectiveness-summary">
         <p className="font-semibold">Management Effectiveness</p>
-        {assessment && band ? (
+        {effectiveness.error ? (
+          <p className="text-xs text-danger">Unavailable: the reviewed MEAT results could not be loaded.</p>
+        ) : !effectiveness.assessments ? (
+          <p className="text-xs text-fg-secondary" role="status">Loading the latest reviewed MEAT assessment…</p>
+        ) : latest ? (
           <>
-            <p><span className="font-medium">{band.label}</span> · {assessment.overall.toFixed(1)}%</p>
-            <p className="text-xs text-fg-secondary">{assessment.reportingPeriod} · {assessment.assessmentDate} · Reviewed</p>
-            <div className="grid grid-cols-2 gap-1 text-xs">{Object.entries(assessment.scores).map(([key, value]) => <span key={key} className="capitalize">{key}: {value}%</span>)}</div>
+            {result ? (
+              <>
+                <p><span className="font-medium">{result.managementLevelAchieved}</span> · {result.overallRating}</p>
+                <p className="text-xs text-fg-secondary">Total score {result.totalCumulativeScore} · reviewed assessment of {latest.assessmentDate} (MEAT 2011, backend result)</p>
+              </>
+            ) : (
+              <p className="text-xs text-fg-secondary">{presentMeatResult(latest, { establishmentRecorded: Boolean(selectedMpa.dateEstablished) }).text}</p>
+            )}
             <Link className="inline-block pt-1 text-xs font-medium text-link underline underline-offset-4" to="/dashboard/effectiveness">View Effectiveness Details</Link>
           </>
-        ) : <p className="text-xs text-fg-secondary">No reviewed effectiveness assessment available.</p>}
+        ) : (
+          <>
+            {/* The map reads the public projection, which covers only publicly listed MPAs: absence there is not proof that no reviewed assessment exists. */}
+            <p className="text-xs text-fg-secondary">No published reviewed assessment. The map shows reviewed results only for publicly listed MPAs.</p>
+            <Link className="inline-block pt-1 text-xs font-medium text-link underline underline-offset-4" to="/dashboard/effectiveness">View Effectiveness Details</Link>
+          </>
+        )}
       </div>
     );
   })() : null;

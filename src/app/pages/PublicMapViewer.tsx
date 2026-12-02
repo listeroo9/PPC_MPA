@@ -312,6 +312,7 @@ export function PublicMpaDetails({
   const [incidentSummaryError, setIncidentSummaryError] = useState<string | null>(null);
   const [meatError, setMeatError] = useState<string | null>(null);
   useEffect(() => {
+    if (!showEffectivenessSummary) return; // the projection feeds only the summary; callers that hide it (the authenticated map) load it once themselves
     const controller = new AbortController();
     let active = true;
     listPublicLatestMeatAssessments(controller.signal)
@@ -327,7 +328,7 @@ export function PublicMpaDetails({
       active = false;
       controller.abort();
     };
-  }, []);
+  }, [showEffectivenessSummary]);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;

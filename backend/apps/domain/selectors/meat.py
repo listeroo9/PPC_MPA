@@ -30,12 +30,21 @@ def get_meat_assessment(assessment_id):
     )
 
 
-def latest_reviewed_meat_assessments(*, mpa_id=None):
-    queryset = EffectivenessAssessment.objects.filter(status="reviewed").select_related(
-        "mpa"
-    ).prefetch_related("responses__meat_item")
+def latest_reviewed_meat_assessments(*, mpa_id=None, mpa_ids=None):
+    """Each MPA's latest reviewed assessment, for active, unarchived, undeleted MPAs only.
+
+    Public callers also pass ``mpa_ids``: the MPAs the public MPA projection discloses.
+    """
+    queryset = EffectivenessAssessment.objects.filter(
+        status="reviewed",
+        mpa__status="active",
+        mpa__archived_at__isnull=True,
+        mpa__deleted_at__isnull=True,
+    ).select_related("mpa").prefetch_related("responses__meat_item")
     if mpa_id is not None:
         queryset = queryset.filter(mpa_id=mpa_id)
+    if mpa_ids is not None:
+        queryset = queryset.filter(mpa_id__in=mpa_ids)
     queryset = queryset.order_by(
         "mpa_id",
         "-assessment_date",

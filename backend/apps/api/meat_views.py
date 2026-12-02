@@ -18,6 +18,7 @@ from apps.domain.services.meat import (
     update_meat_assessment,
 )
 from apps.identity.permissions import IsAdmin, IsAdminOrStaff, IsStaff
+from .public_mpa_views import public_mpa_payload
 from .pagination import OperationalPageNumberPagination
 
 from .meat_serializers import (
@@ -201,12 +202,19 @@ class MeatAssessmentReviewView(APIView):
         return Response(MeatAssessmentReadSerializer(instance).data)
 
 
+def _public_mpa_ids():
+    """The MPAs GET /public/mpas/ discloses: public MEAT results are limited to them."""
+    return {str(item["id"]) for item in public_mpa_payload()}
+
+
 class PublicLatestMeatAssessmentView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
     def get(self, request, mpa_id):
-        assessments = meat_selectors.latest_reviewed_meat_assessments(mpa_id=mpa_id)
+        assessments = meat_selectors.latest_reviewed_meat_assessments(
+            mpa_id=mpa_id, mpa_ids=_public_mpa_ids()
+        )
         assessment = assessments.first()
         if assessment is None:
             raise NotFound({"code": "reviewed_meat_assessment_not_found"})
@@ -219,7 +227,9 @@ class PublicLatestMeatAssessmentListView(APIView):
 
     def get(self, request):
         latest_by_mpa = {}
-        for assessment in meat_selectors.latest_reviewed_meat_assessments():
+        for assessment in meat_selectors.latest_reviewed_meat_assessments(
+            mpa_ids=_public_mpa_ids()
+        ):
             latest_by_mpa.setdefault(assessment.mpa_id, assessment)
         return Response(
             PublicMeatAssessmentSerializer(
