@@ -31,7 +31,7 @@ import { legalLifecycleNoun, legalScopeAssociations, type LegalScopeMpa } from "
 import { getApiErrorMessage } from "../api/errors.ts";
 import { useSafeguardPrompts } from "../components/approvals/SafeguardPrompts";
 import { useApprovals } from "../contexts/ApprovalContext";
-import { proposalRefused } from "../lib/proposalSafeguards.ts";
+import { proposalRefused, SafeguardCancelled } from "../lib/proposalSafeguards.ts";
 import { ApiError } from "../api/errors.ts";
 import { asHistoricalOrdinance } from "../components/OrdinanceDetailsPresentation";
 import {
@@ -39,7 +39,10 @@ import {
   OrdinanceDeleteConfirmation,
   OrdinanceForceDeleteConfirmation,
 } from "../components/OrdinanceDeleteConfirmation";
-import { OrdinanceRecordEditor, ordinanceRulesDraft, type OrdinanceRuleGroup } from "../components/OrdinanceRecordEditor";
+import { OrdinanceRecordEditor, ordinanceRulesDraft, type LinkedMpaEstablishment, type OrdinanceRuleGroup } from "../components/OrdinanceRecordEditor";
+import { MpaMetadataDialog, metadataInputFor } from "../components/MpaMetadataDialog";
+import { declaredAreaSourcePayload, mapBackendMpa, mapMpaMetadataPatch, updateMpaFields, type MpaMetadataInput } from "../api/mpas.ts";
+import { mpaMetadataBaseline, mpaMetadataChanges } from "../lib/mpaMetadataChanges.ts";
 import { EmptyState } from "../components/ds/EmptyState";
 import { FilterBar } from "../components/ds/FilterBar";
 import { InlineAlert } from "../components/ds/InlineAlert";
@@ -57,13 +60,13 @@ import { useAuth } from "../contexts/AuthContext";
 import { useOrdinances } from "../contexts/OrdinanceContext";
 import { useMpa } from "../contexts/MpaContext";
 import { useSpatial, useSpatialDemand } from "../contexts/SpatialContext";
-import type { Ordinance } from "../data/mockData";
+import type { MPA, Ordinance } from "../data/mockData";
 import { hasValidPublishedPolygon } from "../lib/publicOrdinanceView";
 import { toast } from "sonner";
 
 type StatusFilter = "all" | OrdinanceLegalStatus;
 type EffectFilter = "all" | OrdinanceLegalEffectFilter;
-type ActiveOrdinanceModal = "editor" | "delete-confirm" | "delete-blocked" | "force-delete-confirm" | null;
+type ActiveOrdinanceModal = "editor" | "delete-confirm" | "delete-blocked" | "force-delete-confirm" | "mpa-metadata" | null;
 
 const statusLabels: Record<OrdinanceLegalStatus, string> = {
   active: "Active",
@@ -182,6 +185,11 @@ export function BackendOrdinances() {
   const [deleteReason, setDeleteReason] = useState<OrdinanceDeletionReason | "">("");
   const [forceDeleteReason, setForceDeleteReason] = useState<OrdinanceDeletionReason | "">("");
   const [focusDeleteButton, setFocusDeleteButton] = useState(false);
+  // UX-11: the MPA whose metadata dialog was opened from the Ordinance details (a stable snapshot of what the dialog shows), where focus
+  // returns afterwards, and MPA records confirmed by a successful save while the MPA list could not yet be reloaded.
+  const [metadataMpa, setMetadataMpa] = useState<MPA | null>(null);
+  const [focusMpaActionId, setFocusMpaActionId] = useState<string | null>(null);
+  const [savedMpas, setSavedMpas] = useState<Record<string, MPA>>({});
   const ordinanceListHeadingRef = useRef<HTMLHeadingElement>(null);
   const editorOpen = activeModal === "editor";
   // View -> Correct, Editor -> Delete confirmation and back are hand-offs: the current dialog finishes its exit, then the next one opens
@@ -248,6 +256,128 @@ export function BackendOrdinances() {
     });
   }, [allMpas, spatialMpas]);
 
+  // The MPA record behind a linked MPA: a record confirmed by a save that the list has not yet reloaded wins; otherwise the loaded list.
+  // An MPA that cannot be resolved stays unresolved (never another MPA's record).
+  const resolveMpa = (id: string): MPA | undefined => savedMpas[id] ?? availableMpas.find((mpa) => mpa.id === id);
+  const linkedMpaEstablishment: LinkedMpaEstablishment[] | undefined = editorDetail?.linkedMpas.map((link) => ({
+    id: link.mpa.id,
+    name: link.mpa.name,
+    relationshipScope: link.relationshipScope,
+    isPrimary: link.isPrimary,
+    mpa: resolveMpa(link.mpa.id),
+  }));
+  const canUseMpaMetadata = isAdmin || isStaffOnly;
+
+  /** Reload the MPA list; once it succeeds, the list is authoritative again and saved snapshots are dropped. */
+  const reloadMpas = async () => {
+    const reloaded = await refreshMpas().catch(() => false);
+    if (reloaded) setSavedMpas({});
+    return reloaded;
+  };
+
+  // Ordinance details -> MPA metadata dialog -> back to the same details: one dialog at a time through the existing hand-off.
+  const openMpaMetadata = (mpaId: string) => {
+    const mpa = resolveMpa(mpaId);
+    if (!mpa || !editorRecord || !canUseMpaMetadata) return;
+    setMetadataMpa(mpa);
+    setFocusMpaActionId(mpaId);
+    handoff.goTo("mpa-metadata");
+  };
+  const returnToOrdinanceDetails = () => {
+    setMetadataMpa(null);
+    setEditorMode("view");
+    handoff.goTo(editorRecord ? "editor" : null);
+  };
+
+  /**
+   * A server or network failure is reported in plain words (the dialog shows the message; server detail stays out of the page). A refusal
+   * the user can act on (validation, a cancelled safeguard) keeps its own message.
+   */
+  const metadataFailure = (error: unknown, what: string) => (
+    error instanceof SafeguardCancelled || (error instanceof ApiError && error.status !== undefined && error.status > 0 && error.status < 500)
+      ? error
+      : new ApiError(`${what} Your entries are kept; try again.`, { code: "MPA_METADATA_SAVE_FAILED" })
+  );
+
+  /**
+   * Saves the metadata dialog opened from the Ordinance details. Only the fields changed in the dialog are sent (compared with what the
+   * dialog showed), to the one MPA it was opened for. Admin: the existing PATCH with its declared-area safeguard. Staff: a separate
+   * `mpa/update` approval request, never combined with an ordinance proposal. A refused save or proposal keeps the dialog and its values.
+   */
+  const saveOrdinanceSideMetadata = async (metadata: MpaMetadataInput) => {
+    const target = metadataMpa;
+    if (!target) throw new ApiError("The MPA to update is no longer selected. Close this dialog and open it again from the ordinance.");
+    const ordinanceId = editorRecord?.id;
+    const changes = mpaMetadataChanges(mpaMetadataBaseline(metadataInputFor(target)), metadata);
+    if (Object.keys(changes).length === 0) {
+      throw new ApiError(isStaffOnly ? "No metadata changes to propose." : "No MPA metadata changes to save.");
+    }
+    if (isStaffOnly) {
+      try {
+        await runSafeguarded((extras) => submitApprovalRequest({
+          request_type: "mpa",
+          action: "update",
+          target_mpa_id: target.id,
+          proposed_payload: {
+            ...mapMpaMetadataPatch(changes),
+            ...(extras.areaSource ? { declared_area_source: declaredAreaSourcePayload(extras.areaSource) } : {}),
+          },
+        }), { mpaId: target.id });
+      } catch (error) {
+        throw metadataFailure(proposalRefused(error), "The MPA metadata change could not be proposed.");
+      }
+      // The MPA record (and its date established) stays as it is until an Admin approves the proposal.
+      returnToOrdinanceDetails();
+      toast.success("MPA metadata change proposed.", {
+        description: "It is separate from any ordinance proposal and requires Admin approval. The MPA record is unchanged until an Admin approves it.",
+      });
+      void refreshApprovalRequests().catch(() => undefined);
+      return;
+    }
+    let saved: Awaited<ReturnType<typeof updateMpaFields>>;
+    try {
+      saved = await runSafeguarded(
+        (extras) => updateMpaFields(target.id, changes, { declaredAreaSource: extras.areaSource }),
+        { mpaId: target.id },
+      );
+    } catch (error) {
+      throw metadataFailure(error, "The MPA metadata could not be saved.");
+    }
+    // Saved. Show the server's record at once; reloading the lists is a separate step whose failure does not undo or repeat the save.
+    setSavedMpas((current) => ({ ...current, [target.id]: mapBackendMpa(saved) }));
+    const [mpasReloaded, ordinanceReload] = await Promise.all([
+      reloadMpas(),
+      ordinanceId
+        ? refreshOrdinance(ordinanceId).then((detail) => ({ detail, error: null as unknown }), (error: unknown) => ({ detail: null, error }))
+        : Promise.resolve({ detail: null, error: null as unknown }),
+    ]);
+    if (ordinanceReload.error instanceof ApiError && ordinanceReload.error.status === 404) {
+      setMetadataMpa(null);
+      setEditorRecord(null);
+      setEditorDetail(null);
+      handoff.goTo(null);
+      toast.success("MPA metadata updated.", { description: "The ordinance you were viewing is no longer available, so its details were closed." });
+      return;
+    }
+    if (ordinanceReload.detail) setEditorDetail(ordinanceReload.detail);
+    returnToOrdinanceDetails();
+    if (mpasReloaded && !ordinanceReload.error) {
+      toast.success("MPA metadata updated.");
+    } else {
+      toast.warning("MPA metadata updated, but the displayed information could not be refreshed.", {
+        description: "The saved values are shown. Retry the refresh to load the latest records.",
+        action: {
+          label: "Retry refresh",
+          // Reloads the shared data only: by the time it is pressed another ordinance may be open, so no dialog state is replaced here.
+          onClick: () => {
+            void reloadMpas();
+            if (ordinanceId) void refreshOrdinance(ordinanceId).catch(() => undefined);
+          },
+        },
+      });
+    }
+  };
+
   const loadEditorRecord = async (id: string, mode: "view" | "correct" = "view", open = true) => {
     setEditorLoading(true);
     setEditorError(null);
@@ -265,6 +395,7 @@ export function BackendOrdinances() {
       setEditorRelationships(related);
       if (open) {
         setFocusDeleteButton(false);
+        setFocusMpaActionId(null);
         setEditorMode(mode);
         setActiveModal("editor");
       }
@@ -284,6 +415,7 @@ export function BackendOrdinances() {
     setEditorTarget(loaded.record);
     setEditorRecord(null);
     setFocusDeleteButton(false);
+    setFocusMpaActionId(null);
     setEditorMode(mode);
     setActiveModal("editor");
   };
@@ -295,6 +427,7 @@ export function BackendOrdinances() {
     setEditorRelationships([]);
     setEditorError(null);
     setFocusDeleteButton(false);
+    setFocusMpaActionId(null);
     setEditorMode("create");
     setActiveModal("editor");
   };
@@ -461,6 +594,7 @@ export function BackendOrdinances() {
       setEditorTarget(undefined);
       setEditorMode("view");
       setFocusDeleteButton(false);
+      setFocusMpaActionId(null);
       setActiveModal("editor");
       toast.success(editorMode === "correct" ? "Ordinance correction saved." : "Ordinance saved.");
     } catch (error) {
@@ -747,12 +881,14 @@ export function BackendOrdinances() {
         sourceDocuments={editorSourceDocuments}
         onRequestCorrect={isAdmin || isStaffOnly ? () => {
           setEditorError(null);
+          setFocusMpaActionId(null);
           setEditorMode("correct");
           handoff.goTo("editor");
         } : undefined}
         onRequestDelete={isAdmin ? () => {
           setEditorError(null);
           setFocusDeleteButton(false);
+          setFocusMpaActionId(null);
           setDeleteReason("");
           setForceDeleteReason("");
           handoff.goTo("delete-confirm");
@@ -765,12 +901,26 @@ export function BackendOrdinances() {
         onClose={() => {
           if (!editorSaving) {
             setFocusDeleteButton(false);
+            setFocusMpaActionId(null);
             setActiveModal(null);
             setEditorError(null);
           }
         }}
         onSave={handleEditorSave}
+        linkedMpas={linkedMpaEstablishment}
+        onMpaMetadataAction={canUseMpaMetadata ? openMpaMetadata : undefined}
+        mpaMetadataActionLabel={isAdmin ? "Edit MPA metadata" : "Propose MPA metadata change"}
+        focusMpaActionId={focusMpaActionId}
       /></DialogPresence>
+      <DialogPresence show={activeModal === "mpa-metadata" && Boolean(metadataMpa)} onExited={handoff.flush}>
+        <MpaMetadataDialog
+          open
+          existingMpa={metadataMpa}
+          onOpenChange={(next) => { if (!next) returnToOrdinanceDetails(); }}
+          onSave={saveOrdinanceSideMetadata}
+          proposal={isStaffOnly}
+        />
+      </DialogPresence>
       {safeguardPrompts}
       <DialogPresence show={activeModal === "delete-confirm" && Boolean(editorRecord) && isAdmin} onExited={handoff.flush}>
         <OrdinanceDeleteConfirmation

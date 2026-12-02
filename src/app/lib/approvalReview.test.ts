@@ -161,6 +161,11 @@ test("ordinance create and new-MPA summaries cover every proposed part", () => {
   assert.deepEqual(created.ecosystems, ["coral-reef · 120.0000 hectares"]);
   assert.deepEqual(created.dates, ["Adoption: 2007-04-16"]);
   assert.equal(created.distinctMpaConfirmed, false);
+  // the establishment date is shown in the proposal review, or "Not recorded" when the proposal leaves it blank
+  const dated = reviewMpaCreate({ mpa: { name: "Dated", date_established: "2004-06-15" }, ordinance: {}, components: [], ecosystems: [], rules: [] });
+  assert.deepEqual(dated.mpa.find((row) => row.label === "Date established"), { label: "Date established", value: "2004-06-15" });
+  const undated = reviewMpaCreate({ mpa: { name: "Undated", date_established: null }, ordinance: {}, components: [], ecosystems: [], rules: [] });
+  assert.deepEqual(undated.mpa.find((row) => row.label === "Date established"), { label: "Date established", value: "Not recorded" });
   assert.deepEqual(componentHierarchy([{ client_key: "x", parent_client_key: "missing", name: "Orphan" }]).map((row) => row.depth), [0]);
 });
 

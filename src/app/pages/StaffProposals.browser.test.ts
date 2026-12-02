@@ -446,6 +446,48 @@ test("Staff completes the new-MPA form: failures keep every entry, a possible du
   });
 });
 
+test("Date established is part of the new-MPA entry: Staff proposals and the Admin direct entry send it, or null when blank", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    // Staff: the proposal carries the entered date.
+    let { page, context, sent } = await open(browser, base, "Staff", "/dashboard/map/edit");
+    await page.getByRole("button", { name: "Propose MPA Record" }).click();
+    let dialog = await fillNewMpaForm(page, "Dated Sanctuary");
+    const date = dialog.getByLabel("Date established");
+    assert.equal(await date.getAttribute("type"), "date");
+    assert.equal(await date.inputValue(), "", "blank by default: no date is assumed");
+    assert.equal(await date.getAttribute("required"), null, "optional");
+    assert.match(await page.locator(`#${await date.getAttribute("aria-describedby")}`).innerText(), /^Used to determine MPA age eligibility for MEAT assessments\. Leave blank if not documented\.$/);
+    await date.fill("2010-03-01");
+    await dialog.getByRole("button", { name: "Send to Admin" }).click();
+    await page.getByText('New MPA "Dated Sanctuary" proposed.').waitFor();
+    const create = proposals(sent).find((item) => item.body.request_type === "mpa" && item.body.action === "create")!;
+    assert.equal(((create.body.proposed_payload as Record<string, unknown>).mpa as Record<string, unknown>).date_established, "2010-03-01");
+    await context.close();
+
+    // Admin direct entry: blank is sent as null, an entered date as entered (the mock refuses both as possible duplicates).
+    ({ page, context, sent } = await open(browser, base, "Admin", "/dashboard/map/edit"));
+    await page.getByRole("button", { name: "Add MPA Record" }).click();
+    dialog = await fillNewMpaForm(page, "Existing Sanctuary");
+    const attempt = async () => {
+      await dialog.getByRole("button", { name: "Save MPA Record", exact: true }).click();
+      const confirm = page.getByRole("dialog", { name: "Possible duplicate MPA" });
+      await confirm.waitFor();
+      await confirm.getByRole("button", { name: "Cancel" }).click();
+      await confirm.waitFor({ state: "hidden" });
+    };
+    await attempt();
+    await dialog.getByLabel("Date established").fill("2004-06-15");
+    await attempt();
+    const entries = sent.filter((item) => item.path === "/api/v1/manual-mpa-entries/");
+    assert.equal(entries.length, 2);
+    assert.equal("date_established" in (entries[0].body.mpa as object), true);
+    assert.equal((entries[0].body.mpa as Record<string, unknown>).date_established, null);
+    assert.equal((entries[1].body.mpa as Record<string, unknown>).date_established, "2004-06-15");
+    assert.equal(proposals(sent).length, 0, "the Admin entry is direct");
+    await context.close();
+  });
+});
+
 test("Staff metadata proposals include short name, municipality and province, and a refusal keeps the dialog and its values", { timeout: 240_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, context, sent } = await open(browser, base, "Staff", "/dashboard/map/edit");

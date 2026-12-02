@@ -54,7 +54,7 @@ const REQUESTS: Record<string, { summary: Record<string, unknown>; payload: unkn
   "req-mpa-create": {
     summary: summary("req-mpa-create", "mpa", "create", { proposal_label: "Lacson Reef (new MPA)" }),
     payload: {
-      mpa: { name: "Lacson Reef", mpa_type: "marine sanctuary", barangay: "Tanabag", municipality: "Puerto Princesa City" },
+      mpa: { name: "Lacson Reef", mpa_type: "marine sanctuary", barangay: "Tanabag", municipality: "Puerto Princesa City", date_established: "2007-04-16" },
       ordinance: { ordinance_number: "345", title: "Lacson Reef Ordinance", issuing_body: "City Council" },
       components: [
         { client_key: "main", name: "Lacson Main", component_type: "sanctuary", display_order: 0, geometry: { type: "MultiPolygon", coordinates: [SQUARE(118, 9, 0.02)] } },
@@ -237,6 +237,18 @@ test("MPA update shows changed fields and the unverified declared-area source, a
     await page.getByText("Approval recorded by the backend.").waitFor();
     assert.equal(decisions.length, 1);
     assert.deepEqual(decisions[0], { id: "req-mpa-update", kind: "approve", body: {} });
+    await context.close();
+  });
+});
+
+test("a new-MPA proposal shows its proposed establishment date to the reviewing Admin", { timeout: 120_000 }, async () => {
+  await withServer(async ({ browser, base }) => {
+    const { page, context, decisions } = await openApprovals(browser, base, { width: 1280, height: 900 });
+    const dialog = await openDetail(page, "Lacson Reef (new MPA)");
+    await dialog.getByRole("heading", { name: "Proposed MPA" }).waitFor();
+    const proposed = dialog.getByRole("heading", { name: "Proposed MPA" }).locator("xpath=ancestor::section[1]");
+    assert.match(await proposed.innerText(), /Date established\s*2007-04-16/);
+    assert.equal(decisions.length, 0, "reviewing sends nothing");
     await context.close();
   });
 });

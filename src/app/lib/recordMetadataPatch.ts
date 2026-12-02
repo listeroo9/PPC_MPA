@@ -4,10 +4,12 @@ import type { MpaMetadataInput } from "../api/mpas.ts";
  * Phase 2E-D: the MPA metadata a record "Save Changes" may send. The record form edits only these fields; the backend PATCH is a
  * true partial update (only the fields sent are written), so a field the user did not change is never sent.
  *
+ * `dateEstablished` is sent only when the user changed it (a cleared date is sent as null, an untouched one is never sent).
+ *
  * Deliberately NOT here, because the record form has no control for them and must never overwrite them:
  * - `locationDescription` (free text, edited with the full "Edit MPA metadata" dialog). The record save used to rebuild it from
  *   sitio, municipality and province, overwriting a hand-written description.
- * - `dateEstablished`, `publicDescription`, `publicHistory` (also only in the metadata dialog).
+ * - `publicDescription`, `publicHistory` (also only in the metadata dialog).
  * Legal rules, ecosystem coverage and spatial data have their own workflows and are not MPA metadata.
  */
 export interface RecordMetadataSource {
@@ -19,10 +21,11 @@ export interface RecordMetadataSource {
   province?: string | null;
   declaredAreaHa?: number | null;
   managementType?: string | null;
+  dateEstablished?: string | null;
 }
 
 export type RecordMetadataChanges = Partial<Pick<MpaMetadataInput,
-  "name" | "mpaType" | "shortName" | "sitio" | "barangay" | "municipality" | "province" | "declaredAreaHa">>;
+  "name" | "mpaType" | "shortName" | "sitio" | "barangay" | "municipality" | "province" | "declaredAreaHa" | "dateEstablished">>;
 
 /** Trimmed text, with blank (and the form's "Unknown" barangay placeholder) meaning "no value". */
 function text(value: string | null | undefined, placeholder?: string): string | null {
@@ -59,6 +62,10 @@ export function recordMetadataChanges(original: RecordMetadataSource, edited: Re
   const beforeArea = area(original.declaredAreaHa);
   const afterArea = area(edited.declaredAreaHa);
   if (beforeArea !== afterArea) changes.declaredAreaHa = afterArea;
+  // "", null and undefined all mean "not recorded", so they never count as a change between each other
+  const beforeDate = text(original.dateEstablished);
+  const afterDate = text(edited.dateEstablished);
+  if (beforeDate !== afterDate) changes.dateEstablished = afterDate;
   if ((edited.managementType ?? null) !== (original.managementType ?? null)) {
     changes.mpaType = edited.managementType || "locally-managed";
   }

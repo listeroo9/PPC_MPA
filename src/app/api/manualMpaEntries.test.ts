@@ -27,7 +27,7 @@ test("manual MPA create sends legal dates, roles, ecosystem data, and no interna
     name: "Sanctuary",
     type: "marine sanctuary",
     ordinanceNumber: "345",
-    dateEstablished: "",
+    dateEstablished: " 2007-04-16 ",
     area: Number.NaN,
     coordinates: [],
     barangay: "Tanabag",
@@ -82,6 +82,7 @@ test("manual MPA create sends legal dates, roles, ecosystem data, and no interna
   assert.equal(result.ordinanceId, "ordinance-1");
   assert.equal(payload.adoption_date, "2007-04-16");
   assert.equal(payload.approval_date, "2007-05-21");
+  assert.equal((payload.mpa as Record<string, unknown>).date_established, "2007-04-16", "the documented establishment date is sent, trimmed");
   assert.equal(ordinance.ordinance_number, "345");
   assert.equal("ordinance_id" in ordinance, false);
   assert.equal(components[0].component_type, "sanctuary");
@@ -139,6 +140,7 @@ test("manual MPA create permits optional blank areas, rules, dates, and boundary
   await createManualMpaEntry(mpa);
 
   const payload = JSON.parse(String(request?.body)) as {
+    mpa: Record<string, unknown>;
     adoption_date: string | null;
     approval_date: string | null;
     components: Array<{ geometry: unknown; coordinate_source: unknown; apply_immediately: boolean }>;
@@ -147,6 +149,8 @@ test("manual MPA create permits optional blank areas, rules, dates, and boundary
   };
   assert.equal(payload.adoption_date, null);
   assert.equal(payload.approval_date, null);
+  assert.equal("date_established" in payload.mpa, true, "the field is always present");
+  assert.equal(payload.mpa.date_established, null, "a blank establishment date is sent as null, never as another date");
   assert.equal(payload.components[0].geometry, null);
   assert.equal(payload.components[0].coordinate_source, null);
   assert.equal(payload.components[0].apply_immediately, false);

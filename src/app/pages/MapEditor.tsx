@@ -72,14 +72,15 @@ import { formatDeletionDependencyCounts } from "../lib/deletionDependencyChecks"
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency.ts";
-import { archiveMpa, createMpa, declaredAreaSourcePayload, getMpa, mapMpaMetadataInput, reactivateMpa, updateMpa, updateMpaFields, type MpaMetadataInput } from "../api/mpas.ts";
+import { archiveMpa, createMpa, declaredAreaSourcePayload, getMpa, mapMpaMetadataPatch, reactivateMpa, updateMpa, updateMpaFields, type MpaMetadataInput } from "../api/mpas.ts";
+import { mpaMetadataChanges } from "../lib/mpaMetadataChanges.ts";
 import { recordMetadataChanges } from "../lib/recordMetadataPatch.ts";
 import { summarizeRecordRules, type RecordRuleSummary } from "../lib/recordOrdinanceRules.ts";
 import { summarizeRecordEcosystems } from "../lib/recordEcosystemSummary.ts";
 import { buildManualMpaEntryPayload, createManualMpaEntry } from "../api/manualMpaEntries.ts";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { useSafeguardPrompts } from "../components/approvals/SafeguardPrompts";
-import { changedFields, describeProposalError, proposalRefused, safeguardIssue, SafeguardCancelled } from "../lib/proposalSafeguards.ts";
+import { describeProposalError, proposalRefused, safeguardIssue, SafeguardCancelled } from "../lib/proposalSafeguards.ts";
 import { ApiError } from "../api/errors.ts";
 import { createSaveLog, describeSaveStop, type SaveLog } from "../lib/saveProgress.ts";
 import { planManualSpatialSave, type ManualSpatialSavePlan } from "../lib/manualRecordSavePlan.ts";
@@ -1131,7 +1132,8 @@ export function MapEditor() {
       if (!metadataTarget) throw new ApiError("Select an MPA before proposing changes.");
       const target = metadataTarget;
       const current = await getMpa(target.id);
-      const changes = changedFields(current as unknown as Record<string, unknown>, mapMpaMetadataInput(metadata, false));
+      // Only the fields that differ from the current server record (shared with the Ordinances page; same payload as before).
+      const changes = mapMpaMetadataPatch(mpaMetadataChanges(current as unknown as Record<string, unknown>, metadata));
       if (Object.keys(changes).length === 0) throw new ApiError("No metadata changes to propose.");
       try {
         await runSafeguarded((extras) => submitApprovalRequest({
@@ -1308,8 +1310,8 @@ export function MapEditor() {
       // Everything that can be validated locally is checked now, so such an error saves nothing at all.
       const plan = planManualSpatialSave(getMpaSpatialComponents(recordMpaBeingEdited), getMpaSpatialComponents(mpa));
       saveLog = createSaveLog();
-      // Only the fields the user changed are sent (Phase 2E-D). The record form has no control for the free-text location description,
-      // date established, or public description/history, so they are never sent and can never be overwritten from here.
+      // Only the fields the user changed are sent (Phase 2E-D). The record form has no control for the free-text location description
+      // or public description/history, so they are never sent and can never be overwritten from here.
       const metadataChanges = recordMetadataChanges(recordMpaBeingEdited, mpa);
       if (Object.keys(metadataChanges).length > 0) {
         await runSafeguarded((extras) => updateMpaFields(recordId, metadataChanges, { declaredAreaSource: extras.areaSource }), { mpaId: recordId });
@@ -1328,7 +1330,8 @@ export function MapEditor() {
         municipality: mpa.municipality,
         province: mpa.province,
         declaredAreaHa: mpa.declaredAreaHa,
-        // Not edited by the record form: keep the loaded values (location description, date established, public text).
+        dateEstablished: mpa.dateEstablished,
+        // Not edited by the record form: keep the loaded values (location description, public text).
       });
       setRecordMpaBeingEdited(refreshedRecord);
       setRecordFormMode("view");

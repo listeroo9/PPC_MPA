@@ -454,7 +454,9 @@ test("mounted Ordinance page wires historical view and legal actions for 325 and
         await information.getByText("2006-11-09", { exact: true }).waitFor();
       }
       if (number === "345") await information.getByText("2007-06-01", { exact: true }).waitFor();
-      await subjectArea.getByText("Test MPA", { exact: true }).waitFor();
+      // The selected-MPA block names the MPA; the UX-11 linked-MPA list (with its date established) names it once more.
+      await subjectArea.locator("p", { hasText: "MPA Name:" }).getByText("Test MPA", { exact: true }).waitFor();
+      assert.equal(await subjectArea.getByTestId("linked-mpa-row").filter({ hasText: "Test MPA" }).count(), 1);
       await subjectArea.getByText("Barangay A", { exact: true }).waitFor();
       await subjectArea.getByText("Coastal waters off Barangay A", { exact: true }).waitFor();
       await subjectArea.getByText("1.2 ha", { exact: true }).waitFor();

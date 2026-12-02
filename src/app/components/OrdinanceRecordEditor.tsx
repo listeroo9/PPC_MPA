@@ -369,6 +369,35 @@ function OrdinanceInformationSection({
   );
 }
 
+/**
+ * UX-11: an MPA linked to an ordinance, with its own MPA record when that record could be loaded. Date established belongs to the MPA
+ * record, so each linked MPA shows its own date; a record that could not be loaded is never replaced by another MPA's data.
+ */
+export interface LinkedMpaEstablishment {
+  id: string;
+  name: string;
+  relationshipScope: string;
+  isPrimary: boolean;
+  mpa?: MPA;
+}
+
+const ESTABLISHMENT_HELP = "Used to determine MPA age eligibility for MEAT assessments.";
+
+/**
+ * The link's relationship in plain words (presentation only; the stored scope and primary flag are unchanged). A primary link whose scope is
+ * also "primary" reads "Primary MPA" once instead of "primary · primary"; a different scope keeps its own meaning beside the primary flag.
+ */
+function relationshipLabel(scope: string, isPrimary: boolean) {
+  if (!isPrimary) return scope;
+  return scope.trim().toLowerCase() === "primary" ? "Primary MPA" : `${scope} · Primary MPA`;
+}
+
+/** The stored date, "Not recorded" for a loaded MPA without one, and never a missing date for a record that is not loaded. */
+function establishmentText(mpa: MPA | undefined, loading: boolean) {
+  if (mpa) return mpa.dateEstablished || "Not recorded";
+  return loading ? "Loading the MPA record…" : "Unavailable — the MPA record could not be loaded";
+}
+
 function SubjectAreaSection({
   mode,
   ordinance,
@@ -381,6 +410,11 @@ function SubjectAreaSection({
   relationships,
   onMpaChange,
   legalProposal = false,
+  establishment = false,
+  linkedMpas,
+  onMpaMetadataAction,
+  mpaMetadataActionLabel,
+  recordsLoading,
 }: {
   mode: OrdinanceEditorMode;
   ordinance: Ordinance;
@@ -394,6 +428,14 @@ function SubjectAreaSection({
   onMpaChange?: (mpaId: string | undefined) => void;
   /** Staff legal proposal: the affected MPAs are chosen explicitly in their own section, so the single locked MPA control is not shown. */
   legalProposal?: boolean;
+  /** Show the selected MPA's date established (read-only; it is maintained on the MPA record). Off for the public presentation. */
+  establishment?: boolean;
+  /** Details view: every linked MPA with its own date established and, when allowed, its own metadata action. */
+  linkedMpas?: LinkedMpaEstablishment[];
+  onMpaMetadataAction?: (mpaId: string) => void;
+  mpaMetadataActionLabel?: string;
+  /** Whether the MPA records behind `linkedMpas` are still loading (only the date lines use it). */
+  recordsLoading?: boolean;
 }) {
   const readOnly = mode === "view";
   const labelClass = readOnly ? "font-medium text-fg" : "font-medium text-fg-secondary";
@@ -531,8 +573,46 @@ function SubjectAreaSection({
             {declaredAreas.length
               ? declaredAreas.map(({ label, area }) => <p key={label}><span className={labelClass}>{label}:</span> <span className={valueClass}>{area.toLocaleString()} ha</span></p>)
               : <p className={`sm:col-span-2 text-sm ${readOnly ? "text-fg-secondary" : "text-fg-muted"}`}>Declared area is not recorded for this MPA or its current boundaries.</p>}
+            {establishment && !linkedMpas?.length && (
+              <div className="sm:col-span-2" data-testid="mpa-establishment">
+                <p><span className={labelClass}>Date established:</span> <span className={valueClass}>{selectedMpa.dateEstablished || "Not recorded"}</span></p>
+                <p className="mt-1 text-xs text-fg-secondary">{ESTABLISHMENT_HELP} It is recorded on the MPA record, separately from the ordinance dates, and is not changed by this form.</p>
+              </div>
+            )}
           </div>
         ) : null}
+        {linkedMpas && linkedMpas.length > 0 && (
+          <div className="space-y-2" data-testid="linked-mpa-establishment">
+            <h4 className="text-sm font-semibold text-fg">Linked MPAs — Date established</h4>
+            <p className="text-xs text-fg-secondary">{ESTABLISHMENT_HELP} Each date belongs to its own MPA record and is kept separately from the ordinance dates.</p>
+            <ul aria-label="Linked MPAs and their establishment dates" className="space-y-2">
+              {linkedMpas.map((link) => {
+                const name = link.mpa?.name ?? link.name;
+                return (
+                  <li key={link.id} data-testid="linked-mpa-row" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-surface p-3">
+                    <div className="min-w-0 space-y-0.5 text-sm">
+                      <p className="font-semibold text-fg [overflow-wrap:anywhere]">{name}</p>
+                      <p className="text-xs text-fg-secondary">{relationshipLabel(link.relationshipScope, link.isPrimary)}</p>
+                      <p><span className={labelClass}>Date established:</span> <span className={valueClass}>{establishmentText(link.mpa, recordsLoading ?? mpaLoading)}</span></p>
+                    </div>
+                    {link.mpa && onMpaMetadataAction && mpaMetadataActionLabel && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        data-mpa-metadata-action={link.id}
+                        aria-label={`${mpaMetadataActionLabel}: ${name}`}
+                        onClick={() => onMpaMetadataAction(link.id)}
+                      >
+                        {mpaMetadataActionLabel}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -570,6 +650,10 @@ export function OrdinanceRecordEditor({
   onSave,
   proposal = false,
   sourceDocuments = [],
+  linkedMpas,
+  onMpaMetadataAction,
+  mpaMetadataActionLabel,
+  focusMpaActionId = null,
 }: {
   open: boolean;
   ordinance: Ordinance | null;
@@ -607,6 +691,12 @@ export function OrdinanceRecordEditor({
   proposal?: boolean;
   /** This ordinance's source documents (correction mode); only verified ones can be cited. */
   sourceDocuments?: OrdinanceSourceDocument[];
+  /** Details view (UX-11): every linked MPA with its own date established, and the role's separate MPA metadata action. */
+  linkedMpas?: LinkedMpaEstablishment[];
+  onMpaMetadataAction?: (mpaId: string) => void;
+  mpaMetadataActionLabel?: string;
+  /** Return focus to this MPA's metadata action when the details reopen after the metadata dialog. */
+  focusMpaActionId?: string | null;
 }) {
   const [form, setForm] = useState<Ordinance | null>(null);
   const [rules, setRules] = useState<OrdinanceRulesDraft | null>(null);
@@ -855,6 +945,15 @@ export function OrdinanceRecordEditor({
           className="manual-mpa-modal manual-mpa-dark !z-[2000] sm:h-[88dvh] sm:w-[84vw] sm:!max-w-[1100px] sm:rounded-lg bg-surface"
           onPointerDownOutside={handlePointerDownOutside}
           onEscapeKeyDown={handleDialogEscape}
+          onOpenAutoFocus={(event) => {
+            // Back from the MPA metadata dialog: focus returns to the action that was used (part of the dialog's own open focus, so
+            // nothing can take it afterwards). Otherwise the dialog's default open focus applies.
+            if (mode !== "view" || !focusMpaActionId) return;
+            const action = document.querySelector<HTMLElement>(`[data-mpa-metadata-action="${CSS.escape(focusMpaActionId)}"]`);
+            if (!action) return;
+            event.preventDefault();
+            action.focus();
+          }}
         >
           <DialogHeader className="text-left">
             <DialogTitle className="text-lg font-semibold leading-snug text-fg">
@@ -893,6 +992,11 @@ export function OrdinanceRecordEditor({
                 mode={mode}
                 targetOrdinance={targetOrdinance}
                 boundaryHeading="G. Linked MPA Boundary"
+                establishment
+                linkedMpas={linkedMpas}
+                mpaLoading={mpaLoading}
+                onMpaMetadataAction={onMpaMetadataAction}
+                mpaMetadataActionLabel={mpaMetadataActionLabel}
               />
             </DialogBody>
           ) : (
@@ -916,6 +1020,7 @@ export function OrdinanceRecordEditor({
               targetOrdinance={targetOrdinance}
               relationships={legalRelationships}
               onMpaChange={(mpaId) => updateInformation({ mpaId })}
+              establishment
             />
             {legalProposal && (
               <fieldset aria-labelledby="ordinance-editor-scope-heading" data-testid="legal-scope" className="space-y-3">
@@ -925,6 +1030,7 @@ export function OrdinanceRecordEditor({
                 ) : (
                   <>
                     <p className="text-sm text-fg-muted">The new instrument is linked to the MPAs you tick, and the legal change takes effect only in those MPAs. An MPA you leave unticked keeps its current legal standing. At least one is required.</p>
+                    <p className="text-xs text-fg-secondary">Each MPA's date established is shown read-only from its own MPA record. {ESTABLISHMENT_HELP} This proposal does not change it.</p>
                     <ul className="space-y-2">
                       {legalScope.map((link) => {
                         const id = `legal-scope-${link.id}`;
@@ -932,12 +1038,16 @@ export function OrdinanceRecordEditor({
                           <li key={link.id} className="flex items-start gap-2">
                             <input
                               id={id}
+                              aria-describedby={`${id}-established`}
                               type="checkbox"
                               className="mt-1 size-4 shrink-0"
                               checked={scopeIds.includes(link.id)}
                               onChange={(event) => setScopeIds((current) => event.target.checked ? [...current.filter((value) => value !== link.id), link.id] : current.filter((value) => value !== link.id))}
                             />
-                            <label htmlFor={id} className="text-sm text-fg">{link.name}<span className="text-fg-secondary"> · {link.relationshipScope}{link.isPrimary ? " · primary" : ""}</span></label>
+                            <div className="min-w-0">
+                              <label htmlFor={id} className="text-sm text-fg">{link.name}<span className="text-fg-secondary"> · {link.relationshipScope}{link.isPrimary ? " · primary" : ""}</span></label>
+                              <p id={`${id}-established`} className="text-xs text-fg-secondary">Date established: {establishmentText(mpas.find((mpa) => mpa.id === link.id), mpaLoading)}</p>
+                            </div>
                           </li>
                         );
                       })}
@@ -1072,6 +1182,11 @@ export function OrdinanceRecordDetails({
   boundaryHeading = "G. Linked MPA Boundary",
   mode = "view",
   targetOrdinance,
+  establishment = false,
+  linkedMpas,
+  mpaLoading = false,
+  onMpaMetadataAction,
+  mpaMetadataActionLabel,
 }: {
   ordinance: Ordinance;
   linkedMpa?: MPA;
@@ -1090,6 +1205,12 @@ export function OrdinanceRecordDetails({
   boundaryHeading?: string;
   mode?: OrdinanceEditorMode;
   targetOrdinance?: Ordinance;
+  /** UX-11, management view only (the public presentation leaves these off): dates established and the MPA metadata action. */
+  establishment?: boolean;
+  linkedMpas?: LinkedMpaEstablishment[];
+  mpaLoading?: boolean;
+  onMpaMetadataAction?: (mpaId: string) => void;
+  mpaMetadataActionLabel?: string;
 }) {
   const rules = ordinanceRulesDraft(ordinance);
   const status = currentStatus(ordinance);
@@ -1163,7 +1284,19 @@ export function OrdinanceRecordDetails({
           ordinanceNumber={ordinance.number}
         />
         : resolutionState && <p className="rounded-md border border-line bg-surface-raised p-4"><span className="font-medium text-fg">Effective resolution (primary MPA):</span> <span className="capitalize text-fg-secondary">{resolutionState}</span></p>}
-      <SubjectAreaSection mode={mode} ordinance={ordinance} mpas={linkedMpa ? [linkedMpa] : []} selectedMpa={linkedMpa} targetOrdinance={targetOrdinance} relationships={legalRelationships} />
+      <SubjectAreaSection
+        mode={mode}
+        ordinance={ordinance}
+        mpas={linkedMpa ? [linkedMpa] : []}
+        recordsLoading={mpaLoading}
+        selectedMpa={linkedMpa}
+        targetOrdinance={targetOrdinance}
+        relationships={legalRelationships}
+        establishment={establishment}
+        linkedMpas={linkedMpas}
+        onMpaMetadataAction={onMpaMetadataAction}
+        mpaMetadataActionLabel={mpaMetadataActionLabel}
+      />
       {showLegalHistory && <section className="rounded-md border border-line bg-surface-raised p-4">
         <h3 className="border-b border-line pb-3 text-sm font-bold uppercase tracking-wide text-fg">F. Legal Relationship / Ordinance History</h3>
         <div className="mt-3 space-y-2">

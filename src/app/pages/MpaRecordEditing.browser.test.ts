@@ -380,6 +380,56 @@ test("the linked-ordinance link opens the Ordinances module and leaves the page 
   });
 });
 
+test("Date established: shown in View, editable in Edit, sent only when changed, and cleared as null", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Admin");
+    await page.getByRole("button", { name: "Add MPA Record" }).waitFor();
+    await openRecord(page);
+    const dialog = recordDialog(page);
+    const edit = async () => {
+      await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+      await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
+    };
+    const saved = async () => page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
+    assert.match(await dialog.innerText(), /Date established\s*2004-06-15/, "View shows the stored date");
+
+    // The stored date loads; an unrelated edit leaves it out of the request.
+    await edit();
+    assert.equal(await dialog.getByLabel("Date established").inputValue(), "2004-06-15");
+    assert.equal(await dialog.getByTestId("metadata-dialog-note").innerText().then((text) => /date established/i.test(text)), false, "the note no longer sends the user elsewhere for the date");
+    await dialog.getByRole("textbox", { name: "Short Name" }).fill("RTS 2");
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await saved();
+    assert.deepEqual(writes(sent).at(-1)!.body, { short_name: "RTS 2" });
+
+    // Changing the date sends only the date.
+    await edit();
+    await dialog.getByLabel("Date established").fill("2005-01-31");
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await saved();
+    assert.deepEqual(writes(sent).at(-1)!.body, { date_established: "2005-01-31" });
+    assert.match(await dialog.innerText(), /Date established\s*2005-01-31/);
+
+    // Clearing it sends null, and View then says it is not recorded.
+    await edit();
+    await dialog.getByLabel("Date established").fill("");
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await saved();
+    assert.deepEqual(writes(sent).at(-1)!.body, { date_established: null });
+    assert.match(await dialog.innerText(), /Date established\s*Not recorded/);
+
+    // Re-opening Edit with nothing changed sends nothing (a missing date is not a change).
+    await edit();
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await page.getByText("No changes to save.").waitFor();
+    assert.equal(writes(sent).length, 3);
+    for (const item of writes(sent)) {
+      for (const key of ["location_description", "public_description", "public_history", "future_backend_field"]) assert.equal(key in item.body, false, `${key} is never sent`);
+    }
+    await context.close();
+  });
+});
+
 test("classification, declared area (with its legal-source safeguard) and clearing a field each send only that field", { timeout: 240_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, context, sent } = await open(browser, base, "Admin");

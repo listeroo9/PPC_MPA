@@ -64,6 +64,8 @@ interface ManualMpaFormState {
   barangay: string;
   municipality: string;
   province: string;
+  /** The MPA's documented establishment date (yyyy-mm-dd), or "" when not documented. Drives MEAT age eligibility. */
+  dateEstablished: string;
   relatedLegalBasis: string;
   ordinanceNumber: string;
   ordinanceTitle: string;
@@ -128,6 +130,7 @@ const initialForm: ManualMpaFormState = {
   barangay: "",
   municipality: "Puerto Princesa City",
   province: "Palawan",
+  dateEstablished: "",
   relatedLegalBasis: "",
   ordinanceNumber: "",
   ordinanceTitle: "",
@@ -155,6 +158,7 @@ function formStateFromMpa(existingMpa: MPA | undefined, mode: "create" | "view" 
     barangay: existingMpa.barangay || "",
     municipality: mode !== "create" ? existingMpa.municipality ?? "" : existingMpa.municipality || initialForm.municipality,
     province: mode !== "create" ? existingMpa.province ?? "" : existingMpa.province || initialForm.province,
+    dateEstablished: existingMpa.dateEstablished || "",
     relatedLegalBasis: existingMpa.ordinanceDetails?.relatedLegalBasis || "",
     ordinanceNumber: existingMpa.ordinanceDetails?.ordinanceNumber || existingMpa.ordinanceNumber || "",
     ordinanceTitle: existingMpa.ordinanceDetails?.title || "",
@@ -803,7 +807,8 @@ export function ManualMpaEntryForm({
       type: existingMpa?.type || form.managementType,
       ordinanceNumber: form.ordinanceNumber.trim(),
       legislation: form.ordinanceNumber.trim(),
-      dateEstablished: existingMpa?.dateEstablished || "",
+      // the documented date only: blank stays blank (no current date and no ordinance date is ever put in its place)
+      dateEstablished: form.dateEstablished.trim(),
       area: spatialFields.area,
       declaredAreaHa: amountOrUndefined(form.declaredAreaHa),
       coordinates: spatialFields.coordinates,
@@ -968,11 +973,22 @@ export function ManualMpaEntryForm({
             {fieldRow("barangay", "Location / Area Covered", <Input id="barangay" className={inputClass} value={form.barangay} onChange={(event) => updateForm("barangay", event.target.value)} />, false, "", form.barangay || "Not recorded")}
             {fieldRow("municipality", "Municipality / City", <Input id="municipality" className={inputClass} value={form.municipality} onChange={(event) => updateForm("municipality", event.target.value)} />, false, "", form.municipality || "Not recorded")}
             {fieldRow("province", "Province", <Input id="province" className={inputClass} value={form.province} onChange={(event) => updateForm("province", event.target.value)} />, false, "", form.province || "Not recorded")}
+            {fieldRow(
+              "date-established",
+              "Date established",
+              <>
+                <Input id="date-established" type="date" className={inputClass} value={form.dateEstablished} onChange={(event) => updateForm("dateEstablished", event.target.value)} aria-describedby="date-established-help" />
+                <p id="date-established-help" className="text-xs text-fg-secondary">Used to determine MPA age eligibility for MEAT assessments. Leave blank if not documented.</p>
+              </>,
+              false,
+              "",
+              form.dateEstablished || "Not recorded",
+            )}
             {mode !== "create" && fieldRow("location-description", "Additional location description", null, "none", "sm:col-span-2", existingMpa?.locationDescription?.trim() || "Not recorded", true)}
           </div>
           {mode === "edit" && (
             <p className="mt-3 text-xs text-fg-secondary" data-testid="metadata-dialog-note">
-              Only the fields changed here are saved. The additional location description, date established and public description or history are not changed by this form; use “Edit MPA metadata” in the map workspace.
+              Only the fields changed here are saved. The additional location description and the public description or history are not changed by this form; use “Edit MPA metadata” in the map workspace.
             </p>
           )}
         </section>

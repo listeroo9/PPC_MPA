@@ -55,6 +55,33 @@ function initialValues(mpa: MPA | null): FormState {
   };
 }
 
+/** The values the dialog submits for a form state (blank optional fields become null). */
+function toMetadataInput(form: FormState): MpaMetadataInput {
+  const declaredArea = form.declaredAreaHa.trim();
+  return {
+    name: form.name.trim(),
+    mpaType: form.mpaType,
+    shortName: form.shortName.trim() || null,
+    municipality: form.municipality.trim() || null,
+    province: form.province.trim() || null,
+    sitio: form.sitio.trim() || null,
+    barangay: form.barangay.trim() || null,
+    locationDescription: form.locationDescription.trim() || null,
+    dateEstablished: form.dateEstablished || null,
+    publicDescription: form.publicDescription.trim() || null,
+    publicHistory: form.publicHistory.trim() || null,
+    declaredAreaHa: declaredArea ? Number(declaredArea) : null,
+  };
+}
+
+/**
+ * What the dialog would submit for an MPA if nothing were changed: the baseline that a changed-only save compares against, so a field
+ * counts as changed only when the user changed it in the dialog.
+ */
+export function metadataInputFor(mpa: MPA | null): MpaMetadataInput {
+  return toMetadataInput(initialValues(mpa));
+}
+
 export function MpaMetadataDialog({
   open,
   existingMpa,
@@ -107,20 +134,7 @@ export function MpaMetadataDialog({
     setSaving(true);
     setError("");
     try {
-      await onSave({
-        name: form.name.trim(),
-        mpaType: form.mpaType,
-        shortName: form.shortName.trim() || null,
-        municipality: form.municipality.trim() || null,
-        province: form.province.trim() || null,
-        sitio: form.sitio.trim() || null,
-        barangay: form.barangay.trim() || null,
-        locationDescription: form.locationDescription.trim() || null,
-        dateEstablished: form.dateEstablished || null,
-        publicDescription: form.publicDescription.trim() || null,
-        publicHistory: form.publicHistory.trim() || null,
-        declaredAreaHa: declaredArea ? Number(declaredArea) : null,
-      });
+      await onSave(toMetadataInput(form));
     } catch (saveError) {
       const message = getApiErrorMessage(saveError);
       setError(saveError instanceof ApiError && saveError.status === 409

@@ -112,6 +112,8 @@ export function buildManualMpaEntryPayload(
         .filter((part) => part?.trim())
         .join(", ") || null,
       declared_area_ha: mpa.declaredAreaHa ?? null,
+      // the MPA's documented establishment date (MEAT age eligibility); null when not documented, never another date
+      date_established: mpa.dateEstablished?.trim() || null,
     },
     ordinance: {
       ordinance_number: details.ordinanceNumber,

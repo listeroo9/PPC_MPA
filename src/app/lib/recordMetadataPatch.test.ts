@@ -65,6 +65,19 @@ test("the MPA type is sent only when the classification changes, keeping an exis
   assert.deepEqual(mapMpaMetadataPatch({ mpaType: "nipas-seascape" }), { mpa_type: "nipas-seascape" });
 });
 
+test("date established is sent only when it changes; a cleared date is sent as null", () => {
+  assert.equal("dateEstablished" in recordMetadataChanges(loaded, { ...loaded, name: "Renamed" }), false, "an unrelated edit keeps the date out");
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, dateEstablished: "2004-06-15" }), {}, "the same date is no change");
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, dateEstablished: "2005-01-31" }), { dateEstablished: "2005-01-31" });
+  assert.deepEqual(mapMpaMetadataPatch({ dateEstablished: "2005-01-31" }), { date_established: "2005-01-31" });
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, dateEstablished: "" }), { dateEstablished: null }, "clearing sends null");
+  assert.deepEqual(mapMpaMetadataPatch({ dateEstablished: null }), { date_established: null });
+  for (const [before, after] of [["", null], [null, undefined], [undefined, ""], ["", "  "]] as const) {
+    assert.deepEqual(recordMetadataChanges({ ...loaded, dateEstablished: before }, { ...loaded, dateEstablished: after }), {}, `${String(before)} -> ${String(after)} is no change`);
+  }
+  assert.deepEqual(recordMetadataChanges({ ...loaded, dateEstablished: null }, { ...loaded, dateEstablished: "2010-03-01" }), { dateEstablished: "2010-03-01" }, "adding a missing date");
+});
+
 test("a blank name is never sent (the form requires one)", () => {
   assert.equal("name" in recordMetadataChanges(loaded, { ...loaded, name: "  " }), false);
 });
