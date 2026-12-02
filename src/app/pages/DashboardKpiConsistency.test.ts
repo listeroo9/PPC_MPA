@@ -18,7 +18,7 @@ test("both roles render their KPIs through the same StatStrip/Stat components", 
 });
 
 test("every page's top-level number strip is its page header's summary (one container), never a separate box", () => {
-  const pages = ["AdminApprovals", "BackendOrdinances", "Dashboard", "FieldIncidentManagement", "UserManagement"];
+  const pages = ["AdminApprovals", "BackendOrdinances", "Dashboard", "FieldIncidentManagement", "Reports", "UserManagement"];
   for (const name of pages) {
     const source = readFileSync(new URL(`./${name}.tsx`, import.meta.url), "utf8");
     const strips = source.match(/<StatStrip\b[^>]*>/g) ?? [];

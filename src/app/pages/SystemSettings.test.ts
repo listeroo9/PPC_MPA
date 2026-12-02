@@ -6,7 +6,8 @@ const source = readFileSync(new URL("./SystemSettings.tsx", import.meta.url), "u
 const globalStyles = readFileSync(new URL("../../styles/globals.css", import.meta.url), "utf8");
 
 test("Save Changes remains controlled by dirty state and keeps readable disabled styling", () => {
-  assert.match(source, /disabled=\{!hasChanges\}/);
+  // also disabled while a save or a restore is running (one request at a time)
+  assert.match(source, /disabled=\{!hasChanges \|\| busy\}/);
   assert.match(source, /onClick=\{save\}/);
   assert.match(source, /title=\{!hasChanges \? 'No unsaved changes' : undefined\}/);
   assert.match(source, /disabled:pointer-events-auto/);

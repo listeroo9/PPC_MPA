@@ -2,6 +2,7 @@
 import { Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Field } from '../components/ds/Field';
+import { InlineAlert } from '../components/ds/InlineAlert';
 import { PageHeader } from '../components/ds/PageHeader';
 import { Reveal } from '../components/ds/Reveal';
 import { Button } from '../components/ui/button';
@@ -56,21 +57,38 @@ export default function SystemSettings() {
   };
 
   const hasChanges = JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  // One request at a time: Save and Restore defaults never overlap or repeat while one is running. A failure keeps the form exactly as it was
+  // (unsaved edits stay unsaved and are still shown as such) and says so next to the control that was used; no server detail is shown.
+  const [pending, setPending] = useState<'save' | 'restore' | null>(null);
+  const [failure, setFailure] = useState<{ action: 'save' | 'restore'; message: string } | null>(null);
+  const busy = pending !== null;
 
   const save = () => {
-    void saveSystemSettings(settings).then((next) => {
-      setSavedSettings(next);
-      setSettings(next);
-      toast.success('System settings saved');
-    });
+    if (busy || !hasChanges) return;
+    setPending('save');
+    setFailure(null);
+    void saveSystemSettings(settings)
+      .then((next) => {
+        setSavedSettings(next);
+        setSettings(next);
+        toast.success('System settings saved');
+      })
+      .catch(() => setFailure({ action: 'save', message: 'System settings could not be saved. Your changes have not been saved and are still shown above; try again.' }))
+      .finally(() => setPending(null));
   };
 
   const restoreDefaults = () => {
-    void resetSystemSettings().then((next) => {
-      setSavedSettings(next);
-      setSettings(next);
-      toast.success('Default settings restored');
-    });
+    if (busy) return;
+    setPending('restore');
+    setFailure(null);
+    void resetSystemSettings()
+      .then((next) => {
+        setSavedSettings(next);
+        setSettings(next);
+        toast.success('Default settings restored');
+      })
+      .catch(() => setFailure({ action: 'restore', message: 'Default settings could not be restored. Nothing was changed; try again.' }))
+      .finally(() => setPending(null));
   };
 
   const toggleFrequency = (frequency: typeof REPORTING_FREQUENCIES[number]) => {
@@ -88,25 +106,11 @@ export default function SystemSettings() {
         size="page"
         title="System Settings"
         description="Administrative preferences for the live system."
-        actions={(
-          <>
-            <p role="status" className="text-sm text-fg-muted">{hasChanges ? 'Unsaved changes' : 'All changes saved'}</p>
-            <Button variant="secondary" disabled={!hasChanges} onClick={() => setSettings(savedSettings)}>
-              Cancel
-            </Button>
-            <Button
-              className="system-settings-save gap-2 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:border-brand disabled:bg-selected disabled:text-fg disabled:opacity-100 disabled:hover:bg-selected disabled:hover:text-fg [&_svg]:text-current"
-              disabled={!hasChanges}
-              title={!hasChanges ? 'No unsaved changes' : undefined}
-              onClick={save}
-            >
-              <Save className="h-4 w-4" aria-hidden="true" />
-              Save Changes
-            </Button>
-          </>
-        )}
       />
 
+      {/* While a save or a restore is running every setting is locked (a native disabled fieldset disables every control in it), so nothing
+          typed meanwhile can be overwritten by the response; the controls come back when the request ends, whatever its outcome. */}
+      <fieldset disabled={busy} aria-busy={busy || undefined} className="min-w-0 space-y-8">
       <SettingsGroup id="system-information" title="System Information" description="Identity and contact details shown by the system.">
         <div className="grid gap-4 md:grid-cols-2">
           <Field id="setting-system-name" label="System name">
@@ -242,12 +246,35 @@ export default function SystemSettings() {
           />
         </div>
       </SettingsGroup>
+      </fieldset>
 
       <SettingsGroup id="system-maintenance" title="System Maintenance" description="Reset the current configuration to the approved backend defaults.">
-        <Button variant="secondary" onClick={restoreDefaults}>
+        <Button variant="secondary" onClick={restoreDefaults} loading={pending === 'restore'} disabled={busy}>
           Restore default settings
         </Button>
+        {failure?.action === 'restore' && <InlineAlert tone="danger" role="alert" motion="enter" className="mt-3"><p>{failure.message}</p></InlineAlert>}
       </SettingsGroup>
+
+      {/* The form's actions at the end of the form, where the last change was made (normal flow: never floating over the fields). */}
+      <section aria-label="Save settings" className="space-y-3 border-t border-line pt-6">
+        {failure?.action === 'save' && <InlineAlert tone="danger" role="alert" motion="enter"><p>{failure.message}</p></InlineAlert>}
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          <p role="status" className="mr-auto text-sm text-fg-muted sm:mr-0">{pending === 'save' ? 'Saving changes…' : hasChanges ? 'Unsaved changes' : 'All changes saved'}</p>
+          <Button variant="secondary" disabled={!hasChanges || busy} onClick={() => setSettings(savedSettings)}>
+            Cancel
+          </Button>
+          <Button
+            className="system-settings-save gap-2 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:border-brand disabled:bg-selected disabled:text-fg disabled:opacity-100 disabled:hover:bg-selected disabled:hover:text-fg [&_svg]:text-current"
+            disabled={!hasChanges || busy}
+            loading={pending === 'save'}
+            title={!hasChanges ? 'No unsaved changes' : undefined}
+            onClick={save}
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            Save Changes
+          </Button>
+        </div>
+      </section>
     </div>
   );
 }

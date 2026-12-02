@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { useNavigate } from "react-router";
-import { CheckCircle2, Leaf, Trees, Waves } from "lucide-react";
+import { BarChart3, CheckCircle, CheckCircle2, Clock, Leaf, ShieldAlert, Trees, Waves } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import { InlineAlert } from "../components/ds/InlineAlert";
 import { EmptyState } from "../components/ds/EmptyState";
@@ -242,11 +243,11 @@ export function Dashboard() {
     ].slice(0, 8);
     const draftOrPending = new Set([...draftMpas.map((mpa) => mpa.id), ...allMpas.filter((mpa) => mpa.status === "pending" || mpa.status === "review").map((mpa) => mpa.id)]).size;
 
-    const kpis: Array<{ label: string; value: ReactNode; description: string; route: string; tone: StatTone }> = [
-      { label: "Active MPAs", value: aggregates.activeCount, description: "MPAs currently in active status", route: "/dashboard/map", tone: "info" },
-      { label: "Pending Approvals", value: approvalError ? "Unavailable" : approvalLoading ? "…" : pendingCount, description: approvalError ? "Backend approval queue unavailable" : "Backend requests requiring review", route: "/dashboard/admin-approvals", tone: "warning" },
-      { label: "Open Incidents", value: openIncidents.length, description: `${highPriorityIncidents.length} high priority`, route: "/dashboard/field-incidents", tone: "danger" },
-      { label: "Reviewed MEAT Assessments", value: meatError ? "Unavailable" : reviewedAssessments.length, description: meatError ? "Backend MEAT data unavailable" : "Backend assessments reviewed by Admin", route: "/dashboard/effectiveness", tone: "success" },
+    const kpis: Array<{ label: string; value: ReactNode; description: string; route: string; icon: LucideIcon; tone: StatTone }> = [
+      { label: "Active MPAs", value: aggregates.activeCount, description: "MPAs currently in active status", route: "/dashboard/map", icon: Waves, tone: "info" },
+      { label: "Pending Approvals", value: approvalError ? "Unavailable" : approvalLoading ? "…" : pendingCount, description: approvalError ? "Backend approval queue unavailable" : "Backend requests requiring review", route: "/dashboard/admin-approvals", icon: CheckCircle, tone: "warning" },
+      { label: "Open Incidents", value: openIncidents.length, description: `${highPriorityIncidents.length} high priority`, route: "/dashboard/field-incidents", icon: ShieldAlert, tone: "danger" },
+      { label: "Reviewed MEAT Assessments", value: meatError ? "Unavailable" : reviewedAssessments.length, description: meatError ? "Backend MEAT data unavailable" : "Backend assessments reviewed by Admin", route: "/dashboard/effectiveness", icon: BarChart3, tone: "success" },
     ];
 
     return (
@@ -258,7 +259,7 @@ export function Dashboard() {
           summary={(
             <StatStrip label="Key figures" embedded>
               {kpis.map((kpi) => (
-                <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
+                <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} icon={kpi.icon} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
               ))}
             </StatStrip>
           )}
@@ -395,11 +396,11 @@ export function Dashboard() {
     ];
     const staffActivity = auditLogs.filter((entry) => entry.status === "Success" && (entry.user === user.email || entry.role === "staff")).slice(0, 5);
 
-    const kpis: Array<{ label: string; value: ReactNode; description: string; route: string; tone: StatTone }> = [
-      { label: "Active MPAs", value: allMpas.filter((mpa) => mpa.status === "active").length, description: "Areas available for staff work", route: "/dashboard/map", tone: "info" },
-      { label: "My Pending Work", value: myPendingWork.length, description: "Requests and assessments", route: "/dashboard/notifications", tone: "warning" },
-      { label: "Open Incidents", value: openIncidents.length, description: `${highPriorityIncidents.length} high priority`, route: "/dashboard/field-incidents", tone: "danger" },
-      { label: "Assessments", value: returnedAssessments.length, description: `${pendingAssessments.length} awaiting review`, route: "/dashboard/effectiveness", tone: "success" },
+    const kpis: Array<{ label: string; value: ReactNode; description: string; route: string; icon: LucideIcon; tone: StatTone }> = [
+      { label: "Active MPAs", value: allMpas.filter((mpa) => mpa.status === "active").length, description: "Areas available for staff work", route: "/dashboard/map", icon: Waves, tone: "info" },
+      { label: "My Pending Work", value: myPendingWork.length, description: "Requests and assessments", route: "/dashboard/notifications", icon: Clock, tone: "warning" },
+      { label: "Open Incidents", value: openIncidents.length, description: `${highPriorityIncidents.length} high priority`, route: "/dashboard/field-incidents", icon: ShieldAlert, tone: "danger" },
+      { label: "Assessments", value: returnedAssessments.length, description: `${pendingAssessments.length} awaiting review`, route: "/dashboard/effectiveness", icon: BarChart3, tone: "success" },
     ];
 
     return (
@@ -417,7 +418,7 @@ export function Dashboard() {
           summary={(
             <StatStrip label="Key figures" embedded>
               {kpis.map((kpi) => (
-                <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
+                <Stat key={kpi.label} label={kpi.label} value={kpi.value} description={kpi.description} icon={kpi.icon} tone={kpi.tone} onClick={() => navigate(kpi.route)} />
               ))}
             </StatStrip>
           )}

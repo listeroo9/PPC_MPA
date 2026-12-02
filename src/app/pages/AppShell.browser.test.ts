@@ -155,22 +155,22 @@ test("sidebar collapses to an icon rail, keeps names/tooltips, and remembers the
   });
 });
 
-test("count badges: approvals (admin only) and unread notifications appear in the sidebar and header", { timeout: 120_000 }, async () => {
+test("count badges: approvals (admin only) and unread notifications appear in the sidebar and on the header bell (a button that opens the preview)", { timeout: 120_000 }, async () => {
   await withShell(async ({ browser, base }) => {
     const admin = await openShell(browser, base, "/dashboard", { role: "Admin", pending: 3, unread: 5 });
     await admin.page.getByRole("link", { name: "Admin approvals: 3 pending" }).waitFor();
-    await admin.page.getByRole("link", { name: "Notifications: 5 unread" }).waitFor();
+    await admin.page.getByRole("button", { name: "Notifications: 5 unread" }).waitFor();
     assert.equal(await admin.page.locator(`${MAIN_NAV} a[href="/dashboard/admin-approvals"]`).innerText().then((text) => text.replace(/\s+/g, " ").trim()), "Admin Approvals 3");
     assert.equal(await admin.page.locator(`${MAIN_NAV} a[href="/dashboard/notifications"]`).innerText().then((text) => text.replace(/\s+/g, " ").trim()), "Notifications 5");
     await admin.context.close();
 
     const none = await openShell(browser, base, "/dashboard", { role: "Admin", pending: 0, unread: 0 });
-    await none.page.locator("header").getByRole("link", { name: "Notifications", exact: true }).waitFor();
+    await none.page.locator("header").getByRole("button", { name: "Notifications", exact: true }).waitFor();
     assert.equal(await none.page.getByRole("link", { name: /Admin approvals:/ }).count(), 0, "no chip when nothing is pending");
     await none.context.close();
 
     const staff = await openShell(browser, base, "/dashboard", { role: "Staff", pending: 3, unread: 2 });
-    await staff.page.getByRole("link", { name: "Notifications: 2 unread" }).waitFor();
+    await staff.page.getByRole("button", { name: "Notifications: 2 unread" }).waitFor();
     assert.equal(await staff.page.getByRole("link", { name: /Admin approvals/ }).count(), 0, "Staff has no approvals indicator");
     await staff.context.close();
   });
@@ -261,7 +261,7 @@ test("mobile drawer: opens, groups like the desktop, has 44px targets, closes af
 test("header controls fit and stay 44px on a phone; the title is visible", { timeout: 120_000 }, async () => {
   await withShell(async ({ browser, base }) => {
     const { page, context } = await openShell(browser, base, "/dashboard/ordinances", { role: "Admin", width: 390, height: 844, pending: 3, unread: 120, hasTouch: true });
-    await page.getByRole("link", { name: "Notifications: 120 unread" }).waitFor();
+    await page.getByRole("button", { name: "Notifications: 120 unread" }).waitFor();
     await page.getByRole("button", { name: "Account: Test Admin" }).waitFor();
     const header = page.locator("header").first();
     // the pending-approvals indicator pops in (a short scale animation): measure the PRESSABLE target once it has settled (mid-pop it measured 43x40; settled it is 47x44)

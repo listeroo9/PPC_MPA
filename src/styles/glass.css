@@ -115,6 +115,15 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+  /* print, Analytics & Reports only (the printable report page): its header band is plain paper, as the report heading printed before it was a band.
+     Other pages keep their previous print behaviour. */
+  @media print {
+    [data-print-report] [data-glass-depth] {
+      background-color: transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
 }
 
 /*

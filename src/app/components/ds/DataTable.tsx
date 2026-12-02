@@ -53,7 +53,8 @@ export function TBody({ className, ...props }: ComponentProps<"tbody">) {
 }
 
 export function Tr({ selected, className, ...props }: ComponentProps<"tr"> & { selected?: boolean }) {
-  return <tr aria-selected={selected || undefined} className={cn("transition-colors hover:bg-hover", selected && "bg-selected", className)} {...props} />;
+  // A row that opens something on click shows the pointer; a plain data row keeps the default arrow.
+  return <tr aria-selected={selected || undefined} className={cn("transition-colors hover:bg-hover", props.onClick && "cursor-pointer", selected && "bg-selected", className)} {...props} />;
 }
 
 export function Th({ numeric, className, scope = "col", ...props }: ComponentProps<"th"> & { numeric?: boolean }) {

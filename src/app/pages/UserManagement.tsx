@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
-import { Pencil, UserPlus, KeyRound, ShieldAlert, Trash2, Users } from "lucide-react";
+import { Pencil, UserPlus, KeyRound, ShieldAlert, Trash2, Users, ShieldCheck, UserRound, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, TBody, TableMessageRow, TableSkeletonRows, Td, Th, THead, Tr } from "../components/ds/DataTable";
 import { EmptyState } from "../components/ds/EmptyState";
@@ -436,10 +436,10 @@ export default function UserManagement() {
         )}
         summary={(
           <StatStrip label="Account counts" embedded>
-            <Stat label="Matching users" value={userCount} />
-            <Stat label="Active Admins on this page" value={users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length} />
-            <Stat label="Staff on this page" value={users.filter((candidate) => candidate.role === "staff").length} />
-            <Stat label="Active users on this page" value={users.filter((candidate) => candidate.status === "active").length} tone="success" />
+            <Stat label="Matching users" icon={Users} value={userCount} />
+            <Stat label="Active Admins on this page" icon={ShieldCheck} value={users.filter((candidate) => candidate.role === "admin" && candidate.status === "active").length} />
+            <Stat label="Staff on this page" icon={UserRound} value={users.filter((candidate) => candidate.role === "staff").length} />
+            <Stat label="Active users on this page" icon={UserCheck} value={users.filter((candidate) => candidate.status === "active").length} tone="success" />
           </StatStrip>
         )}
       />

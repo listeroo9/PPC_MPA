@@ -220,11 +220,19 @@ export function EcosystemInventory() {
         size="page"
         title="Ecosystem Inventory"
         description="Backend-recorded ecosystem coverage and dated monitoring observations for Puerto Princesa MPAs. Only verified records (complete, sourced, in hectares) can be released for research; verified records cannot be edited until returned to unreviewed."
-        actions={canWrite ? (
-          <Button type="button" onClick={openCreate} disabled={activeMpas.length === 0}>
-            Add ecosystem record
-          </Button>
-        ) : undefined}
+        actions={(
+          <>
+            {/* Page-wide: reloads every ecosystem record (coverage totals, the MPA summary and the record table) */}
+            <Button type="button" variant="secondary" onClick={() => void refreshEcosystemRecords()} disabled={loading}>
+              <RefreshCw className={loading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />Refresh
+            </Button>
+            {canWrite && (
+              <Button type="button" onClick={openCreate} disabled={activeMpas.length === 0}>
+                Add ecosystem record
+              </Button>
+            )}
+          </>
+        )}
       />
 
       <Card className="border-brand bg-selected">
@@ -246,9 +254,6 @@ export function EcosystemInventory() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{recordMpaIds.size} MPA{recordMpaIds.size === 1 ? "" : "s"} with records</Badge>
-            <Button type="button" size="sm" variant="secondary" onClick={() => void refreshEcosystemRecords()} disabled={loading}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh
-            </Button>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">

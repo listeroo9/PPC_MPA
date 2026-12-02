@@ -6,16 +6,16 @@ import { preloadDashboardWhenIdle } from "../lib/routeChunks";
 import { hasSeenWelcome, markWelcomeSeen } from "../lib/welcomeSession";
 import { WelcomeOverlay } from "../components/WelcomeOverlay";
 import { LogoutConfirmDialog } from "../components/LogoutConfirmDialog";
-import { Bell, CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { CheckCircle, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { toast } from "sonner";
 
 import { InlineAlert } from "../components/ds/InlineAlert";
 import { PageContainer } from "../components/ds/PageContainer";
 import { PageHeader } from "../components/ds/PageHeader";
+import { NotificationBellPopover } from "../components/NotificationBellPopover";
 import { RouteFallback } from "../components/ds/RouteFallback";
 import { ChunkErrorBoundary } from "../components/ChunkErrorBoundary";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "../components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
@@ -295,19 +295,7 @@ export function RootLayout() {
 
               {isAuthenticated && user ? (
                 <>
-                  <Link
-                    to="/dashboard/notifications"
-                    className="relative inline-flex size-10 items-center justify-center rounded-md text-fg-secondary transition-colors hover:bg-hover hover:text-fg pointer-coarse:size-11"
-                    aria-label={notificationError ? "Notifications: could not load the unread count" : notificationCount > 0 ? `Notifications: ${notificationCount} unread` : "Notifications"}
-                    title={notificationError ?? undefined}
-                  >
-                    <Bell className="size-5" aria-hidden="true" />
-                    {(notificationError || notificationCount > 0) && (
-                      <Badge variant={notificationError ? "danger" : "info"} aria-hidden="true" className="motion-pop absolute -right-0.5 -top-0.5 h-5 min-w-5 px-1">
-                        {notificationError ? "!" : showCount(notificationCount)}
-                      </Badge>
-                    )}
-                  </Link>
+                  <NotificationBellPopover role={user.role} />
                   <ThemeToggle className="size-10 pointer-coarse:size-11" />
                   <AccountMenu user={user} onSignOut={() => requestLogout("account")} />
                 </>

@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { actionLabel, operationLabel, requestTitle } from '../lib/approvalReview.ts';
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { LoadingState } from "../components/ds/LoadingState";
 import { Bell, CheckCircle2, CheckCheck, Clock, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { EmptyState } from '../components/ds/EmptyState';
 import { FilterBar } from '../components/ds/FilterBar';
 import { InlineAlert } from '../components/ds/InlineAlert';
@@ -26,7 +26,7 @@ import { PagedRegion } from '../components/ds/PagedRegion';
 import { pagerProps, usePagedList, usePagedView } from '../lib/usePagedList';
 import { getPendingApprovalRequests } from '../lib/approvalSelectors.ts';
 import { StaffRequestDetailDialog } from '../components/approvals/StaffRequestDetailDialog';
-import { approvalNotificationTarget } from '../lib/notificationNavigation.ts';
+import { approvalNotificationTarget, notificationDestination } from '../lib/notificationNavigation.ts';
 
 function formatDate(value: string) {
   return new Date(value).toLocaleString();
@@ -38,38 +38,6 @@ function requestSubject(request: ApprovalRequestSummary) {
 
 function requestType(request: ApprovalRequestSummary) {
   return operationLabel(request.requestType, request.action);
-}
-
-function notificationDestination(notification: Notification, role: string) {
-  if (notification.type === 'approval_submitted' && role === 'admin') {
-    return '/dashboard/admin-approvals';
-  }
-  if (notification.type.startsWith('approval_')) {
-    // Decision notifications are opened through approvalNotificationTarget (the request's details open in a modal over this page).
-    return '/dashboard/notifications';
-  }
-  if (notification.type === 'research_access_request_submitted' && role === 'admin') {
-    const requestId = notification.entityId;
-    return requestId
-      ? `/dashboard/research-data-requests/${encodeURIComponent(requestId)}`
-      : '/dashboard/research-data-requests';
-  }
-  if (notification.type.startsWith('meat_assessment_')) {
-    const assessmentId = notification.entityId;
-    if (!assessmentId) return '/dashboard/effectiveness';
-    const mode = notification.type === 'meat_assessment_returned' && role === 'staff'
-      ? '&meatAssessmentMode=edit'
-      : '';
-    return `/dashboard/effectiveness?meatAssessmentId=${encodeURIComponent(assessmentId)}${mode}`;
-  }
-  if (notification.type.startsWith('field_incident_')) {
-    const incidentId = notification.entityId;
-    return incidentId
-      ? `/dashboard/field-incidents?incidentId=${encodeURIComponent(incidentId)}`
-      : '/dashboard/field-incidents';
-  }
-  if (notification.mpaId) return '/dashboard/map';
-  return '/dashboard/notifications';
 }
 
 const FILTERS = [
@@ -183,6 +151,17 @@ export default function StaffNotifications() {
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [openNotice, setOpenNotice] = useState<string | null>(null);
   const [detailRequestId, setDetailRequestId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Arriving from the bell preview with ?request=<id>: a Staff member's own request opens in the read-only details dialog. The id is only a hint
+  // (the dialog asks the backend, which answers only the requester; anything else shows one safe "not available" message). The parameter is
+  // removed at once (replace, so Back is unchanged), so closing the dialog never reopens it. Admins review in Admin Approvals instead.
+  const requestedId = searchParams.get('request');
+  useEffect(() => {
+    if (requestedId === null || !user) return;
+    const id = requestedId.trim();
+    if (user.role === 'staff' && id && id.length <= 64) setDetailRequestId(id);
+    setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('request'); return next; }, { replace: true });
+  }, [requestedId, user, setSearchParams]);
   const notificationPageSize = 25;
   // Server pagination stays. Notifications change on their own (they are polled elsewhere) and reading one changes the next response, so this
   // list is CONSERVATIVE: no cache reuse (`ttlMs: 0`), no prefetch. It keeps the rows on screen while the next page loads, joins identical

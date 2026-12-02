@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 
 import { cn } from "../ui/utils";
 
@@ -11,6 +12,17 @@ const TONE: Record<StatTone, string> = {
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",
+};
+
+/** The icon square's tint: the statistic's own tone, `brand` for the accent, `default` for a neutral square. */
+export type StatIconTone = StatTone | "brand";
+const ICON_TONE: Record<StatIconTone, string> = {
+  default: "bg-surface-raised text-fg-secondary",
+  brand: "bg-selected text-link",
+  info: "bg-info-bg text-info",
+  success: "bg-success-bg text-success",
+  warning: "bg-warning-bg text-warning",
+  danger: "bg-danger-bg text-danger",
 };
 
 export interface StatProps {
@@ -28,14 +40,25 @@ export interface StatProps {
    * neighbouring label wraps to two lines (the label is never truncated to achieve that).
    */
   aligned?: boolean;
+  /** A meaningful icon in a small tinted square beside the label. Decorative (the label says what it is) and never a control of its own. */
+  icon?: LucideIcon;
+  /** The square's tint. Defaults to the statistic's `tone`. */
+  iconTone?: StatIconTone;
   className?: string;
 }
 
 /** A flat label / value / supporting-line block. Separated from its neighbours by dividers, not framed as a card. */
-export function Stat({ label, value, description, tone = "default", onClick, size = "lg", aligned = false, className }: StatProps) {
+export function Stat({ label, value, description, tone = "default", onClick, size = "lg", aligned = false, icon: Icon, iconTone, className }: StatProps) {
+  const labelText = <span className={cn("block text-sm font-medium text-fg-secondary", aligned && "pb-1")}>{label}</span>;
   const body = (
     <>
-      <span className={cn("block text-sm font-medium text-fg-secondary", aligned && "pb-1")}>{label}</span>
+      {Icon ? (
+        // The row is at least as tall as the square, so one-line labels put every value in a strip on the same line.
+        <span className="flex min-h-9 items-start justify-between gap-2">
+          <span className="min-w-0 pt-0.5">{labelText}</span>
+          <span aria-hidden="true" className={cn("shrink-0 rounded-md p-2", ICON_TONE[iconTone ?? tone])}><Icon className="size-5" aria-hidden="true" /></span>
+        </span>
+      ) : labelText}
       <span className={cn("block font-semibold tabular-nums leading-none", aligned ? "mt-auto" : "mt-1", size === "lg" ? "text-3xl" : "text-2xl", TONE[tone])}>{value}</span>
       {description && <span className="mt-2 block text-sm leading-snug text-fg-muted">{description}</span>}
     </>
@@ -73,6 +96,10 @@ export function StatStrip({ label, children, className, embedded = false }: {
         embedded ? "rounded-b-[calc(var(--radius)-1px)] [&_button]:-outline-offset-2" : "rounded-lg border border-line shadow-[var(--shadow-surface)]",
         // 2-column layout: a divider between rows and between columns.
         "[&>*]:border-line sm:[&>*:nth-child(n+3)]:border-t xl:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l xl:[&>*:nth-child(even)]:border-l-0",
+        // The figures in one row share their label, value and description rows (subgrid), so a label that wraps beside its icon never pushes
+        // its value out of line with its neighbours. A clickable figure passes the rows through its wrapper to its button.
+        // Only where subgrid exists: elsewhere each figure keeps its plain stacked layout (values may then sit a few pixels apart).
+        "supports-[grid-template-rows:subgrid]:[&>*]:row-span-3 supports-[grid-template-rows:subgrid]:[&>*]:grid supports-[grid-template-rows:subgrid]:[&>*]:grid-rows-subgrid supports-[grid-template-rows:subgrid]:[&>*>button]:row-span-3 supports-[grid-template-rows:subgrid]:[&>*>button]:grid supports-[grid-template-rows:subgrid]:[&>*>button]:grid-rows-subgrid",
         className,
       )}
     >

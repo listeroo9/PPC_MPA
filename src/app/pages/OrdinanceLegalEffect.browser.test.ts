@@ -173,9 +173,13 @@ test("the Ordinances list separates recorded status, derived legal effect, sched
     assert.equal(await none.locator("[data-legal-effect='no_effect']").innerText(), "Relationship effect: No legal event recorded");
     assert.equal(await none.getByText("Change scheduled 2099-01-01").count(), 1, "a future-dated event is announced, not applied");
     assert.equal(await none.getByTestId("recorded-status-notice").count(), 0);
-    // Administrative lifecycle is its own badge.
-    assert.equal(await card(page, "ORD-R").getByText("Retired from the system", { exact: true }).count(), 1);
+    // Administrative lifecycle is its own badge. ORD-R is the sixth matching record, so it is on page 2 (five per page).
     assert.equal(await amended.getByText("Retired from the system").count(), 0);
+    await page.getByRole("button", { name: "Next" }).click();
+    await card(page, "ORD-R").waitFor();
+    assert.equal(await card(page, "ORD-R").getByText("Retired from the system", { exact: true }).count(), 1);
+    await page.getByRole("button", { name: "Previous" }).click();
+    await card(page, "ORD-A").waitFor();
 
     // Counts follow the derived effect and say so.
     const strip = await page.getByLabel("Ordinance totals").innerText();
@@ -188,27 +192,94 @@ test("the Ordinances list separates recorded status, derived legal effect, sched
     assert.match(await page.getByTestId("legal-effect-counts-note").innerText(), /not a universal status: an ordinance can be amended or replaced in one MPA and current in another/);
     assert.match(await page.getByTestId("legal-effect-counts-note").innerText(), /differs from the relationships for 3 ordinances/);
 
-    // Legal-effect filter: an explicit new parameter; the recorded-status filter keeps sending legal_status.
-    const effectGroup = page.getByRole("group", { name: "Filter by relationship effect" });
-    const recordedGroup = page.getByRole("group", { name: "Filter by recorded legal status" });
+    // Legal-effect filter: an explicit new parameter; the recorded-status filter keeps sending legal_status. Two separate labelled dropdowns.
+    const choose = async (filter: string, option: string) => {
+      await page.getByRole("combobox", { name: filter }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
     let requested = page.waitForRequest((request) => request.url().includes("legal_effect=replaced"));
-    await effectGroup.getByRole("button", { name: "Replaced" }).click();
+    await choose("Relationship effect", "Replaced");
     const replacedUrl = (await requested).url();
     assert.ok(!replacedUrl.includes("legal_status"), replacedUrl);
     await page.getByRole("heading", { name: "ORD-C", exact: true }).waitFor();
     await page.getByRole("heading", { name: "ORD-M", exact: true }).waitFor();
     await page.getByRole("heading", { name: "ORD-A", exact: true }).waitFor({ state: "detached" });
     requested = page.waitForRequest((request) => request.url().includes("legal_effect=scheduled"));
-    await effectGroup.getByRole("button", { name: "Change scheduled" }).click();
+    await choose("Relationship effect", "Change scheduled");
     await requested;
     await page.getByRole("heading", { name: "ORD-E", exact: true }).waitFor();
 
-    await effectGroup.getByRole("button", { name: "Any effect" }).click();
+    await choose("Relationship effect", "Any effect");
     requested = page.waitForRequest((request) => request.url().includes("legal_status=active"));
-    await recordedGroup.getByRole("button", { name: "Active" }).click();
+    await choose("Recorded status", "Active");
     const recordedUrl = (await requested).url();
     assert.ok(!recordedUrl.includes("legal_effect"), `the recorded filter is unchanged: ${recordedUrl}`);
     await page.getByRole("heading", { name: "ORD-A", exact: true }).waitFor();
+    await context.close();
+  });
+});
+
+test("pagination: five cards per page over the complete result; counts, filters and Refresh keep their scope; page changes never refetch", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, listQueries } = await open(browser, base);
+    await card(page, "ORD-A").waitFor();
+    const shown = async () => (await page.locator("main ul > li article").count());
+    // page 1: records 1-5 of 6; the counts describe all six (two replaced: ORD-C on page 1 and ORD-M)
+    assert.equal(await shown(), 5, "five cards on page 1");
+    assert.match(await page.getByRole("navigation", { name: "Pagination" }).innerText(), /Showing 1–5 of 6/);
+    const strip = async () => page.getByLabel("Ordinance totals").innerText();
+    const value = async (label: string) => Number(new RegExp(`${label}\\s+(\\d+)`).exec(await strip())?.[1]);
+    assert.equal(await value("Matching ordinances"), 6, "the server total, not the page");
+    assert.equal(await value("Replaced"), 2, "counted over the complete matching result, not the five cards");
+    assert.equal(await page.getByRole("button", { name: "Previous" }).isDisabled(), true);
+    const before = listQueries.length;
+    // page 2: the remaining record; no new request for a page change
+    await page.getByRole("button", { name: "Next" }).click();
+    await card(page, "ORD-R").waitFor();
+    assert.equal(await shown(), 1, "the last page shows the remainder");
+    assert.match(await page.getByRole("navigation", { name: "Pagination" }).innerText(), /Showing 6–6 of 6/);
+    assert.equal(await page.getByRole("button", { name: "Next" }).isDisabled(), true);
+    assert.equal(listQueries.length, before, "a page change never refetches the ordinances");
+    assert.equal(await value("Replaced"), 2, "the counts do not follow the visible page");
+    // Refresh (now in the page header) reloads the same filtered result and keeps the valid page
+    const refreshed = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/ordinances/");
+    await page.locator("[data-glass-depth]").getByRole("button", { name: "Refresh" }).click();
+    await refreshed;
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Loading ordinances from the backend"]'));
+    await card(page, "ORD-R").waitFor();
+    assert.match(await page.getByRole("navigation", { name: "Pagination" }).innerText(), /Showing 6–6 of 6/, "still page 2 after Refresh");
+    assert.equal(await page.getByRole("search").getByRole("button", { name: "Refresh" }).count(), 0, "no second Refresh in the filter bar");
+    // a filter change returns to page 1 and the result fits on it: no pagination controls are needed
+    await page.getByRole("combobox", { name: "Relationship effect" }).click();
+    await page.getByRole("option", { name: "Replaced", exact: true }).click();
+    await card(page, "ORD-M").waitFor();
+    assert.equal(await shown(), 2);
+    // one page: the shared control still states the range (as on Audit Logs) and neither direction is available
+    assert.match(await page.getByRole("navigation", { name: "Pagination" }).innerText(), /Showing 1–2 of 2/);
+    assert.equal(await page.getByRole("button", { name: "Previous" }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Next" }).isDisabled(), true);
+    // back to everything: page 1 again
+    await page.getByRole("combobox", { name: "Relationship effect" }).click();
+    await page.getByRole("option", { name: "Any effect", exact: true }).click();
+    await card(page, "ORD-A").waitFor();
+    assert.match(await page.getByRole("navigation", { name: "Pagination" }).innerText(), /Showing 1–5 of 6/);
+    assert.deepEqual((await scanAccessibility(page, { include: "main" })).map((finding) => finding.id), []);
+    await context.close();
+  });
+});
+
+test("pagination recovers when the result shrinks below the current page (Refresh after records disappear)", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context } = await open(browser, base);
+    await card(page, "ORD-A").waitFor();
+    await page.getByRole("button", { name: "Next" }).click();
+    await card(page, "ORD-R").waitFor();
+    // the next list response has only three records
+    await page.route((url) => url.pathname === "/api/v1/ordinances/", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ count: 3, next: null, previous: null, results: LIST.slice(0, 3) }) }));
+    await page.locator("[data-glass-depth]").getByRole("button", { name: "Refresh" }).click();
+    await card(page, "ORD-M").waitFor();
+    assert.equal(await page.locator("main ul > li article").count(), 3, "back on the last valid page (page 1)");
+    assert.equal(await card(page, "ORD-R").count(), 0);
     await context.close();
   });
 });

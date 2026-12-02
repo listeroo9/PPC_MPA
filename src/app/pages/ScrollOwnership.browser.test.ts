@@ -88,7 +88,7 @@ test("every authenticated screen: the document never scrolls, main is the only v
 
 /** Every page that renders the shared PageHeader. The incident form is Staff only; the Overview has one variant per role. */
 const HEADER_PAGES: Array<[string, "Admin" | "Staff"]> = [
-  ...ROUTES.filter((route) => !["reports", "map", "field-incident-log"].includes(route)).map((route): [string, "Admin"] => [route, "Admin"]),
+  ...ROUTES.filter((route) => !["map", "field-incident-log"].includes(route)).map((route): [string, "Admin"] => [route, "Admin"]),
   ["", "Staff"], ["field-incident-log", "Staff"], ["ordinances", "Staff"], ["effectiveness", "Staff"], ["field-incidents", "Staff"],
 ];
 
@@ -188,6 +188,88 @@ for (const theme of ["dark", "light"] as const) {
     });
   });
 }
+
+/** The computed cursor of the first element matching `selector` (optionally after an action that reveals it). */
+const cursorOf = (page: Page, selector: string) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).cursor);
+
+test("cursor policy: enabled controls show the pointer, disabled and static ones do not, text fields and the map keep their own cursors", { timeout: 300_000 }, async () => {
+  await withServer(async ({ browser, base }) => {
+    const size = { width: 1366, height: 768 };
+    // Overview: a clickable figure (a button) points; the sidebar link and the header controls point
+    let { page, context } = await open(browser, base, "", size);
+    assert.equal(await cursorOf(page, "[data-glass-depth] [role=group] button"), "pointer", "clickable figure");
+    assert.equal(await cursorOf(page, '[data-shell="app-sidebar"] a[href="/dashboard/audit-logs"]'), "pointer", "sidebar link");
+    assert.equal(await cursorOf(page, 'button[aria-label="Collapse sidebar"]'), "pointer", "icon-only button");
+    // policy on states that a screen may not show right now: native disabled, aria-disabled and Radix data-disabled keep the arrow
+    const probes = await page.evaluate(() => {
+      const host = document.createElement("div");
+      host.innerHTML = '<button id="c-on">On</button><button id="c-native" disabled>Off</button><button id="c-aria" aria-disabled="true">Off</button><div id="c-option" role="option">Option</div><div id="c-option-off" role="option" data-disabled="">Off</div><div id="c-static" class="rounded-lg border">Static card</div>';
+      document.querySelector("#app-main")!.appendChild(host);
+      const read = (id: string) => getComputedStyle(document.getElementById(id)!).cursor;
+      const result = Object.fromEntries(["c-on", "c-native", "c-aria", "c-option", "c-option-off", "c-static"].map((id) => [id, read(id)]));
+      host.remove();
+      return result;
+    });
+    assert.deepEqual(probes, { "c-on": "pointer", "c-native": "default", "c-aria": "default", "c-option": "pointer", "c-option-off": "default", "c-static": "auto" });
+    await context.close();
+
+    // Admin Approvals: its figures are not buttons, so they keep the default cursor
+    ({ page, context } = await open(browser, base, "admin-approvals", size));
+    assert.equal(await cursorOf(page, "[data-glass-depth] [role=group] > div"), "auto", "a static figure does not look clickable");
+    await page.getByRole("combobox", { name: "Filter by request type" }).click();
+    await page.getByRole("option").first().waitFor();
+    assert.equal(await cursorOf(page, "[role=listbox] [role=option]"), "pointer", "select option");
+    await page.keyboard.press("Escape");
+    await context.close();
+
+    // Audit Logs: a row that opens details points; the text field keeps the text cursor; the native select points
+    ({ page, context } = await open(browser, base, "audit-logs", size));
+    assert.equal(await cursorOf(page, "main tbody tr"), "pointer", "clickable row");
+    assert.ok(["auto", "text"].includes(await cursorOf(page, "main input[type=search], main input[type=text], main input:not([type])")), "text field");
+    assert.equal(await cursorOf(page, "main select"), "pointer", "native select");
+    assert.equal(await cursorOf(page, 'nav[aria-label="Pagination"] button:disabled'), "default", "a disabled Previous");
+    await context.close();
+
+    // System Settings: switches point; Save keeps its own not-allowed while there is nothing to save
+    ({ page, context } = await open(browser, base, "system-settings", size));
+    assert.equal(await cursorOf(page, "main [role=switch]"), "pointer", "switch");
+    assert.equal(await cursorOf(page, "main button.system-settings-save"), "not-allowed", "a component's own disabled cursor wins");
+    await context.close();
+
+    // Reports: tabs point
+    ({ page, context } = await open(browser, base, "reports", size));
+    assert.equal(await cursorOf(page, "main [role=tab]"), "pointer", "tab");
+    await context.close();
+
+    // View Map: Leaflet keeps its grab cursor on the map; its own controls still point
+    ({ page, context } = await open(browser, base, "map", size));
+    await page.locator(".leaflet-container").waitFor();
+    assert.equal(await cursorOf(page, ".leaflet-container"), "grab", "the map keeps its grab cursor");
+    assert.equal(await cursorOf(page, ".leaflet-control-zoom-in"), "pointer", "a map control");
+    await context.close();
+  });
+});
+
+test("page-wide Refresh lives in the page header (never a second one below); Ecosystem Refresh reloads the records and keeps the filters", { timeout: 300_000 }, async () => {
+  await withServer(async ({ browser, base }) => {
+    const size = { width: 1366, height: 768 };
+    for (const [route, role] of [["ordinances", "Admin"], ["ordinances", "Staff"], ["ecosystem", "Admin"], ["admin-approvals", "Admin"], ["field-incidents", "Admin"], ["notifications", "Admin"]] as const) {
+      const { page, context } = await open(browser, base, route, size, { role });
+      const label = `/${route} ${role}`;
+      assert.equal(await page.locator("[data-glass-depth]").getByRole("button", { name: "Refresh", exact: true }).count(), 1, `${label}: one Refresh in the header`);
+      assert.equal(await page.locator("main").getByRole("button", { name: "Refresh", exact: true }).count(), 1, `${label}: and none elsewhere on the page`);
+      await context.close();
+    }
+    const { page, context } = await open(browser, base, "ecosystem", size);
+    await page.getByPlaceholder("Search MPA or location").fill("Reef");
+    const reloaded = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/ecosystems/");
+    await page.locator("[data-glass-depth]").getByRole("button", { name: "Refresh", exact: true }).click();
+    await reloaded;
+    assert.equal(await page.getByPlaceholder("Search MPA or location").inputValue(), "Reef", "the search is kept");
+    assert.equal(await page.getByRole("heading", { name: "Baseline coverage totals" }).count(), 1, "the coverage section is still there");
+    await context.close();
+  });
+});
 
 test("audit logs with many rows: the per-row sr-only text no longer makes the page scroll twice; the detail sheet keeps its own scroll", { timeout: 200_000 }, async () => {
   await withServer(async ({ browser, base }) => {

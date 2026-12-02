@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DialogPresence, useModalHandoff } from "../components/ds/DialogPresence";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { LoadingState } from "../components/ds/LoadingState";
-import { Calendar, FileText, Pencil, RefreshCw, ScrollText, FilePlus2, Replace, Ban } from "lucide-react";
+import { Calendar, FileText, Pencil, RefreshCw, ScrollText, FilePlus2, Replace, Ban, FilePen, CalendarClock, CircleHelp } from "lucide-react";
 import { useNavigate } from "react-router";
 import {
   aggregatePayload,
@@ -44,6 +44,9 @@ import { EmptyState } from "../components/ds/EmptyState";
 import { FilterBar } from "../components/ds/FilterBar";
 import { InlineAlert } from "../components/ds/InlineAlert";
 import { PageHeader } from "../components/ds/PageHeader";
+import { PagedRegion, type PagedDirection } from "../components/ds/PagedRegion";
+import { ListPagination } from "../components/ListPagination";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { RowActions, type RowAction } from "../components/ds/RowActions";
 import { Stat, StatStrip } from "../components/ds/Stat";
 import { StatusBadge } from "../components/ds/StatusBadge";
@@ -68,6 +71,9 @@ const statusLabels: Record<OrdinanceLegalStatus, string> = {
   replaced: "Replaced",
   repealed: "Repealed",
 };
+
+/** Ordinance cards per displayed page (they are tall; the page shows a slice of the complete loaded result set). */
+const ORDINANCE_PAGE_SIZE = 5;
 
 const effectFilterOptions: Array<{ value: EffectFilter; label: string }> = [
   { value: "all", label: "Any effect" },
@@ -197,6 +203,31 @@ export function BackendOrdinances() {
       controller.abort();
     };
   }, [filters, refreshOrdinances]);
+
+  // Display pagination over the complete matching result set that is already loaded (the legal-effect counts keep using all of it).
+  // A page change never fetches; search or a filter change returns to page 1; a Refresh keeps the page unless the result set shrank below it.
+  const [ordinancePage, setOrdinancePage] = useState(1);
+  const [ordinancePageDirection, setOrdinancePageDirection] = useState<PagedDirection>("none");
+  const ordinanceListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setOrdinancePage(1);
+    setOrdinancePageDirection("none");
+  }, [filters]);
+  const ordinancePageCount = Math.max(1, Math.ceil(ordinances.length / ORDINANCE_PAGE_SIZE));
+  const shownOrdinancePage = Math.min(ordinancePage, ordinancePageCount);
+  useEffect(() => {
+    if (!listLoading && ordinancePage > ordinancePageCount) {
+      setOrdinancePageDirection("none");
+      setOrdinancePage(ordinancePageCount);
+    }
+  }, [listLoading, ordinancePage, ordinancePageCount]);
+  const visibleOrdinances = ordinances.slice((shownOrdinancePage - 1) * ORDINANCE_PAGE_SIZE, shownOrdinancePage * ORDINANCE_PAGE_SIZE);
+  const goToOrdinancePage = (next: number) => {
+    const target = Math.min(Math.max(1, next), ordinancePageCount);
+    if (target === shownOrdinancePage) return;
+    setOrdinancePageDirection(target > shownOrdinancePage ? "next" : "previous");
+    setOrdinancePage(target);
+  };
 
   if (user && user.role !== "admin" && user.role !== "staff") {
     navigate("/dashboard", { replace: true });
@@ -530,21 +561,30 @@ export function BackendOrdinances() {
         titleTabIndex={-1}
         titleClassName="focus:outline-none"
         description="Authenticated ordinance and legal data from the management service."
-        actions={isAdmin ? (
-          <Button type="button" onClick={openCreate}>Register Ordinance</Button>
-        ) : isStaffOnly ? (
-          <Button type="button" onClick={openCreate}>Propose Ordinance</Button>
-        ) : (
-          <Badge variant="neutral" className="w-fit">Read-only · ordinance changes require Admin access</Badge>
+        actions={(
+          <>
+            {/* Page-wide: reloads the complete filtered result set, and with it the counts below */}
+            <Button type="button" variant="secondary" onClick={() => void refreshOrdinances(filters)} disabled={listLoading}>
+              <RefreshCw className={listLoading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />
+              Refresh
+            </Button>
+            {isAdmin ? (
+              <Button type="button" onClick={openCreate}>Register Ordinance</Button>
+            ) : isStaffOnly ? (
+              <Button type="button" onClick={openCreate}>Propose Ordinance</Button>
+            ) : (
+              <Badge variant="neutral" className="w-fit">Read-only · ordinance changes require Admin access</Badge>
+            )}
+          </>
         )}
         summary={(
           <StatStrip label="Ordinance totals" className="xl:grid-cols-6" embedded>
-            <Stat label="Matching ordinances" value={count} description="Backend result count across all pages" />
-            <Stat label="Amended" value={legalCounts.amended} tone="warning" description="Relationship effect, current result set" />
-            <Stat label="Replaced" value={legalCounts.replaced} description="Relationship effect, current result set" />
-            <Stat label="Repealed" value={legalCounts.repealed} tone="danger" description="Relationship effect, current result set" />
-            <Stat label="Change scheduled" value={legalCounts.scheduled} description="Future-dated, not yet in effect" />
-            <Stat label="Ambiguous" value={legalCounts.ambiguous} description="Needs legal review" />
+            <Stat label="Matching ordinances" icon={ScrollText} value={count} description="Backend result count across all pages" />
+            <Stat label="Amended" icon={FilePen} value={legalCounts.amended} tone="warning" description="Relationship effect, current result set" />
+            <Stat label="Replaced" icon={Replace} value={legalCounts.replaced} description="Relationship effect, current result set" />
+            <Stat label="Repealed" icon={Ban} value={legalCounts.repealed} tone="danger" description="Relationship effect, current result set" />
+            <Stat label="Change scheduled" icon={CalendarClock} value={legalCounts.scheduled} description="Future-dated, not yet in effect" />
+            <Stat label="Ambiguous" icon={CircleHelp} value={legalCounts.ambiguous} description="Needs legal review" />
           </StatStrip>
         )}
       />
@@ -559,40 +599,27 @@ export function BackendOrdinances() {
         resetVisible={filtersActive}
         onReset={() => { setSearch(""); setStatusFilter("all"); setEffectFilter("all"); }}
       >
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by relationship effect">
-          <span className="self-center text-xs font-medium text-fg-secondary">Relationship effect</span>
-          {effectFilterOptions.map((option) => (
-            <Button
-              key={option.value}
-              type="button"
-              size="sm"
-              variant={effectFilter === option.value ? "default" : "secondary"}
-              aria-pressed={effectFilter === option.value}
-              onClick={() => setEffectFilter(option.value)}
-            >
-              {option.label}
-            </Button>
-          ))}
+        {/* Two separate legal concepts, two separate controls: the DERIVED relationship effect (legal_effect) and the RECORDED status (legal_status) */}
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <label htmlFor="ordinance-effect-filter" className="shrink-0 text-xs font-medium text-fg-secondary">Relationship effect</label>
+          <Select value={effectFilter} onValueChange={(value) => setEffectFilter(value as EffectFilter)}>
+            <SelectTrigger id="ordinance-effect-filter" className="w-full sm:w-48"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {effectFilterOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by recorded legal status">
-          <span className="self-center text-xs font-medium text-fg-secondary">Recorded status</span>
-          {(["all", "active", "amended", "repealed", "replaced"] as const).map((status) => (
-            <Button
-              key={status}
-              type="button"
-              size="sm"
-              variant={statusFilter === status ? "default" : "secondary"}
-              aria-pressed={statusFilter === status}
-              onClick={() => setStatusFilter(status)}
-            >
-              {status === "all" ? "All" : statusLabels[status]}
-            </Button>
-          ))}
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <label htmlFor="ordinance-status-filter" className="shrink-0 text-xs font-medium text-fg-secondary">Recorded status</label>
+          <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
+            <SelectTrigger id="ordinance-status-filter" className="w-full sm:w-36"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {(["all", "active", "amended", "repealed", "replaced"] as const).map((status) => (
+                <SelectItem key={status} value={status}>{status === "all" ? "All" : statusLabels[status]}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <Button type="button" variant="secondary" size="sm" onClick={() => void refreshOrdinances(filters)} disabled={listLoading}>
-          <RefreshCw className={listLoading ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden="true" />
-          Refresh
-        </Button>
       </FilterBar>
 
       {listError && (
@@ -624,8 +651,20 @@ export function BackendOrdinances() {
           </div>
         )}
         {ordinances.length > 0 && (
+          <div ref={ordinanceListRef} className="scroll-mt-4">
+          <PagedRegion
+            pageKey={`${JSON.stringify(filters)}|${shownOrdinancePage}`}
+            direction={ordinancePageDirection}
+            onPageShown={() => {
+              // a page change from the controls under a long list brings the new page's first card into view (never on load or filter changes)
+              const list = ordinanceListRef.current;
+              if (ordinancePageDirection !== "none" && list && list.getBoundingClientRect().top < 0) {
+                list.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+              }
+            }}
+          >
           <ul className="space-y-3">
-            {ordinances.map((ordinance) => (
+            {visibleOrdinances.map((ordinance) => (
               <li key={ordinance.id}>
                 <OrdinanceSummaryCard
                   ordinance={ordinance}
@@ -653,6 +692,16 @@ export function BackendOrdinances() {
               </li>
             ))}
           </ul>
+          </PagedRegion>
+          <ListPagination
+            count={ordinances.length}
+            page={shownOrdinancePage}
+            pageSize={ORDINANCE_PAGE_SIZE}
+            hasPrevious={shownOrdinancePage > 1}
+            hasNext={shownOrdinancePage < ordinancePageCount}
+            onPageChange={goToOrdinancePage}
+          />
+          </div>
         )}
       </div>
 

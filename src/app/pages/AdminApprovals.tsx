@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
-import { CheckCircle2, Clock, RefreshCw, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, RefreshCw, XCircle, MapPin, Waves, Layers, ScrollText } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError } from "../api/errors.ts";
 import type { ApprovalRequestDetail, ApprovalStatus } from "../api/approvals.ts";
@@ -257,12 +257,12 @@ export default function AdminApprovals() {
           </Button>
         )}
         summary={(
-          <StatStrip label="Pending requests by type" embedded>
-            <Stat label="Total pending" value={figure(pendingCount)} tone="warning" />
-            <Stat label="Boundary updates" value={figure(pendingBoundaryCount)} />
-            <Stat label="MPA records" value={figure(pendingMpaCount)} />
-            <Stat label="Components" value={figure(pendingComponentCount)} />
-            <Stat label="Ordinances" value={figure(pendingOrdinanceCount)} />
+          <StatStrip label="Pending requests by type" className="xl:grid-cols-5" embedded>
+            <Stat label="Total pending" icon={Clock} value={figure(pendingCount)} tone="warning" />
+            <Stat label="Boundary updates" icon={MapPin} value={figure(pendingBoundaryCount)} />
+            <Stat label="MPA records" icon={Waves} value={figure(pendingMpaCount)} />
+            <Stat label="Components" icon={Layers} value={figure(pendingComponentCount)} />
+            <Stat label="Ordinances" icon={ScrollText} value={figure(pendingOrdinanceCount)} />
           </StatStrip>
         )}
       />

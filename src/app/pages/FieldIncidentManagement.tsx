@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { useNavigate, useSearchParams } from "react-router";
-import { CheckCircle2, Plus, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Plus, RefreshCw, ShieldAlert, ShieldCheck, ClipboardList, Clock, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
 import { approveFieldIncident, changeFieldIncidentStatus, getFieldIncident, listFieldIncidents, returnFieldIncident, type FieldIncident, type IncidentReviewStatus, type IncidentStatus } from "../api/incidents";
@@ -192,10 +192,10 @@ export default function FieldIncidentManagement() {
         )}
         summary={(
           <StatStrip label="Incident figures" embedded>
-            <Stat label="Reports matching filters" value={count} />
-            <Stat label="Pending review on this page" value={incidents.filter((incident) => incident.reviewStatus === "pending_review").length} tone="info" />
-            <Stat label="Open / investigating on this page" value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["Open", "Investigating"].includes(incident.status)).length} tone="warning" />
-            <Stat label="High priority on this page" value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["HIGH", "CRITICAL"].includes(incident.priority || "")).length} tone="danger" />
+            <Stat label="Reports matching filters" icon={ClipboardList} value={count} />
+            <Stat label="Pending review on this page" icon={Clock} value={incidents.filter((incident) => incident.reviewStatus === "pending_review").length} tone="info" />
+            <Stat label="Open / investigating on this page" icon={ShieldAlert} value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["Open", "Investigating"].includes(incident.status)).length} tone="warning" />
+            <Stat label="High priority on this page" icon={TriangleAlert} value={incidents.filter((incident) => incident.reviewStatus === "approved" && ["HIGH", "CRITICAL"].includes(incident.priority || "")).length} tone="danger" />
           </StatStrip>
         )}
       />
