@@ -33,12 +33,13 @@ const MPA = {
   public_description: null, public_history: null, archive_reason: null, primary_ordinance_status: "available", primary_ordinance: null,
 };
 
-async function open(browser: Browser, base: string, path: string, role: "Admin" | "Staff", theme: "dark" | "light" = "dark") {
+async function open(browser: Browser, base: string, path: string, role: "Admin" | "Staff", theme: "dark" | "light" = "dark", options: { holdCreates?: boolean } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await context.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, theme);
   await seedAuthenticatedSession(context, "guided-refresh");
   const page = await context.newPage();
   const writes: string[] = [];
+  const held: Array<() => void> = [];
   await page.route((url) => url.hostname !== "127.0.0.1", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
@@ -51,6 +52,12 @@ async function open(browser: Browser, base: string, path: string, role: "Admin" 
     else if (p.endsWith("/auth/me/")) body = { id: "user-1", email: "user@example.test", name: `Test ${role}`, role, status: "active", mustChangePassword: false };
     else if (p.endsWith("/notifications/")) body = { ...list([]), unread_count: 0, unreadCount: 0 };
     else if (method === "PATCH" && p === "/api/v1/mpas/mpa-1/") body = { ...MPA, ...(request.postDataJSON() as object) };
+    else if (options.holdCreates && method === "POST" && (p === "/api/v1/manual-mpa-entries/" || p === "/api/v1/approvals/")) {
+      // Pending until the test releases it, then failing (so a retry can be shown).
+      await new Promise<void>((release) => held.push(release));
+      status = 500;
+      body = { detail: "The server could not save this record (simulated)." };
+    }
     else if (method !== "GET") { status = 400; body = { detail: "Not handled by this mock." }; }
     else if (p === "/api/v1/mpas/") body = list([MPA]);
     else if (p === "/api/v1/mpas/mpa-1/") body = MPA;
@@ -60,7 +67,7 @@ async function open(browser: Browser, base: string, path: string, role: "Admin" 
   });
   await page.goto(`${base}${path}`);
   await page.locator("main").waitFor();
-  return { page, context, writes };
+  return { page, context, writes, release: () => { held.splice(0).forEach((release) => release()); } };
 }
 
 const invalidIds = (scope: Locator) => scope.evaluate((root) => [...root.querySelectorAll('[aria-invalid="true"]')].map((element) => element.id));
@@ -205,3 +212,48 @@ test("Field incident (Staff): submit marks every submission requirement in form 
     await context.close();
   });
 });
+
+for (const role of ["Admin", "Staff"] as const) {
+  test(`Manual MPA entry (${role}): repeated clicks while a save is pending send one request; a failure releases the guard for a retry`, { timeout: 180_000 }, async () => {
+    await withServer(async (browser, base) => {
+      const { page, context, writes, release } = await open(browser, base, "/dashboard/map/edit", role, "dark", { holdCreates: true });
+      await page.getByRole("button", { name: role === "Admin" ? "Add MPA Record" : "Propose MPA Record" }).first().click();
+      const dialog = page.getByTestId("mpa-record-dialog");
+      await dialog.getByText("Manual encoded entry", { exact: true }).waitFor();
+      await dialog.locator("#mpa-name").fill("Guarded Reef");
+      await dialog.locator("#ordinance-number").fill("777");
+      await dialog.locator("#ordinance-title").fill("Guarded Reef Ordinance");
+      await dialog.locator("#issuing-body").fill("City Council");
+      const component = dialog.getByRole("article", { name: "Boundary component 1" });
+      await component.getByRole("textbox", { name: "Component Name" }).fill("Main reserve");
+      await component.getByLabel("Component Role / Zone Type").selectOption({ index: 1 });
+      const label = role === "Admin" ? "Save MPA Record" : "Send to Admin";
+      const expected = role === "Admin" ? "POST /api/v1/manual-mpa-entries/" : "POST /api/v1/approvals/";
+      const clickThrice = () => page.evaluate((text) => {
+        const button = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="mpa-record-dialog"] button')].find((item) => item.textContent?.includes(text));
+        if (!button) throw new Error(`no ${text} button`);
+        button.click(); button.click(); button.click(); // one tick: React has not re-rendered between the clicks
+      }, label);
+
+      await clickThrice();
+      await page.waitForFunction(() => document.querySelector('[data-testid="mpa-record-dialog"] button[aria-busy="true"]') !== null, null, { timeout: 10_000 });
+      await page.waitForTimeout(800);
+      assert.deepEqual(writes, [expected], "three clicks in one tick while pending: one request");
+      const busy = dialog.locator('button[aria-busy="true"]');
+      assert.equal(await busy.isDisabled(), true, "the action is disabled with a loading state while pending");
+      await busy.click({ force: true }).catch(() => undefined);
+      await page.waitForTimeout(300);
+      assert.equal(writes.length, 1, "a click on the busy action sends nothing");
+
+      release();
+      await page.waitForFunction(() => !document.querySelector('[data-testid="mpa-record-dialog"] button[aria-busy="true"]'), null, { timeout: 15_000 });
+      assert.equal(await dialog.locator("#mpa-name").inputValue(), "Guarded Reef", "entered values survive the failure");
+      await clickThrice();
+      await page.waitForFunction((count) => document.querySelectorAll('[data-testid="mpa-record-dialog"] button[aria-busy="true"]').length > 0 || count > 0, writes.length, { timeout: 10_000 });
+      await page.waitForTimeout(800);
+      assert.deepEqual(writes, [expected, expected], "after the failure, a retry is sent once");
+      release();
+      await context.close();
+    });
+  });
+}

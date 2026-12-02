@@ -107,9 +107,10 @@ interface ManualMpaEntryFormProps {
   draftId?: string;
   calculateArea: (coordinates: [number, number][]) => number;
   onPreviewChange: (components: [number, number][][] | null) => void;
-  onSaveDraft: (mpa: MPA) => void;
-  onSaveMpa: (mpa: MPA, applyImmediatelyComponentIds?: string[]) => void;
-  onSubmitForApproval: (mpa: MPA) => void;
+  /** A returned promise keeps the submission guard (and the actions' loading state) on until the request settles. */
+  onSaveDraft: (mpa: MPA) => void | Promise<unknown>;
+  onSaveMpa: (mpa: MPA, applyImmediatelyComponentIds?: string[]) => void | Promise<unknown>;
+  onSubmitForApproval: (mpa: MPA) => void | Promise<unknown>;
   onEditBoundaryDraft?: (componentId: string, versionId: string) => void;
   onSubmitBoundaryDraft?: (componentId: string, versionId: string) => void;
   onApplyBoundaryDraft?: (componentId: string, versionId: string) => void;
@@ -299,6 +300,9 @@ export function ManualMpaEntryForm({
   // What "discard" leads to: closing the whole dialog, or (Edit-mode Cancel) returning to the read-only record (Phase 2E-F).
   const [discardTarget, setDiscardTarget] = useState<"close" | "view">("close");
   const nestedPortalDismissRef = useRef(false);
+  /** In-flight guard: set synchronously, so a second click in the same tick (before React re-renders) cannot send again. */
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
   const [validationMessage, setValidationMessage] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   /** A save was blocked by field validation: every invalid field shows its message (lib/guidedValidation). */
@@ -866,7 +870,8 @@ export function ManualMpaEntryForm({
     });
   };
 
-  const handleSubmit = (action: "draft" | "approval" | "publish") => {
+  const handleSubmit = async (action: "draft" | "approval" | "publish") => {
+    if (submittingRef.current) return;
     if (!canSave) {
       // Blocked: mark every invalid field and guide to the first; nothing is created or sent.
       setAttempted(true);
@@ -875,18 +880,27 @@ export function ManualMpaEntryForm({
     }
     const mpa = createMpa();
     if (!mpa) return;
-    if (action === "draft") onSaveDraft(mpa);
-    else if (action === "approval") onSubmitForApproval(mpa);
-    else onSaveMpa(
-      mpa,
-      role === "admin"
-        ? boundaryComponents
-          .filter((component) => component.applyImmediately)
-          .map((component) => component.id)
-        : [],
-    );
-    previousBaselineRef.current = baselineSnapshot;
-    setBaselineSnapshot(meaningfulSnapshot);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const pending = action === "draft" ? onSaveDraft(mpa)
+        : action === "approval" ? onSubmitForApproval(mpa)
+          : onSaveMpa(
+            mpa,
+            role === "admin"
+              ? boundaryComponents
+                .filter((component) => component.applyImmediately)
+                .map((component) => component.id)
+              : [],
+          );
+      previousBaselineRef.current = baselineSnapshot;
+      setBaselineSnapshot(meaningfulSnapshot);
+      await pending;
+    } finally {
+      // Released after success or failure (the handlers report their own errors), so a failed request can be retried.
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   // A failed save must not look like a saved one: restore the dirty baseline so the discard guard keeps protecting the entries,
@@ -1367,8 +1381,8 @@ export function ManualMpaEntryForm({
               <Button type="button" variant="secondary" className="sm:min-w-24" onClick={mode === "edit" && onCancelEdit ? requestCancelEdit : requestMainModalClose}>Cancel</Button>
               {isStaff ? <>
                 {/* No server-side drafts exist: a Staff entry is submitted as an mpa/create proposal for Admin review. */}
-                <Button type="button" onClick={() => handleSubmit("approval")}><Send className="mr-2 size-4" />Send to Admin</Button>
-              </> : <Button type="button" className="sm:min-w-32" onClick={() => handleSubmit("publish")}><Save className="mr-2 size-4" />{mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
+                <Button type="button" loading={submitting} onClick={() => { void handleSubmit("approval"); }}><Send className="mr-2 size-4" />{submitting ? "Sending…" : "Send to Admin"}</Button>
+              </> : <Button type="button" className="sm:min-w-32" loading={submitting} onClick={() => { void handleSubmit("publish"); }}><Save className="mr-2 size-4" />{submitting ? "Saving…" : mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
             </div>
           </div>
         </DialogFooter>}
