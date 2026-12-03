@@ -5,10 +5,11 @@
 | Item | Value |
 |---|---|
 | Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
-| Prepared / revised | Prepared 2026-11-28. **Revised 2026-12-01** (current implementation and production release) |
-| Referenced source code | Repository branch `backup/before-rollback`, commit `56f2b31` (GitHub and production). Modules unchanged since the 2026-11-28 reconstruction were not re-derived line by line; every module changed after it was reviewed again for this revision |
-| Deployed frontend | `https://ppc-mpa-frontend.onrender.com`, commit `56f2b31` (developer-confirmed, 2026-12-01) |
-| Deployed API | `https://ppc-mpa-api.onrender.com/api/v1`, commit `56f2b31`, database migrations 001–019 (developer-confirmed, 2026-12-01) |
+| Prepared / revised | Prepared 2026-11-28. Revised 2026-12-01 (Icon Management production release). **Revised 2026-12-04** (releases `54bc756` to `297d88f` and the post-revision flowchart consistency investigation) |
+| Referenced source code | Repository branch `backup/before-rollback`, commit `297d88f` (GitHub). Modules unchanged since the 2026-11-28 reconstruction were not re-derived line by line; every module changed after it was reviewed again |
+| Last deployment documented in repository or evidence records | Frontend and API at `56f2b31`, database migrations 001–019 (developer-confirmed, 2026-12-01). `https://ppc-mpa-frontend.onrender.com` and `https://ppc-mpa-api.onrender.com/api/v1` |
+| Last developer-reported production acceptance | Releases up to `1aae6b3` (Analytics & Reports): `0f64386` (which contains `54bc756`), `1b30cdb`, `cc71d75`, `6010d63` and `1aae6b3`. Reported by the developer in conversations outside the Claude records; not independently verified; deployment dates and per-service commits not recorded (Section 20) |
+| Production acceptance not confirmed | `aa41997`, `5721f92`, `471537d`, `297d88f` (2026-12-02 to 2026-12-03): committed, pushed and verified (local) only |
 | Method | Consolidated from the System Knowledge Reconstruction reports (Parts 1A, 1B, 2–7), the flowchart reports (FC-00 to FC-14), the authentication reports (Phases A–D and the final verification), repository documentation, and a re-check of the current source code. Where an older report and the current code disagree, the code is followed and the change is noted |
 
 ### How to read this document
@@ -21,6 +22,8 @@ Every statement is one of the following. When it matters, the type is labelled.
 | **Verified (local)** | Confirmed by tests or browser runs in a local or disposable environment, not on production |
 | **Verified (production, anonymous)** | Confirmed by anonymous requests to the public production URLs |
 | **Developer-confirmed** | Reported by the developers from manual use of production; not independently tested by the AI assistant |
+| **Deployed; developer-confirmed** | The developer reported deploying the release and inspecting it in production (in conversations outside the Claude records). Not independently verified by the AI assistant; no timestamps or production test scenarios are recorded |
+| **Committed; production acceptance not confirmed** | Pushed to GitHub and verified (local). No developer report of its deployment and acceptance is available. Do not describe it as deployed until the developer confirms it |
 | **Historical** | True at an earlier date; kept for development-history context |
 | **Unverified / unavailable** | Could not be confirmed from the code or records |
 
@@ -28,7 +31,7 @@ Secrets, passwords, tokens, connection strings and personal account information 
 
 ---
 
-## Current system summary (2026-12-01)
+## Current system summary (2026-12-04)
 
 **What it is.** A web application and installable PWA that keeps one official record of Puerto Princesa City's marine protected areas: legal basis (ordinances), verified boundaries, ecosystems, management-effectiveness (MEAT) assessments and field incidents.
 
@@ -50,7 +53,11 @@ Secrets, passwords, tokens, connection strings and personal account information 
 
 **Built with:** React and TypeScript (frontend), Django REST Framework (API), PostgreSQL with PostGIS, Redis, Gmail SMTP, hosted on Render.
 
-**Latest additions:** public ordinance information with activity pictograms; persistent sign-in; mandatory password change after a reset; security release (DRF 3.18.3, UTF-8 JSON only); **Activity Icon Management** (Section 7.4). All are deployed.
+**Deployed additions (to `56f2b31`):** public ordinance information with activity pictograms; persistent sign-in; mandatory password change after a reset; security release (DRF 3.18.3, UTF-8 JSON only); **Activity Icon Management** (Section 7.4).
+
+**Latest additions (2026-12-02 to 2026-12-03; Section 22.4):**
+- **Deployed; developer-confirmed in production (`54bc756` to `1aae6b3`):** IT expert interface feedback (login notice, page headers, pagination, notification preview, settings actions); MPA establishment dates in registration and ordinance workflows; ordinance enactment and effectivity dates with legal-date correction integrity; MEAT results in Analytics & Reports.
+- **Committed; production acceptance not confirmed (`aa41997` to `297d88f`):** MEAT results on View Map; public MEAT eligibility and assessment-date disclosure enforced on the server; guided form validation; duplicate-submission protection for manual MPA entry.
 
 **Not in the system:** public sign-up, public incident submission, document upload, offline use, sensors or real-time monitoring, machine learning, a researcher dashboard (Section 1.3). Limitations: Section 24.
 
@@ -124,11 +131,12 @@ Not part of the system, and verified absent from the code:
 - no raw-incident access for researchers;
 - no researcher dashboard role.
 
-### 1.4 Current status (2026-12-01)
-- **Implementation:** all modules above are implemented. Known partial implementations are listed in Section 24.
-- **Deployment:** live on Render since 2026-11-24. Both services run commit `56f2b31`, migration 019 is installed in the production database, and deployments are started manually (developer-confirmed, 2026-12-01; Section 20).
+### 1.4 Current status (2026-12-04)
+- **Implementation:** all modules above are implemented at `297d88f`. Known partial implementations are listed in Section 24.
+- **Deployment:** live on Render since 2026-11-24, with migration 019 in the production database; deployments are started manually. The last deployment documented in repository or evidence records is `56f2b31` on both services (developer-confirmed, 2026-12-01). The developer has since reported deploying and accepting the releases up to `1aae6b3` (Section 20).
+- **Production acceptance not confirmed:** `aa41997`, `5721f92`, `471537d` and `297d88f` (Section 22.4). None needs a database migration. `aa41997` and `5721f92` change the API, so their release must deploy the API before the frontend.
 - **Production confirmation is partial.** Section 19.3 lists what was not checked in production.
-- **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c (Section 21).
+- **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c. The diagrams have not been revised since 2026-11-30; the revisions they still need are listed in Section 21 and in `docs/flowcharts/FLOWCHART_CONSISTENCY_HANDOVER.md`.
 
 ---
 
@@ -201,6 +209,17 @@ Django REST API (Gunicorn, Docker) ──► Redis (throttles, public cache)
         ▼
 PostgreSQL + PostGIS (schema = database/ppc_mpa_schema.sql + migrations 001–019)
 ```
+
+**The system's own API and its outside services (for the manuscript's architecture text):**
+- **Django REST Framework implements the system's own REST API.** It is not a third-party API. The React frontend reads and writes every record through it; the browser never connects to the database.
+- **Three groups of endpoints with different access rules** (Section 3.4; `backend/config/urls.py`):
+  - **authenticated Admin and Staff endpoints:** a dashboard access token, then a role check on the server. The sign-in steps themselves (login, code verification, token renewal) are reachable without a token and are rate-limited;
+  - **public endpoints:** anonymous and read-only, returning only what the publication rules allow;
+  - **Researcher API endpoints:** a research token only, read-only, limited to the granted datasets and records, rate-limited and logged.
+  Dashboard tokens and research tokens never authenticate each other's endpoints.
+- **Email one-time codes are generated and verified by the system itself.** The server creates a random 6-digit code (`identity/services.py`, `secrets.randbelow`), stores only its hash, and checks the code the user enters against that hash, with expiry and attempt limits (Section 12.2).
+- **Gmail SMTP only delivers email.** It sends the codes, Protected Authority enrollment codes and research notices. It does not create or check codes, and it is not part of the REST API. Its settings come from the deployment environment (Section 20).
+- **Protected Authority codes are different.** They are time-based codes (TOTP) produced by the Admin's authenticator app from a secret shared at enrollment, and checked by the server (Section 12.9). They are never emailed.
 
 ### 3.2 Frontend (`src/app/`)
 - **`routes.tsx`:** public, auth and researcher routes sit under `PublicRouteLayout`; dashboard routes sit under `/dashboard` inside `RootLayout`, which holds the sidebar, header, mobile drawer, skip link and logout confirmation.
@@ -487,6 +506,11 @@ Archiving or retiring something that would remove an MPA from the public map req
 - **Polygon construction:** at least **3 valid points** are needed. Each component becomes **one closed outer ring with no holes** (closed automatically), and an area preview is shown.
 - **Saving (Admin):** `POST /manual-mpa-entries/` creates, in one transaction, the MPA, its legal basis (ordinance, dates, MPA link, rules) and its components. Boundaries are saved as **Drafts** unless the Admin marks them to apply immediately, in which case they become Current and Verified.
 - **Saving (Staff):** the same payload is submitted for approval. If approved, the boundaries become **unpublished Drafts**.
+- **Required and optional parts:** an MPA name, a legal basis (ordinance number, title and issuing body) and at least one component with a name and role are required. Coordinates are optional: a component without them is saved without a boundary and is not published. Activity rules and icons are optional.
+- **Date established (`cc71d75`; deployed; developer-confirmed):** optional in create, edit and view modes; view shows "Not recorded" when blank. It is sent as the MPA's `date_established` for both Admin registration and Staff `mpa:create` proposals, and Admin review shows it. It belongs to the MPA record, not to an ordinance. MEAT submission still requires it (Section 11.4).
+- **Legal-basis dates (`6010d63`; deployed; developer-confirmed):** Enacted and Effectivity dates are optional inputs and are stored with a new ordinance. If the entry reuses an existing ordinance, its recorded dates are kept: a different or newly supplied date is refused, never overwritten or filled in.
+- **Guided validation (`471537d`; committed; production acceptance not confirmed):** "Save MPA Record" and "Send to Admin" stay clickable. A blocked save marks every invalid field, shows its message beside it, scrolls to and focuses the first one, keeps all entries and sends nothing (Section 15). The general required-field warning appears only after a save attempt.
+- **Duplicate-submission protection (`297d88f`; committed; production acceptance not confirmed):** while a save or proposal is pending, the action shows "Saving…" or "Sending…" and is disabled, and repeated clicks in the same instant send only one request. After success or failure the action is available again; entries are kept and a failed request can be retried.
 
 ### 6.4 Revising existing boundaries (`BackendBoundaryDraftDialog`)
 - **Input:** the revised boundary is **pasted as GeoJSON text** (Polygon or MultiPolygon; holes are kept). Typed coordinates are available only when creating a new MPA record.
@@ -523,7 +547,7 @@ Archiving or retiring something that would remove an MPA from the public map req
 ### 6.8 Publication rules
 - **Public map** (`domain/services/publication.py`):
   - The MPA must be active and not archived; components must be active.
-  - For each component, use the Current version if its verification is Verified **or unknown (legacy NULL)** and its geometry is valid. Otherwise use the latest eligible Historical version. Otherwise fall back to the legacy `component.boundary` column (labelled "legacy").
+  - For each component, use the Current version if its verification is Verified **or unknown (legacy NULL)** and its geometry is valid. Otherwise use the latest eligible Historical version. The legacy `component.boundary` column (labelled "legacy") is used **only when the component has no boundary version at all**; a component whose versions are all ineligible has no public boundary.
   - Every active top-level component must resolve, or the MPA isn't published.
   - Pending and rejected versions are never shown.
 - **Researcher spatial API (stricter):** only Current **and** Verified versions with valid geometry. No legacy, historical or unknown-verification fallback.
@@ -532,9 +556,11 @@ Archiving or retiring something that would remove an MPA from the public map req
 - **List and search:** active, non-archived MPAs, including those not eligible for the public map. The count can therefore be higher than the public one.
 - **Details:** MPA information, components and boundary versions, ordinance rules with titles, descriptions, scope and pictograms, and legal relationships.
 - **Map tools:** colour by Classification or Management Effectiveness, approved-incident layer, basemap, Fit all, and "Edit map" (opens the Map Editor).
+- **Management Effectiveness of a selected MPA (`aa41997`, `5721f92`; committed; production acceptance not confirmed):** shows the backend's latest Reviewed MEAT result (level, rating, total score and, if public date display is on, the evaluation date), the same for Admin and Staff. The data comes from the **public** latest-reviewed projection, read once for every selection. A Reviewed assessment without a calculable result reads "not calculable". Loading, a failed load and absence are worded differently.
 - **Limitations:**
   - the ordinance section follows `publicMap.showOrdinanceInformation`, so turning that setting off hides it here too;
-  - the "Management Effectiveness" text of a selected MPA **always** says that no reviewed assessment is available, because its list is never filled (`assessments` in `AuthenticatedMap.tsx`). The map colouring and the MEAT module are separate and unaffected.
+  - because the effectiveness item uses the public projection, an active MPA that is **not publicly listed** shows no result here ("No published reviewed assessment…"), and the evaluation date is hidden when public date display is off. Admins see such results in Management Effectiveness and in Analytics & Reports.
+- **Corrected (historical):** before `aa41997` this text always said that no reviewed assessment was available, because its list was never filled.
 
 ---
 
@@ -545,12 +571,19 @@ Ordinances are **reviewed and entered by hand** by Admin or Staff users from the
 
 ### 7.2 Ordinances page (`pages/BackendOrdinances.tsx`, `components/OrdinanceRecordEditor.tsx`, `domain/services/ordinance_commands.py`)
 - **Register:** "Register Ordinance" (Admin, direct) or "Propose Ordinance" (Staff, `ordinance:create`).
-  - Fields: Ordinance Number, Title, Issuing Body (required), Adoption/Approval/Effectivity Dates, Source / Legal Reference, linked MPAs.
+  - Fields: Ordinance Number, Title, Issuing Body (required); Enacted and Effectivity dates (optional inputs); Source / Legal Reference; linked MPAs. Recorded Adoption and Approval dates, including the historical role names `adopted`, `approved` and `mayor_approved`, are shown separately and never merged (`6010d63`; deployed; developer-confirmed).
+  - Each selected or linked MPA shows its own Date established (read-only). Admins can open "Edit MPA metadata", and Staff "Propose MPA metadata change", for that MPA; that write is separate from the ordinance write (`cc71d75`; deployed; developer-confirmed).
   - Rule groups: Permitted activity, Prohibited activity, Restriction / condition, Offense / violation, plus penalties (amount ≥ 0, 3-letter currency).
   - Rule scope: Entire MPA or one exact component.
   - Activity icon: one of 14 bundled pictograms or a custom icon from the Icon Library (7.4), or none.
 - **Correct:** changes the stored record of the same instrument. A reason and a source reference are required.
-- **Amend, replace, repeal:** each creates **a new instrument plus a relationship** to the target. The target must share an MPA and must not already be replaced or repealed. Staff submit `ordinance:amend|replace|repeal`.
+  - **Legal-date correction integrity (`6010d63`; deployed; developer-confirmed; `domain/services/legal_date_integrity.py`):** Enacted and Effectivity can be corrected; Adoption and Approval stay read-only. When either date changes, the server compares the legal outcome before and after the correction for every affected MPA and ordinance, today and on every future legal-event date in scope:
+    - **refused, and no confirmation can override it:** a relationship effective date that newly falls (or falls further) before its target's effectivity date, or enactment date if no effectivity is recorded; a legal outcome that becomes ambiguous; more than 200 event dates to assess ("not assessable");
+    - **confirmation required:** a valid correction that changes an MPA's legal state or governing ordinance, an ordinance's legal effect, makes a date floor unknown, or moves effectivity across today. The user sees the assessed impact and confirms that exact change ("Confirm and save the correction"); any different change or impact needs a new confirmation;
+    - unchanged or reduced historical problems are not blocked, and historical relationships are never rewritten.
+  - The same rules apply to Admin direct corrections and Staff proposals. Staff confirm when submitting; at approval the assessment runs again and only the reviewer's own confirmation counts (Section 8.2).
+- **Amend, replace, repeal:** each creates **a new instrument plus a relationship** to the target. The target must share an MPA and must not already be replaced or repealed. The relationship's effective date may not be earlier than the target's effectivity date (or enactment date, if no effectivity is recorded); since `6010d63` this applies to Admin direct actions as well as Staff proposals. The new instrument's own dates are separate from the relationship's effective date. Staff submit `ordinance:amend|replace|repeal`.
+- **Other confirmations:** an ordinance number already used by an active ordinance needs confirmation that the instrument is legally distinct.
 - **Legal effect:** derived from relationships and dates (`domain/selectors/legal.py`); the page shows badges such as "Amended", "Repealed", "Change scheduled" and "Ambiguous". Staff-provided citations are recorded as unverified.
 - **Delete (Admin):**
   1. Choose a reason (erroneous, test, duplicate), optionally a duplicate to merge into, and enter your current password.
@@ -680,7 +713,8 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
   1. The reviewer is reloaded (must be an active Admin) and the records are locked.
   2. The current record is compared with the submission snapshot (`ensure_not_stale`) and the proposal is validated again. If either fails, the reviewer sees "This proposal is outdated" or "This proposal no longer passes validation", with the option "Reject as outdated".
   3. If the change would remove an MPA from the public map, it is refused unless the Admin acknowledges that.
-  4. The change is applied, the request marked Approved, and the audit entry and notification written, all in **one transaction**.
+  4. For an ordinance correction that changes Enacted or Effectivity, the legal-date assessment runs again against the current records. A conflict refuses the approval. A change in legal standing is refused until the reviewer confirms the assessed impact; the requester's confirmation from submission is never reused (`6010d63`; deployed; developer-confirmed). A refused approval leaves the request Pending.
+  5. The change is applied, the request marked Approved, and the audit entry and notification written, all in **one transaction**.
 - **Reject:** a reason is required. A proposed boundary becomes Rejected.
 - **Resubmitting:** there is no "resubmit"; a new request is required. Requests can't be cancelled.
 
@@ -707,6 +741,8 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
   - internal evidence and notes.
 - **Drafts:** "Save draft" can be done repeatedly. Only the reporter can edit, and only while the report is Draft or Returned.
 - **Submit:** requires complete details and an active MPA. Exact location needs both coordinates; approximate location needs a description. The report becomes **Pending Review** and Admins are notified.
+  - **Order of checks (`471537d`; committed; production acceptance not confirmed):** "Submit for review" first checks the submission requirements in the browser (`lib/incidentFormValidation.ts`, which mirrors the server's rules). If any is missing, nothing is saved or sent; each missing field is marked and the first is focused. Otherwise the draft is saved and then submitted, and the server checks everything again, including whether the MPA is still active (the browser cannot check that).
+  - "Save draft" still accepts an incomplete report; only a half-entered latitude/longitude pair blocks it.
 - **Admin review:**
   - "Approve report": review status Approved, operational status **Open**.
   - "Return to Staff": feedback is required; the reporter revises and resubmits.
@@ -794,8 +830,14 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 
 ### 11.5 Where results appear
 - **Public map:** the **latest Reviewed assessment per MPA** (by assessment date, then last update), shown as an effectiveness summary and used for "Effectiveness" map colouring.
-- **Researcher API:** **all** Reviewed assessments that pass integrity checks (48 responses and an establishment date), without evaluator or reviewer identities.
-- **Analytics & Reports:** MEAT data is **not** included (Section 16).
+  - **Eligibility (`aa41997`; committed; production acceptance not confirmed):** the public endpoints return a result only for MPAs that are active, not archived, not deleted **and** publicly listed by the public MPA projection. Before this change the endpoints did not check publication, although the map itself showed only published MPAs.
+  - **Assessment-date disclosure (`5721f92`; committed; production acceptance not confirmed):** System Settings "Show date metadata in public effectiveness views" (`effectiveness.showAssessmentDates`, on by default) is read on every request. When it is off, the evaluation date **and** the result's age in years are withheld (the age, together with the public establishment date, would reveal the evaluation date). Everything else is unchanged.
+  - **States shown:** a result; "A reviewed assessment exists, but its result is currently unavailable" (Reviewed but not calculable); "No reviewed effectiveness assessment available"; and a separate message when the results cannot be loaded.
+- **View Map (Admin and Staff):** the same public projection, so the same eligibility and date rules (Section 6.9).
+- **Researcher API:** **all** Reviewed assessments that pass integrity checks (48 responses and an establishment date), without evaluator or reviewer identities. Unchanged by the public eligibility and date setting.
+- **Analytics & Reports (Admin; `1aae6b3`; deployed; developer-confirmed):** every Reviewed assessment from the authenticated list, with the backend-calculated result and its dates (Section 16).
+- **Management Effectiveness pages:** the authenticated records, with dates.
+- **Score presentation:** the total cumulative score has a maximum of **84** (48 items; Section 11.1). The public summary and the assessment results page show it as "N / 84"; Analytics & Reports shows "total score N" without a denominator. **63** is the minimum total score for Level 4 (Institutionalized), not the maximum score; reaching it does not by itself give Level 4, which also needs Level 3, all Level 4 threshold items at full points and an MPA age of at least 7 years (Section 11.3).
 
 ### 11.6 Differences from the paper instrument (implementation notes)
 - The result is recalculated from the MPA's **current** `date_established`; it isn't a snapshot taken at assessment time.
@@ -807,7 +849,7 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 
 ## 12. Authentication and Account Security
 
-This section describes the **current** implementation: `1fd7189` (2026-11-28) with the corrections of `80aca17` and `f7984f6` (2026-11-30, Section 12.13). The releases after them did not change authentication.
+This section describes the **current** implementation: `1fd7189` (2026-11-28) with the corrections of `80aca17` and `f7984f6` (2026-11-30, Section 12.13). The releases after them did not change authentication on the server; `54bc756` changed only the login screen's agreement presentation (12.2).
 
 > **Superseded design:** the earlier design kept the refresh token in **`sessionStorage`**. Closing a tab, opening a new tab, restarting the browser or relaunching the PWA therefore ended the session, and a page reload during a temporary server failure logged the user out. That design and its behaviour are **historical** and must not be described as current.
 
@@ -821,7 +863,8 @@ This section describes the **current** implementation: `1fd7189` (2026-11-28) wi
 - **Password storage:** Django PBKDF2 hashing (1,000,000 iterations in Django 5.2).
 
 ### 12.2 Login and email OTP (`identity/views.py`, `identity/services.py`, `pages/Login.tsx`)
-1. **Password step:** email, password and agreement to the Terms and Conditions → `POST /auth/login/`.
+1. **Password step:** email and password → `POST /auth/login/`.
+   - **Terms and Privacy notice (`54bc756`; deployed; developer-confirmed):** a notice under "Log in" reads "By logging in, you agree to our Terms and Conditions" and links both policies, which can be read before signing in. The earlier "I agree" checkbox was removed; it was only a browser-side gate and was never sent to or stored by the server. **Historical:** before `54bc756` the checkbox had to be ticked before "Log in" was enabled.
    - Wrong credentials, inactive accounts and unknown accounts all get **one generic error**.
    - Throttled to 5 attempts per minute.
 2. **Email ownership:** if the email is unverified (always enforced in production), an **email verification code** is sent instead. A successful verification issues **no session**; the user signs in again.
@@ -1038,7 +1081,7 @@ Checks in order:
 | 2 | Per-IP attempt limit (240/min), applied before authentication | 429 (503 if the cache is down) | No |
 | 3 | Authentication: prefix lookup, constant-time HMAC comparison, active, `expires_at` NULL or in the future, grant usable | 401, always the same message | No |
 | 4 | Scope (credential scopes ∩ unrevoked grant items) | 403 | Yes |
-| 5 | Per-client rate limit (120/min) | 429 | Yes |
+| 5 | Per-client rate limit (120/min) | 429 (503 if the cache is down; this case **is** logged, unlike step 2) | Yes |
 | 6 | Method must be GET, HEAD or OPTIONS | 405 | Yes |
 | 7 | Requested records within the grant | Detail outside the grant → **404** (same as missing); list filter outside the grant → **empty 200 page**; malformed filter → 400 | Yes |
 | 8 | Eligible, publishable records returned; headers `Cache-Control: private, no-store`, `Vary: Authorization` | — | Yes |
@@ -1083,9 +1126,9 @@ Each logged row records client, method, path (no query string), status, scope, r
   - On phones, a bottom sheet with list, summary and full-detail views.
 - **MPA details:**
   - **Overview:** type, location, established date, calculated map area, boundary components.
-  - **Effectiveness:** the latest Reviewed MEAT summary, or a statement that none exists.
+  - **Effectiveness:** the latest Reviewed MEAT summary (level, score, rating and, only if public date display is enabled, the evaluation date); otherwise a statement that none exists, that a Reviewed result cannot be calculated, or that results could not be loaded. Only publicly listed MPAs have a result (Section 11.5).
   - **Approved Field Incidents:** counts and recent items with "General area within {MPA}"; dates only, no coordinates or reporter.
-  - Each section follows the public visibility settings.
+  - **Visibility settings do different things:** MPA information off means **no MPA is published** at all; ordinance information off hides only the legal section; ecosystem information off hides only the ecosystem section. No setting hides the effectiveness or incident sections; the date setting only withholds the evaluation date (11.5).
 - **Reporting Info:**
   - What can be reported, what to prepare, how to report.
   - Responsible-office contact email and phone, from System Settings.
@@ -1132,6 +1175,9 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
   - Nested dialogs close only the top layer.
   - "Discard unsaved changes?" guards; required-field markers; inline validation messages.
   - Disabled actions explain why they're unavailable; toast feedback.
+  - **Guided validation and error recovery (`471537d`; committed; production acceptance not confirmed):** after a blocked save or submission, every invalid field gets a red border (`aria-invalid`) and its own message beside it (linked with `aria-describedby`). The first invalid field is revealed, scrolled into view inside its own scroll container and focused. Errors appear only after an attempt, clear one by one as values become valid, and never move focus while the user types. Entered values are kept and nothing is sent. Shared pieces: `lib/guidedValidation.ts`, `components/ds/useGuidedValidation.ts`, `FieldErrorText` in `ds/Field.tsx`. Applied to manual MPA entry, ordinance registration and correction, MPA metadata and the field incident form; Ecosystem record entry and User Management are not yet covered (Section 24). It changes how errors are presented, not the validation rules; the server still checks every write.
+  - **In-flight protection:** save and submit actions are disabled while their request is pending (`297d88f` added a synchronous guard to manual MPA entry, which lacked one).
+- **Interface consistency (`54bc756`, `0f64386`, `1b30cdb`; deployed; developer-confirmed):** page headers no longer overlap the next block; figure strips are part of their page header; the login button sits in the public header; pointer cursors on every enabled control; Ordinances shows five cards per page (counts cover every matching ordinance; no refetch on page change); a header bell opens a preview of the five most recent notifications; System Settings puts its status, Cancel and Save Changes at the end of the page.
 - **Accessibility:** skip link, visible focus, labelled controls, AA contrast checked by tests, axe tests in the browser, keyboard tests.
 - **PWA:**
   - Manifest: `id` and `start_url` `/`, standalone display, name "PPC MPA", 192/512 px icons in "any" and "maskable" variants.
@@ -1154,10 +1200,14 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
 
 - **Analytics & Reports** (`pages/Reports.tsx`, Admin only):
   - Report types: Comprehensive, Management, Effectiveness, Field, Ecosystem, Ordinance.
-  - Filters: MPA, MPA status, assessment year.
+  - Filters: MPA, MPA status, assessment year (by evaluation date).
   - "Generate report" shows a preview; "Download PDF" uses jsPDF; "Export CSV" downloads CSV.
+  - **MEAT results (`1aae6b3`; deployed; developer-confirmed):** Reviewed assessments only, read from every page of the authenticated MEAT list with the backend-calculated result (`calculate_meat_result` is the only scoring authority). An incomplete or changing page set is reported as an error, never as partial data. A Reviewed assessment without a result is shown as not calculable. The monitoring table shows the latest Reviewed assessment per MPA in the selected year, in the public map's order. The Management effectiveness section shows counts by management level and by rating, plus not calculable. There are **no percentages, averages or completion-based scores**. The Management Effectiveness Report lists every Reviewed assessment.
+  - **Spatial data:** component hierarchy and current boundaries come from the shared spatial data, so calculated areas and component counts are real. Loading, failed (with retry) and empty states are distinct.
+  - **Layout:** full-width effectiveness and monitoring sections; a compact seven-column monitoring table with a Details dialog; five MPAs per page. Figures, CSV, PDF and print cover every MPA in scope. A page-wide Refresh reloads all data and marks an existing preview as outdated.
+  - Ordinance labels never repeat a stored "Ordinance No." prefix, and no raw ids appear in report text.
+  - **Corrected (historical):** before `1aae6b3` the effectiveness dataset was always empty (a hard-coded empty list since the 2026-11-01 move away from browser storage), so no MEAT result appeared in reports or exports.
 - **Dashboard indicators:** for example Active MPAs, Pending Approvals, Reviewed MEAT Assessments, Open Incidents, plus staff work queues. Charts use Recharts.
-- **Limitation:** the effectiveness dataset in Reports is **always empty** (`Reports.tsx:127`, `const assessments = []`). MEAT results never appear in reports or their CSV/PDF, and the year filter has no values. This dates from the 2026-11-01 migration away from browser storage and is still present in the deployed version.
 - **Research exports:** Section 13.6.
 - **Audit Logs** (Admin, read-only): search and filters by status, user, action, module, MPA, role and date; a detail sheet for each event. Entries can't be edited or deleted in the interface.
 - **System Settings** (Admin; one document in `system_settings`, changes audited):
@@ -1168,7 +1218,7 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
 | Map Configuration | Basemap, coordinate display, centre, zoom | Defaults of the maps |
 | Public Map | Ecosystem coverage, MPA information, ordinance information, basemap | What the public map may show. Turning ordinance information off hides all public legal content at once, **but not icon images opened by their direct address** |
 | Research data catalog | Enable, list MPAs, list ordinances (off by default) | What a researcher can choose from when requesting data; never grants access |
-| Management Effectiveness | Reporting frequencies, assessment dates, notify on returned assessment | **No effect** in the current code |
+| Management Effectiveness | Reporting frequencies, "Show date metadata in public effectiveness views", notify on returned assessment | The date setting withholds the evaluation date and age from the public MEAT results when off (`5721f92`; committed; production acceptance not confirmed). Reporting frequencies and notify on returned assessment have **no effect** |
 | System Maintenance | Restore default settings | Resets the document |
 
   The "conservation overview" toggle and the stored notification preferences also have **no effect**.
@@ -1383,7 +1433,17 @@ The screenshots show no address bar. Their MPA counts (9 public, 11 Admin) and a
 
 A successful migration proves the database change, **not** every application feature. Features checked only locally are listed in 7.4 and 19.3.
 
+**2026-12-02 and 2026-12-03, releases `54bc756` to `297d88f` (local verification by the AI assistant; targeted tests; no production check by the AI assistant. Production acceptance of the releases up to `1aae6b3` is developer-reported, Section 20):**
+- **Method:** each change was verified with the unit and browser tests of the files it touched (mocked API, Chromium), TypeScript and one production build with a placeholder API address. Backend changes (`6010d63`, `aa41997`, `5721f92`) were verified with targeted suites on the isolated test database. **No full frontend or backend regression was run** for these releases.
+- **Added permanent tests:** `test_legal_date_integrity.py` (including concurrency), manual-entry and MPA-create proposal tests, `test_public_meat_eligibility.py` (collection and detail; inactive, archived, deleted and unpublished MPAs; unreviewed statuses; latest selection; date setting on and off); `meatReporting`, `ordinanceNumber`, `reportSpatial`, `guidedValidation` unit tests; `Reports`, `AuthenticatedMapEffectiveness`, `PublicMapEffectiveness`, `OrdinanceLegalDates`, `GuidedValidation` browser suites.
+- **Recorded results of the last two releases:** guided validation (`471537d`): `guidedValidation` 4/4, `ComplexForms` 5/5, `GuidedValidation` browser 4/4, `OrdinanceLegalDates` 10/10, `StaffProposals` 21/21, `MapEditor.add-mpa` 1/1, and further affected suites; axe without serious or critical findings with errors shown. Duplicate-submission guard (`297d88f`): `GuidedValidation` 6/6 (Admin and Staff: three clicks in one instant send one request; a failure allows one retry), `MapEditor.add-mpa` 1/1; a deliberate removal of the guard was detected (three requests).
+- **Known failing tests carried forward (not caused by these releases, not fixed):** `ManualMpaEntryForm.test.ts` "Component Name *" (stale source assertion; fails at the parent commit too); `MeatAssessmentWorkflowIntegrationTests` (expects a bare list from a paginated endpoint); `Pwa.update.browser.test.ts` 2 of 6 (fail on an untouched copy); an intermittent focus failure in `Phase2FD`; and the historical frontend unit files and three `apps.api.tests` failures listed above.
+- **Evidence (outside the repository, not committed):** `Documents\MPA_Evidence\2026-12-02_*` and `2026-12-03_Guided_Validation`, each with a `VERIFICATION.md` and screenshots in both themes.
+
 ### 19.3 Not yet verified
+- **Commits whose production acceptance is not confirmed** (`aa41997`, `5721f92`, `471537d`, `297d88f`; Section 22.4): no deployment report or production check is available. Before claiming them in the manuscript as deployed, confirm the deployment and check at least: View Map and public map effectiveness with the date setting on and off; a public MEAT result absent for an unpublished MPA; guided validation on one form; a single submission after repeated clicks in manual MPA entry.
+- **Developer-confirmed releases** (`0f64386` including `54bc756`, `1b30cdb`, `cc71d75`, `6010d63`, `1aae6b3`): accepted by the developer in production; the AI assistant has not checked them there, and no list of the scenarios inspected is recorded.
+- A full frontend browser regression and a full backend suite on `297d88f`.
 - Activity Icon Management in production: everything marked "Not checked" in 7.4; caching behind Render's CDN; physical phones and Safari.
 - The security release in production beyond these confirmed checks: deployed commit, Admin login with code, session after a reload, public map and ordinance information, dashboard records, Researcher API retrieval, logout.
 - Restoring a logical database export.
@@ -1435,6 +1495,7 @@ A successful migration proves the database change, **not** every application fea
   - 2026-11-30: `fad0315`, `80aca17` and `f7984f6` were pushed. The developer deployed both services at `f7984f6` and confirmed the mandatory password change (12.13). No migration, configuration or infrastructure change.
   - 2026-11-30: `e635bca` and `38aa55a` (DRF 3.18.3 and UTF-8 request bodies) were pushed. The API was deployed at `38aa55a`; Render deployed the unchanged frontend automatically (developer-reported). Render log: Docker build and start succeeded, one Gunicorn worker. Developer-confirmed: the seven checks in `backend/README.md` ("Dependency security"). No migration.
   - 2026-12-01: migration 019 was applied to production, then `56f2b31` (Icon Management, documentation and the merged security release) was pushed and deployed: API first, then frontend. Order for future releases that change the schema: migration → push → API → frontend.
+  - 2026-12-02 to 2026-12-03: `54bc756` to `297d88f` were committed and pushed to GitHub. **Developer-reported (outside the Claude records):** the releases `0f64386` (containing `54bc756`), `1b30cdb`, `cc71d75`, `6010d63` and `1aae6b3` were deployed and inspected successfully in production. Deployment dates, the order of services and the commit running on each service were not recorded, and the AI assistant did not verify them. No migration was needed. **Not confirmed:** deployment and acceptance of `aa41997`, `5721f92`, `471537d` and `297d88f`. Because `aa41997` and `5721f92` change public MEAT responses, deploy the API before the frontend.
 - **Rollback of the current release:** redeploy the previous version of a service and **keep migration 019**; earlier code works with it. The icon structures must not be dropped once icons exist.
 - **Backups:** Point-in-Time Recovery was tested (19.2). Logical exports exist but have not been restore-tested.
 - **Historical document:** `deploy/RENDER_STAGING_RUNBOOK.md` describes the plan before the first deployment.
@@ -1475,20 +1536,33 @@ A successful migration proves the database change, **not** every application fea
 | FC-13 | Boundary Version Lifecycle (state diagram) | Admin, Staff | Draft, Pending, Current, Rejected, Historical, each with its verification status | `lifecycle.py`, `boundary_versions.py` |
 | FC-14 | Research Credential Rotation and Revocation | Admin | Inspect; issue directly; rotate (active and not expired; grant usable); revoke credential; revoke dataset → FC-8 | `research/services.py` |
 
-**Diagrams affected by later changes (the diagram files have not been modified):**
-- **FC-04 (review required):** the Activity Icon Management validation steps. The server check should be reviewed against "any activity icon exists, is active when newly assigned and matches the rule type". **FC-09:** no change needed; it already shows pictograms.
-- **FC-00 and FC-02:** optional. Icon Management is opened inside the MPA form and the ordinance editor, so no separate module is needed. FC-02's "valid" checks now also cover icons.
-- **Icon Management has no flowchart of its own.** The research group decides whether one is needed (add, edit, archive, restore, delete).
-- **FC-01:** superseded on 2026-11-30 by FC-01a, FC-01b and FC-01c, which show persistent sign-in, temporary failures, mandatory password change, cross-tab behaviour and logout outcomes. FC-01c has two sheets for readability. Off-page connectors are drawn as home plates at render time.
-- **FC-12:** unaffected in structure. FC-12's "end the account's sessions" remains correct: password changes, administrative resets, emergency recovery, account removal, and email, role, suspension or deactivation changes revoke **all** sessions of the affected account. Only ordinary logout ends a single login family (12.13).
-- **FC-08 (targeted revision required; diagram unchanged):** these differences affect its decisions and outcomes, not only its wording:
-  - "outside granted records → refuse" is actually a 404 or an empty list;
-  - "MPA records" also covers ordinance records for `ordinances:read`;
-  - the diagram has no 503 path for a cache outage (the system has one);
-  - the SEL step leaves out the MPA and ordinance eligibility rules and the small-count suppression of incident breakdowns.
-- **FC-09:** the "Ecosystems" section is always empty in practice (Section 14).
+**Revision status (2026-12-04; diagram files unchanged since 2026-11-30):** the accepted findings of the post-revision consistency investigation, with the developer's decisions. Details, source references and exact wording: `docs/flowcharts/FLOWCHART_CONSISTENCY_HANDOVER.md` (Sections 2, 3 and 6). Earlier findings that still apply are kept there with their original identifiers.
 
-**Revision status:** current: FC-00, FC-01a to FC-01c, FC-02, FC-03, FC-05 to FC-07, FC-09 to FC-14. **Targeted revision required:** FC-08. **Review required:** FC-04 (icon validation steps). Superseded: FC-01.
+| Diagram | Revision needed | Reason (summary) | Priority |
+|---|---|---|---|
+| FC-00 | Minor wording | Refers to the superseded FC-1; account management (FC-12) not referenced | Low |
+| FC-01 | Superseded | Replaced by FC-01a to FC-01c; kept as history | — |
+| FC-01a | None | — | — |
+| FC-01b (Figure 3.4b) | Minor wording | "accept terms" no longer exists as an input: use "Enter email and password" and explain the login notice in prose (12.2) | Medium |
+| FC-01c (Figure 3.4c) | None | — | — |
+| FC-02 | Minor wording | The public-impact acknowledgement also covers the reviewer's legal-impact confirmation for ordinance date corrections (8.2) | Medium |
+| FC-03 | Minor wording | Legal basis and optional coordinates missing from new-record entry; optional establishment date mentioned in the input wording only | Medium |
+| FC-04 | **Partial structural** | Legal-date correction integrity, the effective-date floor for Admin and Staff, one generalized confirmation step, and the icon checks (7.2, 7.4) | **High** |
+| FC-05 | Manuscript explanation only | The browser checks submission requirements before saving; the diagram's server check and return path are unchanged (Section 9) | Low |
+| FC-06 | Manuscript explanation only | Workflow, completion rules, scoring and review unchanged; structure preserved. Result display (public eligibility, dates, View Map, Reports) is explained in prose (11.5) | Low |
+| FC-07 | Minor wording, one moved branch | Decline offered only for matched records on a valid claim; records also include ordinances | Medium |
+| FC-08 | **Major structural** | Outcomes for records outside the grant, ordinance targets, temporary-failure and invalid-filter outcomes, logging, dataset intersection (13.4) | **High** |
+| FC-09 | **Partial structural** (two limited parts) | Visibility settings and boundary selection order; effectiveness wording includes date disclosure and the not-calculable state (14, 11.5) | **High** |
+| FC-10, FC-12, FC-14 | None | FC-12's "FC-1" reference becomes FC-01a–c when FC-12 is next revised | — |
+| FC-11 | None (optional note) | Records of archived MPAs are read-only | Optional |
+| FC-13 | Manuscript explanation only | Public fallback to a Historical version | Low |
+
+**No new flowcharts are needed** for Analytics & Reports, guided validation, duplicate-submission protection, View Map information retrieval or assessment-date disclosure; these are explained in prose. A dedicated Activity Icon Management diagram is **deferred**; the feature is explained in prose (7.4). Existing figure assignments are preserved; no new FC or figure numbers are assigned. All flowchart decisions are resolved (handover Section 9): FC-08 uses one sheet with a dataset-eligibility table and keeps both request-limit checks; FC-04 gets one generalized confirmation decision (ordinance number in use, change in legal standing) while non-confirmable failures stay on the error path; FC-09 loading failures are described in prose; FC-00 gets no FC-14 or Analytics box; FC-00 and FC-12 switch to the FC-01a–c reference when each is revised.
+
+**Notes that remain true:**
+- **FC-01:** superseded on 2026-11-30 by FC-01a, FC-01b and FC-01c, which show persistent sign-in, temporary failures, mandatory password change, cross-tab behaviour and logout outcomes. FC-01c has two sheets for readability. Off-page connectors are drawn as home plates at render time.
+- **FC-12:** "end the account's sessions" remains correct: password changes, administrative resets, emergency recovery, account removal, and email, role, suspension or deactivation changes revoke **all** sessions of the affected account. Only ordinary logout ends a single login family (12.13).
+- **FC-09:** the "Ecosystems" section is always empty in practice (Section 14).
 
 ---
 
@@ -1536,6 +1610,13 @@ The practice had short iterations, continuous feedback from the developer, incre
 | Nov 30 | FC-01 revised into three authentication figures | `3b49a94`, `25fd3ad` |
 | Nov 30 | Security release: DRF 3.18.3, UTF-8 JSON request bodies | `e635bca`, `38aa55a` |
 | Nov 30 – Dec 1 | Activity Icon Management; migration 019; production release | `0602f62`, `3f252dc`, `3975d96`, `2ffb73c`, `56f2b31` |
+| Dec 1 | Knowledge base consolidation and flowchart consistency handover | `3aee7d8` |
+| Dec 2 | IT expert interface feedback, Phase 1 and 2 (22.4) | `54bc756`, `0f64386`, `1b30cdb` |
+| Dec 2 | MPA establishment dates in registration and ordinance workflows (UX-11) | `cc71d75` |
+| Dec 2 | Ordinance legal dates and legal-date correction integrity (UX-11B) | `6010d63` |
+| Dec 2 | Analytics & Reports: MEAT results, spatial data, pagination, exports | `1aae6b3` |
+| Dec 2 | View Map MEAT result; public MEAT eligibility; assessment-date disclosure setting enforced | `aa41997`, `5721f92` |
+| Dec 3 | Guided form validation; manual MPA duplicate-submission protection | `471537d`, `297d88f` |
 
 ### 22.3 Architectural decisions
 - **SQL owns the schema;** Django models are unmanaged.
@@ -1548,6 +1629,27 @@ The practice had short iterations, continuous feedback from the developer, incre
 - **Security scope freeze (2026-11-23):** "a university capstone, not a production-grade institutional identity platform". Institutional recovery was deferred.
 - **Authentication persistence (2026-11-28):** the simplest option was chosen, `localStorage` plus cross-tab coordination. The HttpOnly-cookie and same-origin proxy architecture was cancelled.
 
+### 22.4 IT expert feedback and releases after `56f2b31` (2026-12-02 to 2026-12-03)
+
+An IT expert reviewed the system and gave interface and usability feedback, identified as UX-01, UX-02 and so on. The complete feedback list is **not stored in the repository**; this section records only what the commits and the developer's instructions show. Production status per release is given in the table; "developer-confirmed" means reported by the developer, not checked by the AI assistant (Section 20).
+
+| Feedback | What was done | Commit | Status |
+|---|---|---|---|
+| UX-01, UX-02 | Public entry points: "Admin & Staff Login" in the public header; restricted-access card removed from the Landing page | `54bc756`, `0f64386` | Implemented; deployed, developer-confirmed |
+| UX-04 | Login agreement checkbox replaced by a Terms and Privacy notice under "Log in" (12.2) | `54bc756`, `0f64386` | Implemented; deployed, developer-confirmed |
+| UX-06 | Page headers no longer overlap; figure strips integrated into page headers | `54bc756`, `0f64386`, `1b30cdb` | Implemented; deployed, developer-confirmed |
+| UX-07, UX-08, UX-09, UX-12, UX-13, UX-25 | Pointer-cursor policy (UX-07 partly), figure layout, Analytics & Reports header, Ordinances pagination (UX-13), Refresh placement, notification preview, System Settings actions at the bottom of the page (UX-25) | `1b30cdb` | Implemented; deployed, developer-confirmed |
+| UX-11 | MPA "Date established" in registration and in the ordinance workflows | `cc71d75` | Implemented; deployed, developer-confirmed |
+| UX-11B | Ordinance enactment and effectivity dates; legal-date correction integrity | `6010d63` | Implemented; deployed, developer-confirmed |
+| Tooltip recommendation | **Developer's clarification:** it concerns guided form validation and error recovery (marking invalid fields, scrolling to and focusing the first one), not hover tooltips. Implemented as guided validation (Section 15) | `471537d` | Implemented, verified (local); production acceptance not confirmed |
+| "API Name" | **Provisional interpretation (developer):** probably a technical question about how OTP email is delivered, not a request to change the system. The answer is in Section 3.1: the system's own REST API (Django REST Framework), codes generated and verified internally, Gmail SMTP for delivery only. To be confirmed with the IT expert | — | No change made |
+| UX-17 to UX-22 | Cosmetic improvements | — | **Deferred** by the developer |
+| Persistent local storage of unfinished forms | — | — | **Not introduced** (excluded by the developer) |
+
+Other corrections found by the developer in the same period, not IT expert items: MEAT results in Analytics & Reports (`1aae6b3`); View Map effectiveness, public MEAT eligibility and the assessment-date setting (`aa41997`, `5721f92`); manual MPA duplicate submissions (`297d88f`).
+
+Feedback identifiers not named above (for example UX-03, UX-05, UX-10, UX-14 to UX-16, UX-23, UX-24) have **no recorded status** in the repository. Their status must come from the developer's own feedback record.
+
 ---
 
 ## 23. Manuscript Accuracy Guidelines
@@ -1557,7 +1659,12 @@ The practice had short iterations, continuous feedback from the developer, incre
    - "sessions end when the tab closes" (sessionStorage) → persistent sign-in (Section 12);
    - "the Render deployment was not executed" → deployed;
    - "requester and reviewer must differ" → Admin self-review is allowed;
-   - "boundaries stored as MPA geometry" → component boundary versions.
+   - "boundaries stored as MPA geometry" → component boundary versions;
+   - "users accept the Terms and Conditions with a checkbox before logging in" → a notice states that logging in means agreement (12.2);
+   - "Analytics & Reports does not include MEAT results" → it shows Reviewed results calculated by the server (Section 16);
+   - "View Map always shows no reviewed assessment" → it shows the latest published Reviewed result (6.9);
+   - "the assessment-date setting has no effect" → it withholds public evaluation dates and age (11.5);
+   - ordinance dates as "Adoption/Approval/Effectivity" only → Enacted and Effectivity are entry fields; corrections are integrity-checked (7.2).
 3. **Don't describe these dormant structures as features:**
    - ordinance section management;
    - document upload or `source_documents`;
@@ -1578,7 +1685,7 @@ The practice had short iterations, continuous feedback from the developer, incre
 12. **Public interface:** the public map shows ordinance information, rules and pictograms, within the disclosure rules. Don't claim that it shows ecosystem values, unpublished MPAs or a consolidated legal text.
 13. **Activity Icon Management:** describe it as implemented and deployed. Don't claim image replacement, Staff management, file storage on a server disk, or production confirmation of the items marked "Not checked" in 7.4.
 14. **Database:** 39 domain tables with migrations 001–019. A successful migration is not evidence that every feature was tested in production.
-15. **Sections of the manuscript to review:** ERD, schema and data dictionary (`activity_icons`, `custom_icon_id`); architecture and technology stack (Pillow, DRF 3.18.3, icon image endpoint); ordinance management; user roles table; user-interface documentation; security; deployment; limitations; FC-08 (targeted revision) and FC-04 (review).
+15. **Sections of the manuscript to review:** ERD, schema and data dictionary (`activity_icons`, `custom_icon_id`); architecture and technology stack (Pillow, DRF 3.18.3, icon image endpoint, and the API and email distinctions in 3.1); authentication and login; MPA registration and establishment dates; ordinance registration, correction and legal integrity; Staff proposals and Admin approvals; field incident validation and submission; MEAT integrity and result display; public information and disclosure controls; Analytics & Reports; Activity Icon Management; guided validation and duplicate-submission protection; user roles table; user-interface documentation; security; deployment; limitations; and the flowcharts listed in Section 21.
 16. **Confirm from the research group's own records:**
    - the four research objectives;
    - the respondents, evaluation instruments and results;
@@ -1586,6 +1693,9 @@ The practice had short iterations, continuous feedback from the developer, incre
    - the official office contact details;
    - which MPAs and ordinances are officially in scope;
    - any figure numbering.
+17. **Deployment status of recent features:** the releases up to `1aae6b3` may be described as deployed, citing developer confirmation, not independent verification. Describe `aa41997`, `5721f92`, `471537d` and `297d88f` as implemented and verified locally until the developer confirms their deployment (Section 20).
+18. **MEAT score:** the maximum total cumulative score is 84 (48 items). 63 is the **minimum total score** for Level 4 (Institutionalized), not the maximum and not an automatic qualification: Level 4 also requires Levels 1–3, all Level 4 threshold items at full points, and an MPA age of at least 7 years. Results are calculated by the server whenever they are read; no score is stored.
+19. **Architecture:** the REST API is the system's own (Django REST Framework). Do not describe Gmail as the source or verifier of one-time codes, and do not equate emailed codes with the authenticator-app codes of Protected Authority (Section 3.1).
 
 ---
 
@@ -1593,7 +1703,15 @@ The practice had short iterations, continuous feedback from the developer, incre
 
 | Item | Classification |
 |---|---|
-| Reports never include MEAT data (`Reports.tsx:127`) | Current implementation limitation |
+| `aa41997`, `5721f92`, `471537d`, `297d88f` (Section 22.4) | Implemented and verified (local); **production acceptance not confirmed**. The releases up to `1aae6b3` are developer-confirmed in production, not independently verified |
+| View Map's effectiveness item uses the public projection: an active MPA that is not publicly listed shows no result there, and dates follow the public setting (6.9) | Current implementation limitation (by design of `aa41997`) |
+| Dashboard aggregates receive an empty assessment list (`Dashboard.tsx`, `getDashboardAggregates(…, [])`); the visible Dashboard MEAT counts use real data and are correct | Code hygiene; deferred |
+| Guided validation not yet applied to Ecosystem record entry and User Management | Deferred |
+| Analytics & Reports shows "total score N" without "/ 84", while the public summary and results page show "N / 84" | Minor presentation difference; not a defect (11.5) |
+| Ordinance correction cannot change Adoption or Approval dates; historical date-role names are only displayed | Deferred (UX-11B) |
+| After a failed MPA reload on the Ordinances page, other linked MPAs show "Unavailable" until Refresh; the Map Editor Admin metadata save still sends the whole form and can show raw server error text; "primary · primary" remains in the older Staff "Affected MPAs" list and the legal-standing panel | Deferred minor items (UX-11) |
+| The MEAT date input keeps a dark colour scheme in Light mode | Deferred minor UI polish |
+| IT expert items UX-17 to UX-22 (cosmetic) | Deferred IT expert recommendations (22.4) |
 | Public map shows no ecosystem values, and only the latest amendment of an ordinance | Current implementation limitation |
 | Admin map area (sphere) is about 0.41% above the public and PostGIS area (ellipsoid) | Known inconsistency; GIS area standardization is a separate outstanding task |
 | Black calendar icon in "Occurred at (if known)" in dark mode | Minor deferred UI polish |
@@ -1603,19 +1721,18 @@ The practice had short iterations, continuous feedback from the developer, incre
 | Ordinance retire/reactivate has no screen | Current implementation limitation |
 | Activity Icon Management (7.4) | Implemented, verified (local) and deployed 2026-12-01; partly developer-confirmed in production (table in 7.4). Image replacement and a server-side image cache purge do not exist by design |
 | Logical database exports | Created, not restore-tested. Point-in-Time Recovery is verified |
-| View Map's "Management Effectiveness" text for a selected MPA is always empty (6.9) | Current implementation limitation |
 | `BackendOrdinanceAdminTools.tsx` is never imported (unreachable) | Current implementation limitation (code hygiene) |
 | Development-tool dependency advisories (17.3) | Deferred maintenance; not a production blocker |
 | `LIST_SERIALIZER_ERRORS_AS_DICT` compatibility setting must be replaced before DRF 3.20 | Deferred maintenance |
 | Revising an existing boundary requires pasting GeoJSON text (typed coordinates only for new MPAs); no draft discard; approval requests can't be cancelled | Current implementation limitation |
-| Some System Settings have no effect: notification preferences, assessment frequencies and dates, notify on returned assessment, conservation overview (Section 16) | Current implementation limitation |
+| Some System Settings have no effect: notification preferences, assessment frequencies, notify on returned assessment, conservation overview (Section 16). The public assessment-date setting is enforced since `5721f92` | Current implementation limitation |
 | About half of `MapEditor.tsx` is unreachable legacy code; several components are never imported | Current implementation limitation (code hygiene) |
 | 13 empty placeholder files (`seed_demo_*`, `reconstruct_real_mpas`, `ingest_ordinance_sources`, their tests, `ordinancePresentation.ts`) | Current implementation limitation; origin unrecoverable |
 | Refresh token in `localStorage`; sliding 7-day refresh with no absolute maximum; Admin self-review; no per-account login lockout | Accepted architectural or security trade-off |
 | Protected Authority nomination, step-down and revocation have no screens; first holder via command line | Accepted (security scope freeze) |
 | Institutional or break-glass authority recovery; authority `transfer`/`recovery`; approval action `delete`; MPA `pending`/`review`; ordinance sections and provenance tables; `mpa_geometries` | Dormant or reserved functionality |
 | Production checks listed in 19.3, including the full 7-day session; multi-tab and device PWA persistence; throttle behaviour behind Render's proxy; production performance; final Android PWA install outcome; staging checklist execution | Unverified production behaviour |
-| `ThemeTransition` browser test is intermittently flaky; three historical `apps.api.tests` failures remain (re-run 2026-11-29); no full frontend browser regression after 2026-11-23 | Unverified or open test items |
+| `ThemeTransition` browser test is intermittently flaky; three historical `apps.api.tests` failures remain (re-run 2026-11-29); no full frontend browser regression after 2026-11-23 and no full backend suite after 2026-11-30; failing tests listed in 19.2 for `ManualMpaEntryForm` "Component Name *", `MeatAssessmentWorkflowIntegrationTests`, `Pwa.update` (2 of 6) and an intermittent `Phase2FD` focus test | Unverified or open test items |
 | Reason for the Nov 3 rollback; contents of the empty files; roadmap Phases 3–4; ChatGPT-side manuscript discussions | Information unavailable from the source code or records |
 | Four research objectives; proposal-stage design; evaluation instruments and results; official MEAT guidebook conformance; official contact details | Research information requiring confirmation from the research group |
 
@@ -1633,6 +1750,12 @@ The practice had short iterations, continuous feedback from the developer, incre
 - Icon file names shown instead of pictograms.
 - Password change impossible after an administrative reset.
 - Custom activity icons unavailable.
+- Analytics & Reports without MEAT results (`1aae6b3`; deployed; developer-confirmed).
+- View Map "Management Effectiveness" always empty (`aa41997`; committed; production acceptance not confirmed).
+- Public MEAT endpoints not checking whether an MPA is published (`aa41997`; committed; production acceptance not confirmed).
+- Assessment-date setting without effect (`5721f92`; committed; production acceptance not confirmed).
+- Manual MPA entry able to send the same record twice on repeated clicks (`297d88f`; committed; production acceptance not confirmed).
+- Repeated "Ordinance No." prefix in Reports and map ordinance details (`1aae6b3`, `aa41997`).
 
 ---
 
@@ -1644,10 +1767,14 @@ The practice had short iterations, continuous feedback from the developer, incre
 | Authentication changes (Phase B, persistence, cross-tab) | Implemented (`52540ff`, `1fd7189`); verified locally (identity suite 311/311, browser scenarios against the local backend); deployed frontend bundle confirmed anonymously; behaviour developer-confirmed in production |
 | Security assessment and remediation | Historical session records (2026-11-23) plus current code |
 | Performance | Historical local measurements (2026-11-23) |
-| Deployment | Developer-confirmed (2026-11-24 to 2026-12-01) plus anonymous production checks (2026-11-24, -28, -29) |
+| Deployment | Developer-confirmed (2026-11-24 to 2026-12-01) plus anonymous production checks (2026-11-24, -28, -29); later releases up to `1aae6b3` developer-reported only (Section 20) |
 | Activity Icon Management | Implemented (`0602f62`, `3f252dc`); verified locally; migration and release developer-performed; interface partly developer-confirmed (7.4) |
 | Public ordinance information, mandatory password change, security release | Implemented; verified locally; deployed; partly confirmed in production (19.2, 19.3) |
-| Flowcharts | Repository files (`docs/flowcharts/`), generated from code-verified inventories |
+| Releases `54bc756` to `297d88f` (22.4) | Implemented (source re-checked 2026-12-04 for the changed modules); verified locally with targeted tests (19.2). Up to `1aae6b3`: deployed, developer-confirmed (not independently verified). `aa41997` to `297d88f`: production acceptance not confirmed |
+| Architecture clarification (API groups, OTP generation and delivery) | Implemented (`config/urls.py`, `identity/services.py`) |
+| MEAT score maximum (84) | Catalogue seed (`database/migrations/005_meat_catalog_seed.sql`: 48 items, 84 points, 18 threshold items) and backend calculation |
+| IT expert feedback status | Commits and developer instructions; the complete feedback list is not in the repository |
+| Flowcharts | Repository files (`docs/flowcharts/`), generated from code-verified inventories; revision status re-checked against `297d88f` (Section 21) |
 | Research objectives, evaluation, proposal content | **Not available.** Must be supplied by the research group |
 
 *End of document.*
