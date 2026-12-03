@@ -1,6 +1,6 @@
 # Flowchart Consistency Investigation and Manuscript Handover
 
-Revised 2026-12-04. Scope: FC-00 to FC-14, including FC-01a, FC-01b and FC-01c, compared with the source code at `297d88f`.
+Revised 2026-12-04. **Finalized 2026-12-04** as the closing record of the flowchart consistency work (Section 0). Scope: FC-00 to FC-14, including FC-01a, FC-01b and FC-01c, compared with the source code at `297d88f`.
 
 This report consolidates two investigations:
 
@@ -9,9 +9,161 @@ This report consolidates two investigations:
 
 Findings of the first investigation that still apply are kept with their **original identifiers** (8-A, 9-B and so on). New findings use **N-identifiers** (N4-1 and so on). The developer's accepted decisions are recorded in Section 9.
 
-No diagram, application file or manuscript was changed by either investigation. "KB" means [PPC_MPA_COMPLETE_SYSTEM_KNOWLEDGE_BASE.md](../PPC_MPA_COMPLETE_SYSTEM_KNOWLEDGE_BASE.md); its sections are referenced, not repeated.
+No diagram, application file or manuscript was changed by either investigation. The accepted diagram revisions were made afterwards, one diagram at a time, and are recorded in Section 0. Sections 1–11 are kept as the investigation record; where they describe a revision as still needed, Section 0 gives the final treatment. "KB" means [PPC_MPA_COMPLETE_SYSTEM_KNOWLEDGE_BASE.md](../PPC_MPA_COMPLETE_SYSTEM_KNOWLEDGE_BASE.md); its sections are referenced, not repeated.
 
-**Contents:** 1 Baseline · 2 Revision matrix · 3 Confirmed discrepancies · 4 Source references · 5 Recommended corrections · 6 Suggested node wording · 7 Diagram or manuscript · 8 Order of work · 9 Decisions · 10 Manuscript checklist · 11 Continuation guide
+**Contents:** 0 Final status · 1 Baseline · 2 Revision matrix · 3 Confirmed discrepancies · 4 Source references · 5 Recommended corrections · 6 Suggested node wording · 7 Diagram or manuscript · 8 Order of work · 9 Decisions · 10 Manuscript checklist · 11 Continuation guide
+
+---
+
+## 0. Final status (closure, 2026-12-04)
+
+**The flowchart consistency work is complete.** All 15 flowchart groups (FC-00 to FC-14, with FC-01a, FC-01b and both sheets of FC-01c in the authentication group) were reviewed by the developer, with ChatGPT, against this report. Every planned diagram revision was made and accepted. **No mandatory diagram revision remains outstanding.**
+
+### 0.1 Status levels used in this section
+
+| Level | Meaning | Evidence |
+|---|---|---|
+| 1. Diagram revised and accepted | Mermaid source and the three rendered outputs changed; accepted by the developer after review | Repository files (this commit) |
+| 2. Manuscript wording prepared or reviewed | Wording prepared in this report (6.9, 10) or in the developer's review conversations | This report; developer report |
+| 3. Manuscript insertion confirmed | The developer explicitly stated that the wording is in the manuscript (FC-12 only) | Developer statement only |
+| 4. Production status | Deployment or acceptance of application releases | Section 1; KB 20 |
+
+The manuscript is maintained in Google Docs by the developer. **Claude did not inspect or edit the manuscript.** Completing the flowchart review does not by itself confirm that every manuscript revision has been inserted. The diagram work changed documentation only; it changed no application behaviour and says nothing about production status.
+
+### 0.2 Final accepted treatment
+
+Figure numbers are those supplied by the developer at closure; they do not change any existing figure assignment (O7).
+
+| Figure | Flowchart | Final treatment | Diagram | Manuscript |
+|---|---|---|---|---|
+| 3.3 | FC-00 Overall System | Diagram revised; manuscript revisions prepared | Revised | Prepared |
+| 3.4a | FC-01a Session Restoration | Retained | Unchanged | — |
+| 3.4b | FC-01b Login and Verification | Diagram revised; manuscript wording corrected | Revised | Recorded as corrected in the developer's final matrix |
+| 3.4c | FC-01c Authorized Access, Renewal and Logout | Both sheets retained | Unchanged | — |
+| 3.5 | FC-02 Staff Proposal and Administrative Approval | Diagram revised; manuscript revisions prepared | Revised | Prepared |
+| 3.6 | FC-03 MPA Record and Spatial Boundary Management | Diagram revised; manuscript revisions prepared | Revised | Prepared |
+| 3.7 | FC-04 Ordinance Management | Diagram revised; manuscript revisions prepared | Revised | Prepared |
+| 3.8 | FC-05 Field Incident Reporting and Review | Diagram retained; manuscript clarification | Unchanged | Clarification prepared |
+| 3.9 | FC-06 MPA Management Effectiveness Assessment | Diagram retained; manuscript clarification | Unchanged | Clarification prepared |
+| 3.10 | FC-07 Researcher Access Request and Credential Issuance | Diagram revised; manuscript revisions prepared | Revised | Prepared |
+| 3.11 | FC-08 Researcher API Request Authorization | Major structural revision; manuscript explanation and six-dataset eligibility table prepared | Revised (structural) | Prepared, with table (5.2) |
+| 3.12 | FC-09 Public Information Access | Partial structural revision; manuscript revisions prepared | Revised (partial structural) | Prepared |
+| 3.13 | FC-10 Protected Authority | Existing diagram and manuscript retained | Unchanged | Retained |
+| 3.14 | FC-11 Ecosystem Inventory and Verification | Diagram retained; optional manuscript clarification prepared | Unchanged | Optional clarification prepared |
+| 3.15 | FC-12 Admin User Account Management | Diagram cross-reference revised; developer confirms manuscript corrections applied | Revised (cross-reference) | Five cross-reference corrections applied (developer-confirmed) |
+| 3.16 | FC-13 Boundary Version Lifecycle | Diagram retained; minor manuscript clarification prepared | Unchanged | Clarification prepared |
+| 3.17 | FC-14 Research Credential Rotation and Revocation | Existing diagram and manuscript retained | Unchanged | Retained |
+| — | FC-01 User Authentication (original) | **Superseded** by FC-01a to FC-01c; kept as historical documentation only | Unchanged | Not a current manuscript figure |
+
+**Counts**
+
+- 15 flowchart groups reviewed.
+- 9 diagrams revised in this revision cycle: FC-00, FC-01b, FC-02, FC-03, FC-04, FC-07, FC-08, FC-09 and FC-12.
+- 36 changed diagram files: for each of the nine, one Mermaid source, one SVG, one standard PNG and one Google Docs PNG.
+- 6 flowchart groups retained without diagram changes: FC-05, FC-06, FC-10, FC-11, FC-13 and FC-14.
+- Within the authentication group, FC-01a and both FC-01c sheets are also retained unchanged; only FC-01b was revised.
+- The superseded FC-01 is unchanged and kept as history.
+
+### 0.3 Accepted diagram changes
+
+**FC-00 Overall System (Figure 3.3)** — resolves 0-A, 0-B, 0-C.
+- The superseded FC-1 reference now reads FC-1a to FC-1c.
+- New subprocess "FC-12 Admin user account management"; system settings and audit logs are a separate box.
+- Only protected actions on Admin accounts pass from FC-12 to FC-10.
+- The three principal access paths (Admin and Staff, public, researcher) are preserved.
+- No FC-14, Analytics and Reports, or Activity Icon Management box (O6, O3, D9).
+- The outdated "Batch 2" comment was removed.
+
+**FC-01b Login and Verification (Figure 3.4b)** — resolves N1b-1 (D2).
+- "Enter email and password; accept terms" became "Enter email and password".
+- The agreement checkbox was removed from the application; the Terms and Conditions and Privacy Policy notice remains and is explained in prose.
+- All authentication, verification, retry and session-issuance steps are unchanged. FC-01a and both FC-01c sheets are retained without modification.
+
+**FC-02 Staff Proposal and Administrative Approval (Figure 3.5)** — resolves N2-1 (D3).
+- Four label changes: "Show validation errors or required confirmation"; edge "Revise or confirm"; "Does the change require public visibility or legal-impact confirmation?"; "Admin confirms the applicable public or legal impact?".
+- The independent revalidation stage is preserved.
+- Confirmation never overrides a validation failure that cannot be confirmed.
+- Where legal-impact confirmation is required at approval, the reviewing Admin confirms independently of the requester's earlier acknowledgement.
+- A refused approval may leave the request Pending.
+
+**FC-03 MPA Record and Spatial Boundary Management (Figure 3.6)** — resolves 3-A, 3-B, N3-1 (D4).
+- New-record input includes the required legal-basis information and spatial components; the MPA establishment date is optional at registration.
+- New decision "Coordinates provided?", leading to the process "Continue without geometry".
+- Source-only boundary information is distinguished from the complete absence of boundary information. No boundary version is created only when geometry, coordinate source-reference text and declared area are all absent; a declared area alone may produce a boundary version without geometry. The outcome "No boundary change or version created" is preserved.
+- Public boundary display follows the FC-09 publication rules.
+- Accepted presentation characteristic: one minor edge crossing that Mermaid's layout would not remove. It is not a functional issue.
+
+**FC-04 Ordinance Management (Figure 3.7)** — resolves 4-A, 4-B, N4-1, N4-2, N4-3 (D5, D6).
+- Registration, correction and legal-relationship input labels updated, including optional activity icons and the custom-icon assignment requirements.
+- Enacted and Effectivity can be corrected; Adoption and Approval dates are not editable through the correction workflow. An ordinance's own legal dates are distinct from the relationship's effective date.
+- The checks box includes the effective-date floor and the legal-date correction integrity checks.
+- One generalized confirmation decision covers confirmable ordinance-number warnings and assessed legal-impact warnings, with explicit confirmation and decline outcomes. Non-confirmable validation failures cannot be overridden; confirmation requires a fresh server-side reassessment.
+- The Admin-only deletion workflow is preserved.
+
+**FC-07 Researcher Access Request and Credential Issuance (Figure 3.10)** — resolves 7-A, 7-B.
+- MPA-only terminology generalized to dataset and record scopes.
+- The premature "Researcher's choice?" decision was removed; the claim is validated before matched-record acceptance or decline.
+- Explicit decline exists only for a valid claim with matched records awaiting confirmation; declining revokes the grant and invalidates live claims. Inactivity does not decline the grant.
+- Opening the claim page does not issue a credential; issuance needs the explicit claim action and the server checks. Final edge label: "No: researcher claims access".
+- Eligible claim-link reissuance and one-time credential presentation are preserved.
+
+**FC-08 Researcher API Request Authorization (Figure 3.11)** — resolves 8-A to 8-F (D8, O1, O2).
+- One sheet, in this order: credential kept out of the web address; network-address request limit before authentication; credential and grant validity; effective datasets as the intersection of credential and grant; credential-specific request limit after authentication; read-only operation; "List filter valid, if applicable?".
+- Dataset-specific selection of eligible records within the approved grant; separate list and single-record outcomes; successful empty lists; the same generic "not found" for inaccessible individual records; temporary unavailability of the request-limit service.
+- Failures before authentication end unlogged; outcomes after authentication are normally logged (a logging failure does not change the response).
+- The six-dataset eligibility table (5.2) is prepared for the manuscript beside the figure, not drawn in the diagram. The public-map and Researcher API boundary rules stay distinct (5.2). The own-access-summary exception (5.1) and the rate-limit defaults (KB 13.4) are preserved.
+- Accepted presentation characteristic: one edge crossing.
+
+**FC-09 Public Information Access (Figure 3.12)** — resolves 9-A to 9-D, 9-F and N9-1; 9-E by prose (D7, O4).
+- The public MPA information setting is checked at the publication stage; disabling MPA publication is distinct from hiding individual sections.
+- MPA lifecycle eligibility: active and not archived.
+- Boundaries are resolved per component: eligible Current, then the newest eligible Historical version, keeping the compatibility rule for versions with no recorded verification state. Final legacy label: "Only if no boundary versions exist: use eligible legacy geometry as labelled fallback". Every applicable active main component needs an eligible boundary.
+- Excluding one MPA is distinct from ending the visitor's session.
+- Map display by classification or by MEAT rating; independent ecosystem disclosure; calculable Reviewed results distinguished from absent assessments and uncalculable results; public assessment date and age withheld unless enabled.
+- Approved, non-archived incident summaries; independent ordinance disclosure; governing ordinance and amendment information kept separate; official reporting guidance with no anonymous incident submission.
+- Temporary retrieval failures are manuscript prose, not diagram branches (O4).
+- Presentation adjustment: the "Server publication rules" group title is shifted left by an embedded style rule so that the incoming arrow does not cross it.
+
+**FC-12 Admin User Account Management (Figure 3.15)** — completes decision O5.
+- "FC-1 Login and role-based access at the next sign-in" became "FC-1a to FC-1c Authentication and session handling at next sign-in".
+- All account-management, administrative reset, Protected Authority, last-usable-Admin, session revocation, emergency recovery, suspension and audit steps are unchanged.
+- The developer confirmed that the five corresponding manuscript cross-reference corrections were applied.
+- **Decision-reference correction:** this change implements **O5** (FC-00 and FC-12 references to FC-01a–c). The FC-12 revision request cited O6; O6 is the FC-00 scope decision excluding FC-14 and Analytics boxes. The decisions themselves are unchanged. The diagrams use the label form "FC-1a to FC-1c"; O5's "FC-01a–c" names the same diagrams.
+
+### 0.4 Retained diagrams and manuscript-only clarifications
+
+- **FC-05 (retained; N5-1, D8).** Clarify: drafts may be saved incomplete on purpose; on formal submission the browser checks the submission requirements before any save or submit request, with guided highlighting, inline messages and focus; the server validates again and is authoritative; the review and operational lifecycle is unchanged.
+- **FC-06 (retained).** 48 items; maximum total cumulative score 84; a zero-point response is an answered item. Level 4 needs a total of at least 63, Level 3 satisfied, the applicable threshold items at full points and an MPA age of at least seven years. **63 is not the maximum score or the denominator.** The establishment date is required for submission and review; scoring is calculated by the backend; public display follows MPA eligibility and the assessment-date setting; a missing assessment is distinct from an uncalculable result; eligible historical Reviewed assessments are available through the Researcher API; Analytics & Reports uses the backend-calculated results.
+- **FC-10 (retained).** Diagram and manuscript retained; no Protected Authority workflow change was required.
+- **FC-11 (retained; optional clarification).** Authenticated inventory access, authorized retrieval of eligible Verified records through the Researcher API, and public ecosystem coverage values not currently available through the public data service are distinct. Records of archived MPAs remain eligible for research where the dataset rules allow.
+- **FC-13 (retained; minor clarification).** An unsuccessful approval attempt may leave a boundary version Pending under FC-02 until a final administrative outcome. Lifecycle designation (Current, Historical and so on) is distinct from verification status. The Researcher API returns only **Current and Verified** boundaries (5.2); do not weaken this to "verified boundaries".
+- **FC-14 (retained).** Direct administrative issuance, inspection, rotation without extending expiry or widening access, individual credential revocation, grant-wide dataset revocation, enforcement through FC-08, and audit logging. No new diagram or application change is required.
+- **Activity Icon Management.** A dedicated diagram remains deferred (O3); prose only (KB 7.4).
+
+### 0.5 Resolution of findings
+
+| Finding | Resolution |
+|---|---|
+| N1b-1 | FC-01b revised |
+| N2-1 | FC-02 revised |
+| N3-1, 3-A, 3-B | FC-03 revised |
+| N4-1, N4-2, N4-3, 4-A, 4-B | FC-04 revised |
+| N5-1 | Manuscript only; FC-05 retained |
+| 8-A to 8-F | FC-08 restructured; 8-B and 8-E also covered by the header comment and the manuscript eligibility table |
+| 9-A, 9-B, 9-C, 9-D, 9-F, N9-1 | FC-09 revised (9-C in the header comment) |
+| 9-E | Manuscript prose (O4) |
+| 7-A, 7-B | FC-07 revised |
+| 0-A, 0-B, 0-C | FC-00 revised |
+| FC-12 reference (O5) | FC-12 revised |
+
+Every finding in Section 3 is resolved by a diagram revision or by accepted manuscript prose. The rows in Sections 3, 5 and 6 keep their original wording as the investigation record; Section 6 wording was the suggestion, and the Mermaid files hold the accepted final labels.
+
+### 0.6 Remaining limitations (not resolved by this work)
+
+- **Presentation:** the accepted single edge crossings in FC-03 and FC-08. The FC-09 group-title shift is an embedded SVG style rule: viewers that ignore embedded styling may show the title centred, while both PNGs already include the adjustment. SVG labels are HTML (foreignObject) and may render blank in Word, LibreOffice or Inkscape; use the PNGs for the manuscript.
+- **Manuscript:** only the five FC-12 cross-reference corrections are explicitly developer-confirmed as applied; the developer's matrix records the FC-01b wording as corrected. Insertion of the other prepared wording into the Google Docs manuscript has not been confirmed to Claude.
+- **Researcher API:** whether request limits identify the client's network address correctly behind the production reverse proxy is **unverified**; it is a limitation, not a confirmed application defect (KB 19.3, 24).
+- **Application and production:** the application limitations, deferred IT expert recommendations, known historical test failures, the outstanding full regression and the provisional reading of the "API Name" feedback (O9) are unchanged (KB 24). Production status is unchanged: last documented deployment `56f2b31`; releases up to `1aae6b3` developer-confirmed in production; `aa41997`, `5721f92`, `471537d` and `297d88f` not confirmed, and the API must be deployed before the frontend for them, followed by the production checks in KB 19.3 and 22.4. Nothing here is evidence of deployment.
 
 ---
 
@@ -25,7 +177,7 @@ No diagram, application file or manuscript was changed by either investigation. 
 | Last deployment documented in repository or evidence records | `56f2b31` on API and frontend (developer-confirmed, 2026-12-01) |
 | Last developer-reported production acceptance | Releases up to `1aae6b3`: `0f64386` (contains `54bc756`), `1b30cdb`, `cc71d75`, `6010d63`, `1aae6b3`. Reported by the developer outside the Claude records; not independently verified; dates and per-service commits not recorded (KB 20) |
 | Production acceptance not confirmed | `aa41997`, `5721f92`, `471537d`, `297d88f` |
-| Diagram sources | 19 Mermaid files in `docs/flowcharts/`, last changed `25fd3ad` (2026-11-30) |
+| Diagram sources | 19 Mermaid files in `docs/flowcharts/`, last changed `25fd3ad` (2026-11-30) at the time of the investigation. Nine were revised at closure (Section 0) |
 | Manuscript | Not in the repository. Manuscript items below name topics to check, not sentences known to be wrong |
 
 Commits that created the current diagrams:
@@ -64,6 +216,8 @@ Commits that created the current diagrams:
 
 ## 2. Revision matrix
 
+*Investigation-stage classification, kept as the record. The final treatment of every flowchart is in Section 0.2.*
+
 Classifications: 1 no revision · 2 manuscript explanation only · 3 minor diagram wording · 4 partial structural · 5 major structural.
 
 | Flowchart | Previous recommendation (2026-12-01) | New changes affecting it | Current classification | Priority |
@@ -88,7 +242,7 @@ Classifications: 1 no revision · 2 manuscript explanation only · 3 minor diagr
 | FC-14 Credential rotation and revocation | No revision | None | **1. No revision** | — |
 | Activity Icon Management | No diagram; optional | None | Dedicated diagram deferred (O3); prose only | — |
 
-Only FC-01a, FC-01b and FC-01c have confirmed manuscript figure numbers (Figures 3.4a to 3.4c). No other number is assigned.
+At the time of the investigation only FC-01a, FC-01b and FC-01c had confirmed manuscript figure numbers (Figures 3.4a to 3.4c). At closure the developer supplied Figures 3.3 to 3.17 for all groups (Section 0.2).
 
 **No new flowcharts are needed** for Analytics & Reports, guided validation, duplicate-submission protection, View Map information retrieval or assessment-date disclosure (decision D9). These are explained in prose (Section 10).
 
@@ -488,6 +642,8 @@ Do not claim that the public map uses only verified boundaries, that every Resea
 
 ## 7. Diagram revisions and manuscript-only revisions
 
+*Planned split; completed as recorded in Section 0. FC-12 also received its reference update (O5).*
+
 | Diagram change | Manuscript text only | No change |
 |---|---|---|
 | FC-08 (structure) | FC-05 submission order | FC-01a, FC-01c |
@@ -515,6 +671,8 @@ Header comments do not appear in the figure; correct them only when a diagram is
 
 Review each diagram before starting the next one.
 
+**Completed 2026-12-04.** Steps 1–5 were done in this order, each reviewed and accepted before the next. Step 6 (manuscript) is the developer's; its confirmed parts are in Section 0.2. Step 7 was settled as manuscript clarifications (Section 0.4).
+
 ---
 
 ## 9. Decisions
@@ -539,7 +697,7 @@ All decisions below are accepted (D1–D10 and D6 on 2026-12-04; O1–O9 at docu
 | O2 | FC-08 keeps **both** request-limit checks as separate decisions (only the second is logged) |
 | O3 | A dedicated Activity Icon Management diagram is **deferred**; the feature is explained in prose (KB 7.4). The outline in 5.10 is kept for possible later use |
 | O4 | FC-09 loading failures are described in manuscript prose, not drawn |
-| O5 | FC-00 and FC-12 references change from FC-1 to FC-01a–c **when each of those diagrams is revised** |
+| O5 | FC-00 and FC-12 references change from FC-1 to FC-01a–c **when each of those diagrams is revised**. Done for both; the diagrams use the form "FC-1a to FC-1c" (Section 0.3) |
 | O6 | FC-00 gets no additional FC-14 or Analytics subprocess box |
 | O7 | Existing manuscript figure assignments are preserved (FC-01a–c as Figures 3.4a–c); no new FC or figure numbers are assigned |
 | O8 | Production history reconciled (Section 1): releases up to `1aae6b3` are developer-confirmed in production; `aa41997`, `5721f92`, `471537d` and `297d88f` are not confirmed. Describe only the former as deployed, citing developer confirmation |
@@ -552,6 +710,8 @@ All decisions below are accepted (D1–D10 and D6 on 2026-12-04; O1–O9 at docu
 ---
 
 ## 10. Manuscript revision checklist
+
+*Status at closure: the developer explicitly confirmed the five FC-12 cross-reference corrections; the developer's final matrix records the FC-01b wording as corrected. Insertion of the remaining items has not been confirmed to Claude (Section 0.1).*
 
 The manuscript is not in the repository. **Confirmed outdated** means the description is outdated in the KB as of 2026-12-01; a manuscript sentence that repeats it is outdated too. **Check** means the topic changed and the manuscript text must be compared.
 
@@ -589,6 +749,8 @@ The manuscript is not in the repository. **Confirmed outdated** means the descri
 
 ## 11. Continuation guide (Claude Code or ChatGPT)
 
+**Status:** the flowchart work is closed (Section 0). Use this guide only if a diagram must be revised again.
+
 **Read first:** this report, then the Mermaid file of the diagram in question, then only the source lines in Section 4. Background: KB 21 (flowcharts), 22.4 (recent releases), 23 (manuscript accuracy), 24 (limitations).
 
 **KB sections by diagram:** FC-02: 8 · FC-03 and FC-13: 6 · FC-04 and icons: 7, 7.4 · FC-05: 9 · FC-06: 11 · FC-07, FC-08 and FC-14: 13 · FC-09: 14, 11.5 and 6.8 · FC-01, FC-10 and FC-12: 12 · FC-11: 10.
@@ -607,6 +769,8 @@ The manuscript is not in the repository. **Confirmed outdated** means the descri
 - Do not change the application, the KB or the manuscript as part of diagram work.
 - Do not commit or push without approval. Never include the untracked `screenshot/` folder.
 
-**Suggested first instruction for the next session:**
+**Rendering notes from the revision cycle:** the rendered SVG needs `<br>` rewritten as `<br/>` (and `&nbsp;` as `&#160;`) to be valid XML; the Google Docs PNG is scaled to at most about 24 megapixels, so its size can differ by a few pixels between renders. Mermaid centres group titles; FC-09 uses an embedded `themeCSS` rule to move its title (Section 0.6).
+
+**Historical first instruction (completed):**
 
 > Read `docs/flowcharts/FLOWCHART_CONSISTENCY_HANDOVER.md`. Revise FC-08 only, following Sections 5.1–5.3 and 6.1 and the decisions in Section 9. Render it, check the output and stop for review. Do not change other files.

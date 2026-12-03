@@ -8,16 +8,20 @@
 %% directly; it is later revised or submitted through the existing-boundary path (connector B),
 %% where Admin approval makes it the Current and Verified version.
 %% Declared (legal) area and GIS-calculated area are stored separately.
+%% A new MPA component may be saved without coordinates. No boundary version is created only when
+%% geometry, coordinate source-reference text and declared area are all absent.
 %%{init: {"theme": "neutral"}}%%
 flowchart TD
     S(["Start: Admin or Staff opens the MPA map editor"]) --> ACT{"What is being changed?"}
     ACT -->|"MPA or component details, archive, retire"| META[/"Enter change, with reason where required"/]
-    ACT -->|"New MPA record"| NEWF[/"Enter MPA details and component coordinates"/]
+    ACT -->|"New MPA record"| NEWF[/"Enter MPA details (optional<br/>establishment date),<br/>legal basis (ordinance)<br/>and components"/]
     ACT -->|"Existing component boundary"| GJ[/"Paste revised boundary as GeoJSON text"/]
     B0(("B")) -->|"Draft boundary"| GJ
 
     subgraph G["Coordinate entry"]
-        NEWF --> FMT{"Coordinate format?"}
+        NEWF --> HAS{"Coordinates provided?"}
+        HAS -->|"Yes"| FMT{"Coordinate format?"}
+        HAS -->|"No"| NOB["Continue without geometry"]
         FMT -->|"Decimal degrees, DMS or DDM"| CONV["Convert to decimal latitude and longitude"]
         FMT -->|"Projected X/Y"| UTM{"WGS84 UTM Zone 51N?"}
         FMT -->|"As written in source"| KEEP["Keep source text only; no geometry"]
@@ -32,6 +36,7 @@ flowchart TD
     META --> SRV
     RING --> SRV
     KEEP --> SRV
+    NOB --> SRV
     GJ --> SRV{"Server checks pass? Valid polygon, inside parent component, record rules"}
     SRV -->|"Yes"| WHO{"Role?"}
     SRV -->|"No"| ERR["Show errors; user corrects entry"]
@@ -45,11 +50,11 @@ flowchart TD
     WHO -->|"Admin: apply directly"| APPLY
 
     APPLY --> GEO{"Boundary outcome?"}
-    GEO -->|"No boundary change"| E2(["End: record updated"])
+    GEO -->|"No boundary change or version created"| E2(["End: record updated"])
     GEO -->|"Draft or source-only boundary"| DRAFT["Boundary stays Draft; not shown publicly"]
     DRAFT -->|"Revise or submit later"| B1(("B"))
     GEO -->|"Boundary published"| CUR[("New version Current and Verified; previous becomes Historical")]
-    CUR --> PUB["Public map shows verified current boundaries"]
+    CUR --> PUB["Public map displays boundaries according to publication rules (FC-9)"]
     PUB --> E3(["End: boundary published"])
 
     classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
@@ -59,6 +64,6 @@ flowchart TD
     classDef connector fill:#ffffff,stroke:#222,stroke-width:1.5px,color:#000
     class S,E1,E2,E3 terminal
     class B0,B1 connector
-    class ACT,FMT,UTM,PTS,SRV,WHO,GEO decision
+    class ACT,HAS,FMT,UTM,PTS,SRV,WHO,GEO decision
     class ERR error
     class F2 subprocess

@@ -8,8 +8,8 @@
 flowchart TD
     S(["Start: Staff, or an Admin by choice, submits a change request"]) --> IN[/"Proposed change, target record and reason"/]
     IN --> V{"Proposal valid? (checked without saving)"}
-    V -->|"No"| FIX["Show validation errors"]
-    FIX -->|"Revise"| IN
+    V -->|"No"| FIX["Show validation errors or required confirmation"]
+    FIX -->|"Revise or confirm"| IN
     V -->|"Yes"| DUP{"Same action already pending for this record?"}
     DUP -->|"Yes"| DREF["Refuse duplicate request"]
     DREF --> E1(["End: existing request stays in queue"])
@@ -26,8 +26,8 @@ flowchart TD
     DEC -->|"Approve"| CHK{"Record unchanged since submission and proposal still valid?"}
     CHK -->|"No"| STALE["Approval refused; request remains Pending"]
     STALE --> REV
-    CHK -->|"Yes"| VIS{"Would the change remove an MPA from the public map?"}
-    VIS -->|"Yes"| ACK{"Admin acknowledges the public impact?"}
+    CHK -->|"Yes"| VIS{"Does the change require public visibility or legal-impact confirmation?"}
+    VIS -->|"Yes"| ACK{"Admin confirms the applicable public or legal impact?"}
     ACK -->|"No"| STALE
     ACK -->|"Yes"| APPLY[("Apply change; mark request Approved")]
     VIS -->|"No"| APPLY

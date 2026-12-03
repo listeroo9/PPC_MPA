@@ -29,7 +29,7 @@ flowchart TD
     LAST -->|"No"| APPLY[("Save the change; write audit log")]
     LAST -->|"Yes"| ERR
     APPLY --> SIDE["End the account's sessions where required. Email change clears email verification; reset forces a new password at next login"]
-    SIDE --> F1[["FC-1 Login and role-based access at the next sign-in"]]
+    SIDE --> F1[["FC-1a to FC-1c Authentication and session handling at next sign-in"]]
     F1 --> E1(["End: account updated"])
 
     IN5 --> EV{"Recovery key configured; own password and key valid; not own account?"}

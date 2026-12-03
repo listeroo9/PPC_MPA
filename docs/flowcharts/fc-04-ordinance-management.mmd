@@ -5,20 +5,26 @@
 %% administrative record status. Rules apply to the entire MPA or to one exact component,
 %% with no parent/child inheritance. Ordinance sections and the reserved ordinance-spatial
 %% tables are not part of any active workflow and are not shown.
+%% Only confirmable warnings reach the confirmation decision; failed checks (including date conflicts,
+%% newly ambiguous outcomes and incomplete assessments) stay on the validation-error path.
 %%{init: {"theme": "neutral"}}%%
 flowchart TD
     S(["Start: Admin or Staff opens Ordinances"]) --> ACT{"Action?"}
     ACT -->|"Delete (Admin only)"| DEL
-    ACT -->|"Register"| REG[/"Enter number, title, dates, linked MPAs, rules and source reference text"/]
-    ACT -->|"Correct"| COR[/"Enter corrections, reason and source reference text"/]
-    ACT -->|"Amend, replace or repeal"| LEG[/"Select ordinance; enter new instrument and effective date"/]
+    ACT -->|"Register"| REG[/"Enter ordinance details, legal dates, linked MPAs, rules with optional activity icons, and source reference"/]
+    ACT -->|"Correct"| COR[/"Enter corrections, including enactment and effectivity dates, rules and icons; reason and source reference"/]
+    ACT -->|"Amend, replace or repeal"| LEG[/"Select target ordinance; enter new instrument with its own dates and rules, and the relationship's effective date"/]
     DEL[/"Enter reason (erroneous, test or duplicate), Admin password and optional duplicate to merge into"/]
 
-    REG --> CHK["Server checks:<br/>1. Corrections: reason and source reference given<br/>2. Amend, replace, repeal: shares an MPA with the target; target not already replaced or repealed<br/>3. Linked MPAs active; no conflicting primary ordinance<br/>4. Each rule covers the entire MPA or one exact component"]
+    REG --> CHK["Server checks:<br/>1. Corrections: reason and source reference given<br/>2. Amend, replace, repeal: shares an MPA with the target; target not already replaced or repealed; effective date not before the target's effectivity date (or enactment date if none)<br/>3. Linked MPAs active; no conflicting primary ordinance<br/>4. Each rule covers the entire MPA or one exact component<br/>5. Custom activity icons exist, match the rule category and are active when newly assigned<br/>6. Date corrections: no new or worsened date-floor violation, no newly ambiguous legal outcome, impact fully assessed"]
     COR --> CHK
     LEG --> CHK
     CHK --> OK{"All checks pass?"}
-    OK -->|"Yes"| WHO{"Role?"}
+    OK -->|"Yes"| CONF{"Confirmation required? (ordinance number in use or assessed legal impact)"}
+    CONF -->|"No"| WHO{"Role?"}
+    CONF -->|"Yes"| UC{"User confirms?"}
+    UC -->|"Yes"| WHO
+    UC -->|"No"| E5(["End: not recorded; user declined"])
     OK -->|"No"| ERR["Show validation error; user corrects entry"]
     ERR -.->|"Correct and retry"| ACT
     WHO -->|"Staff"| F2[["FC-2 Staff proposal and Admin approval"]]
@@ -50,7 +56,7 @@ flowchart TD
     classDef decision fill:#f5f5f5,stroke:#222,color:#000
     classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
     classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
-    class S,E1,E2,E3,E4 terminal
-    class ACT,OK,WHO,PW,DEP,MRG,LNK,FD decision
+    class S,E1,E2,E3,E4,E5 terminal
+    class ACT,OK,CONF,UC,WHO,PW,DEP,MRG,LNK,FD decision
     class ERR,PWE,BLK error
     class F2 subprocess

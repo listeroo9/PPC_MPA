@@ -3,8 +3,11 @@
 %% The legal section shows the applicable ordinance, its activities and penalties, or states
 %% why they are withheld. There is no public incident submission;
 %% incidents appear only as per-MPA summaries without coordinates or reporter identity.
-%% Pending, rejected and unverified boundary versions are never published.
-%%{init: {"theme": "neutral"}}%%
+%% Draft, pending, rejected and explicitly unverified boundary versions are never published.
+%% Each component resolves its own boundary, so one MPA may combine boundary sources.
+%% Loading failures show an "unavailable" message for the affected section (described in prose).
+%% Presentation only: themeCSS shifts the group title left so the incoming arrow does not cross it.
+%%{init: {"theme": "neutral", "themeCSS": ".cluster-label foreignObject { overflow: visible; } .cluster-label span.nodeLabel { position: relative; left: -180px; }"}}%%
 flowchart TD
     S(["Start: visitor opens the public website"]) --> W{"First visit in this browser tab?"}
     W -->|"Yes"| WEL["Play welcome introduction once"]
@@ -14,42 +17,42 @@ flowchart TD
     MAP --> LOAD["Load public settings and published MPA data"]
 
     subgraph PUBR["Server publication rules"]
-        ACT{"MPA active?"}
-        BND{"Usable boundary for every main component?"}
-        VB["Use verified boundary version"]
-        LG["Use legacy recorded boundary as labelled fallback"]
+        PSET{"MPA information enabled in public settings?"}
+        ACT{"MPA active and not archived?"}
+        VB["For each active component: use eligible Current boundary or newest eligible Historical boundary"]
+        LG["Only if no boundary versions exist: use eligible legacy geometry as labelled fallback"]
+        BND{"Eligible boundary for every main component?"}
     end
 
-    LOAD --> ACT
+    LOAD --> PSET
+    PSET -->|"No"| NOPUB["No MPA records published"]
+    PSET -->|"Yes"| ACT
     ACT -->|"No"| HIDE["MPA not shown publicly"]
-    ACT -->|"Yes"| BND
-    BND -->|"Verified version"| VB
-    BND -->|"Legacy boundary only"| LG
-    BND -->|"None"| HIDE
-    HIDE --> E1(["End: MPA not published"])
-    VB --> SHOW["Show MPA on map, shaded by latest Reviewed MEAT rating where available"]
-    LG --> SHOW
+    ACT -->|"Yes"| VB
+    VB --> LG
+    LG --> BND
+    BND -->|"No"| HIDE
+    HIDE --> E1(["End: this MPA not published; other MPAs unaffected"])
+    BND -->|"Yes"| SHOW["Show MPA on map by classification or latest Reviewed MEAT rating, where available"]
 
     SHOW --> SEL[/"Visitor selects an MPA"/]
-    SEL --> SET{"Section enabled in public settings?"}
-    SET -->|"No"| HS["Section hidden"]
-    SET -->|"Yes"| DET["Show overview, history and boundary components"]
-    DET --> MT{"Reviewed MEAT assessment exists?"}
-    MT -->|"Yes"| MS["Show latest Reviewed effectiveness summary"]
-    MT -->|"No"| MN["Show that no assessment is available"]
+    SEL --> DET["Show overview, history, boundary components and, if enabled, ecosystem information"]
+    DET --> MT{"Latest Reviewed MEAT result available and calculable?"}
+    MT -->|"Yes"| MS["Show latest Reviewed effectiveness summary; assessment date only if enabled"]
+    MT -->|"No"| MN["Show that no Reviewed assessment exists, or that its result cannot be calculated"]
     MS --> INC
-    MN --> INC
-    HS --> INC["Show approved, non-archived incident summary: counts and general area within the MPA"]
-    INC --> LEGAL{"Applicable ordinance publicly eligible?"}
+    MN --> INC["Show approved, non-archived incident summary: counts and general area within the MPA"]
+    INC --> LEGAL{"Legal information enabled and applicable ordinance eligible?"}
     LEGAL -->|"Yes"| LY["Show ordinance, rules, penalties and pictograms; amendment rules kept separate"]
-    LEGAL -->|"No"| LN["State the reason: none, repealed, replaced, not yet effective, undetermined or not disclosed"]
+    LEGAL -->|"No"| LN["If disclosure is off, withhold section; otherwise state reason: none, repealed, replaced, not yet effective, undetermined or not disclosed"]
     LY --> REP
     LN --> REP[/"Reporting guidance: official telephone and email contacts"/]
+    NOPUB --> REP
     REP --> E2(["End: visitor leaves"])
 
     classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
     classDef decision fill:#f5f5f5,stroke:#222,color:#000
     classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
     class S,E1,E2 terminal
-    class W,ACT,BND,SET,MT,LEGAL decision
-    class HIDE error
+    class W,PSET,ACT,BND,MT,LEGAL decision
+    class HIDE,NOPUB error

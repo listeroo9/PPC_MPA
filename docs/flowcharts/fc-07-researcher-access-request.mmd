@@ -4,9 +4,11 @@
 %% The reference number and status code let the researcher check request status later.
 %% Credential values are shown once and never emailed; the claim link is emailed only to the
 %% requester. An Admin can also issue a credential directly (optional diagram FC-14).
+%% Decline is offered only for a valid claim with Admin-matched records awaiting acceptance. A researcher
+%% who takes no action leaves the claim unchanged until it expires; inactivity is not drawn.
 %%{init: {"theme": "neutral"}}%%
 flowchart TD
-    S(["Start: researcher opens the Researcher Portal"]) --> REQ[/"Enter contact details, purpose, requested datasets and MPA targets"/]
+    S(["Start: researcher opens the Researcher Portal"]) --> REQ[/"Enter contact details, purpose, requested datasets and records"/]
     REQ --> SAVE[("Save request as Pending; notify Admins")]
     SAVE --> REF[/"Show reference number and one-time status code"/]
     REF --> AR[/"Admin reviews the request"/]
@@ -15,25 +17,22 @@ flowchart TD
     DEC -->|"Reject"| RJ[("Request Rejected with internal note; generic notice emailed")]
     RJ --> E1(["End: no access granted"])
 
-    DEC -->|"Approve"| GR[/"Grant datasets and targets, equal to or narrower than requested; set claim window and credential lifetime"/]
+    DEC -->|"Approve"| GR[/"Grant datasets and records, equal to or narrower than requested; set claim window and credential lifetime"/]
     GR --> GRANT[("Create grant")]
     GRANT --> CLAIM[("Create single-use claim link")]
     CLAIM --> EM{"Claim email delivered?"}
     EM -->|"No"| RI["Admin re-issues the claim link; earlier links invalidated"]
     RI --> CLAIM
     EM -->|"Yes"| OPEN[/"Researcher opens the claim page"/]
-    OPEN --> CH{"Researcher's choice?"}
-    CH -->|"Decline"| DCL[("Grant declined and revoked")]
-    DCL --> E2(["End: access declined"])
-
-    CH -->|"Redeem"| CV{"Claim valid: not expired, not used, grant still active?"}
+    OPEN --> CV{"Claim valid: not expired, not used, grant still active?"}
     CV -->|"No"| CI["Generic invalid-claim message"]
     CI -.->|"Request still approved and unclaimed"| RI
-    CV -->|"Yes"| MT{"Admin matched specific MPA records needing confirmation?"}
-    MT -->|"Yes"| CF{"Researcher confirms the matched targets?"}
-    CF -->|"No"| CH
+    CV -->|"Yes"| MT{"Admin matched specific records needing confirmation?"}
+    MT -->|"Yes"| CF{"Researcher accepts the matched records?"}
+    CF -->|"No: declines"| DCL[("Grant declined and revoked")]
+    DCL --> E2(["End: access declined"])
     CF -->|"Yes"| ISS
-    MT -->|"No"| ISS[("Issue research credential with expiry date")]
+    MT -->|"No: researcher claims access"| ISS[("Issue research credential with expiry date")]
     ISS --> SHOW[/"Credential shown once to the researcher"/]
     SHOW --> F8[["FC-8 Researcher API request authorization"]]
     F8 --> E3(["End: data requests handled by FC-8"])
@@ -43,6 +42,6 @@ flowchart TD
     classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
     classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
     class S,E1,E2,E3 terminal
-    class DEC,EM,CH,CV,MT,CF decision
+    class DEC,EM,CV,MT,CF decision
     class CI error
     class F8 subprocess

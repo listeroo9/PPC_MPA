@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
-| Prepared / revised | Prepared 2026-11-28. Revised 2026-12-01 (Icon Management production release). **Revised 2026-12-04** (releases `54bc756` to `297d88f` and the post-revision flowchart consistency investigation) |
+| Prepared / revised | Prepared 2026-11-28. Revised 2026-12-01 (Icon Management production release). **Revised 2026-12-04** (releases `54bc756` to `297d88f` and the post-revision flowchart consistency investigation). **Revised again 2026-12-04** (flowchart revisions finalized: nine diagrams revised, all 15 groups reviewed; Section 21) |
 | Referenced source code | Repository branch `backup/before-rollback`, commit `297d88f` (GitHub). Modules unchanged since the 2026-11-28 reconstruction were not re-derived line by line; every module changed after it was reviewed again |
 | Last deployment documented in repository or evidence records | Frontend and API at `56f2b31`, database migrations 001–019 (developer-confirmed, 2026-12-01). `https://ppc-mpa-frontend.onrender.com` and `https://ppc-mpa-api.onrender.com/api/v1` |
 | Last developer-reported production acceptance | Releases up to `1aae6b3` (Analytics & Reports): `0f64386` (which contains `54bc756`), `1b30cdb`, `cc71d75`, `6010d63` and `1aae6b3`. Reported by the developer in conversations outside the Claude records; not independently verified; deployment dates and per-service commits not recorded (Section 20) |
@@ -136,7 +136,7 @@ Not part of the system, and verified absent from the code:
 - **Deployment:** live on Render since 2026-11-24, with migration 019 in the production database; deployments are started manually. The last deployment documented in repository or evidence records is `56f2b31` on both services (developer-confirmed, 2026-12-01). The developer has since reported deploying and accepting the releases up to `1aae6b3` (Section 20).
 - **Production acceptance not confirmed:** `aa41997`, `5721f92`, `471537d` and `297d88f` (Section 22.4). None needs a database migration. `aa41997` and `5721f92` change the API, so their release must deploy the API before the frontend.
 - **Production confirmation is partial.** Section 19.3 lists what was not checked in production.
-- **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c. The diagrams have not been revised since 2026-11-30; the revisions they still need are listed in Section 21 and in `docs/flowcharts/FLOWCHART_CONSISTENCY_HANDOVER.md`.
+- **Documentation:** 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c. Nine diagrams were revised and accepted on 2026-12-04 after the consistency investigation; all 15 groups are reviewed and no mandatory diagram revision remains (Section 21; `docs/flowcharts/FLOWCHART_CONSISTENCY_HANDOVER.md`, Section 0).
 
 ---
 
@@ -1505,7 +1505,7 @@ A successful migration proves the database change, **not** every application fea
 
 ## 21. System Flowcharts
 
-**Files:** each diagram has a Mermaid source `docs/flowcharts/fc-NN-*.mmd`, an SVG in `rendered/`, a 4× PNG in `rendered/png/`, and a Google Docs PNG (≤ 24 MP) in `rendered/png-google-docs/`. All are committed (FC-00 to FC-11 in `b86de20`; FC-12 to FC-14 and the PNGs in `52540ff`). FC-04 and FC-09 were updated and re-rendered on 2026-11-29.
+**Files:** each diagram has a Mermaid source `docs/flowcharts/fc-NN-*.mmd`, an SVG in `rendered/`, a 4× PNG in `rendered/png/`, and a Google Docs PNG (≤ 24 MP) in `rendered/png-google-docs/`. All are committed (FC-00 to FC-11 in `b86de20`; FC-12 to FC-14 and the PNGs in `52540ff`). FC-04 and FC-09 were updated and re-rendered on 2026-11-29; FC-01a to FC-01c were added on 2026-11-30 (`25fd3ad`). On 2026-12-04 nine diagrams were revised and re-rendered after the consistency investigation: FC-00, FC-01b, FC-02, FC-03, FC-04, FC-07, FC-08, FC-09 and FC-12 (36 files; final status below).
 
 **Conventions:**
 - `flowchart TD` in grayscale (Mermaid "neutral" theme).
@@ -1513,51 +1513,59 @@ A successful migration proves the database change, **not** every application fea
 - No endpoint paths, function names or HTTP codes in the diagrams.
 - FC-13 is a `stateDiagram-v2`.
 
-**Figure numbers:** this inventory does not establish every final manuscript figure number; the research group assigns them. Confirmed references: FC-01a (Figure 3.4a), FC-01b (Figure 3.4b) and FC-01c (Figure 3.4c, two sheets).
+**Figure numbers** (supplied by the developer at closure, 2026-12-04; the research group owns the numbering): FC-00 Figure 3.3; FC-01a, FC-01b and FC-01c Figures 3.4a, 3.4b and 3.4c (two sheets); FC-02 to FC-14 Figures 3.5 to 3.17 in order. The superseded FC-01 has no figure number.
 
 | ID | Title (file header) | Actors | Key decisions and outcomes | Main references |
 |---|---|---|---|---|
-| FC-00 | Overall System Flowchart (parent) | Public, Researcher, Staff, Admin | Who uses the system → FC-1 / FC-9 / FC-7, FC-8; role → shared modules (FC-3, 4, 5, 6, 11) and Admin-only functions; Staff changes → FC-2; actions on Admin accounts → FC-10 | `routes.tsx`, `navigation.ts` |
+| FC-00 | Overall System Flowchart (parent) | Public, Researcher, Staff, Admin | Who uses the system → FC-1a to FC-1c / FC-9 / FC-7, FC-8; role → shared modules (FC-3, 4, 5, 6, 11) and Admin-only functions: FC-12 account management, and a separate box for system settings and audit logs; Staff changes → FC-2; only protected actions on Admin accounts → FC-10 | `routes.tsx`, `navigation.ts` |
 | FC-01 | User Authentication and Role-Based Access (**superseded** by FC-01a to FC-01c; describes the system before persistent sign-in) | Admin, Staff | Kept for history; do not use in the manuscript | `identity/views.py`, `Login.tsx` |
 | FC-01a | Session Restoration (Figure 3.4a) | Admin, Staff | Application opened → saved session? → renew and check account → restored, refused, or temporary failure (kept; on protected pages, Try again or Sign in again); without a session, protected pages lead to login and public pages stay available | `AuthContext.tsx`, `sessionRestore.ts`, `ProtectedRoute.tsx` |
-| FC-01b | Login and Verification (Figure 3.4b) | Admin, Staff | Credentials → email verified? → code → purpose → session issued → account information received? | `identity/views.py`, `services.py`, `Login.tsx` |
+| FC-01b | Login and Verification (Figure 3.4b) | Admin, Staff | Enter email and password (no agreement checkbox; a notice links the Terms and Privacy Policy) → email verified? → code → purpose → session issued → account information received? | `identity/views.py`, `services.py`, `Login.tsx` |
 | FC-01c | Authorized Access, Renewal and Logout (Figure 3.4c, two sheets) | Admin, Staff | Password change required? → role; logout confirmed, cancelled or unconfirmed; per-request authentication, then authorization; renewal | `authentication.py`, `permissions.py`, `client.ts`, `RequiredPasswordChange.tsx` |
-| FC-02 | Staff Proposal and Admin Approval | Staff, Admin | Valid without saving? → duplicate pending? → Pending → Admin decision; approval refused if stale or invalid; public-map impact needs acknowledgement; reject requires a reason and a new request | `domain/services/approvals/` |
-| FC-03 | MPA Record and Spatial Boundary Management | Admin, Staff | Coordinate format (DD/DMS/DDM; UTM 51N or source text only); at least 3 points → single-ring polygon; GeoJSON text for revisions; server checks; Admin applies or Staff goes through FC-2; Current + Verified, previous becomes Historical | `MapEditor.tsx`, `boundary_versions.py` |
-| FC-04 | Ordinance Management | Admin, Staff | Register, correct, amend/replace/repeal (server checks); delete (password, dependencies, merge, force delete) | `BackendOrdinances.tsx`, `ordinance_commands.py` |
+| FC-02 | Staff Proposal and Admin Approval | Staff, Admin | Valid without saving? (errors or a required confirmation → revise or confirm) → duplicate pending? → Pending → Admin decision; independent revalidation; approval refused if stale or invalid; public-visibility or legal-impact confirmation by the reviewing Admin, independent of the requester's; a refused approval leaves the request Pending; reject requires a reason and a new request | `domain/services/approvals/` |
+| FC-03 | MPA Record and Spatial Boundary Management | Admin, Staff | New record with legal basis, components and optional establishment date → coordinates provided? (no → continue without geometry; no boundary version only if geometry, source text and declared area are all absent); coordinate format (DD/DMS/DDM; UTM 51N or source text only); at least 3 points → single-ring polygon; GeoJSON text for revisions; server checks; Admin applies or Staff goes through FC-2; Current + Verified, previous becomes Historical | `MapEditor.tsx`, `boundary_versions.py` |
+| FC-04 | Ordinance Management | Admin, Staff | Register, correct, amend/replace/repeal with optional activity icons; server checks including the effective-date floor and legal-date correction integrity; one confirmation decision for confirmable ordinance-number and legal-impact warnings (confirm or decline; non-confirmable failures cannot be overridden); delete (password, dependencies, merge, force delete) | `BackendOrdinances.tsx`, `ordinance_commands.py` |
 | FC-05 | Field Incident Reporting and Review | Staff, Admin | Draft → required details → Pending Review → return or approve → operational status changes → Archived (Admin only); public summary | `incidents.py` |
 | FC-06 | MEAT Management-Effectiveness Assessment | Staff, Admin | 48 items → server check → Submitted → return or Mark Reviewed (checked again) → result calculated when read → latest reviewed shown publicly | `meat.py` |
-| FC-07 | Researcher Access Request and Credential Issuance | Researcher, Admin | Reject or approve (no wider than requested) → claim email delivered? (re-issue) → decline or redeem → claim valid? → confirm matched records → credential shown once → FC-8 | `access_requests.py` |
-| FC-08 | Researcher API Request Authorization | Research client | Credential not in the URL → IP attempt limit → authenticated and grant usable → scope → client rate limit → read-only → grant covers dataset and records → publishable data → log | `research/views.py` |
-| FC-09 | Public Information Access | Visitor | Welcome once per tab → server publication rules (verified or legacy fallback) → visibility settings → MEAT summary → generalized incidents → legal section shows the applicable ordinance, rules and pictograms (or why they are withheld) → reporting contacts | `PublicMapViewer.tsx`, `publication.py` |
+| FC-07 | Researcher Access Request and Credential Issuance | Researcher, Admin | Datasets and records requested → reject or approve (no wider than requested) → claim email delivered? (re-issue) → claim valid? → matched records awaiting confirmation? → accept, or decline (grant revoked, live claims invalidated) → explicit claim → credential shown once → FC-8 | `access_requests.py` |
+| FC-08 | Researcher API Request Authorization | Research client | One sheet. Before authentication (unlogged): credential not in the URL → network-address limit → credential and grant valid. After authentication (logged): credential ∩ grant datasets → credential limit → read-only → list filter valid, if applicable → eligible records within the grant → list (possibly empty) or single record (generic not found); temporary limit-service unavailability; dataset table in the manuscript | `research/views.py` |
+| FC-09 | Public Information Access | Visitor | Welcome once per tab → server publication rules: MPA information setting → active and not archived → per component, eligible Current or newest eligible Historical boundary; legacy geometry only if no boundary versions exist → every main component? → map by classification or MEAT rating → details (ecosystems if enabled) → Reviewed MEAT result, absent or not calculable (date only if enabled) → generalized incidents → legal section if enabled (or why withheld) → reporting contacts | `PublicMapViewer.tsx`, `publication.py` |
 | FC-10 | Protected Authority: Enrollment and Step-Up Authorization | Admin | A: assignment (command line / API only); B: enrollment (password → email code → secret → TOTP); C: protected action (holder? → password and code → same action within 120 s) | `authority_*.py` |
 | FC-11 | Ecosystem Inventory and Verification | Admin (Staff view only) | Add or edit (blocked while Verified); baseline or monitoring (date); verify (release checks; one baseline) → researchers through FC-8 | `ecosystems.py` |
-| FC-12 | Admin User Account Management | Admin | Basic checks → affects an Admin? → holder protection → FC-10 → last usable Admin / reactivation deadline → save, end sessions → FC-1; emergency recovery path (key → target → FC-10 → suspend, temporary password shown once) | `account_services.py` |
+| FC-12 | Admin User Account Management | Admin | Basic checks → affects an Admin? → holder protection → FC-10 → last usable Admin / reactivation deadline → save, end sessions → FC-1a to FC-1c; emergency recovery path (key → target → FC-10 → suspend, temporary password shown once) | `account_services.py` |
 | FC-13 | Boundary Version Lifecycle (state diagram) | Admin, Staff | Draft, Pending, Current, Rejected, Historical, each with its verification status | `lifecycle.py`, `boundary_versions.py` |
 | FC-14 | Research Credential Rotation and Revocation | Admin | Inspect; issue directly; rotate (active and not expired; grant usable); revoke credential; revoke dataset → FC-8 | `research/services.py` |
 
-**Revision status (2026-12-04; diagram files unchanged since 2026-11-30):** the accepted findings of the post-revision consistency investigation, with the developer's decisions. Details, source references and exact wording: `docs/flowcharts/FLOWCHART_CONSISTENCY_HANDOVER.md` (Sections 2, 3 and 6). Earlier findings that still apply are kept there with their original identifiers.
+**Final status (2026-12-04, closure).** All 15 flowchart groups were reviewed by the developer (with ChatGPT) against the consistency handover, and every planned diagram revision was made and accepted. **No mandatory diagram revision remains.** Full record, finding resolutions and accepted wording: `docs/flowcharts/FLOWCHART_CONSISTENCY_HANDOVER.md`, Section 0. The investigation-stage classifications remain in its Section 2.
 
-| Diagram | Revision needed | Reason (summary) | Priority |
-|---|---|---|---|
-| FC-00 | Minor wording | Refers to the superseded FC-1; account management (FC-12) not referenced | Low |
-| FC-01 | Superseded | Replaced by FC-01a to FC-01c; kept as history | — |
-| FC-01a | None | — | — |
-| FC-01b (Figure 3.4b) | Minor wording | "accept terms" no longer exists as an input: use "Enter email and password" and explain the login notice in prose (12.2) | Medium |
-| FC-01c (Figure 3.4c) | None | — | — |
-| FC-02 | Minor wording | The public-impact acknowledgement also covers the reviewer's legal-impact confirmation for ordinance date corrections (8.2) | Medium |
-| FC-03 | Minor wording | Legal basis and optional coordinates missing from new-record entry; optional establishment date mentioned in the input wording only | Medium |
-| FC-04 | **Partial structural** | Legal-date correction integrity, the effective-date floor for Admin and Staff, one generalized confirmation step, and the icon checks (7.2, 7.4) | **High** |
-| FC-05 | Manuscript explanation only | The browser checks submission requirements before saving; the diagram's server check and return path are unchanged (Section 9) | Low |
-| FC-06 | Manuscript explanation only | Workflow, completion rules, scoring and review unchanged; structure preserved. Result display (public eligibility, dates, View Map, Reports) is explained in prose (11.5) | Low |
-| FC-07 | Minor wording, one moved branch | Decline offered only for matched records on a valid claim; records also include ordinances | Medium |
-| FC-08 | **Major structural** | Outcomes for records outside the grant, ordinance targets, temporary-failure and invalid-filter outcomes, logging, dataset intersection (13.4) | **High** |
-| FC-09 | **Partial structural** (two limited parts) | Visibility settings and boundary selection order; effectiveness wording includes date disclosure and the not-calculable state (14, 11.5) | **High** |
-| FC-10, FC-12, FC-14 | None | FC-12's "FC-1" reference becomes FC-01a–c when FC-12 is next revised | — |
-| FC-11 | None (optional note) | Records of archived MPAs are read-only | Optional |
-| FC-13 | Manuscript explanation only | Public fallback to a Historical version | Low |
+| Figure | Diagram | Final treatment |
+|---|---|---|
+| 3.3 | FC-00 | Diagram revised (FC-1a to FC-1c reference; FC-12 subprocess; settings and audit logs separate; only protected Admin-account actions to FC-10); manuscript revisions prepared |
+| 3.4a | FC-01a | Retained |
+| 3.4b | FC-01b | Diagram revised ("Enter email and password"); manuscript wording corrected (as recorded in the developer's final matrix) |
+| 3.4c | FC-01c | Both sheets retained |
+| 3.5 | FC-02 | Diagram revised (four labels: required confirmation, revise or confirm, public visibility or legal impact, Admin's own confirmation); manuscript revisions prepared |
+| 3.6 | FC-03 | Diagram revised (legal basis, optional establishment date, "Coordinates provided?", "Continue without geometry"); manuscript revisions prepared |
+| 3.7 | FC-04 | Diagram revised (inputs and icons, effective-date floor, legal-date integrity, one generalized confirmation decision); manuscript revisions prepared |
+| 3.8 | FC-05 | Diagram retained; manuscript clarification (browser check before submission, authoritative server check) |
+| 3.9 | FC-06 | Diagram retained; manuscript clarification (84 maximum; 63 is the Level 4 minimum, not the maximum or denominator; result display rules) |
+| 3.10 | FC-07 | Diagram revised (datasets and records; claim validated before accept or decline; decline only for matched records); manuscript revisions prepared |
+| 3.11 | FC-08 | Major structural revision (one sheet; unlogged before authentication, logged after); manuscript explanation and six-dataset eligibility table prepared (13.4, 13.5) |
+| 3.12 | FC-09 | Partial structural revision (publication setting, per-component boundary order, legacy only without versions, disclosure settings, MEAT states); manuscript revisions prepared |
+| 3.13 | FC-10 | Diagram and manuscript retained |
+| 3.14 | FC-11 | Diagram retained; optional manuscript clarification (no public ecosystem values; Verified records through the Researcher API) |
+| 3.15 | FC-12 | Cross-reference revised ("FC-1a to FC-1c Authentication and session handling at next sign-in"); five manuscript cross-reference corrections applied (developer-confirmed) |
+| 3.16 | FC-13 | Diagram retained; minor manuscript clarification (a failed approval may leave a version Pending; Researcher API uses Current and Verified only) |
+| 3.17 | FC-14 | Diagram and manuscript retained |
+| — | FC-01 | Superseded by FC-01a to FC-01c; kept as history; not a manuscript figure |
 
-**No new flowcharts are needed** for Analytics & Reports, guided validation, duplicate-submission protection, View Map information retrieval or assessment-date disclosure; these are explained in prose. A dedicated Activity Icon Management diagram is **deferred**; the feature is explained in prose (7.4). Existing figure assignments are preserved; no new FC or figure numbers are assigned. All flowchart decisions are resolved (handover Section 9): FC-08 uses one sheet with a dataset-eligibility table and keeps both request-limit checks; FC-04 gets one generalized confirmation decision (ordinance number in use, change in legal standing) while non-confirmable failures stay on the error path; FC-09 loading failures are described in prose; FC-00 gets no FC-14 or Analytics box; FC-00 and FC-12 switch to the FC-01a–c reference when each is revised.
+**Counts:** 15 groups reviewed; 9 diagrams revised (36 files: Mermaid, SVG, PNG and Google Docs PNG each); 6 groups retained without diagram change (FC-05, FC-06, FC-10, FC-11, FC-13, FC-14); FC-01a and both FC-01c sheets also retained.
+
+**Manuscript status:** the manuscript is kept in Google Docs by the developer and was not inspected or edited by the AI assistant. Only the five FC-12 cross-reference corrections are explicitly developer-confirmed as applied. The developer's final matrix records the FC-01b manuscript wording as corrected. The other revisions are prepared; their insertion is not confirmed.
+
+**Accepted presentation limitations:** one edge crossing each in FC-03 and FC-08 (layout only). The FC-09 "Server publication rules" title is moved left by an embedded SVG style rule; viewers that ignore embedded styling may show it centred, while the PNGs include the adjustment. SVG labels may render blank in Word, LibreOffice or Inkscape; use the PNGs.
+
+**No new flowcharts are needed** for Analytics & Reports, guided validation, duplicate-submission protection, View Map information retrieval or assessment-date disclosure; these are explained in prose. A dedicated Activity Icon Management diagram is **deferred**; the feature is explained in prose (7.4). Existing figure assignments are preserved; no new FC or figure numbers are assigned. All flowchart decisions are resolved and implemented (handover Section 9): FC-08 uses one sheet with a dataset-eligibility table and keeps both request-limit checks; FC-04 has one generalized confirmation decision (ordinance number in use, change in legal standing) while non-confirmable failures stay on the error path; FC-09 loading failures are described in prose; FC-00 has no FC-14 or Analytics box (O6); FC-00 and FC-12 now use the FC-1a to FC-1c reference (O5).
 
 **Notes that remain true:**
 - **FC-01:** superseded on 2026-11-30 by FC-01a, FC-01b and FC-01c, which show persistent sign-in, temporary failures, mandatory password change, cross-tab behaviour and logout outcomes. FC-01c has two sheets for readability. Off-page connectors are drawn as home plates at render time.
@@ -1617,6 +1625,8 @@ The practice had short iterations, continuous feedback from the developer, incre
 | Dec 2 | Analytics & Reports: MEAT results, spatial data, pagination, exports | `1aae6b3` |
 | Dec 2 | View Map MEAT result; public MEAT eligibility; assessment-date disclosure setting enforced | `aa41997`, `5721f92` |
 | Dec 3 | Guided form validation; manual MPA duplicate-submission protection | `471537d`, `297d88f` |
+| Dec 4 | Knowledge base revision and post-revision flowchart handover | `416b52e` |
+| Dec 4 | Flowchart revisions finalized: nine diagrams revised, all 15 groups reviewed (Section 21) | This documentation commit |
 
 ### 22.3 Architectural decisions
 - **SQL owns the schema;** Django models are unmanaged.
@@ -1692,7 +1702,7 @@ Feedback identifiers not named above (for example UX-03, UX-05, UX-10, UX-14 to 
    - official MEAT guidebook conformance;
    - the official office contact details;
    - which MPAs and ordinances are officially in scope;
-   - any figure numbering.
+   - any figure numbering (the developer supplied Figures 3.3 to 3.17 for the flowcharts at closure; Section 21).
 17. **Deployment status of recent features:** the releases up to `1aae6b3` may be described as deployed, citing developer confirmation, not independent verification. Describe `aa41997`, `5721f92`, `471537d` and `297d88f` as implemented and verified locally until the developer confirms their deployment (Section 20).
 18. **MEAT score:** the maximum total cumulative score is 84 (48 items). 63 is the **minimum total score** for Level 4 (Institutionalized), not the maximum and not an automatic qualification: Level 4 also requires Levels 1–3, all Level 4 threshold items at full points, and an MPA age of at least 7 years. Results are calculated by the server whenever they are read; no score is stored.
 19. **Architecture:** the REST API is the system's own (Django REST Framework). Do not describe Gmail as the source or verifier of one-time codes, and do not equate emailed codes with the authenticator-app codes of Protected Authority (Section 3.1).
@@ -1719,6 +1729,8 @@ Feedback identifiers not named above (for example UX-03, UX-05, UX-10, UX-14 to 
 | Public ordinance information, shared pictograms, the New Field Incident header and the ecosystem wording | Verified (local); deployed; partly verified (production, anonymous); the three reported issues are developer-confirmed and closed. Remaining production checks: Section 19.3 |
 | Mandatory password change could not be completed (regression `a237d2f`) | Resolved: deployed at `f7984f6`; the Staff workflow is developer-confirmed in production (12.13) |
 | Ordinance retire/reactivate has no screen | Current implementation limitation |
+| Flowchart presentation: one accepted edge crossing each in FC-03 and FC-08; FC-09's group-title position relies on an embedded SVG style rule (PNGs unaffected); SVG labels may render blank outside browsers (Section 21) | Accepted presentation limitation; not a functional issue |
+| Insertion of the prepared flowchart manuscript revisions into the Google Docs manuscript, except the five FC-12 cross-references (developer-confirmed) and the FC-01b wording (recorded as corrected in the developer's matrix) | Unverified; the manuscript is outside the repository |
 | Activity Icon Management (7.4) | Implemented, verified (local) and deployed 2026-12-01; partly developer-confirmed in production (table in 7.4). Image replacement and a server-side image cache purge do not exist by design |
 | Logical database exports | Created, not restore-tested. Point-in-Time Recovery is verified |
 | `BackendOrdinanceAdminTools.tsx` is never imported (unreachable) | Current implementation limitation (code hygiene) |
@@ -1774,7 +1786,7 @@ Feedback identifiers not named above (for example UX-03, UX-05, UX-10, UX-14 to 
 | Architecture clarification (API groups, OTP generation and delivery) | Implemented (`config/urls.py`, `identity/services.py`) |
 | MEAT score maximum (84) | Catalogue seed (`database/migrations/005_meat_catalog_seed.sql`: 48 items, 84 points, 18 threshold items) and backend calculation |
 | IT expert feedback status | Commits and developer instructions; the complete feedback list is not in the repository |
-| Flowcharts | Repository files (`docs/flowcharts/`), generated from code-verified inventories; revision status re-checked against `297d88f` (Section 21) |
+| Flowcharts | Repository files (`docs/flowcharts/`), generated from code-verified inventories; checked against `297d88f`; nine revised and accepted by the developer on 2026-12-04, all 15 groups reviewed (Section 21; handover Section 0) |
 | Research objectives, evaluation, proposal content | **Not available.** Must be supplied by the research group |
 
 *End of document.*
