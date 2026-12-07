@@ -82,7 +82,25 @@ async function withServer(fn: (browser: Browser, base: string) => Promise<void>)
   }
 }
 
-async function open(browser: Browser, base: string, role: "Admin" | "Staff", options: { width?: number; theme?: "dark" | "light" } = {}) {
+const approvalSummary = (id: string, requestType: string, action: string, body: Record<string, unknown>) => ({
+  approval_request_id: id, request_type: requestType, action, status: "pending", requester_id: "staff-1", requester_name: "Test Staff",
+  reviewer_id: null, reviewer_name: null, target_mpa_id: body.target_mpa_id ?? null, target_mpa_name: null,
+  target_spatial_component_id: body.target_spatial_component_id ?? null, target_component_name: null,
+  target_boundary_version_id: body.target_boundary_version_id ?? null, target_boundary: null, target_ordinance_id: null, target_ordinance_number: null,
+  proposal_label: null, result_mpa_id: null, result_spatial_component_id: null, result_boundary_version_id: null, result_ordinance_id: null,
+  reason: body.reason ?? null, rejection_reason: null, decision_note: null, submitted_at: "2026-12-07T00:00:00Z", reviewed_at: null,
+});
+
+interface OpenOptions {
+  width?: number;
+  theme?: "dark" | "light";
+  /** POL-03: refuse an approval submission (by its body) with this status and detail; `once` refuses only the first match. */
+  refuseApproval?: { match: (body: Record<string, unknown>) => boolean; status: number; detail: string; once?: boolean };
+  /** POL-03: what the single-record GET returns for these fields (another user's save after the form was opened). */
+  serverChanges?: Record<string, unknown>;
+}
+
+async function open(browser: Browser, base: string, role: "Admin" | "Staff", options: OpenOptions = {}) {
   const width = options.width ?? 1440;
   const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 });
   await context.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, options.theme ?? "dark");
@@ -90,6 +108,9 @@ async function open(browser: Browser, base: string, role: "Admin" | "Staff", opt
   const page = await context.newPage();
   const sent: Sent[] = [];
   const stored = { ...MPA };
+  const approvals: Array<Record<string, unknown>> = [];
+  let draft: Record<string, unknown> | null = null;
+  let refusedOnce = false;
   await page.route("https://*tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
   await page.route("https://server.arcgisonline.com/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("") }));
   await page.route("**/api/v1/**", async (route) => {
@@ -104,7 +125,33 @@ async function open(browser: Browser, base: string, role: "Admin" | "Staff", opt
     if (p.endsWith("/auth/refresh/")) response = { access: "a", refresh: "record-editing-refresh" };
     else if (p.endsWith("/auth/me/")) response = { id: role === "Admin" ? "admin-1" : "staff-1", email: "user@example.test", name: `Test ${role}`, role, status: "active", mustChangePassword: false };
     else if (p.endsWith("/notifications/")) response = { ...list([]), unread_count: 0, unreadCount: 0 };
-    else if (p === "/api/v1/approvals/") response = list([]);
+    else if (p === "/api/v1/approvals/" && method === "POST") {
+      const refusal = options.refuseApproval;
+      if (refusal && refusal.match(body) && !(refusal.once && refusedOnce)) {
+        refusedOnce = true;
+        status = refusal.status;
+        response = { code: "validation_error", detail: refusal.detail };
+      } else {
+        const created = approvalSummary(`req-${approvals.length + 1}`, String(body.request_type), String(body.action), body);
+        approvals.push(created);
+        status = 201;
+        response = created;
+      }
+    }
+    else if (p === "/api/v1/approvals/") response = list(approvals);
+    else if (p === "/api/v1/components/comp-core/boundaries/" && method === "POST") {
+      draft = { ...CURRENT, boundary_version_id: "bv-draft", status: "draft", verification_status: null, created_by_id: role === "Admin" ? "admin-1" : "staff-1", geometry: body.geometry };
+      status = 201;
+      response = draft;
+    }
+    else if (p === "/api/v1/boundaries/bv-draft/submit/" && method === "POST") {
+      draft = { ...draft, status: "pending" };
+      const created = approvalSummary(`req-${approvals.length + 1}`, "mpa_boundary", "update", { target_mpa_id: "rec-mpa", target_spatial_component_id: "comp-core", target_boundary_version_id: "bv-draft" });
+      approvals.push(created);
+      status = 201;
+      response = created;
+    }
+    else if (p === "/api/v1/boundaries/bv-draft/" && draft) response = draft;
     else if (p === "/api/v1/mpas/") response = list([stored]);
     else if (p === "/api/v1/mpas/rec-mpa/" && method === "PATCH") {
       if ("declared_area_ha" in body && !body.declared_area_source) {
@@ -117,7 +164,7 @@ async function open(browser: Browser, base: string, role: "Admin" | "Staff", opt
         response = stored;
       }
     }
-    else if (p === "/api/v1/mpas/rec-mpa/") response = stored;
+    else if (p === "/api/v1/mpas/rec-mpa/") response = { ...stored, ...options.serverChanges };
     else if (p === "/api/v1/mpas/rec-mpa/components/") response = list([component("comp-core", "Core Zone", 0), component("comp-old", "Old Buffer", 1, "retired")]);
     else if (p === "/api/v1/components/comp-core/current-boundary/") response = { ...CURRENT, geometry: SQUARE };
     else if (p.endsWith("/current-boundary/")) { status = 404; response = { detail: "No current boundary." }; }
@@ -178,9 +225,9 @@ test("Save Changes sends only the changed fields: the hand-written location desc
     await dialog.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
     assert.equal(await dialog.getByRole("textbox", { name: "Sitio" }).inputValue(), "Sitio Uno", "Sitio is the stored sitio, never the description");
-    assert.equal(await dialog.getByRole("textbox", { name: /Additional location description/ }).count(), 0, "the description is not an input here");
-    await dialog.getByText(HAND_WRITTEN, { exact: true }).waitFor();
-    await dialog.getByTestId("metadata-dialog-note").waitFor();
+    // POL-03 (D3): the description is now edited here (the separate metadata dialog is retired); it starts as the stored text, unchanged.
+    assert.equal(await dialog.getByRole("textbox", { name: "Additional location description" }).inputValue(), HAND_WRITTEN, "the stored description, never rebuilt");
+    await dialog.getByTestId("metadata-changed-only-note").waitFor();
 
     // The original bug: renaming used to rebuild location_description from sitio, municipality and province.
     await dialog.getByRole("textbox", { name: "MPA Name / Complete Name" }).fill("Record Test Sanctuary (Renamed)");
@@ -272,7 +319,9 @@ test("sections B, D and E–H show the authoritative data read-only and identica
     assert.equal(await dialog.getByRole("spinbutton", { name: /Declared Total MPA Area/ }).count(), 1, "the declared area is the section D input");
     assert.equal(await dialog.getByRole("spinbutton", { name: /^(Mangrove|Seagrass|Coral reef) hectares$/ }).count(), 0, "ecosystem coverage is not an input");
     await dialog.getByText("Calculated current GIS area (read-only)", { exact: true }).waitFor();
-    await dialog.getByTestId("area-source-note").waitFor();
+    // The declared-area guidance (restored from the retired metadata dialog) is attached to the input itself.
+    assert.match(await dialog.locator("#declared-area-hint").innerText(), /kept separate from the GIS-calculated area[\s\S]*requires a justification and a legal source/);
+    assert.equal(await dialog.locator("#declared-area").getAttribute("aria-describedby"), "declared-area-hint");
     await dialog.getByTestId("section-a-source").waitFor();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
@@ -398,7 +447,7 @@ test("Date established: shown in View, editable in Edit, sent only when changed,
     // The stored date loads; an unrelated edit leaves it out of the request.
     await edit();
     assert.equal(await dialog.getByLabel("Date established").inputValue(), "2004-06-15");
-    assert.equal(await dialog.getByTestId("metadata-dialog-note").innerText().then((text) => /date established/i.test(text)), false, "the note no longer sends the user elsewhere for the date");
+    assert.equal(await dialog.getByTestId("metadata-changed-only-note").innerText().then((text) => /date established/i.test(text)), false, "the note no longer sends the user elsewhere for the date");
     await dialog.getByRole("textbox", { name: "Short Name" }).fill("RTS 2");
     await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
     await saved();
@@ -447,7 +496,7 @@ test("classification, declared area (with its legal-source safeguard) and cleari
     // Classification: only the type.
     await edit();
     await dialog.getByRole("combobox", { name: "MPA Classification" }).click();
-    await page.getByRole("option", { name: "NIPAS Seascape" }).click();
+    await page.getByRole("option", { name: "NIPAS Protected Seascape" }).click();
     await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
     await saved();
     assert.deepEqual(writes(sent).at(-1)!.body, { mpa_type: "nipas-seascape" });
@@ -484,5 +533,292 @@ test("classification, declared area (with its legal-source safeguard) and cleari
       }
     }
     await context.close();
+  });
+});
+
+/** The editable controls of the open record form, by accessible name (id-free, so Admin and Staff compare by what is shown). */
+async function controlNames(dialog: Locator): Promise<string[]> {
+  return dialog.locator('input:not([type="hidden"]), textarea, select, button[role="combobox"], button[role="checkbox"]').evaluateAll((elements) =>
+    elements.map((element) => {
+      const labelled = (element as HTMLInputElement).labels?.[0]?.textContent?.trim();
+      return element.getAttribute("aria-label") || labelled || element.id;
+    }).sort());
+}
+
+const approvalWrites = (sent: Sent[]) => writes(sent).filter((item) => item.path === "/api/v1/approvals/");
+
+/** Waits for the record to return to View after a submission, failing with the form's own error message if it reports one instead. */
+async function backToView(page: Page) {
+  const view = page.getByRole("heading", { name: "Marine Protected Area Record", exact: true });
+  const error = recordDialog(page).getByTestId("mpa-submit-error").or(recordDialog(page).getByTestId("mpa-validation-message"));
+  await view.or(error).first().waitFor();
+  if (await error.first().isVisible()) assert.fail(`the form reported: ${await error.first().innerText()}`);
+}
+
+test("POL-03: Staff Propose change opens the SAME record edit form as an Admin (same fields), without Retire/Reactivate, with a reason", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const admin = await open(browser, base, "Admin");
+    await admin.page.getByRole("button", { name: "Add MPA Record" }).waitFor();
+    await openRecord(admin.page);
+    await recordDialog(admin.page).getByRole("button", { name: "Edit", exact: true }).click();
+    await admin.page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
+    const adminControls = await controlNames(recordDialog(admin.page));
+    assert.equal(await recordDialog(admin.page).getByRole("button", { name: /^Retire component/ }).count(), 0, "POL-06: no in-form Retire for Admin either");
+    await admin.context.close();
+
+    const { page, context, sent } = await open(browser, base, "Staff");
+    await page.getByRole("button", { name: "Propose MPA Record" }).waitFor();
+    await openRecord(page);
+    const dialog = recordDialog(page);
+    await dialog.getByRole("button", { name: "Propose change" }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record — Propose change" }).waitFor();
+    const staffControls = await controlNames(dialog);
+    assert.deepEqual(staffControls.filter((name) => name !== "Reason for change (optional)"), adminControls, "the same editable fields and controls");
+    assert.ok(staffControls.includes("Reason for change (optional)"));
+    // Pre-filled with the official record, including the public information and the stored classification.
+    assert.equal(await dialog.getByRole("textbox", { name: "MPA Name / Complete Name" }).inputValue(), MPA.name);
+    assert.equal(await dialog.getByRole("textbox", { name: "Public description" }).inputValue(), MPA.public_description);
+    assert.equal(await dialog.getByRole("textbox", { name: "Public history" }).inputValue(), MPA.public_history);
+    assert.equal(await dialog.getByRole("textbox", { name: "Additional location description" }).inputValue(), HAND_WRITTEN);
+    assert.match(await dialog.getByRole("combobox", { name: "MPA Classification" }).innerText(), /Marine Sanctuary/);
+    // Lifecycle changes are separate requests with their own reason: no Retire / Reactivate here, a pointer instead (POL-06: as for Admin).
+    // The retired components stay readable through the same read-only list.
+    assert.equal(await dialog.getByRole("button", { name: /^Retire component/ }).count(), 0);
+    assert.equal(await dialog.getByRole("button", { name: "Show retired components (1)" }).count(), 1);
+    await dialog.getByTestId("lifecycle-actions-note-info").waitFor();
+    await dialog.getByTestId("mpa-proposal-note").waitFor();
+    await dialog.getByRole("button", { name: "Submit proposal" }).waitFor();
+    assert.equal(await dialog.getByRole("button", { name: "Send to Admin" }).count(), 0, "never the new-MPA submission");
+    assert.deepEqual(writes(sent), []);
+    await context.close();
+  });
+});
+
+// Review screenshots only (skipped unless POL03_SHOTS_DIR is set): the shared record edit form for Admin and Staff, Dark and Light.
+const POL03_SHOTS = process.env.POL03_SHOTS_DIR;
+test("POL-03 screenshots: Admin Edit and Staff Propose change, Dark and Light", { timeout: 300_000, skip: !POL03_SHOTS }, async () => {
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(POL03_SHOTS!, { recursive: true });
+  await withServer(async (browser, base) => {
+    for (const theme of ["dark", "light"] as const) {
+      for (const role of ["Admin", "Staff"] as const) {
+        const { page, context } = await open(browser, base, role, { theme });
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await openRecord(page);
+        const dialog = recordDialog(page);
+        await dialog.getByRole("button", { name: role === "Admin" ? "Edit" : "Propose change", exact: true }).click();
+        await page.getByRole("heading", { name: role === "Admin" ? /Marine Protected Area Record — Edit/ : /Marine Protected Area Record — Propose change/ }).waitFor();
+        await page.waitForTimeout(800);
+        const name = `record-edit-${role.toLowerCase()}-${theme}`;
+        await page.screenshot({ path: resolve(POL03_SHOTS!, `${name}.png`) });
+        // The public information, lifecycle pointer and (Staff) reason further down the same form.
+        await dialog.locator("#public-information").scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: resolve(POL03_SHOTS!, `${name}-public-info.png`) });
+        if (role === "Staff") {
+          await dialog.locator("#proposal-reason").scrollIntoViewIfNeeded();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: resolve(POL03_SHOTS!, `${name}-reason.png`) });
+        }
+        await context.close();
+      }
+    }
+  });
+});
+
+test("POL-03: a Staff record proposal files the existing approval requests with the reason; never mpa/create or a direct write; the record is unchanged", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Staff");
+    await page.getByRole("button", { name: "Propose MPA Record" }).waitFor();
+    await openRecord(page);
+    const dialog = recordDialog(page);
+    await dialog.getByRole("button", { name: "Propose change" }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record — Propose change" }).waitFor();
+    await dialog.getByRole("textbox", { name: "MPA Name / Complete Name" }).fill("Record Test Sanctuary (Proposed)");
+    await dialog.getByRole("textbox", { name: "Public description" }).fill("An updated reef description.");
+    await dialog.getByRole("combobox", { name: "MPA Classification" }).click();
+    await page.getByRole("option", { name: "Marine Reserve" }).click();
+    await dialog.getByRole("textbox", { name: "Component Name" }).first().fill("Core Zone A");
+    await dialog.getByRole("button", { name: "Add component" }).click();
+    const added = dialog.getByRole("article", { name: /^Boundary component/ }).last();
+    await added.getByRole("textbox", { name: "Component Name" }).fill("North Buffer");
+    await added.getByRole("combobox", { name: "Component Role / Zone Type" }).selectOption("buffer");
+    await added.getByRole("combobox", { name: "Parent Boundary" }).click();
+    await page.getByRole("option", { name: "Core Zone A" }).click();
+    // A child without geometry is reported as not evaluated (never as a passed containment check); the server checks its boundary later.
+    assert.match(await dialog.getByTestId("containment-not-evaluated").innerText(), /not evaluated for North Buffer[\s\S]*It is not a\s+passed check/);
+    await dialog.getByRole("textbox", { name: "Reason for change (optional)" }).fill("Corrected from the 2026 survey.");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    await backToView(page);
+
+    const posted = approvalWrites(sent).map((item) => item.body);
+    assert.deepEqual(posted.map((body) => `${body.request_type}/${body.action}`), ["mpa/update", "mpa_component/update", "mpa_component/create"]);
+    assert.deepEqual(posted[0], {
+      request_type: "mpa", action: "update", target_mpa_id: "rec-mpa", reason: "Corrected from the 2026 survey.",
+      proposed_payload: { name: "Record Test Sanctuary (Proposed)", mpa_type: "marine reserve", public_description: "An updated reef description." },
+    }, "only the changed metadata, with the reason");
+    assert.deepEqual(posted[1], { request_type: "mpa_component", action: "update", target_spatial_component_id: "comp-core", target_mpa_id: "rec-mpa", proposed_payload: { name: "Core Zone A" }, reason: "Corrected from the 2026 survey." });
+    assert.deepEqual(posted[2], { request_type: "mpa_component", action: "create", target_mpa_id: "rec-mpa", proposed_payload: { name: "North Buffer", component_type: "buffer", parent_component_id: "comp-core", display_order: 2 }, reason: "Corrected from the 2026 survey." });
+    // Only approval requests: no PATCH/POST to the MPA or its components, and never a new-MPA proposal.
+    assert.deepEqual(writes(sent).filter((item) => item.path !== "/api/v1/approvals/"), []);
+    assert.equal(posted.some((body) => body.action === "create" && body.request_type === "mpa"), false);
+    // The official record is unchanged until approval.
+    await dialog.getByText(MPA.name, { exact: true }).first().waitFor();
+    assert.match(await dialog.innerText(), /Classification\s*Marine Sanctuary/);
+    await context.close();
+  });
+});
+
+test("POL-03: refusals send nothing; a partial failure reports each request, locks the form, and Retry remaining never re-sends a filed one", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Staff", {
+      refuseApproval: { match: (body) => body.request_type === "mpa_component", status: 400, detail: "A component with this name is already pending.", once: true },
+    });
+    await page.getByRole("button", { name: "Propose MPA Record" }).waitFor();
+    await openRecord(page);
+    const dialog = recordDialog(page);
+    await dialog.getByRole("button", { name: "Propose change" }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record — Propose change" }).waitFor();
+
+    // Nothing to propose, or only a reason: refused, nothing sent.
+    await dialog.getByRole("textbox", { name: "Reason for change (optional)" }).fill("Only a reason.");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    await dialog.getByTestId("mpa-submit-error").filter({ hasText: "No changes to propose." }).waitFor();
+
+    // A new child under a new parent cannot be expressed by the existing requests: refused with the order that works.
+    await dialog.getByRole("button", { name: "Add component" }).click();
+    const parent = dialog.getByRole("article", { name: /^Boundary component/ }).last();
+    await parent.getByRole("textbox", { name: "Component Name" }).fill("New Parent");
+    await parent.getByRole("combobox", { name: "Component Role / Zone Type" }).selectOption("zone");
+    await dialog.getByRole("button", { name: "Add component" }).click();
+    const child = dialog.getByRole("article", { name: /^Boundary component/ }).last();
+    await child.getByRole("textbox", { name: "Component Name" }).fill("New Child");
+    await child.getByRole("combobox", { name: "Component Role / Zone Type" }).selectOption("buffer");
+    await child.getByRole("combobox", { name: "Parent Boundary" }).click();
+    await page.getByRole("option", { name: "New Parent" }).click();
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    await dialog.getByTestId("mpa-submit-error").filter({ hasText: "a parent must exist before its child is proposed" }).waitFor();
+    assert.deepEqual(writes(sent), [], "a refusal sends nothing");
+
+    // Partial failure: remove the child; the MPA details are filed, the component request is refused, the rest is not attempted.
+    await child.getByRole("button", { name: /^Remove component/ }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove component" }).click();
+    await dialog.getByRole("textbox", { name: "Short Name" }).fill("RTS-P");
+    await dialog.getByRole("textbox", { name: "Component Name" }).first().fill("Core Zone B");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    const outcomes = dialog.getByTestId("proposal-outcomes");
+    await outcomes.waitFor();
+    assert.deepEqual(await outcomes.locator("li").evaluateAll((items) => items.map((item) => item.getAttribute("data-status"))), ["submitted", "failed", "not-attempted"]);
+    await dialog.getByTestId("mpa-submit-error").filter({ hasText: "Already filed and waiting for Admin review: MPA details" }).waitFor();
+    assert.equal(await dialog.getByRole("textbox", { name: "Short Name" }).isDisabled(), true, "the form is locked after a request was filed");
+    // Cancel after a partial submission never claims that nothing was sent.
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const prompt = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+    await prompt.waitFor();
+    const wording = await prompt.getByTestId("discard-description").innerText();
+    assert.match(wording, /already sent and stay with an Admin for review/);
+    assert.doesNotMatch(wording, /not been submitted|nothing is sent/);
+    await prompt.getByRole("button", { name: "Keep Editing" }).click();
+    await prompt.waitFor({ state: "detached" });
+
+    await dialog.getByRole("button", { name: "Retry remaining" }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
+    const posted = approvalWrites(sent).map((item) => `${item.body.request_type}/${item.body.action}`);
+    assert.deepEqual(posted, ["mpa/update", "mpa_component/update", "mpa_component/update", "mpa_component/create"], "the filed mpa/update is not sent again");
+    await context.close();
+  });
+});
+
+test("POL-03: a Staff boundary correction saves the Staff member's own draft and submits it as mpa_boundary/update", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Staff");
+    await page.getByRole("button", { name: "Propose MPA Record" }).waitFor();
+    await openRecord(page);
+    const dialog = recordDialog(page);
+    await dialog.getByRole("button", { name: "Propose change" }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record — Propose change" }).waitFor();
+    const core = dialog.getByRole("article", { name: /^Boundary component/ }).first();
+    await core.getByRole("checkbox", { name: /spatial edits as a correction/ }).click();
+    await core.getByLabel("Point 3 longitude").fill("118.73");
+    // The reason's help text says a boundary correction does not carry it (the existing endpoint takes none).
+    assert.match(await dialog.locator("#proposal-reason-hint").innerText(), /not attached to a boundary correction/);
+    await dialog.getByRole("textbox", { name: "Reason for change (optional)" }).fill("Survey correction.");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
+    assert.deepEqual(writes(sent).map((item) => `${item.method} ${item.path}`), [
+      "POST /api/v1/components/comp-core/boundaries/",
+      "POST /api/v1/boundaries/bv-draft/submit/",
+    ], "the Staff member's own draft, then its submission; no other write");
+    assert.equal(JSON.stringify(writes(sent)[1].body ?? {}).includes("Survey correction."), false, "the reason is not sent with the boundary submission");
+    await page.getByText("Your reason was attached to the MPA details and component requests only, not to the boundary correction.", { exact: false }).waitFor();
+    await context.close();
+  });
+});
+
+test("POL-03 (D4): an Admin record save refuses a same-field conflict before writing anything", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Admin", { serverChanges: { name: "Renamed by someone else" } });
+    await page.getByRole("button", { name: "Add MPA Record" }).waitFor();
+    await openRecord(page);
+    const dialog = recordDialog(page);
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
+    await dialog.getByRole("textbox", { name: "MPA Name / Complete Name" }).fill("My rename");
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await dialog.getByTestId("mpa-submit-error").filter({ hasText: "was changed by someone else after you opened this form, so nothing was sent" }).waitFor();
+    assert.deepEqual(writes(sent), []);
+    assert.equal(await dialog.getByRole("textbox", { name: "MPA Name / Complete Name" }).inputValue(), "My rename", "the entries are kept");
+    await context.close();
+  });
+});
+
+test("POL-03: Admin public information edits send only the changed public fields; clearing sends null", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context, sent } = await open(browser, base, "Admin");
+    await page.getByRole("button", { name: "Add MPA Record" }).waitFor();
+    await openRecord(page);
+    const dialog = recordDialog(page);
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
+    await dialog.getByRole("textbox", { name: "Public description" }).fill("A revised public description.");
+    await dialog.getByRole("textbox", { name: "Public history" }).fill("");
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await page.getByRole("heading", { name: "Marine Protected Area Record", exact: true }).waitFor();
+    assert.deepEqual(writes(sent).map((item) => item.body), [{ public_description: "A revised public description.", public_history: null }]);
+    await dialog.getByText("A revised public description.", { exact: true }).waitFor();
+    await context.close();
+  });
+});
+
+test("POL-06: the record form offers no Retire / Reactivate that the save would silently drop; retired components stay readable; both roles are pointed to the lifecycle actions", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    for (const role of ["Admin", "Staff"] as const) {
+      const { page, context, sent } = await open(browser, base, role);
+      await page.getByRole("button", { name: role === "Admin" ? "Add MPA Record" : "Propose MPA Record" }).waitFor();
+      await openRecord(page);
+      const dialog = recordDialog(page);
+      await dialog.getByRole("button", { name: role === "Admin" ? "Edit" : "Propose change", exact: true }).click();
+      await page.getByRole("heading", { name: role === "Admin" ? /Marine Protected Area Record — Edit/ : /Marine Protected Area Record — Propose change/ }).waitFor();
+      // No lifecycle control on a recorded component (the D5 defect: it changed the form but the save never persisted it).
+      assert.equal(await dialog.getByRole("button", { name: /^Retire component/ }).count(), 0, `${role}: no in-form Retire`);
+      assert.equal(await dialog.getByRole("button", { name: /^Reactivate/ }).count(), 0, `${role}: no in-form Reactivate`);
+      // The retired component stays readable.
+      await dialog.getByRole("button", { name: "Show retired components (1)" }).click();
+      const retired = dialog.getByTestId("retired-component");
+      assert.match(await retired.innerText(), /Old Buffer[\s\S]*Retired[\s\S]*Last recorded boundary/);
+      assert.equal(await retired.getByRole("button").count(), 0, "read-only");
+      // The dedicated lifecycle action is named for the role.
+      assert.match(await dialog.getByTestId("lifecycle-actions-note-info").innerText(), role === "Admin"
+        ? /separate lifecycle action[\s\S]*audit log[\s\S]*Retire component or Reactivate component/
+        : /separate lifecycle request[\s\S]*reviewed by an Admin[\s\S]*Request retirement or Request component reactivation/);
+      // A new, unsaved component can still be removed from the entry (nothing recorded is touched).
+      await dialog.getByRole("button", { name: "Add component" }).click();
+      const added = dialog.getByRole("article", { name: /^Boundary component/ }).last();
+      await added.getByRole("button", { name: /^Remove component/ }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Remove component" }).click();
+      assert.equal(await dialog.getByRole("button", { name: /^Remove component/ }).count(), 0);
+      assert.deepEqual(writes(sent), [], `${role}: nothing is written`);
+      await context.close();
+    }
   });
 });

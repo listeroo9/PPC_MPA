@@ -35,17 +35,22 @@ test("MPA cards open the record modal; spatial editing stays in it, and the work
   assert.match(writeDisabledBranch, /onEditBoundaryDraft=\{openRecordBoundaryDraft\}/);
   assert.match(writeDisabledBranch, /onSubmitBoundaryDraft=\{submitRecordBoundaryDraft\}/);
   assert.match(formSource, /!isViewMode && <Button[^>]*onClick=\{addBoundaryComponent\}[^>]*>[\s\S]*?Add component/);
-  // The MPA metadata dialog is shared by the workspace action and the record modal (Staff "Propose change"). The lifecycle, component
-  // and boundary-draft dialogs are each defined once, outside the branch, and rendered by the workspace.
-  assert.doesNotMatch(writeDisabledBranch, /<MpaMetadataDialog/, "the dialog is defined once, outside the map branch");
+  // POL-03: the workspace metadata action opens the shared record form in its metadata scope (the separate metadata dialog is retired).
+  // It and the lifecycle, component and boundary-draft dialogs are each defined once, outside the branch, and rendered by the workspace.
+  assert.doesNotMatch(source, /MpaMetadataDialog/, "the separate metadata dialog is retired");
+  assert.doesNotMatch(writeDisabledBranch, /scope="metadata"/, "the metadata-scope form is defined once, outside the map branch");
   assert.match(writeDisabledBranch, /\{mpaMetadataDialog\}/);
   for (const shared of ["lifecycleRequestDialog", "componentMetadataDialog", "boundaryDraftDialog"]) {
     assert.match(writeDisabledBranch, new RegExp(`\\{${shared}\\}`), `the workspace renders the shared ${shared}`);
   }
   assert.doesNotMatch(writeDisabledBranch, /<SpatialComponentMetadataDialog|<BackendBoundaryDraftDialog|<Dialog open=\{lifecycleRequest/, "no second copy in the workspace");
-  // Staff get the proposal action in the read-only record; Admins keep Edit. Neither changes the record from the modal.
+  // Staff get the proposal action in the read-only record; Admins keep Edit. POL-03: "Propose change" opens the SAME record edit form
+  // (View -> Edit hand-off), submitted through its own record-proposal handler, never the new-MPA (mpa/create) handler or a direct save.
   assert.match(writeDisabledBranch, /onRequestProposal=\{isStaffOnly && recordMpaBeingEdited \? proposeMpaChangeFromRecord : undefined\}/);
-  assert.match(writeDisabledBranch, /onExited=\{\(\) => \{ recordHandoff\.flush\(\); openPendingProposal\(\); \}\}/);
+  assert.match(source, /const proposeMpaChangeFromRecord = \(\) => \{[\s\S]*?setRecordFormMode\("edit"\);\s*recordHandoff\.goTo\(true\);/);
+  assert.match(writeDisabledBranch, /onSubmitRecordProposal=\{isStaffOnly && recordFormMode === "edit" && recordMpaBeingEdited \? handleSubmitRecordProposal : undefined\}/);
+  assert.match(writeDisabledBranch, /onSubmitForApproval=\{handleSendNewMpaRequest\}/);
+  assert.match(writeDisabledBranch, /<DialogPresence show=\{recordModalOpen\} onExited=\{recordHandoff\.flush\}>/);
   assert.doesNotMatch(writeDisabledBranch, /Add spatial component|Edit MPA metadata/);
   // The map workspace itself never renders the management view or its heading.
   assert.doesNotMatch(writeDisabledBranch, MANAGEMENT_HEADING);
@@ -58,8 +63,8 @@ test("Phase 2E-C: Boundary Management and its \"Records & components\" entry are
   assert.equal(source.split("if (!mpaWritesEnabled) {").length - 1, 1, "one write-disabled branch: the workspace");
   // The selection panel only exists while an MPA is selected.
   assert.match(writeDisabledBranch, /detail=\{selectedForPanel \? \(\{ closeSheet \}\) => \(/);
-  assert.equal(source.split("<MpaMetadataDialog").length - 1, 1);
-  assert.match(source, /<MpaMetadataDialog[\s\S]*?proposal=\{isStaffOnly\}[\s\S]*?\/>/);
+  assert.equal(source.split('scope="metadata"').length - 1, 1);
+  assert.match(source, /scope="metadata"[\s\S]*?onSubmitRecordProposal=\{isStaffOnly \? saveMpaMetadata : undefined\}[\s\S]*?\/>/);
   assert.equal(source.split("<SpatialComponentMetadataDialog").length - 1, 1);
   assert.equal(source.split("<BackendBoundaryDraftDialog").length - 1, 1);
   // The lifecycle dialog is the shared LifecycleActionDialog component (Phase 2E-H), rendered once.

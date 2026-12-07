@@ -40,9 +40,10 @@ import {
   OrdinanceForceDeleteConfirmation,
 } from "../components/OrdinanceDeleteConfirmation";
 import { OrdinanceRecordEditor, ordinanceRulesDraft, type LinkedMpaEstablishment, type OrdinanceRuleGroup } from "../components/OrdinanceRecordEditor";
-import { MpaMetadataDialog, metadataInputFor } from "../components/MpaMetadataDialog";
-import { declaredAreaSourcePayload, mapBackendMpa, mapMpaMetadataPatch, updateMpaFields, type MpaMetadataInput } from "../api/mpas.ts";
-import { mpaMetadataBaseline, mpaMetadataChanges } from "../lib/mpaMetadataChanges.ts";
+import { ManualMpaEntryForm } from "../components/ManualMpaEntryForm";
+import { getMpa, mapBackendMpa, updateMpaFields } from "../api/mpas.ts";
+import { metadataInputFor, submitMpaMetadataChanges } from "../lib/mpaMetadataChanges.ts";
+import { recordMetadataChanges } from "../lib/recordMetadataPatch.ts";
 import { EmptyState } from "../components/ds/EmptyState";
 import { FilterBar } from "../components/ds/FilterBar";
 import { InlineAlert } from "../components/ds/InlineAlert";
@@ -144,6 +145,10 @@ function legalScopeLinks(detail: OrdinanceDetail): LegalScopeMpa[] {
   return detail.linkedMpas.map((link) => ({ id: link.mpa.id, name: link.mpa.name, relationshipScope: link.relationshipScope, isPrimary: link.isPrimary }));
 }
 
+/** The metadata-scope record form shows no boundaries, so it never calculates an area, previews a boundary or proposes a new MPA. */
+const noArea = () => 0;
+const ignoreMetadataCallback = () => {};
+
 export function BackendOrdinances() {
   const { user, isAdmin } = useAuth();
   // Staff prepare proposals (create / correction) that an Admin approves; they never write ordinance records directly.
@@ -189,6 +194,8 @@ export function BackendOrdinances() {
   // UX-11: the MPA whose metadata dialog was opened from the Ordinance details (a stable snapshot of what the dialog shows), where focus
   // returns afterwards, and MPA records confirmed by a successful save while the MPA list could not yet be reloaded.
   const [metadataMpa, setMetadataMpa] = useState<MPA | null>(null);
+  /** Persistent failure shown inside the metadata form (its entries are kept). */
+  const [metadataError, setMetadataError] = useState<string | null>(null);
   const [focusMpaActionId, setFocusMpaActionId] = useState<string | null>(null);
   const [savedMpas, setSavedMpas] = useState<Record<string, MPA>>({});
   const ordinanceListHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -280,6 +287,7 @@ export function BackendOrdinances() {
   const openMpaMetadata = (mpaId: string) => {
     const mpa = resolveMpa(mpaId);
     if (!mpa || !editorRecord || !canUseMpaMetadata) return;
+    setMetadataError(null);
     setMetadataMpa(mpa);
     setFocusMpaActionId(mpaId);
     handoff.goTo("mpa-metadata");
@@ -301,31 +309,45 @@ export function BackendOrdinances() {
   );
 
   /**
-   * Saves the metadata dialog opened from the Ordinance details. Only the fields changed in the dialog are sent (compared with what the
-   * dialog showed), to the one MPA it was opened for. Admin: the existing PATCH with its declared-area safeguard. Staff: a separate
-   * `mpa/update` approval request, never combined with an ordinance proposal. A refused save or proposal keeps the dialog and its values.
+   * Saves the MPA metadata opened from the Ordinance details, in the shared record form's metadata scope (POL-03). Only the fields changed in
+   * the form are sent (compared with what it showed), to the one MPA it was opened for, through the same submission as the Map Editor:
+   * the same-field conflict check, then Admin: the PATCH with its declared-area safeguard; Staff: a separate `mpa/update` approval request
+   * with the optional reason, never combined with an ordinance proposal. A refused save or proposal keeps the form and its values.
    */
-  const saveOrdinanceSideMetadata = async (metadata: MpaMetadataInput) => {
+  const saveOrdinanceSideMetadata = async (edited: MPA, options: { reason: string }) => {
+    setMetadataError(null);
+    try {
+      await saveOrdinanceSideMetadataChanges(edited, options);
+    } catch (error) {
+      const message = getApiErrorMessage(error);
+      // A same-field conflict already says what to do; other 409s get the refresh hint (as the retired metadata dialog did).
+      setMetadataError(error instanceof ApiError && error.status === 409 && error.code !== "MPA_METADATA_CONFLICT"
+        ? `${message} Refresh the MPA record and try again.`
+        : message);
+    }
+  };
+  const saveOrdinanceSideMetadataChanges = async (edited: MPA, options: { reason: string }) => {
     const target = metadataMpa;
-    if (!target) throw new ApiError("The MPA to update is no longer selected. Close this dialog and open it again from the ordinance.");
+    if (!target) throw new ApiError("The MPA to update is no longer selected. Close this form and open it again from the ordinance.");
     const ordinanceId = editorRecord?.id;
-    const changes = mpaMetadataChanges(mpaMetadataBaseline(metadataInputFor(target)), metadata);
+    const changes = recordMetadataChanges(target, edited);
     if (Object.keys(changes).length === 0) {
       throw new ApiError(isStaffOnly ? "No metadata changes to propose." : "No MPA metadata changes to save.");
     }
+    const submission = {
+      mpaId: target.id,
+      displayed: metadataInputFor(target),
+      changes,
+      reason: options.reason,
+      deps: { getMpa, runSafeguarded, submitApprovalRequest, updateMpaFields },
+      // Reload the list so the form, opened again, shows the current values instead of the same stale ones.
+      onConflict: () => { void reloadMpas(); },
+    };
     if (isStaffOnly) {
       try {
-        await runSafeguarded((extras) => submitApprovalRequest({
-          request_type: "mpa",
-          action: "update",
-          target_mpa_id: target.id,
-          proposed_payload: {
-            ...mapMpaMetadataPatch(changes),
-            ...(extras.areaSource ? { declared_area_source: declaredAreaSourcePayload(extras.areaSource) } : {}),
-          },
-        }), { mpaId: target.id });
+        await submitMpaMetadataChanges({ ...submission, proposal: true });
       } catch (error) {
-        throw metadataFailure(proposalRefused(error), "The MPA metadata change could not be proposed.");
+        throw metadataFailure(error, "The MPA metadata change could not be proposed.");
       }
       // The MPA record (and its date established) stays as it is until an Admin approves the proposal.
       returnToOrdinanceDetails();
@@ -337,10 +359,9 @@ export function BackendOrdinances() {
     }
     let saved: Awaited<ReturnType<typeof updateMpaFields>>;
     try {
-      saved = await runSafeguarded(
-        (extras) => updateMpaFields(target.id, changes, { declaredAreaSource: extras.areaSource }),
-        { mpaId: target.id },
-      );
+      const result = await submitMpaMetadataChanges({ ...submission, proposal: false });
+      if (result.kind !== "saved") throw new ApiError("The MPA metadata could not be saved.");
+      saved = result.mpa;
     } catch (error) {
       throw metadataFailure(error, "The MPA metadata could not be saved.");
     }
@@ -925,13 +946,25 @@ export function BackendOrdinances() {
         focusMpaActionId={focusMpaActionId}
       /></DialogPresence>
       <DialogPresence show={activeModal === "mpa-metadata" && Boolean(metadataMpa)} onExited={handoff.flush}>
-        <MpaMetadataDialog
-          open
-          existingMpa={metadataMpa}
-          onOpenChange={(next) => { if (!next) returnToOrdinanceDetails(); }}
-          onSave={saveOrdinanceSideMetadata}
-          proposal={isStaffOnly}
-        />
+        {metadataMpa ? (
+          <ManualMpaEntryForm
+            key={metadataMpa.id}
+            scope="metadata"
+            mode="edit"
+            existingMpa={metadataMpa}
+            isStaff={isStaffOnly}
+            role={user?.role || "staff"}
+            actorId={user?.id}
+            calculateArea={noArea}
+            onPreviewChange={ignoreMetadataCallback}
+            onSaveDraft={ignoreMetadataCallback}
+            onSaveMpa={(mpa) => saveOrdinanceSideMetadata(mpa, { reason: "" })}
+            onSubmitForApproval={ignoreMetadataCallback}
+            onSubmitRecordProposal={isStaffOnly ? saveOrdinanceSideMetadata : undefined}
+            submitError={metadataError}
+            onCancel={returnToOrdinanceDetails}
+          />
+        ) : null}
       </DialogPresence>
       {safeguardPrompts}
       <DialogPresence show={activeModal === "delete-confirm" && Boolean(editorRecord) && isAdmin} onExited={handoff.flush}>

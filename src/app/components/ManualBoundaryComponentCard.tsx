@@ -106,7 +106,6 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   const sourcePoints = parsed.sourcePoints;
   const displayAs = component.displayAs;
   const sourceOnly = evaluation.isSourceOnly;
-  const isPersistedComponent = Boolean(component.originalComponent && !component.originalComponent.compatibility);
   const existingTypeIsLegacy = Boolean(component.componentType)
     && !SUPPORTED_SPATIAL_COMPONENT_TYPES.includes(
       component.componentType as typeof SUPPORTED_SPATIAL_COMPONENT_TYPES[number],
@@ -285,7 +284,10 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         {!revisionOnly && <div className="flex items-center gap-1">
           <Button type="button" variant="secondary" size="sm" disabled={!canMoveUp} aria-label={`Move up component ${index + 1}`} onClick={() => onMove(component.id, "up")}>Move up</Button>
           <Button type="button" variant="secondary" size="sm" disabled={!canMoveDown} aria-label={`Move down component ${index + 1}`} onClick={() => onMove(component.id, "down")}>Move down</Button>
-          <Button type="button" variant="ghost" size="icon" disabled={(!isPersistedComponent && componentCount <= 1) || hasChildren} aria-label={`${isPersistedComponent ? "Retire" : "Remove"} component ${index + 1}`} onClick={() => onRequestRemove(component.id)}><X className="size-4" /></Button>
+          {/* POL-06: a recorded component is retired only through the dedicated lifecycle action (reason, audit, Staff approval); the record
+              save never persisted an in-form retirement, nor the removal of a legacy compatibility projection (its geometry stays recorded).
+              Only an unsaved new component can be removed from the entry. */}
+          {!component.originalComponent && <Button type="button" variant="ghost" size="icon" disabled={componentCount <= 1 || hasChildren} aria-label={`Remove component ${index + 1}`} onClick={() => onRequestRemove(component.id)}><X className="size-4" /></Button>}
         </div>}
       </header>
       {hasChildren && <p className="rounded-sm border border-warning-line bg-warning-bg px-3 py-2 text-xs text-warning">

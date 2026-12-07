@@ -147,20 +147,22 @@ test("MPA metadata: a blank name and an invalid area are marked, the first focus
     await dialog.waitFor();
     await page.waitForTimeout(500);
     await dialog.getByLabel("MPA name").fill("");
-    await dialog.getByLabel("Declared legal area (ha)").fill("-4");
+    await dialog.getByLabel("Declared Total MPA Area (hectares)").fill("-4");
     await dialog.getByLabel("Short name").fill("GR");
-    assert.deepEqual(await invalidIds(dialog), [], "no errors before a save is attempted");
+    // The shared record form marks a required field once it is left blank; the area is checked when a save is attempted.
+    assert.deepEqual(await invalidIds(dialog), ["mpa-name"], "only the left-blank required field before a save is attempted");
     await dialog.getByRole("button", { name: "Save metadata" }).click();
-    await guided(page, "mpa-metadata-name");
-    assert.deepEqual(await invalidIds(dialog), ["mpa-metadata-name", "mpa-metadata-declared-area"]);
-    assert.equal(await errorText(dialog, "mpa-metadata-name"), "MPA name is required.");
-    assert.equal(await dialog.locator("#mpa-metadata-declared-area").getAttribute("aria-describedby"), "mpa-metadata-declared-area-hint mpa-metadata-declared-area-error", "the hint is kept");
+    // POL-03: the metadata entry point is the shared record form (its ids and messages).
+    await guided(page, "mpa-name");
+    assert.deepEqual(await invalidIds(dialog), ["mpa-name", "declared-area"]);
+    assert.equal(await errorText(dialog, "mpa-name"), "MPA Name / Complete Name is required.");
+    assert.equal(await dialog.locator("#declared-area").getAttribute("aria-describedby"), "declared-area-hint declared-area-error", "the hint is kept with the error");
     assert.equal(await dialog.getByLabel("Short name").inputValue(), "GR");
     await shot(page, "mpa-metadata-light");
     assert.deepEqual(writes, []);
     await dialog.getByLabel("MPA name").fill("Renamed reef");
-    assert.deepEqual(await invalidIds(dialog), ["mpa-metadata-declared-area"]);
-    await dialog.getByLabel("Declared legal area (ha)").fill("");
+    assert.deepEqual(await invalidIds(dialog), ["declared-area"]);
+    await dialog.getByLabel("Declared Total MPA Area (hectares)").fill("");
     assert.deepEqual(await invalidIds(dialog), [], "a blank optional area is accepted");
     await dialog.getByRole("button", { name: "Save metadata" }).click();
     await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, { timeout: 15_000 });

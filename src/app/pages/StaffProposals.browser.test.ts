@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { scanAccessibility } from "../test-utils/axe.ts";
@@ -55,7 +55,7 @@ async function withServer(fn: (browser: Browser, base: string) => Promise<void>)
   }
 }
 
-async function open(browser: Browser, base: string, role: "Staff" | "Admin", path: string, options: { width?: number; theme?: "dark" | "light"; approvals?: unknown[] } = {}) {
+async function open(browser: Browser, base: string, role: "Staff" | "Admin", path: string, options: { width?: number; theme?: "dark" | "light"; approvals?: unknown[]; serverMpa?: () => Record<string, unknown> } = {}) {
   const context = await browser.newContext({ viewport: { width: options.width ?? 1280, height: 900 }, hasTouch: (options.width ?? 1280) < 1024 });
   await context.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, options.theme ?? "dark");
   await seedAuthenticatedSession(context, "staff-proposals-refresh");
@@ -96,8 +96,9 @@ async function open(browser: Browser, base: string, role: "Staff" | "Admin", pat
         status = 201; response = approval("new-request", String(body.request_type), String(body.action), "pending");
       }
     } else if (p === "/api/v1/approvals/") response = list(options.approvals ?? []);
-    else if (p === "/api/v1/mpas/") response = list([MPA]);
-    else if (p === "/api/v1/mpas/map-mpa/" && method === "GET") response = MPA;
+    else if (p === "/api/v1/mpas/") response = list([options.serverMpa?.() ?? MPA]);
+    // The single-record read (used for the POL-03 conflict check) can differ from the list the dialog was filled from.
+    else if (p === "/api/v1/mpas/map-mpa/" && method === "GET") response = options.serverMpa?.() ?? MPA;
     else if (p === "/api/v1/mpas/map-mpa/" && method === "PATCH") {
       if (body.declared_area_ha !== undefined && Number(body.declared_area_ha) !== 10.25 && !body.declared_area_source) {
         status = 400; response = issue("declared_area_source_required", "Changing the declared legal area requires a justification and a supporting source.");
@@ -191,7 +192,7 @@ test("Staff map workspace proposes metadata (with legal-area source), components
     // Metadata proposal: only changed fields, plus the declared-area source the server asks for.
     await page.getByRole("button", { name: "Propose metadata change" }).click();
     const metadata = page.getByRole("dialog", { name: "Propose MPA metadata change" });
-    await metadata.getByLabel("Declared legal area (ha)").fill("12.5");
+    await metadata.getByLabel("Declared Total MPA Area (hectares)").fill("12.5");
     await metadata.getByLabel("Additional location description").fill("North cove");
     await metadata.getByRole("button", { name: "Submit proposal" }).click();
     const source = page.getByRole("dialog", { name: "Declared legal area source" });
@@ -279,7 +280,7 @@ test("Admin direct component and legal-area edits ask for the server's safeguard
 
     await page.getByRole("button", { name: "Edit MPA metadata" }).click();
     const metadata = page.getByRole("dialog", { name: "Edit MPA metadata" });
-    await metadata.getByLabel("Declared legal area (ha)").fill("11");
+    await metadata.getByLabel("Declared Total MPA Area (hectares)").fill("11");
     await metadata.getByRole("button", { name: "Save metadata" }).click();
     const source = page.getByRole("dialog", { name: "Declared legal area source" });
     await source.getByLabel("Justification").fill("Gazette correction");
@@ -456,7 +457,7 @@ test("Date established is part of the new-MPA entry: Staff proposals and the Adm
     assert.equal(await date.getAttribute("type"), "date");
     assert.equal(await date.inputValue(), "", "blank by default: no date is assumed");
     assert.equal(await date.getAttribute("required"), null, "optional");
-    assert.match(await page.locator(`#${await date.getAttribute("aria-describedby")}`).innerText(), /^Used to determine MPA age eligibility for MEAT assessments\. Leave blank if not documented\.$/);
+    assert.match(await page.locator(`#${await date.getAttribute("aria-describedby")}`).innerText(), /^Used to determine MPA age eligibility for MEAT assessments\. Leave blank if not documented; age eligibility cannot be determined until a date is recorded\.$/);
     await date.fill("2010-03-01");
     await dialog.getByRole("button", { name: "Send to Admin" }).click();
     await page.getByText('New MPA "Dated Sanctuary" proposed.').waitFor();
@@ -552,6 +553,135 @@ test("Staff metadata proposals include short name, municipality and province, an
   });
 });
 
+test("POL-03: the refined Staff metadata proposal sends only intended changes with an optional reason, and refuses same-field conflicts", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    // What a fresh single-record read returns; the workspace list (and so the dialog) keeps showing `MPA`.
+    let server: Record<string, unknown> = { ...MPA };
+    const { page, context, sent } = await open(browser, base, "Staff", "/dashboard/map/edit", { serverMpa: () => server });
+    await openManagement(page);
+    const openDialog = async () => {
+      await page.getByRole("button", { name: "Propose metadata change" }).click();
+      const dialog = page.getByRole("dialog", { name: "Propose MPA metadata change" });
+      await dialog.waitFor();
+      return dialog;
+    };
+    const updates = () => proposals(sent).filter((item) => item.body.request_type === "mpa" && item.body.action === "update");
+    const expectValue = async (field: Locator, value: string) => {
+      for (let attempt = 0; attempt < 50 && await field.inputValue() !== value; attempt += 1) await page.waitForTimeout(100);
+      assert.equal(await field.inputValue(), value);
+    };
+
+    let dialog = await openDialog();
+    // POL-03 unified: the shared record form in its metadata scope: the record's own sections, fields and order (the separate dialog is
+    // retired); the stored classification is pre-selected under its readable label.
+    for (const heading of ["A. MPA BASIC INFORMATION", "Public information", "D. DECLARED LEGAL AREA", "PROPOSAL INFORMATION"]) {
+      assert.ok(await dialog.getByRole("heading", { name: heading }).isVisible(), `${heading} section`);
+    }
+    for (const absent of ["B. LEGAL BASIS", "C. SPATIAL COMPONENTS / BOUNDARIES"]) {
+      assert.equal(await dialog.getByRole("heading", { name: absent }).count(), 0, `${absent} is not part of the metadata scope`);
+    }
+    const ids = await dialog.locator("input, select, textarea, button[role=combobox]").evaluateAll((nodes) => nodes.map((node) => node.id));
+    assert.deepEqual(ids, ["management-type", "mpa-name", "short-name", "sitio", "barangay", "municipality", "province", "date-established",
+      "location-description", "public-description", "public-history", "declared-area", "proposal-reason"]);
+    const classification = dialog.getByRole("combobox", { name: "MPA Classification" });
+    assert.equal(await classification.innerText(), "Marine Sanctuary");
+    assert.equal(await dialog.getByLabel("MPA Name / Complete Name").inputValue(), "B6 Map MPA");
+    assert.equal(await dialog.getByLabel("Location / Area Covered").inputValue(), "Tagburos");
+    assert.equal(await dialog.getByLabel("Sitio").evaluate((node) => `${node.tagName}:${(node as HTMLInputElement).maxLength}`), "INPUT:255");
+    assert.match(await dialog.getByText(/age eligibility for MEAT assessments/).innerText(), /Leave blank if not documented/);
+    assert.match(await dialog.getByTestId("mpa-proposal-note").innerText(), /until an Admin approves them/);
+
+    // 1. Another user renames the MPA after the dialog opened; the Staff member edits only the short name. The name is not proposed back.
+    server = { ...MPA, name: "Renamed by Admin" };
+    await dialog.getByLabel("Short Name").fill("B6 Map");
+    await dialog.getByLabel(/Reason for change/).fill("Matches the 2026 survey sheet.");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    await page.getByText("MPA metadata change proposed.").waitFor();
+    assert.deepEqual(updates()[0].body.proposed_payload, { short_name: "B6 Map" }, "only the intended field");
+    assert.equal(updates()[0].body.reason, "Matches the 2026 survey sheet.", "the optional reason travels with the request");
+
+    // 2. Same-field conflict: the short name was ALSO changed on the server since the dialog opened. Nothing is sent; values are kept.
+    server = { ...MPA, short_name: "Changed elsewhere" };
+    dialog = await openDialog();
+    await dialog.getByLabel("Short Name").fill("B6 Map 2");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    const conflict = dialog.getByTestId("mpa-submit-error");
+    await conflict.waitFor();
+    assert.match(await conflict.innerText(), /Short Name was changed by someone else[\s\S]*close this form and open it again/);
+    assert.doesNotMatch(await conflict.innerText(), /Refresh the MPA record and try again/, "one instruction, not two");
+    assert.equal(await dialog.getByLabel("Short Name").inputValue(), "B6 Map 2");
+    assert.equal(updates().length, 1, "a conflicting change is not proposed");
+    // The conflict reloads the list, so closing and opening the form again shows the current value (no repeated conflict loop).
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("alertdialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: /Discard/ }).click();
+    await dialog.waitFor({ state: "detached" });
+    dialog = await openDialog();
+    await expectValue(dialog.getByLabel("Short Name"), "Changed elsewhere");
+
+    // 3. A reason alone is not a change; a clearing is. 4. The reason never satisfies the declared-area safeguard.
+    await dialog.getByLabel(/Reason for change/).fill("Only a reason");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    await dialog.getByTestId("mpa-submit-error").getByText("No metadata changes to propose.").waitFor();
+    assert.equal(updates().length, 1);
+    await dialog.getByLabel("Location / Area Covered").fill("");
+    await dialog.getByLabel("Declared Total MPA Area (hectares)").fill("12.5");
+    await dialog.getByRole("button", { name: "Submit proposal" }).click();
+    const source = page.getByRole("dialog", { name: "Declared legal area source" });
+    await source.waitFor();
+    assert.equal(await source.getByLabel("Justification").inputValue(), "", "the reason is not copied into the justification");
+    await source.getByRole("button", { name: "Continue" }).click();
+    await source.getByText("Explain why the declared legal area changes.").waitFor();
+    await source.getByLabel("Justification").fill("Gazette correction");
+    await source.getByLabel("Written source reference").fill("City Gazette 2026, p. 2");
+    await source.getByRole("button", { name: "Continue" }).click();
+    // A successful proposal closes the dialog (the earlier proposal's toast may still be showing).
+    await dialog.waitFor({ state: "detached" });
+    const last = updates().at(-1)!;
+    assert.deepEqual(last.body.proposed_payload, {
+      barangay: null, declared_area_ha: 12.5, declared_area_source: { justification: "Gazette correction", source_reference: "City Gazette 2026, p. 2" },
+    });
+    assert.equal(last.body.reason, "Only a reason");
+    // Nothing but approval requests was written.
+    assert.deepEqual(sent.filter((item) => item.path !== "/api/v1/approvals/" && !item.path.includes("/auth/")), []);
+    await context.close();
+  });
+});
+
+test("POL-03: the metadata-scope record form is accessible, shows a theme-matched date picker and fits a phone in both themes", { timeout: 240_000 }, async () => {
+  await withServer(async (browser, base) => {
+    for (const theme of ["dark", "light"] as const) {
+      const { page, context } = await open(browser, base, "Staff", "/dashboard/map/edit", { theme });
+      await openManagement(page);
+      await page.getByRole("button", { name: "Propose metadata change" }).click();
+      const dialog = page.getByRole("dialog", { name: "Propose MPA metadata change" });
+      await dialog.waitFor();
+      // Keyboard: the classification is the first field and Tab moves on to the name.
+      await dialog.getByRole("combobox", { name: "MPA Classification" }).focus();
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "mpa-name");
+      const date = dialog.getByLabel("Date established");
+      assert.equal(await date.evaluate((node) => getComputedStyle(node).colorScheme), theme, `${theme}: the date picker follows the theme`);
+      // The dialog itself adapts: desktop, then a phone viewport.
+      for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(400);
+        const overflow = await dialog.evaluate((node) => node.scrollWidth - node.clientWidth);
+        assert.ok(overflow <= 1, `${theme} ${viewport.width}px: no horizontal overflow (${overflow}px)`);
+        const box = await dialog.boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width + 1, `${theme} ${viewport.width}px: the dialog fits the viewport`);
+        // The body scrolls; the footer actions stay visible without scrolling the page.
+        for (const name of ["Submit proposal", "Cancel"]) assert.ok(await dialog.getByRole("button", { name }).isVisible(), `${theme} ${viewport.width}px: ${name} visible`);
+        const found = await scanAccessibility(page, { include: '[role="dialog"]' });
+        assert.deepEqual(found.map((finding) => `${finding.id}: ${finding.help}`), [], `${theme} ${viewport.width}px: accessibility`);
+      }
+      // Unsaved-change protection is unchanged: an untouched form closes at once.
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await context.close();
+    }
+  });
+});
+
 async function openRecord(page: Page) {
   // Select the MPA in the workspace list, then open its full record from the selection panel.
   await page.getByRole("button", { name: /B6 Map MPA/ }).first().click();
@@ -561,54 +691,58 @@ async function openRecord(page: Page) {
   return record;
 }
 
-test("Staff Propose change from the MPA record opens the existing proposal workflow, keeps values on refusal and never writes directly", { timeout: 240_000 }, async () => {
+test("Staff Propose change from the MPA record opens the shared record edit form, keeps values on refusal and never writes directly", { timeout: 240_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, context, sent } = await open(browser, base, "Staff", "/dashboard/map/edit");
     const record = await openRecord(page);
     // The official record stays read-only for Staff; the only action is a proposal.
     await record.getByText("Manual encoded entry · Read-only", { exact: true }).waitFor();
     assert.equal(await record.getByRole("button", { name: "Edit", exact: true }).count(), 0);
-    assert.match(await record.getByTestId("staff-proposal-hint").innerText(), /nothing changes until it is approved/);
+    assert.match(await record.getByTestId("staff-proposal-hint").innerText(), /nothing changes until they are approved/);
     assert.match(await record.getByTestId("legal-basis-note").innerText(), /Ordinances module/);
     await record.getByText("B6 Map Ordinance").first().waitFor(); // the linked Ordinance is shown, as read-only text
     // The recorded status is labelled as such; this MPA's derived standing is shown beside it.
     await record.getByText("Recorded Legal Status", { exact: true }).waitFor();
     assert.match(await record.getByTestId("legal-standing-note").innerText(), /recorded status is the value stored on the ordinance[\s\S]*Current\./);
     assert.equal(await record.getByRole("textbox").count(), 0, "no editable text control in the read-only record");
+    // POL-03 (D2): a Marine Sanctuary is shown as such, not collapsed to "Locally Managed MPA".
+    const classificationRow = record.getByText("MPA Classification", { exact: true }).locator("..");
+    assert.match(await classificationRow.innerText(), /Marine Sanctuary/);
+    assert.doesNotMatch(await classificationRow.innerText(), /Locally/);
 
     const found = await scanAccessibility(page, { include: '[role="dialog"]' });
     assert.deepEqual(found.map((finding) => `${finding.id}: ${finding.help}`), [], "read-only record with the Staff proposal action: accessibility");
     await record.getByRole("button", { name: "Propose change" }).click();
-    const dialog = page.getByRole("dialog", { name: "Propose MPA metadata change" });
+    // POL-03 unified: the SAME record edit form an Admin uses (View -> Edit hand-off), not a separate metadata dialog.
+    const dialog = page.getByRole("dialog", { name: "Marine Protected Area Record — Propose change" });
     await dialog.waitFor();
-    assert.equal(await page.getByRole("dialog").count(), 1, "the record closes first: only one dialog is active");
+    assert.equal(await page.getByRole("dialog").count(), 1, "one dialog at a time");
+    assert.ok(await dialog.getByRole("heading", { name: "C. SPATIAL COMPONENTS / BOUNDARIES" }).isVisible(), "the complete record, not only metadata");
+    assert.equal(await dialog.getByRole("textbox", { name: /Ordinance Number|Ordinance Title|Issuing Body|Adoption Date|Approval Date/ }).count(), 0, "linked-ordinance data stays read-only");
 
-    // Only the supported MPA metadata fields are offered (no ordinance, legal status or boundary controls).
-    const offered = await dialog.locator("input, textarea, [role=combobox]").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).id));
-    assert.ok(offered.length >= 10 && offered.every((id) => id.startsWith("mpa-metadata-")), `only MPA metadata controls are offered: ${offered.join(", ")}`);
-    assert.equal(await dialog.getByLabel(/Ordinance Number|Ordinance Title|Issuing Body|Legal Status|Adoption Date|Approval Date/).count(), 0, "no linked-ordinance controls");
-
-    // A refusal keeps the dialog and every entered value.
+    // A refusal keeps the form and every entered value.
     await dialog.getByLabel("Short name").fill("B6 Map");
     await dialog.getByLabel("Municipality / City").fill("Invalid City");
     await dialog.getByRole("button", { name: "Submit proposal" }).click();
-    const alert = dialog.getByRole("alert");
+    const alert = dialog.getByTestId("mpa-submit-error");
     await alert.waitFor();
     assert.match(await alert.innerText(), /Enter a municipality that exists in Palawan/);
+    assert.match(await alert.innerText(), /No proposal was filed/);
     assert.equal(await dialog.getByLabel("Short name").inputValue(), "B6 Map");
     assert.equal(await dialog.getByLabel("Municipality / City").inputValue(), "Invalid City");
 
     await dialog.getByLabel("Municipality / City").fill("Puerto Princesa City");
     await dialog.getByRole("button", { name: "Submit proposal" }).click();
-    await page.getByText("MPA metadata change proposed.").waitFor();
+    await page.getByText("Change proposed.").waitFor();
     const updates = proposals(sent).filter((item) => item.body.request_type === "mpa" && item.body.action === "update");
     assert.equal(updates.length, 2);
     assert.deepEqual(updates[1].body.proposed_payload, { short_name: "B6 Map", municipality: "Puerto Princesa City" });
     assert.equal(updates[1].body.target_mpa_id, "map-mpa");
-    // Nothing but approval requests was written: no direct MPA, component, ordinance or boundary write.
+    // Nothing but approval requests was written: no direct MPA, component, ordinance or boundary write, and never a new-MPA proposal.
     assert.deepEqual(sent.filter((item) => item.path !== "/api/v1/approvals/" && !item.path.includes("/auth/")), []);
-    // Back on the map workspace with the MPA still selected; Admin review is the only way the record changes.
-    await page.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(proposals(sent).some((item) => item.body.request_type === "mpa" && item.body.action === "create"), false);
+    // Back on the official, unchanged record; Admin review is the only way it changes.
+    await page.getByRole("dialog", { name: "Marine Protected Area Record", exact: true }).waitFor();
     await context.close();
   });
 });
@@ -622,6 +756,12 @@ test("Admin keeps direct Edit with no Propose change, and Legal Basis is read-on
     const edit = page.getByRole("dialog", { name: /Marine Protected Area Record — Edit/ });
     await edit.waitFor();
     assert.ok(await edit.getByRole("textbox", { name: /MPA Name/ }).isEditable(), "MPA fields stay directly editable for Admin");
+    // POL-03 (D3): Edit shows the stored Marine Sanctuary itself and offers every supported classification (no collapse, no note needed).
+    const classification = edit.getByRole("combobox", { name: "MPA Classification" });
+    assert.equal(await classification.innerText(), "Marine Sanctuary");
+    await classification.click();
+    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Locally Managed MPA", "NIPAS Protected Seascape", "Marine Sanctuary", "Marine Reserve"]);
+    await page.keyboard.press("Escape");
     assert.match(await edit.getByTestId("legal-basis-note").innerText(), /Ordinances module/);
     for (const name of [/Ordinance Number/, /Ordinance Title/, /Issuing Body/, /Source \/ Legal Reference/, /Adoption Date/, /Approval Date/]) {
       assert.equal(await edit.getByRole("textbox", { name }).count(), 0, `${name} is not an editable control`);

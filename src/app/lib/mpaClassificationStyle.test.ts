@@ -17,6 +17,7 @@ import {
   getMpaClassificationLegendEntries,
   getMpaClassificationStyle,
   getMpaComponentPolygonStyle,
+  mpaClassificationLabel,
 } from "./mpaClassificationStyle.ts";
 import { getMpaComponentMapFeatures } from "./mpaComponentMap.ts";
 import { projectMpaWithSpatialData } from "./operationalSpatial.ts";
@@ -24,6 +25,16 @@ import { projectMpaWithSpatialData } from "./operationalSpatial.ts";
 // Established project palette (previously hard-coded in MapView/SimpleMapView).
 const LEGACY_PALETTE = new Set(["#0ea5e9", "#14b8a6", "#22c55e", "#eab308"]);
 const NEUTRAL = "#6b7280";
+
+test("POL-03: classification labels are readable, keep stored values, and never relabel an unknown value as another classification", () => {
+  assert.deepEqual(SUPPORTED_MPA_TYPES.map((type) => mpaClassificationLabel(type)),
+    ["Locally Managed MPA", "NIPAS Protected Seascape", "Marine Sanctuary", "Marine Reserve"]);
+  assert.equal(mpaClassificationLabel("Marine_Sanctuary"), "Marine Sanctuary", "same normalisation as the map styles");
+  assert.equal(mpaClassificationLabel("buffer"), "Buffer Zone", "legacy values keep their historical label");
+  assert.equal(mpaClassificationLabel("lagoon park"), "lagoon park (unrecognized classification)");
+  assert.equal(mpaClassificationLabel(""), "Not recorded");
+  assert.equal(mpaClassificationLabel(null), "Not recorded");
+});
 
 test("every supported MPA classification has a style from the established palette", () => {
   for (const type of SUPPORTED_MPA_TYPES) {

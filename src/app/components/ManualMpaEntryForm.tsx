@@ -6,6 +6,7 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { Textarea } from "./ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Plus, Save, Send, X } from "lucide-react";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -30,7 +31,6 @@ import {
   getManualBoundaryPreviewCoordinates,
   hasManualBoundaryInput,
   hydrateManualBoundaryComponentDrafts,
-  reactivateManualBoundaryComponent,
   removeManualBoundaryComponent,
   reorderManualBoundaryComponent,
   type ManualBoundaryComponentDraft,
@@ -48,6 +48,9 @@ import { ManualBoundaryComponentCard } from "./ManualBoundaryComponentCard";
 import { useGuidedFocus } from "./ds/useGuidedValidation";
 import { FieldErrorText } from "./ds/Field";
 import { invalidControlProps } from "../lib/guidedValidation";
+import { mpaClassificationLabel } from "../lib/mpaClassificationStyle.ts";
+import { SUPPORTED_MPA_TYPES } from "../api/mpas.ts";
+import { proposalStatusText, type ProposalStepOutcome } from "../lib/recordProposalSubmission.ts";
 import { formatArea } from "../lib/formatArea";
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
 import { listOrdinances, type LegalResolutionState, type OrdinanceSummary } from "../api/ordinances.ts";
@@ -61,6 +64,8 @@ type ManagementType = "locally-managed" | "nipas-seascape";
 
 interface ManualMpaFormState {
   managementType: ManagementType;
+  /** Edit: the stored whole-MPA classification (any supported value, or a legacy value kept as it is); "" when none is recorded. */
+  mpaType: string;
   name: string;
   shortName: string;
   sitio: string;
@@ -69,6 +74,10 @@ interface ManualMpaFormState {
   province: string;
   /** The MPA's documented establishment date (yyyy-mm-dd), or "" when not documented. Drives MEAT age eligibility. */
   dateEstablished: string;
+  /** POL-03 public information (edit/view of an existing record): the stored values, never rebuilt from other fields. */
+  locationDescription: string;
+  publicDescription: string;
+  publicHistory: string;
   relatedLegalBasis: string;
   ordinanceNumber: string;
   ordinanceTitle: string;
@@ -90,12 +99,27 @@ interface ManualMpaFormState {
 
 interface ManualMpaEntryFormProps {
   mode?: "create" | "view" | "edit";
+  /**
+   * POL-03: "record" (default) is the complete MPA record. "metadata" opens the same form, fields, validation and submission for the MPA
+   * metadata only (Section A with its public information, and the declared area), for entry points that edit metadata without loading
+   * the spatial record (the map workspace metadata action, the Ordinances page). It replaces the former separate metadata dialog.
+   */
+  scope?: "record" | "metadata";
   /** False while the dialog animates out (DialogPresence); the form is always mounted open otherwise. */
   open?: boolean;
   existingMpa?: MPA;
   onRequestEdit?: () => void;
-  /** Staff: open the existing MPA metadata proposal workflow from the read-only record. Never edits the record here. */
+  /** Staff: open this record in its proposal edit mode (the same form an Admin edits). Never edits the record here. */
   onRequestProposal?: () => void;
+  /**
+   * POL-03 Staff proposal edit: when given in Edit mode, the form submits a proposal (with the optional reason) through this handler instead
+   * of saving. It is separate from `onSubmitForApproval`, which only ever proposes a NEW MPA (mpa/create).
+   */
+  onSubmitRecordProposal?: (mpa: MPA, options: { reason: string }) => void | Promise<unknown>;
+  /** The per-request outcome of the last proposal submission (several independent approval requests). */
+  proposalOutcomes?: readonly ProposalStepOutcome[];
+  /** After a request of this proposal was filed: inputs are locked so a retry cannot re-send changed content. */
+  proposalLocked?: boolean;
   proposalDisabledReason?: string;
   /** This MPA's derived legal standing (from the legal resolver), shown beside the recorded status in Section B. */
   legalStandingState?: LegalResolutionState;
@@ -131,6 +155,7 @@ const normalizedLegalIdentity = (value: string) => value.trim().toLocaleLowerCas
 
 const initialForm: ManualMpaFormState = {
   managementType: "locally-managed",
+  mpaType: "",
   name: "",
   shortName: "",
   sitio: "",
@@ -138,6 +163,9 @@ const initialForm: ManualMpaFormState = {
   municipality: "Puerto Princesa City",
   province: "Palawan",
   dateEstablished: "",
+  locationDescription: "",
+  publicDescription: "",
+  publicHistory: "",
   relatedLegalBasis: "",
   ordinanceNumber: "",
   ordinanceTitle: "",
@@ -161,6 +189,7 @@ function formStateFromMpa(existingMpa: MPA | undefined, mode: "create" | "view" 
   return {
     ...initialForm,
     managementType: existingMpa.managementType || initialForm.managementType,
+    mpaType: existingMpa.type?.trim() || "",
     name: existingMpa.name,
     shortName: existingMpa.shortName || "",
     sitio: existingMpa.sitio || "",
@@ -168,6 +197,9 @@ function formStateFromMpa(existingMpa: MPA | undefined, mode: "create" | "view" 
     municipality: mode !== "create" ? existingMpa.municipality ?? "" : existingMpa.municipality || initialForm.municipality,
     province: mode !== "create" ? existingMpa.province ?? "" : existingMpa.province || initialForm.province,
     dateEstablished: existingMpa.dateEstablished || "",
+    locationDescription: existingMpa.locationDescription || "",
+    publicDescription: existingMpa.publicDescription || "",
+    publicHistory: existingMpa.publicHistory || "",
     relatedLegalBasis: existingMpa.ordinanceDetails?.relatedLegalBasis || "",
     ordinanceNumber: existingMpa.ordinanceDetails?.ordinanceNumber || existingMpa.ordinanceNumber || "",
     ordinanceTitle: existingMpa.ordinanceDetails?.title || "",
@@ -254,9 +286,13 @@ function meaningfulFormSnapshot(
 
 export function ManualMpaEntryForm({
   mode = "create",
+  scope = "record",
   existingMpa,
   onRequestEdit,
   onRequestProposal,
+  onSubmitRecordProposal,
+  proposalOutcomes,
+  proposalLocked = false,
   proposalDisabledReason,
   legalStandingState,
   open = true,
@@ -280,6 +316,10 @@ export function ManualMpaEntryForm({
   onCancel,
 }: ManualMpaEntryFormProps) {
   const isViewMode = mode === "view";
+  const metadataScope = scope === "metadata" && mode !== "create";
+  /** Staff proposal edit: the same form and validation, submitted as approval requests (never a direct write). */
+  const proposalMode = mode === "edit" && Boolean(onSubmitRecordProposal);
+  const [reason, setReason] = useState("");
   // Section B shows the linked Ordinance. Only the Add flow registers or links one; the record save never changes it.
   const legalBasisReadOnly = mode !== "create";
   // Ecosystem coverage and the ordinance rules (activities, restrictions, penalties) are created with a new record but are not persisted by the record save, so they are read-only when an existing record is edited.
@@ -287,7 +327,7 @@ export function ManualMpaEntryForm({
   const recordedDataNote = mode !== "create";
   const [form, setForm] = useState<ManualMpaFormState>(() => formStateFromMpa(existingMpa, mode));
   const [boundaryComponents, setBoundaryComponents] = useState<ManualBoundaryComponentDraft[]>(() =>
-    existingMpa ? hydrateManualBoundaryComponentDrafts(existingMpa) : [createManualBoundaryComponentDraft(0)],
+    scope === "metadata" && mode !== "create" ? [] : existingMpa ? hydrateManualBoundaryComponentDrafts(existingMpa) : [createManualBoundaryComponentDraft(0)],
   );
   const [componentToRemove, setComponentToRemove] = useState<string | null>(null);
   const [showRetiredComponents, setShowRetiredComponents] = useState(false);
@@ -348,7 +388,8 @@ export function ManualMpaEntryForm({
   );
 
   const [baselineSnapshot, setBaselineSnapshot] = useState(meaningfulSnapshot);
-  const isDirty = meaningfulSnapshot !== baselineSnapshot;
+  // A typed proposal reason counts as an unsaved change (the discard guard protects it too).
+  const isDirty = meaningfulSnapshot !== baselineSnapshot || (proposalMode && Boolean(reason.trim()) && !proposalLocked);
   const submitErrorRef = useRef<HTMLDivElement>(null);
   const previousBaselineRef = useRef<string | null>(null);
   const previousMode = useRef(mode);
@@ -361,7 +402,7 @@ export function ManualMpaEntryForm({
     previousExistingMpa.current = existingMpa;
     if (!modeChanged && !(mode === "view" && recordChanged)) return;
     const nextForm = formStateFromMpa(existingMpa, mode);
-    const nextBoundaryComponents = existingMpa
+    const nextBoundaryComponents = metadataScope ? [] : existingMpa
       ? hydrateManualBoundaryComponentDrafts(existingMpa)
       : [createManualBoundaryComponentDraft(0)];
     const nextPermittedActivities = activityRowsFromMpa(existingMpa, "permitted");
@@ -389,8 +430,9 @@ export function ManualMpaEntryForm({
     setValidationMessage("");
     setTouched({});
     setAttempted(false);
+    setReason("");
     previousBaselineRef.current = null;
-  }, [existingMpa, mode]);
+  }, [existingMpa, metadataScope, mode]);
 
   const evaluationCache = useRef(new Map<string, { draft: ManualBoundaryComponentDraft; evaluation: ReturnType<typeof evaluateManualBoundaryComponent> }>());
   const boundaryEvaluations = useMemo(
@@ -407,6 +449,7 @@ export function ManualMpaEntryForm({
   );
   const previewCoordinates = useMemo(() => getManualBoundaryPreviewCoordinates(boundaryEvaluations), [boundaryEvaluations]);
   const hierarchyErrors = useMemo(() => {
+    if (metadataScope) return [];
     const validationMpaId = draftId || "manual-entry-validation";
     const components = boundaryEvaluations.map((evaluation) => buildMpaSpatialComponent(evaluation, validationMpaId));
     const changedGeometryIds = new Set(components.filter((component) => {
@@ -415,6 +458,9 @@ export function ManualMpaEntryForm({
     }).map((component) => component.id));
     const containmentIds = new Set(components.filter((component) => {
       const original = boundaryEvaluations.find((evaluation) => evaluation.draft.id === component.id)?.draft.originalComponent;
+      // POL-03: a Staff proposal cannot attach geometry to a new component (it is proposed metadata-only, its boundary after approval), so
+      // a child without geometry is not containment-checked here; containment is enforced when its boundary is proposed and applied.
+      if (proposalMode && component.geometry.polygons.length === 0) return false;
       return changedGeometryIds.has(component.id)
         || Boolean(component.parentComponentId && changedGeometryIds.has(component.parentComponentId))
         || original?.parentComponentId !== component.parentComponentId;
@@ -430,8 +476,24 @@ export function ManualMpaEntryForm({
         : []),
       ...validateMpaSpatialContainment(components, containmentIds),
     ];
-  }, [boundaryEvaluations, draftId]);
+  }, [boundaryEvaluations, draftId, metadataScope, proposalMode]);
+  /**
+   * The children the containment check above could not evaluate (Staff proposal, no geometry): reported as "not evaluated", never as
+   * passed. The server checks containment when a boundary is saved, submitted and approved (and refuses it while the parent has none).
+   */
+  const containmentNotEvaluated = useMemo(() => {
+    if (metadataScope || !proposalMode) return [];
+    const validationMpaId = draftId || "manual-entry-validation";
+    return boundaryEvaluations.filter((evaluation) => {
+      const { draft } = evaluation;
+      if (!draft.parentComponentId) return false;
+      const original = draft.originalComponent;
+      if (original && original.parentComponentId === draft.parentComponentId) return false;
+      return buildMpaSpatialComponent(evaluation, validationMpaId).geometry.polygons.length === 0;
+    }).map(({ draft }) => draft.name.trim() || draft.componentType || "Unnamed component");
+  }, [boundaryEvaluations, draftId, metadataScope, proposalMode]);
   const spatialWarnings = useMemo(() => {
+    if (metadataScope) return [];
     const validationMpaId = draftId || "manual-entry-validation";
     const analysis = analyzeMpaSpatialExtent(boundaryEvaluations.map((evaluation) =>
       buildMpaSpatialComponent(evaluation, validationMpaId),
@@ -440,7 +502,7 @@ export function ManualMpaEntryForm({
       ...analysis.warnings,
       ...analysis.errors.map((error) => `Geometry needs review: ${error}`),
     ];
-  }, [boundaryEvaluations, draftId]);
+  }, [boundaryEvaluations, draftId, metadataScope]);
   const invalidAmount = (value: string) => value.trim() !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0);
   const ecosystemError = [form.mangrove, form.seagrass, form.coralReef].some(invalidAmount)
     ? "Ecosystem hectares must be zero or greater."
@@ -471,9 +533,10 @@ export function ManualMpaEntryForm({
     }
     return [];
   });
-  const boundaryCanSave = boundaryEvaluations.length > 0
+  // Metadata scope edits no spatial data, so its boundaries are neither loaded nor validated here.
+  const boundaryCanSave = metadataScope || (boundaryEvaluations.length > 0
     && boundaryErrors.length === 0
-    && hierarchyErrors.length === 0;
+    && hierarchyErrors.length === 0);
   const boundaryError = boundaryErrors[0] || hierarchyErrors[0] || "";
   /** The component name / role messages above: required entries, reported after a save attempt (guided validation). */
   const boundaryRequiredMessages = boundaryEvaluations.flatMap((evaluation, index) => (
@@ -630,12 +693,10 @@ export function ManualMpaEntryForm({
   );
   const activeBoundaryComponents = boundaryComponents.filter((component) => component.status !== "retired");
   const retiredBoundaryComponents = boundaryComponents.filter((component) => component.status === "retired");
-  const selectedComponentToRemove = boundaryComponents.find((component) => component.id === componentToRemove);
-  const isPersistedComponentToRemove = Boolean(
-    selectedComponentToRemove?.originalComponent && !selectedComponentToRemove.originalComponent.compatibility,
-  );
 
   const requestMainModalClose = () => {
+    // A save or proposal in flight cannot be abandoned midway (as the retired metadata dialog also refused).
+    if (submitting) return;
     const nestedDialogsOpen = document.querySelectorAll('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"])').length > 1;
     if (nestedDialogsOpen) return;
     if (isDirty) {
@@ -648,7 +709,7 @@ export function ManualMpaEntryForm({
 
   // Edit-mode Cancel: an unchanged form returns to the read-only record at once; a changed form asks first, like closing does.
   const requestCancelEdit = () => {
-    if (!onCancelEdit) return;
+    if (!onCancelEdit || submitting) return;
     const nestedDialogsOpen = document.querySelectorAll('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"])').length > 1;
     if (nestedDialogsOpen) return;
     if (isDirty) {
@@ -796,8 +857,31 @@ export function ManualMpaEntryForm({
       return null;
     }
     const mpaId = existingMpa?.id || draftId || `mpa-${Date.now()}`;
-    const spatialFields = buildManualMpaSpatialFields(boundaryEvaluations, mpaId);
     const amountOrUndefined = (value: string) => value.trim() ? Number(value) : undefined;
+    // POL-03: the metadata of an existing record, the same values in both scopes. The stored classification is kept unless the user chose
+    // another one; the public information is the user's own text (blank means cleared). `managementType` is not used for an existing record.
+    const editedMetadata = mode === "create" ? {} : {
+      type: form.mpaType.trim() || existingMpa?.type || "",
+      locationDescription: form.locationDescription,
+      publicDescription: form.publicDescription,
+      publicHistory: form.publicHistory,
+    };
+    if (metadataScope && existingMpa) {
+      setValidationMessage("");
+      return {
+        ...existingMpa,
+        ...editedMetadata,
+        name: form.name.trim(),
+        shortName: form.shortName.trim() || undefined,
+        sitio: form.sitio.trim() || undefined,
+        barangay: form.barangay.trim() || "Unknown",
+        municipality: form.municipality.trim() || undefined,
+        province: form.province.trim() || undefined,
+        dateEstablished: form.dateEstablished.trim(),
+        declaredAreaHa: amountOrUndefined(form.declaredAreaHa),
+      };
+    }
+    const spatialFields = buildManualMpaSpatialFields(boundaryEvaluations, mpaId);
     const toRuleEntries = <T extends ActivityRow | RestrictionRow>(rows: T[], getName: (row: T) => string): OrdinanceRuleEntry[] => rows
       .filter((row) => getName(row).trim() || row.description.trim())
       .map((row) => ({
@@ -839,6 +923,7 @@ export function ManualMpaEntryForm({
       shortName: form.shortName.trim() || undefined,
       managementType: form.managementType,
       type: existingMpa?.type || form.managementType,
+      ...editedMetadata,
       ordinanceNumber: form.ordinanceNumber.trim(),
       legislation: form.ordinanceNumber.trim(),
       // the documented date only: blank stays blank (no current date and no ordinance date is ever put in its place)
@@ -870,7 +955,7 @@ export function ManualMpaEntryForm({
     });
   };
 
-  const handleSubmit = async (action: "draft" | "approval" | "publish") => {
+  const handleSubmit = async (action: "draft" | "approval" | "publish" | "proposal") => {
     if (submittingRef.current) return;
     if (!canSave) {
       // Blocked: mark every invalid field and guide to the first; nothing is created or sent.
@@ -884,6 +969,7 @@ export function ManualMpaEntryForm({
     setSubmitting(true);
     try {
       const pending = action === "draft" ? onSaveDraft(mpa)
+        : action === "proposal" ? onSubmitRecordProposal?.(mpa, { reason: reason.trim() })
         : action === "approval" ? onSubmitForApproval(mpa)
           : onSaveMpa(
             mpa,
@@ -961,6 +1047,43 @@ export function ManualMpaEntryForm({
   const currentValidationMessage = isViewMode
     ? ""
     : (attempted ? saveBlockReason : enteredDataReason) || validationMessage;
+  // POL-03 (D2): the read-only record shows the stored classification itself (Marine Sanctuary, Marine Reserve, a legacy or unknown value),
+  // never a two-way collapse of it.
+  const recordedClassificationLabel = mpaClassificationLabel(existingMpa?.type?.trim() ? existingMpa.type : form.managementType);
+  // POL-03 (D3): editing an existing record offers every supported classification, as the retired metadata dialog did (no new values). A
+  // stored value outside that list is kept as its own option, so it is never silently reclassified. Registering a new MPA keeps the
+  // two registration classifications (unchanged policy).
+  const storedTypeIsSupported = SUPPORTED_MPA_TYPES.includes(form.mpaType as typeof SUPPORTED_MPA_TYPES[number]);
+  const classificationControl = mode === "create"
+    ? <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="locally-managed">{mpaClassificationLabel("locally-managed")}</SelectItem><SelectItem value="nipas-seascape">{mpaClassificationLabel("nipas-seascape")}</SelectItem></SelectContent></Select>
+    : <>
+      <Select value={form.mpaType || undefined} onValueChange={(value) => updateForm("mpaType", value)}>
+        <SelectTrigger id="management-type" className={inputClass} aria-describedby="management-type-hint"><SelectValue placeholder="Not recorded — select a classification" /></SelectTrigger>
+        <SelectContent className="manual-mpa-select-content">
+          {form.mpaType && !storedTypeIsSupported && <SelectItem value={form.mpaType}>{mpaClassificationLabel(form.mpaType)} (existing value)</SelectItem>}
+          {SUPPORTED_MPA_TYPES.map((type) => <SelectItem key={type} value={type}>{mpaClassificationLabel(type)}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <p id="management-type-hint" className="text-xs text-fg-secondary">The whole-MPA classification, not an internal zone or spatial component type. It is kept unless you choose another one.</p>
+    </>;
+  const textareaClass = "min-h-20 rounded-md border-line-strong bg-surface text-sm text-fg shadow-none placeholder:text-fg-muted focus-visible:border-info-line focus-visible:ring-2 focus-visible:ring-info-line";
+  const declaredAreaFieldError = attempted && !isViewMode ? declaredAreaError : "";
+  // Restored from the retired metadata dialog: the declared legal area is not the GIS-calculated area, and changing it needs a legal source.
+  const declaredAreaHint = mode === "create"
+    ? "The legal area stated in the ordinance, in hectares. It is stored separately from the GIS-calculated area, which is measured from the boundaries; neither replaces the other."
+    : "The legal area from the ordinance. It is kept separate from the GIS-calculated area, which is measured from the boundaries and is not changed here. Changing it requires a justification and a legal source.";
+  const title = metadataScope
+    ? proposalMode ? "Propose MPA metadata change" : "Edit MPA metadata"
+    : `Marine Protected Area Record${mode === "edit" ? proposalMode ? " — Propose change" : " — Edit" : ""}`;
+  const description = metadataScope
+    ? proposalMode
+      ? "The same MPA record fields. Your changes are submitted to an Admin for review and are not official until approved."
+      : "The same MPA record fields: the MPA details, public information and declared legal area. Spatial components, ecosystems and ordinances are not changed here."
+    : mode === "edit"
+      ? proposalMode
+        ? "Propose changes to the complete MPA record. They are sent to an Admin for review; the official record does not change until they are approved."
+        : "Edit the complete MPA record and its spatial components."
+      : mode === "view" ? "Manual encoded entry · Read-only" : "Manual encoded entry";
   const currentAreaHa = existingMpa
     ? analyzeMpaSpatialExtent(getMpaSpatialComponents(existingMpa)).areaHa
     : undefined;
@@ -991,10 +1114,11 @@ export function ManualMpaEntryForm({
         <DialogHeader className="text-left">
           <div className={`flex items-start justify-between gap-4 ${isViewMode ? "pr-8" : ""}`}>
             <div className="min-w-0">
-              <DialogTitle className="text-lg font-semibold leading-snug text-fg">Marine Protected Area Record{mode === "edit" ? " — Edit" : ""}</DialogTitle>
-              <DialogDescription className="mt-1 text-sm text-fg-secondary">{mode === "edit" ? "Edit the complete MPA record and its spatial components." : mode === "view" ? "Manual encoded entry · Read-only" : "Manual encoded entry"}</DialogDescription>
+              <DialogTitle className="text-lg font-semibold leading-snug text-fg">{title}</DialogTitle>
+              {metadataScope && existingMpa && <p className="mt-1 text-sm font-medium text-fg" data-testid="mpa-metadata-record-name">{existingMpa.name}</p>}
+              <DialogDescription className="mt-1 text-sm text-fg-secondary">{description}</DialogDescription>
               {isViewMode && onRequestProposal && (
-                <p className="mt-1 text-sm text-fg-secondary" data-testid="staff-proposal-hint">This record is official. Use Propose change to send a metadata change to an Admin for review; nothing changes until it is approved.</p>
+                <p className="mt-1 text-sm text-fg-secondary" data-testid="staff-proposal-hint">This record is official. Use Propose change to edit it and send your changes to an Admin for review; nothing changes until they are approved.</p>
               )}
             </div>
             {isViewMode && onRequestEdit && (
@@ -1011,40 +1135,51 @@ export function ManualMpaEntryForm({
             <InlineAlert tone="danger" role="alert" motion="enter" data-testid="mpa-submit-error">{submitError}</InlineAlert>
           </div>
         )}
+        {/* After a request of a proposal was filed, the inputs are locked: a retry re-sends only what was not filed, with the same content. */}
+        <fieldset disabled={proposalLocked} className="m-0 min-w-0 space-y-8 border-0 p-0">
         <section aria-labelledby="mpa-basic-information">
           <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-line pb-2">
             <h3 id="mpa-basic-information" className={sectionHeadingClass}>A. MPA BASIC INFORMATION</h3>
             {mode === "edit" && sourceTag("Editable here", "section-a-source")}
           </div>
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-            {fieldRow("management-type", "MPA Classification", <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="locally-managed">Locally-managed MPA</SelectItem><SelectItem value="nipas-seascape">NIPAS Seascape</SelectItem></SelectContent></Select>, "none", "", form.managementType === "nipas-seascape" ? "NIPAS Seascape" : "Locally-managed MPA")}
-            {fieldRow("mpa-name", "MPA Name / Complete Name", <Input id="mpa-name" {...requiredProps("mpa-name")} required className={inputClass} value={form.name} onChange={(event) => updateForm("name", event.target.value)} />, true, "sm:col-span-2", form.name)}
-            {fieldRow("short-name", "Short Name", <Input id="short-name" className={inputClass} value={form.shortName} onChange={(event) => updateForm("shortName", event.target.value)} />, false, "", form.shortName || "Not recorded")}
-            {fieldRow("sitio", "Sitio", <Input id="sitio" className={inputClass} value={form.sitio} onChange={(event) => updateForm("sitio", event.target.value)} />, false, "", form.sitio || "Not recorded")}
-            {fieldRow("barangay", "Location / Area Covered", <Input id="barangay" className={inputClass} value={form.barangay} onChange={(event) => updateForm("barangay", event.target.value)} />, false, "", form.barangay || "Not recorded")}
-            {fieldRow("municipality", "Municipality / City", <Input id="municipality" className={inputClass} value={form.municipality} onChange={(event) => updateForm("municipality", event.target.value)} />, false, "", form.municipality || "Not recorded")}
-            {fieldRow("province", "Province", <Input id="province" className={inputClass} value={form.province} onChange={(event) => updateForm("province", event.target.value)} />, false, "", form.province || "Not recorded")}
+            {fieldRow("management-type", "MPA Classification", classificationControl, "none", "", recordedClassificationLabel)}
+            {fieldRow("mpa-name", "MPA Name / Complete Name", <Input id="mpa-name" {...requiredProps("mpa-name")} required maxLength={255} className={inputClass} value={form.name} onChange={(event) => updateForm("name", event.target.value)} />, true, "sm:col-span-2", form.name)}
+            {fieldRow("short-name", "Short Name", <Input id="short-name" maxLength={255} className={inputClass} value={form.shortName} onChange={(event) => updateForm("shortName", event.target.value)} />, false, "", form.shortName || "Not recorded")}
+            {fieldRow("sitio", "Sitio", <Input id="sitio" maxLength={255} className={inputClass} value={form.sitio} onChange={(event) => updateForm("sitio", event.target.value)} />, false, "", form.sitio || "Not recorded")}
+            {fieldRow("barangay", "Location / Area Covered", <Input id="barangay" maxLength={255} className={inputClass} value={form.barangay} onChange={(event) => updateForm("barangay", event.target.value)} />, false, "", form.barangay || "Not recorded")}
+            {fieldRow("municipality", "Municipality / City", <Input id="municipality" maxLength={255} className={inputClass} value={form.municipality} onChange={(event) => updateForm("municipality", event.target.value)} />, false, "", form.municipality || "Not recorded")}
+            {fieldRow("province", "Province", <Input id="province" maxLength={255} className={inputClass} value={form.province} onChange={(event) => updateForm("province", event.target.value)} />, false, "", form.province || "Not recorded")}
             {fieldRow(
               "date-established",
               "Date established",
               <>
                 <Input id="date-established" type="date" className={inputClass} value={form.dateEstablished} onChange={(event) => updateForm("dateEstablished", event.target.value)} aria-describedby="date-established-help" />
-                <p id="date-established-help" className="text-xs text-fg-secondary">Used to determine MPA age eligibility for MEAT assessments. Leave blank if not documented.</p>
+                <p id="date-established-help" className="text-xs text-fg-secondary">Used to determine MPA age eligibility for MEAT assessments. Leave blank if not documented; age eligibility cannot be determined until a date is recorded.</p>
               </>,
               false,
               "",
               form.dateEstablished || "Not recorded",
             )}
-            {mode !== "create" && fieldRow("location-description", "Additional location description", null, "none", "sm:col-span-2", existingMpa?.locationDescription?.trim() || "Not recorded", true)}
           </div>
+          {mode !== "create" && (
+            <div className="mt-6" role="group" aria-labelledby="public-information">
+              <h4 id="public-information" className="mb-3 text-sm font-semibold text-fg">Public information</h4>
+              <div className="grid gap-y-4">
+                {fieldRow("location-description", "Additional location description", <Textarea id="location-description" className={textareaClass} value={form.locationDescription} onChange={(event) => updateForm("locationDescription", event.target.value)} />, false, "", form.locationDescription.trim() || "Not recorded")}
+                {fieldRow("public-description", "Public description", <Textarea id="public-description" className={textareaClass} value={form.publicDescription} onChange={(event) => updateForm("publicDescription", event.target.value)} />, false, "", form.publicDescription.trim() || "Not recorded")}
+                {fieldRow("public-history", "Public history", <Textarea id="public-history" className={textareaClass} value={form.publicHistory} onChange={(event) => updateForm("publicHistory", event.target.value)} />, false, "", form.publicHistory.trim() || "Not recorded")}
+              </div>
+            </div>
+          )}
           {mode === "edit" && (
-            <p className="mt-3 text-xs text-fg-secondary" data-testid="metadata-dialog-note">
-              Only the fields changed here are saved. The additional location description and the public description or history are not changed by this form; use “Edit MPA metadata” in the map workspace.
+            <p className="mt-3 text-xs text-fg-secondary" data-testid="metadata-changed-only-note">
+              Only the fields you change are {proposalMode ? "proposed" : "saved"}; a cleared field is {proposalMode ? "proposed" : "saved"} as not recorded.
             </p>
           )}
         </section>
 
-        <section aria-labelledby="legal-basis">
+        {!metadataScope && <section aria-labelledby="legal-basis">
           <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-line pb-2">
             <h3 id="legal-basis" className={sectionHeadingClass}>B. LEGAL BASIS</h3>
             {legalBasisReadOnly && sourceTag("Read-only · linked ordinance", "section-b-source")}
@@ -1122,9 +1257,9 @@ export function ManualMpaEntryForm({
               <FieldErrorText id="confirm-distinct-instrument" error={distinctInstrumentError} className="mt-1" />
             </div>
           )}
-        </section>
+        </section>}
 
-        <section aria-labelledby="spatial-components">
+        {!metadataScope && <section aria-labelledby="spatial-components">
           <div className={sectionHeaderClass}>
             <div>
               <h3 id="spatial-components" className={sectionHeadingClass}>C. SPATIAL COMPONENTS / BOUNDARIES</h3>
@@ -1183,6 +1318,8 @@ export function ManualMpaEntryForm({
           {isViewMode && activeBoundaryComponents.length === 0 && (
             <p className="text-sm text-fg-secondary">No current boundary coordinates.</p>
           )}
+          {/* POL-06: retired components stay visible read-only (Admin and Staff); reactivation is the dedicated lifecycle action, because the
+              record save never persisted an in-form Reactivate. */}
           {retiredBoundaryComponents.length > 0 && mode === "edit" && <>
             <Button type="button" variant="secondary" size="sm" className="mt-3 border-line-strong bg-surface text-fg hover:!bg-surface-raised hover:!text-fg" onClick={() => setShowRetiredComponents((shown) => !shown)}>
               {showRetiredComponents ? "Hide" : "Show"} retired components ({retiredBoundaryComponents.length})
@@ -1190,24 +1327,34 @@ export function ManualMpaEntryForm({
             {showRetiredComponents && <div className="mt-3 space-y-2" aria-label="Retired boundary components">
               {retiredBoundaryComponents.map((component) => {
                 const parent = boundaryComponents.find((candidate) => candidate.id === component.parentComponentId);
-                const canReactivate = !component.parentComponentId || parent?.status !== "retired";
-                return <div key={component.id} className="flex flex-wrap items-start justify-between gap-3 rounded-sm border border-warning-line bg-warning-bg p-3 text-sm text-fg">
-                  <div>
-                    <p className="font-semibold">{component.name || component.componentType || "Unnamed boundary area"} <span className="text-xs font-normal text-warning">Retired</span></p>
-                    <p className="mt-1 text-sm text-fg-secondary">Last recorded boundary: {component.originalComponent?.boundaryVersions?.find((version) => version.status === "current")?.effectiveDate || "date not recorded"} · {component.originalComponent?.boundaryVersions?.filter((version) => version.status === "historical").length || 0} historical version(s)</p>
-                    {!canReactivate && <p className="text-xs text-warning">Reactivate the parent component first.</p>}
-                  </div>
-                  <Button type="button" variant="secondary" size="sm" disabled={!canReactivate} onClick={() => setBoundaryComponents((components) => reactivateManualBoundaryComponent(components, component.id))}>Reactivate</Button>
+                const parentRetired = Boolean(component.parentComponentId) && parent?.status === "retired";
+                return <div key={component.id} className="rounded-sm border border-warning-line bg-warning-bg p-3 text-sm text-fg" data-testid="retired-component">
+                  <p className="font-semibold">{component.name || component.componentType || "Unnamed boundary area"} <span className="text-xs font-normal text-warning">Retired</span></p>
+                  <p className="mt-1 text-sm text-fg-secondary">Last recorded boundary: {component.originalComponent?.boundaryVersions?.find((version) => version.status === "current")?.effectiveDate || "date not recorded"} · {component.originalComponent?.boundaryVersions?.filter((version) => version.status === "historical").length || 0} historical version(s)</p>
+                  {parentRetired && <p className="text-xs text-warning">Its parent component is also retired: reactivate the parent first.</p>}
                 </div>;
               })}
             </div>}
           </>}
-        </section>
+          {mode === "edit" && (
+            <InlineAlert tone="info" className="mt-3 py-2" data-testid="lifecycle-actions-note-info">
+              {proposalMode
+                ? "Retiring or reactivating a component is a separate lifecycle request with its own required reason, reviewed by an Admin. Select the component in the map workspace component list (retired components are listed there too) and use Request retirement or Request component reactivation."
+                : "Retiring or reactivating a component is a separate lifecycle action with its own required reason, recorded in the audit log. Select the component in the map workspace component list (retired components are listed there too) and use Retire component or Reactivate component."}
+            </InlineAlert>
+          )}
+          {containmentNotEvaluated.length > 0 && (
+            <InlineAlert tone="info" role="status" className="mt-3 py-2" data-testid="containment-not-evaluated">
+              Containment within the parent was not evaluated for {containmentNotEvaluated.join(", ")}: there is no boundary to check yet. It is not a
+              passed check. The server checks it when a boundary is saved, submitted and approved, and refuses it while the parent has no current boundary.
+            </InlineAlert>
+          )}
+        </section>}
 
         <section aria-labelledby="area-ecosystems">
-          <h3 id="area-ecosystems" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>D. MPA AREA AND ECOSYSTEM SUMMARY</h3>
+          <h3 id="area-ecosystems" className={`${sectionHeadingClass} mb-4 border-b border-line pb-2`}>{metadataScope ? "D. DECLARED LEGAL AREA" : "D. MPA AREA AND ECOSYSTEM SUMMARY"}</h3>
           <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-            {mode === "edit" && fieldRow("calculated-area", "Calculated current GIS area (read-only)", null, "none", "", currentAreaHa === undefined
+            {mode === "edit" && !metadataScope && fieldRow("calculated-area", "Calculated current GIS area (read-only)", null, "none", "", currentAreaHa === undefined
               ? "Not available — no current authoritative boundary"
               : `${formatArea(currentAreaHa)} ha`, true)}
             {isViewMode ? <>
@@ -1217,14 +1364,14 @@ export function ManualMpaEntryForm({
               {fieldRow("declared-area", "Declared Total MPA Area (hectares)", null, false, "", existingMpa?.declaredAreaHa === undefined
                 ? "Not recorded"
                 : `${formatArea(existingMpa.declaredAreaHa)} ha`)}
-            </> : fieldRow("declared-area", "Declared Total MPA Area (hectares)", <Input id="declared-area" type="number" min="0" step="0.0001" className={inputClass} value={form.declaredAreaHa} onChange={(event) => updateForm("declaredAreaHa", event.target.value)} />, false, "", form.declaredAreaHa ? `${formatArea(Number(form.declaredAreaHa))} ha` : "Not recorded")}
+            </> : fieldRow("declared-area", "Declared Total MPA Area (hectares)", <><Input id="declared-area" type="number" min="0" step="0.0001" className={inputClass} value={form.declaredAreaHa} onChange={(event) => updateForm("declaredAreaHa", event.target.value)} {...invalidControlProps("declared-area", declaredAreaFieldError, "declared-area-hint")} /><FieldErrorText id="declared-area" error={declaredAreaFieldError} /><p id="declared-area-hint" className="text-xs text-fg-secondary">{declaredAreaHint}</p></>, false, "", form.declaredAreaHa ? `${formatArea(Number(form.declaredAreaHa))} ha` : "Not recorded")}
           </div>
-          {mode !== "create" && (
+          {isViewMode && (
             <p className="mt-2 text-xs text-fg-secondary" data-testid="area-source-note">
               The declared area is the legal value (a change asks for its legal source). The calculated GIS area is measured from the current verified boundaries and never replaces it.
             </p>
           )}
-          <div className="border-b border-line py-3">
+          {!metadataScope && <div className="border-b border-line py-3">
             <Label className="text-sm font-semibold text-fg">MPA-wide Ecosystem Summary</Label>
             {recordedDataNote && <p className="mt-1 text-sm text-fg-secondary" data-testid="recorded-ecosystem-note">Read-only here. Update ecosystem records in the Ecosystem Inventory.</p>}
             {recordedDataReadOnly && ecosystemSummary ? <RecordEcosystemSummary summaries={ecosystemSummary} /> : <>
@@ -1261,9 +1408,10 @@ export function ManualMpaEntryForm({
             </div>
             {recordedDataReadOnly && form.ecosystemsProtected.length === 0 && <p className="text-sm text-fg-secondary">No ecosystem coverage recorded.</p>}
             </>}
-          </div>
+          </div>}
         </section>
 
+        {!metadataScope && <>
         <section aria-labelledby="permitted-activities">
           <div className={sectionHeaderClass}>
             <div>
@@ -1363,6 +1511,28 @@ export function ManualMpaEntryForm({
             ))}
           </div>}
         </section>
+        </>}
+
+        {proposalMode && (
+          <section aria-labelledby="proposal-information" data-testid="proposal-information">
+            <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-line pb-2">
+              <h3 id="proposal-information" className={sectionHeadingClass}>PROPOSAL INFORMATION</h3>
+            </div>
+            <div className="grid gap-y-4">
+              <InlineAlert tone="info" className="py-2" data-testid="mpa-proposal-note">
+                These changes are a proposal: the official MPA record stays as it is until an Admin approves them. Each kind of change is sent as its own request (MPA details, each component, each boundary correction), and an Admin approves or rejects each one separately.
+              </InlineAlert>
+              <div className="grid min-w-0 content-start gap-1.5">
+                <Label htmlFor="proposal-reason" className="text-sm font-medium text-fg">Reason for change (optional)</Label>
+                <Textarea id="proposal-reason" maxLength={4000} className={textareaClass} value={reason} onChange={(event) => { setReason(event.target.value); setValidationMessage(""); }} aria-describedby="proposal-reason-hint" />
+                <p id="proposal-reason-hint" className="text-xs text-fg-secondary">
+                  Attached to the MPA details and component requests and shown to the reviewing Admin. It is not attached to a boundary correction: the boundary submission does not carry a reason. It does not replace the justification and legal source required when the declared legal area changes.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+        </fieldset>
 
         {!isViewMode && spatialWarnings.map((warning) => (
           <InlineAlert key={warning} tone="warning" role="status" className="py-2">{warning}</InlineAlert>
@@ -1375,14 +1545,25 @@ export function ManualMpaEntryForm({
             </div>
           )}
           {currentValidationMessage && <InlineAlert tone="warning" role="status" data-testid="mpa-validation-message" className="py-2">{currentValidationMessage}</InlineAlert>}
+          {proposalMode && proposalOutcomes && proposalOutcomes.length > 0 && (
+            <ul className="space-y-1 text-sm text-fg" aria-label="Proposal requests" data-testid="proposal-outcomes">
+              {proposalOutcomes.map((outcome) => (
+                <li key={outcome.key} data-status={outcome.status}>
+                  <span className="font-medium">{outcome.label}</span>: {proposalStatusText(outcome.status)}{outcome.detail ? ` — ${outcome.detail}` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <span className="text-sm text-fg-secondary">* Required fields. A submitted polygon requires at least three valid points.</span>
             <div className="flex flex-wrap gap-2 sm:justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:basis-[7rem]">
-              <Button type="button" variant="secondary" className="sm:min-w-24" onClick={mode === "edit" && onCancelEdit ? requestCancelEdit : requestMainModalClose}>Cancel</Button>
-              {isStaff ? <>
+              <Button type="button" variant="secondary" className="sm:min-w-24" disabled={submitting} onClick={mode === "edit" && onCancelEdit ? requestCancelEdit : requestMainModalClose}>Cancel</Button>
+              {proposalMode ? (
+                <Button type="button" className="sm:min-w-32" loading={submitting} onClick={() => { void handleSubmit("proposal"); }}><Send className="mr-2 size-4" />{submitting ? "Submitting…" : proposalLocked ? "Retry remaining" : "Submit proposal"}</Button>
+              ) : isStaff ? <>
                 {/* No server-side drafts exist: a Staff entry is submitted as an mpa/create proposal for Admin review. */}
                 <Button type="button" loading={submitting} onClick={() => { void handleSubmit("approval"); }}><Send className="mr-2 size-4" />{submitting ? "Sending…" : "Send to Admin"}</Button>
-              </> : <Button type="button" className="sm:min-w-32" loading={submitting} onClick={() => { void handleSubmit("publish"); }}><Save className="mr-2 size-4" />{submitting ? "Saving…" : mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
+              </> : <Button type="button" className="sm:min-w-32" loading={submitting} onClick={() => { void handleSubmit("publish"); }}><Save className="mr-2 size-4" />{submitting ? "Saving…" : metadataScope ? "Save metadata" : mode === "edit" ? "Save Changes" : "Save MPA Record"}</Button>}
             </div>
           </div>
         </DialogFooter>}
@@ -1391,14 +1572,13 @@ export function ManualMpaEntryForm({
     <AlertDialog open={componentToRemove !== null} onOpenChange={(open) => { if (!open) setComponentToRemove(null); }}>
       <AlertDialogContent overlayClassName="!z-[2400] bg-scrim" className="manual-mpa-dark !z-[2410]">
         <AlertDialogHeader>
-          <AlertDialogTitle>{isPersistedComponentToRemove ? "Retire this boundary component?" : "Remove this unpersisted component?"}</AlertDialogTitle>
-          <AlertDialogDescription>{isPersistedComponentToRemove
-            ? "Its historical boundary versions and legal and coordinate provenance will be preserved, but it will no longer be part of the current MPA boundary."
-            : "Its coordinate values, declared area, and source details will be removed from this unsaved entry."}</AlertDialogDescription>
+          {/* POL-06: only an unsaved new component can be removed here; recorded components use the dedicated lifecycle actions. */}
+          <AlertDialogTitle>Remove this unpersisted component?</AlertDialogTitle>
+          <AlertDialogDescription>Its coordinate values, declared area, and source details will be removed from this unsaved entry.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep component</AlertDialogCancel>
-          <AlertDialogAction className="bg-danger-solid text-danger-solid-fg hover:!bg-danger-solid/90 hover:!text-danger-solid-fg" onClick={(event) => { event.preventDefault(); confirmRemoveBoundaryComponent(); }}>{isPersistedComponentToRemove ? "Retire component" : "Remove component"}</AlertDialogAction>
+          <AlertDialogAction className="bg-danger-solid text-danger-solid-fg hover:!bg-danger-solid/90 hover:!text-danger-solid-fg" onClick={(event) => { event.preventDefault(); confirmRemoveBoundaryComponent(); }}>Remove component</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1406,9 +1586,16 @@ export function ManualMpaEntryForm({
       <AlertDialogContent overlayClassName="!z-[2400] bg-scrim" className="manual-mpa-dark !z-[2410]">
         <AlertDialogHeader>
           <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-          <AlertDialogDescription>{discardTarget === "view"
-            ? "You have unsaved changes in this MPA record. If you cancel now, your changes will be lost and the saved record is shown again."
-            : "You have unsaved changes in this MPA record. If you leave now, your current entries will be lost."}</AlertDialogDescription>
+          <AlertDialogDescription data-testid="discard-description">{proposalMode && proposalLocked
+            // After a partial submission some requests are already filed: never say that nothing was sent.
+            ? "Some of these changes were already sent and stay with an Admin for review (see the request list). The requests that were not sent will not be sent if you leave now."
+            : proposalMode
+            ? (discardTarget === "view"
+              ? "Your proposed changes have not been submitted. If you cancel now, they will be lost and the saved record is shown again."
+              : "Your proposed changes have not been submitted. If you leave now, they will be lost and nothing is sent for review.")
+            : discardTarget === "view"
+              ? "You have unsaved changes in this MPA record. If you cancel now, your changes will be lost and the saved record is shown again."
+              : "You have unsaved changes in this MPA record. If you leave now, your current entries will be lost."}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep Editing</AlertDialogCancel>

@@ -215,7 +215,7 @@ test("Admin: hand-off to the metadata dialog and back; cancel, Escape and an unc
     await discard.getByRole("button", { name: "Keep Editing" }).click();
     assert.equal(await dialog.getByLabel("Date established").inputValue(), "2001-01-01", "Keep Editing keeps the edit");
     await dialog.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("alertdialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard Changes" }).click();
+    await page.getByRole("alertdialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard and Exit" }).click();
     await backOnDetails(page, "Edit MPA metadata", "Reef One Sanctuary");
     assert.equal(await dateOf(page, "Reef One Sanctuary"), "2004-06-15");
 
@@ -272,14 +272,14 @@ test("Admin: the declared-area safeguard still applies and cancelling it sends n
     const { page, context, sent } = await open(browser, base, { role: "Admin" });
     await openDetails(page);
     const dialog = await openMetadata(page, "Edit MPA metadata", "Reef One Sanctuary");
-    await dialog.getByLabel("Declared legal area (ha)").fill("12");
+    await dialog.getByLabel("Declared Total MPA Area (hectares)").fill("12");
     await dialog.getByRole("button", { name: "Save metadata" }).click();
     const source = page.getByRole("dialog", { name: "Declared legal area source" });
     await source.waitFor();
     await source.getByRole("button", { name: "Cancel" }).click();
     await dialog.getByRole("alert").waitFor();
     assert.equal(mpaWrites(sent).length, 1, "only the refused attempt; cancelling the prompt sends nothing");
-    assert.equal(await dialog.getByLabel("Declared legal area (ha)").inputValue(), "12", "the edit is kept");
+    assert.equal(await dialog.getByLabel("Declared Total MPA Area (hectares)").inputValue(), "12", "the edit is kept");
 
     await dialog.getByRole("button", { name: "Save metadata" }).click();
     await source.waitFor();
@@ -317,6 +317,8 @@ test("Admin: a failed save keeps the dialog and the edit; a duplicate press send
     assert.equal(await page.getByText("MPA metadata updated.", { exact: true }).count(), 0, "no success is claimed");
     assert.equal(await saveButton.isEnabled(), true, "Save is usable again");
     await saveButton.click();
+    // POL-03: the save first reads the current record (conflict check), so release the held PATCH only once it has been sent.
+    for (let attempt = 0; attempt < 50 && mpaWrites(sent).length < 2; attempt += 1) await page.waitForTimeout(100);
     release();
     await backOnDetails(page, "Edit MPA metadata", "Reef One Sanctuary");
     assert.equal(await dateOf(page, "Reef One Sanctuary"), "2005-01-31");
@@ -359,6 +361,8 @@ test("Staff: one separate mpa/update proposal for the chosen MPA, never a PATCH;
     assert.equal(await dialog.getByLabel("Date established").inputValue(), "2010-03-01", "a refused proposal keeps the entry");
     assert.equal(await page.getByText("MPA metadata change proposed.", { exact: true }).count(), 0);
 
+    // POL-03: the optional reason is sent as the request reason, never inside the metadata payload.
+    await dialog.getByLabel(/Reason for change/).fill("Date from the 2010 council minutes.");
     await dialog.getByRole("button", { name: "Submit proposal" }).click();
     await page.getByText("MPA metadata change proposed.", { exact: true }).waitFor();
     assert.ok(await page.getByText(/It is separate from any ordinance proposal and requires Admin approval\./).isVisible());
@@ -367,7 +371,9 @@ test("Staff: one separate mpa/update proposal for the chosen MPA, never a PATCH;
     await page.waitForTimeout(500);
     const posts = sent.filter((item) => item.path === "/api/v1/approvals/");
     assert.equal(posts.length, 2, "the refused attempt and one successful proposal; nothing repeated after the reload failure");
-    assert.deepEqual(posts[1].body, { request_type: "mpa", action: "update", target_mpa_id: "mpa-two", proposed_payload: { date_established: "2010-03-01" } });
+    assert.deepEqual(posts[1].body, {
+      request_type: "mpa", action: "update", target_mpa_id: "mpa-two", proposed_payload: { date_established: "2010-03-01" }, reason: "Date from the 2010 council minutes.",
+    });
     assert.deepEqual(mpaWrites(sent), [], "Staff never write the MPA directly");
     await context.close();
   });
@@ -461,7 +467,8 @@ test("phone and desktop, Dark and Light: details and the metadata dialog fit, ke
       const action = role === "Admin" ? "Edit MPA metadata" : "Propose MPA metadata change";
       const dialog = await openMetadata(page, action, "Reef One Sanctuary");
       assert.ok(await overflow() <= 0, `${label} metadata dialog: no horizontal overflow`);
-      const scrolls = await dialog.evaluate((element) => getComputedStyle(element).overflowY);
+      // POL-03: the large-dialog structure scrolls its body between a fixed header and footer (the dialog itself clips).
+      const scrolls = await dialog.locator('[data-slot="dialog-body"]').evaluate((element) => getComputedStyle(element).overflowY);
       assert.equal(scrolls, "auto", `${label}: the metadata dialog keeps its own scrolling`);
       assert.deepEqual((await scanAccessibility(page, { include: '[role="dialog"]' })).map((finding) => `${finding.id}: ${finding.help}`), [], `${label} metadata dialog: accessibility`);
       await page.keyboard.press("Escape");

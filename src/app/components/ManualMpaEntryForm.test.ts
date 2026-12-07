@@ -5,13 +5,13 @@ import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes.ts";
 
 const formSource = readFileSync(new URL("./ManualMpaEntryForm.tsx", import.meta.url), "utf8");
 const boundarySource = readFileSync(new URL("./ManualBoundaryComponentCard.tsx", import.meta.url), "utf8");
-const metadataSource = readFileSync(new URL("./MpaMetadataDialog.tsx", import.meta.url), "utf8");
 const componentTypesSource = readFileSync(new URL("../lib/spatialComponentTypes.ts", import.meta.url), "utf8");
 const manualCoordinatesSource = readFileSync(new URL("../lib/manualCoordinates.ts", import.meta.url), "utf8");
 const modalStyles = readFileSync(new URL("../../styles/manual-mpa-modal.css", import.meta.url), "utf8");
 
 test("manual MPA entry restores the historical title and ordered sections", () => {
-  assert.match(formSource, /<DialogTitle[^>]*>Marine Protected Area Record/);
+  assert.match(formSource, /<DialogTitle[^>]*>\{title\}<\/DialogTitle>/);
+  assert.ok(formSource.includes('`Marine Protected Area Record${mode === "edit"'), "the record title is kept (metadata scope has its own)");
   assert.match(formSource, /"Manual encoded entry"/);
 
   const sections = [
@@ -55,11 +55,11 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
   assert.doesNotMatch(sectionA, /"Barangay"/);
   assert.match(sectionA, /form\.barangay/);
   assert.match(sectionA, /form\.sitio/);
-  assert.match(metadataSource, /Location \/ Area Covered/);
-  assert.match(metadataSource, /htmlFor="mpa-metadata-sitio">Sitio/);
-  assert.doesNotMatch(metadataSource, />Barangay</);
-  assert.match(metadataSource, /sitio: mpa\?\.sitio/);
-  assert.match(metadataSource, /sitio: form\.sitio\.trim\(\) \|\| null/);
+  // POL-03: the retired metadata dialog's Sitio rule lives in the shared record form: a single-line input with the backend's 255 limit.
+  assert.match(sectionA, /fieldRow\("sitio", "Sitio", <Input id="sitio" maxLength=\{255\}/);
+  assert.doesNotMatch(sectionA, /<Textarea id="sitio"/);
+  assert.match(formSource, /sitio: existingMpa\.sitio \|\| ""/);
+  assert.match(formSource, /sitio: form\.sitio\.trim\(\) \|\| undefined/);
   assert.match(sectionB, /Ordinance Number/);
   // Section B shows the linked Ordinance: only the Add flow can edit it; view and edit show it read-only, with the note.
   assert.match(formSource, /const legalBasisReadOnly = mode !== "create"/);
@@ -72,6 +72,18 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
     assert.match(sectionB, new RegExp(`fieldRow\\("${id}",[^\\n]*legalBasisReadOnly\\)\\}`), `${id} is read-only outside Add`);
   }
   assert.match(formSource, /isViewMode && !onRequestEdit && onRequestProposal[\s\S]*?Propose change/);
+  // POL-03 (D2): the read-only classification is the stored value's label, not a two-way collapse.
+  assert.match(formSource, /const recordedClassificationLabel = mpaClassificationLabel\(existingMpa\?\.type\?\.trim\(\) \? existingMpa\.type : form\.managementType\)/);
+  assert.match(sectionA, /fieldRow\("management-type", "MPA Classification", classificationControl, "none", "", recordedClassificationLabel\)/);
+  // POL-03 (D3): registering keeps its two classifications; editing an existing record offers every supported classification (as the
+  // retired metadata dialog did) and keeps an unrecognised stored value as its own option, so nothing is silently reclassified.
+  const control = formSource.slice(formSource.indexOf('const classificationControl = mode === "create"'), formSource.indexOf("const textareaClass ="));
+  const editStart = control.indexOf(": <>");
+  assert.equal((control.slice(0, editStart).match(/<SelectItem value=/g) ?? []).length, 2, "registration keeps the two classification options");
+  assert.match(control.slice(editStart), /SUPPORTED_MPA_TYPES\.map\(\(type\) => <SelectItem key=\{type\} value=\{type\}>\{mpaClassificationLabel\(type\)\}/);
+  assert.match(control.slice(editStart), /form\.mpaType && !storedTypeIsSupported && <SelectItem value=\{form\.mpaType\}>\{mpaClassificationLabel\(form\.mpaType\)\} \(existing value\)/);
+  assert.match(formSource, /mpaType: existingMpa\.type\?\.trim\(\) \|\| ""/, "edit starts from the stored classification, never a default");
+  assert.doesNotMatch(sectionA, /"nipas-seascape" \? "NIPAS Seascape" : "Locally-managed MPA"/);
   // Ecosystem coverage and the ordinance rules are created with a new record but not persisted by the record save:
   // read-only when viewing or editing, editable only when creating, each with a pointer to the supported module.
   assert.match(formSource, /const recordedDataReadOnly = mode !== "create"/);
@@ -88,10 +100,14 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
   assert.match(formSource, /recordRules && recordedDataReadOnly\s*\? <RecordRuleList rules=\{recordRules\.bySection\.permitted\}/);
   assert.match(formSource, /recordRules && recordedDataReadOnly\s*\? <RecordRuleList rules=\{recordRules\.bySection\.penalties\}/);
   assert.match(formSource, /recordedDataReadOnly && ecosystemSummary \? <RecordEcosystemSummary summaries=\{ecosystemSummary\} \/>/);
-  // The free-text location description is shown read-only (never an input in the record form) and the link to the Ordinances
-  // module is offered only in View, so leaving the page can never discard unsaved edits.
-  assert.match(formSource, /mode !== "create" && fieldRow\("location-description", "Additional location description", null, "none", "sm:col-span-2", existingMpa\?\.locationDescription\?\.trim\(\) \|\| "Not recorded", true\)/);
-  assert.doesNotMatch(formSource, /id="location-description"/);
+  // POL-03 (D3): the public information (location description, public description, public history) is part of the record form for both
+  // roles: read-only in View, editable in Edit, initialised from the stored values only (never rebuilt from sitio/municipality/province),
+  // and not offered when registering. The link to the Ordinances module is offered only in View, so leaving can never discard edits.
+  for (const [id, field] of [["location-description", "locationDescription"], ["public-description", "publicDescription"], ["public-history", "publicHistory"]]) {
+    assert.ok(sectionA.includes(`fieldRow("${id}", `) && sectionA.includes(`<Textarea id="${id}" className={textareaClass} value={form.${field}}`), `${id} is an editable textarea`);
+    assert.ok(formSource.includes(`${field}: existingMpa.${field} || ""`), `${field} starts from the stored value`);
+  }
+  assert.match(sectionA, /\{mode !== "create" && \(\s*<div className="mt-6" role="group" aria-labelledby="public-information">/);
   assert.match(formSource, /\{isViewMode && \(\s*<p[^>]*data-testid="ordinance-link-note">\s*<Link to="\/dashboard\/ordinances"/);
   const rulesStart = formSource.indexOf('<Label className="text-sm font-semibold text-fg">MPA-wide Ecosystem Summary</Label>');
   const rulesEnd = formSource.indexOf("</section>", formSource.indexOf('<section aria-labelledby="penalties-fines">'));
@@ -103,8 +119,11 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
   assert.equal((recordedSections.match(/data-testid="recorded-rules-note"/g) ?? []).length, 4);
   assert.match(recordedSections, /Ecosystem Inventory/);
   assert.match(recordedSections, /Ordinances module/);
-  // Declared area is persisted by the record save, so it stays an editable control outside view mode.
-  assert.match(formSource, /: fieldRow\("declared-area", "Declared Total MPA Area \(hectares\)", <Input id="declared-area"/);
+  // Declared area is persisted by the record save, so it stays an editable control outside view mode; POL-03 marks an invalid value on
+  // the field itself after a blocked save (guided validation, as the retired metadata dialog did).
+  assert.match(formSource, /: fieldRow\("declared-area", "Declared Total MPA Area \(hectares\)", <><Input id="declared-area"[^\n]*invalidControlProps\("declared-area", declaredAreaFieldError, "declared-area-hint"\)[^\n]*<p id="declared-area-hint"[^\n]*\{declaredAreaHint\}/);
+  // The declared-area guidance restored from the retired metadata dialog: legal area versus GIS-calculated area, and its legal source.
+  assert.match(formSource, /kept separate from the GIS-calculated area, which is measured from the boundaries and is not changed here\. Changing it requires a justification and a legal source\./);
   assert.match(sectionB, /Ordinance Title/);
   assert.match(sectionB, /Issuing Body/);
   assert.match(sectionB, /Existing Ordinance records use this number/);

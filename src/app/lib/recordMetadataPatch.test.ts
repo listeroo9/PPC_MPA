@@ -81,3 +81,21 @@ test("date established is sent only when it changes; a cleared date is sent as n
 test("a blank name is never sent (the form requires one)", () => {
   assert.equal("name" in recordMetadataChanges(loaded, { ...loaded, name: "  " }), false);
 });
+
+test("POL-03: the stored classification is compared as text, never defaulted, so an untouched Marine Sanctuary or blank type is not rewritten", () => {
+  const sanctuary = { ...loaded, type: "marine sanctuary", managementType: "locally-managed" };
+  assert.deepEqual(recordMetadataChanges(sanctuary, { ...sanctuary, name: "Renamed" }), { name: "Renamed" });
+  assert.deepEqual(recordMetadataChanges(sanctuary, { ...sanctuary, type: "marine reserve" }), { mpaType: "marine reserve" });
+  const blank = { ...loaded, type: "", managementType: "locally-managed" };
+  assert.deepEqual(recordMetadataChanges(blank, { ...blank, name: "Renamed", type: "" }), { name: "Renamed" }, "a blank type stays unsent");
+  assert.deepEqual(recordMetadataChanges(blank, { ...blank, type: "nipas-seascape" }), { mpaType: "nipas-seascape" });
+  assert.deepEqual(recordMetadataChanges(sanctuary, { ...sanctuary, type: "" }), {}, "a classification cannot be cleared");
+});
+
+test("POL-03: the public information fields are sent only when changed; clearing sends null; a caller without them never clears them", () => {
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, publicDescription: "An updated reef description." }), { publicDescription: "An updated reef description." });
+  assert.deepEqual(recordMetadataChanges(loaded, { ...loaded, locationDescription: "  ", publicHistory: "" }), { locationDescription: null, publicHistory: null });
+  assert.deepEqual(mapMpaMetadataPatch({ locationDescription: null, publicHistory: null }), { location_description: null, public_history: null });
+  const { locationDescription: _l, publicDescription: _d, publicHistory: _h, ...withoutPublic } = loaded;
+  assert.deepEqual(recordMetadataChanges(loaded, { ...withoutPublic, locationDescription: undefined }), {});
+});

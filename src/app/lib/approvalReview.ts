@@ -5,6 +5,7 @@
  * re-validates every proposal at approval time and remains the authority; nothing here decides whether a change is allowed.
  */
 import { iconKeyFallbackLabel } from "./activityIconKeys.ts";
+import { mpaClassificationLabel } from "./mpaClassificationStyle.ts";
 import { ApiError } from "../api/errors.ts";
 import type { ApprovalAction, ApprovalRequestSummary, ApprovalRequestType } from "../api/approvals.ts";
 
@@ -174,15 +175,16 @@ export function compareFields(
 }
 
 export const MPA_FIELD_LABELS: FieldLabels = {
-  name: "Name",
-  short_name: "Short name",
-  mpa_type: "MPA type",
+  // POL-03: the same terms as the MPA record and metadata forms (labels only; the field keys and values are unchanged).
+  name: "MPA Name / Complete Name",
+  short_name: "Short Name",
+  mpa_type: "MPA Classification",
   sitio: "Sitio",
-  barangay: "Barangay",
-  municipality: "Municipality",
+  barangay: "Location / Area Covered",
+  municipality: "Municipality / City",
   province: "Province",
   declared_area_ha: "Declared legal area (ha)",
-  location_description: "Location description",
+  location_description: "Additional location description",
   date_established: "Date established",
   public_description: "Public description",
   public_history: "Public history",
@@ -260,10 +262,17 @@ export interface MpaUpdateReview {
   areaSource: DeclaredAreaSource | null;
 }
 
+/** The classification row shows the readable label for both values (the comparison itself still uses the stored identifiers). */
+function readableClassification(change: FieldChange): FieldChange {
+  if (change.field !== "mpa_type") return change;
+  const label = (value: string) => (value === "Not recorded" ? value : mpaClassificationLabel(value));
+  return { ...change, current: label(change.current), proposed: label(change.proposed) };
+}
+
 export function reviewMpaUpdate(previousSnapshot: unknown, proposedPayload: unknown): MpaUpdateReview {
   const payload = asRecord(proposedPayload);
   return {
-    changes: compareFields(asRecord(previousSnapshot), payload, MPA_FIELD_LABELS),
+    changes: compareFields(asRecord(previousSnapshot), payload, MPA_FIELD_LABELS).map(readableClassification),
     areaSource: declaredAreaSource(payload),
   };
 }
@@ -503,7 +512,7 @@ export function reviewMpaCreate(proposedPayload: unknown): MpaCreateReview {
   return {
     mpa: Object.entries(MPA_FIELD_LABELS)
       .filter(([field]) => field in mpa)
-      .map(([field, label]) => ({ label, value: formatValue(mpa[field]) })),
+      .map(([field, label]) => ({ label, value: field === "mpa_type" && text(mpa[field]) ? mpaClassificationLabel(text(mpa[field])) : formatValue(mpa[field]) })),
     ordinance: {
       mode: existing ? "existing" : "new",
       existingOrdinanceId: existing,

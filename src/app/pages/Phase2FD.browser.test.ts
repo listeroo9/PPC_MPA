@@ -104,11 +104,8 @@ for (const theme of ["dark", "light"] as const) {
       };
       const { page, context } = await open(browser, base, "Admin", "/dashboard/map/edit", { width: 1280, height: 900 }, theme);
       await page.getByText(MPA.name, { exact: true }).first().click();
-      await page.getByRole("button", { name: "Edit MPA metadata" }).click();
-      await settle(page);
-      check("MPA metadata", await measure(page, "#mpa-metadata-type"));
-      await page.keyboard.press("Escape");
-      await settle(page);
+      // POL-03: "Edit MPA metadata" now opens the shared record form, whose classification is the design-system Select (not a native
+      // <select>), so it is covered by the record-form tests rather than this native-select check.
       await page.getByRole("button", { name: "Add component" }).click();
       await settle(page);
       check("component type", await measure(page, "#component-type"));

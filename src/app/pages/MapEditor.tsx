@@ -65,7 +65,6 @@ import { DialogPresence, useModalHandoff } from "../components/ds/DialogPresence
 import type { CoordinateSystem } from "../components/MapView";
 import { decimalToDdm, decimalToDms, formatDdm, formatDms, type CoordinateDisplayFormat } from "../lib/manualCoordinates";
 import { ManualMpaEntryForm } from "../components/ManualMpaEntryForm";
-import { MpaMetadataDialog } from "../components/MpaMetadataDialog";
 import { MpaBoundaryRevisionDialog } from "../components/MpaBoundaryRevisionDialog";
 import { createBoundaryRevision } from "../lib/mpaBoundaryVersions";
 import { analyzeMpaSpatialExtent, calculateMpaSpatialComponentAreaHa, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
@@ -73,9 +72,18 @@ import { formatDeletionDependencyCounts } from "../lib/deletionDependencyChecks"
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency.ts";
-import { archiveMpa, createMpa, declaredAreaSourcePayload, getMpa, mapMpaMetadataPatch, reactivateMpa, updateMpa, updateMpaFields, type MpaMetadataInput } from "../api/mpas.ts";
-import { mpaMetadataChanges } from "../lib/mpaMetadataChanges.ts";
+import { archiveMpa, getMpa, reactivateMpa, updateMpaFields } from "../api/mpas.ts";
+import { metadataInputFor, submitMpaMetadataChanges, type MpaMetadataSubmitDeps } from "../lib/mpaMetadataChanges.ts";
 import { recordMetadataChanges } from "../lib/recordMetadataPatch.ts";
+import { planRecordProposal } from "../lib/recordProposalPlan.ts";
+import {
+  describeProposalStop,
+  executeRecordProposal,
+  type ProposalLedger,
+  type ProposalStepOutcome,
+  type RecordProposalDeps,
+} from "../lib/recordProposalSubmission.ts";
+import { getApprovalRequest, listApprovalRequests } from "../api/approvals.ts";
 import { summarizeRecordRules, type RecordRuleSummary } from "../lib/recordOrdinanceRules.ts";
 import { summarizeRecordEcosystems } from "../lib/recordEcosystemSummary.ts";
 import { buildManualMpaEntryPayload, createManualMpaEntry } from "../api/manualMpaEntries.ts";
@@ -245,6 +253,10 @@ function manualEntryRule(rule: OrdinanceRule) {
   };
 }
 
+/** The metadata-scope record form shows no boundary preview and never saves a draft or proposes a new MPA. */
+const ignorePreview = () => {};
+const ignoreSubmission = () => {};
+
 function hasUnsupportedManualEditChanges(
   original: MPA,
   updated: MPA,
@@ -305,8 +317,8 @@ function hasUnsupportedManualEditChanges(
     coordinateSource: component.coordinateSource,
     sourceOrdinanceId: component.sourceOrdinanceId,
   }));
+  // The classification (`type`) is MPA metadata the record form edits (POL-03), so it is not protected here.
   const protectedState = (mpa: MPA) => JSON.stringify({
-    type: mpa.type,
     ordinanceNumber: normalizeText(mpa.ordinanceNumber),
     ordinanceDetails: projectOrdinanceDetails(mpa.ordinanceDetails),
     ecosystems: mpa.ecosystems,
@@ -462,6 +474,24 @@ export function MapEditor() {
   const [readOnlyComponentId, setReadOnlyComponentId] = useState<string | null>(null);
   const [metadataDialogOpen, setMetadataDialogOpen] = useState(false);
   const [metadataTarget, setMetadataTarget] = useState<MPA | null>(null);
+  /** Persistent failure shown inside the metadata-scope record form. */
+  const [metadataError, setMetadataError] = useState<string | null>(null);
+  // POL-03 Staff record proposal: the requests already filed for the open proposal (so a retry never re-sends them), the per-request outcome
+  // of the last attempt, and whether the inputs are locked because something was filed.
+  const recordProposalLedger = useRef<{ mpaId: string; ledger: ProposalLedger } | null>(null);
+  const [recordProposalOutcomes, setRecordProposalOutcomes] = useState<ProposalStepOutcome[] | null>(null);
+  const [recordProposalLocked, setRecordProposalLocked] = useState(false);
+  const resetRecordProposal = () => {
+    recordProposalLedger.current = null;
+    setRecordProposalOutcomes(null);
+    setRecordProposalLocked(false);
+  };
+  const metadataSubmitDeps: MpaMetadataSubmitDeps = {
+    getMpa,
+    runSafeguarded,
+    submitApprovalRequest,
+    updateMpaFields,
+  };
   const [componentDialogOpen, setComponentDialogOpen] = useState(false);
   const [componentDialogTarget, setComponentDialogTarget] = useState<MpaSpatialComponent | null>(null);
   const [componentDialogDetail, setComponentDialogDetail] = useState<Awaited<ReturnType<typeof getComponentDetail>> | null>(null);
@@ -782,6 +812,7 @@ export function MapEditor() {
 
   const resetNewMpaForm = () => {
     recordLoadSequence.current += 1;
+    resetRecordProposal();
     setManualMpaError(null);
     setRecordModalOpen(false);
     setRecordMpaBeingEdited(null);
@@ -790,29 +821,20 @@ export function MapEditor() {
     setPendingDraftMpa(null);
   };
 
-  // Staff "Propose change" in the read-only record: close the record first (one modal at a time), then open the existing
-  // metadata proposal dialog for the same MPA once the record's exit has finished.
-  const pendingProposalTarget = useRef<MPA | null>(null);
+  // POL-03: Staff "Propose change" in the read-only record opens the SAME record edit form an Admin uses (View -> Edit hand-off); only its
+  // submission differs (handleSubmitRecordProposal files approval requests, never a direct write).
   const proposeMpaChangeFromRecord = () => {
     if (!isStaffOnly || !recordMpaBeingEdited) return;
-    const target = mapSpatialMpas.find((mpa) => mpa.id === recordMpaBeingEdited.id);
-    if (!target) {
-      toast.error("This MPA is not in the current list. Reload the page and try again.");
-      return;
-    }
-    pendingProposalTarget.current = target;
-    resetNewMpaForm();
-  };
-  const openPendingProposal = () => {
-    const target = pendingProposalTarget.current;
-    if (!target) return;
-    pendingProposalTarget.current = null;
-    setMetadataTarget(target);
-    setMetadataDialogOpen(true);
+    resetRecordProposal();
+    setManualMpaError(null);
+    setRecordFormMode("edit");
+    recordHandoff.goTo(true);
   };
 
   const returnToMpaRecordView = () => {
     if (!recordMpaBeingEdited) return;
+    resetRecordProposal();
+    setManualMpaError(null);
     setRecordFormMode("view");
     recordHandoff.goTo(true);
   };
@@ -1135,44 +1157,147 @@ export function MapEditor() {
     ? "fixed inset-0 z-[60] bg-surface p-6 overflow-y-auto"
     : "";
 
-  const saveMpaMetadata = async (metadata: MpaMetadataInput) => {
+  /**
+   * POL-03: the metadata-scope record form (workspace "Edit MPA metadata" / "Propose metadata change"). Only the fields changed in the form
+   * are sent, compared with the record it displayed; the shared submission checks same-field conflicts first and then PATCHes (Admin) or
+   * files one `mpa/update` proposal with the optional reason (Staff). Failures stay in the form with the entries kept.
+   */
+  const saveMpaMetadata = async (edited: MPA, options: { reason: string }) => {
+    const target = metadataTarget;
+    setMetadataError(null);
+    if (!target) {
+      setMetadataError("Select an MPA before changing its metadata.");
+      return;
+    }
+    const changes = recordMetadataChanges(target, edited);
+    if (Object.keys(changes).length === 0) {
+      setMetadataError(isStaffOnly ? "No metadata changes to propose." : "No MPA metadata changes to save.");
+      return;
+    }
+    try {
+      await submitMpaMetadataChanges({
+        mpaId: target.id,
+        displayed: metadataInputFor(target),
+        changes,
+        proposal: isStaffOnly,
+        reason: options.reason,
+        deps: metadataSubmitDeps,
+        // Reload the list so the form, opened again, shows the current values instead of the same stale ones.
+        onConflict: () => { void refreshMpas(); },
+      });
+    } catch (error) {
+      const message = getApiErrorMessage(error);
+      setMetadataError(error instanceof ApiError && error.status === 409 && error.code !== "MPA_METADATA_CONFLICT"
+        ? `${message} Refresh the MPA record and try again.`
+        : message);
+      return;
+    }
+    setMetadataDialogOpen(false);
     if (isStaffOnly) {
-      if (!metadataTarget) throw new ApiError("Select an MPA before proposing changes.");
-      const target = metadataTarget;
-      const current = await getMpa(target.id);
-      // Only the fields that differ from the current server record (shared with the Ordinances page; same payload as before).
-      const changes = mapMpaMetadataPatch(mpaMetadataChanges(current as unknown as Record<string, unknown>, metadata));
-      if (Object.keys(changes).length === 0) throw new ApiError("No metadata changes to propose.");
-      try {
-        await runSafeguarded((extras) => submitApprovalRequest({
-          request_type: "mpa",
-          action: "update",
-          target_mpa_id: target.id,
-          proposed_payload: {
-            ...changes,
-            ...(extras.areaSource ? { declared_area_source: declaredAreaSourcePayload(extras.areaSource) } : {}),
-          },
-        }), { mpaId: target.id });
-      } catch (error) {
-        throw proposalRefused(error);
-      }
-      setMetadataDialogOpen(false);
       proposalSubmitted("MPA metadata change proposed.");
       return;
     }
-    const target = metadataTarget;
-    const saved = target
-      ? await runSafeguarded((extras) => updateMpa(target.id, metadata, { declaredAreaSource: extras.areaSource }), { mpaId: target.id })
-      : await createMpa(metadata);
     const refreshed = await refreshMpas();
-    setSelectedMpa(saved.id);
+    setSelectedMpa(target.id);
     setReadOnlyComponentId(null);
-    setMetadataDialogOpen(false);
-    if (refreshed) {
-      toast.success(metadataTarget ? "MPA metadata updated." : "MPA record created.");
-    } else {
-      toast.warning("The MPA was saved, but the list could not be refreshed. Use Retry to reload the latest data.");
+    if (refreshed) toast.success("MPA metadata updated.");
+    else toast.warning("The MPA was saved, but the list could not be refreshed. Use Retry to reload the latest data.");
+  };
+
+  /**
+   * POL-03: a Staff proposal from the shared record edit form. The edit is planned locally into the existing approval requests (refusing,
+   * before anything is sent, what those requests cannot express) and then filed in order. Nothing is written to the record directly.
+   */
+  const handleSubmitRecordProposal = async (edited: MPA, options: { reason: string }) => {
+    setManualMpaError(null);
+    const original = recordMpaBeingEdited;
+    if (!isStaffOnly || !original) return;
+    if (hasUnsupportedManualEditChanges(original, edited, { allowSpatialEdits: true })) {
+      setManualMpaError("Nothing was submitted. Legal rules and ecosystem records are changed through the Ordinances module and the Ecosystem Inventory.");
+      return;
     }
+    let plan: ReturnType<typeof planRecordProposal>;
+    try {
+      plan = planRecordProposal(original, edited, user?.id);
+    } catch (error) {
+      setManualMpaError(getApiErrorMessage(error));
+      return;
+    }
+    const session = recordProposalLedger.current?.mpaId === original.id
+      ? recordProposalLedger.current
+      : (recordProposalLedger.current = { mpaId: original.id, ledger: new Map() });
+    const deps: RecordProposalDeps = {
+      submitMetadata: async (changes, reason) => {
+        const result = await submitMpaMetadataChanges({
+          mpaId: original.id,
+          displayed: metadataInputFor(original),
+          changes,
+          proposal: true,
+          reason,
+          deps: metadataSubmitDeps,
+          onConflict: () => { void refreshMpas(); },
+        });
+        return { requestId: result.kind === "proposed" ? result.request.id : "" };
+      },
+      submitProposal: async (submission) => {
+        try {
+          return { requestId: (await submitApprovalRequest(submission)).id };
+        } catch (error) {
+          throw proposalRefused(error);
+        }
+      },
+      // Staff create or update only their OWN draft (the planner refused any other user's draft); the server enforces the same rule.
+      saveDraft: async (componentId, input, ownDraftId) => {
+        if (!input.geometry) throw new ApiError("Boundary geometry is required.", { code: "BOUNDARY_GEOMETRY_REQUIRED" });
+        const saved = ownDraftId
+          ? await updateBoundaryDraft(ownDraftId, input)
+          : await createBoundaryDraft(componentId, { ...input, geometry: input.geometry });
+        return { draftId: mapBoundaryDetail(saved).id };
+      },
+      submitDraft: async (draftId) => ({ requestId: (await submitBoundaryDraft(draftId)).approvalRequestId }),
+      draftStatus: async (draftId) => (await getBoundaryDetail(draftId)).status,
+      // Staff list only their own requests (server-side); the requester check keeps the match exact.
+      pendingRequests: async (requestType, action, target) => {
+        const { results } = await listApprovalRequests({ status: "pending", request_type: requestType, action });
+        return results.filter((request) => request.requesterId === user?.id
+          && (target.componentId ? request.targetSpatialComponentId === target.componentId : request.targetMpaId === target.mpaId));
+      },
+      // The request detail returns the stored payload of the Staff member's own request, compared after an ambiguous failure.
+      requestPayload: async (requestId) => (await getApprovalRequest(requestId)).proposedPayload,
+    };
+    let result: Awaited<ReturnType<typeof executeRecordProposal>>;
+    try {
+      result = await executeRecordProposal({ mpaId: original.id, plan, ledger: session.ledger, reason: options.reason, deps });
+    } catch (error) {
+      setManualMpaError(getApiErrorMessage(error));
+      return;
+    }
+    setRecordProposalOutcomes(result.outcomes);
+    void refreshApprovalRequests();
+    if (!result.complete) {
+      // Something was filed (or a draft saved, or the outcome is uncertain): lock the inputs so a retry cannot change what is sent.
+      if (session.ledger.size > 0) setRecordProposalLocked(true);
+      if (plan.steps.some((step) => step.kind === "boundary")) void refreshComponents(original.id);
+      setManualMpaError(describeProposalStop(result));
+      return;
+    }
+    const count = result.outcomes.length;
+    resetRecordProposal();
+    // The official record is unchanged until approval: show it again (reloaded, so the Staff member's own boundary drafts are listed).
+    try {
+      setRecordMpaBeingEdited(await loadManualMpaRecord(original));
+    } catch {
+      // the loaded record is still the official one
+    }
+    setRecordFormMode("view");
+    recordHandoff.goTo(true);
+    // The boundary submission endpoint takes no reason (existing API contract): never imply the reason travelled with it.
+    const boundaryWithoutReason = options.reason.trim() && plan.steps.some((step) => step.kind === "boundary")
+      ? " Your reason was attached to the MPA details and component requests only, not to the boundary correction."
+      : "";
+    toast.success(count === 1 ? "Change proposed." : `${count} change requests proposed.`, {
+      description: `Each request is reviewed separately by an Admin. The official record does not change until a request is approved. Track them under My Requests.${boundaryWithoutReason}`,
+    });
   };
 
   const saveManualSpatialComponents = async (
@@ -1318,11 +1443,18 @@ export function MapEditor() {
       // Everything that can be validated locally is checked now, so such an error saves nothing at all.
       const plan = planManualSpatialSave(getMpaSpatialComponents(recordMpaBeingEdited), getMpaSpatialComponents(mpa));
       saveLog = createSaveLog();
-      // Only the fields the user changed are sent (Phase 2E-D). The record form has no control for the free-text location description
-      // or public description/history, so they are never sent and can never be overwritten from here.
+      // Only the fields the user changed are sent (Phase 2E-D); the location description and public text are the user's own (POL-03).
       const metadataChanges = recordMetadataChanges(recordMpaBeingEdited, mpa);
       if (Object.keys(metadataChanges).length > 0) {
-        await runSafeguarded((extras) => updateMpaFields(recordId, metadataChanges, { declaredAreaSource: extras.areaSource }), { mpaId: recordId });
+        // POL-03 (D4): the same changed-only submission as every metadata editor, refusing a same-field conflict before anything is written.
+        await submitMpaMetadataChanges({
+          mpaId: recordId,
+          displayed: metadataInputFor(recordMpaBeingEdited),
+          changes: metadataChanges,
+          proposal: false,
+          deps: metadataSubmitDeps,
+          onConflict: () => { void refreshMpas(); },
+        });
         saveLog.record("MPA details");
       }
       await saveManualSpatialComponents(recordMpaBeingEdited, mpa, saveLog, plan);
@@ -1339,7 +1471,9 @@ export function MapEditor() {
         province: mpa.province,
         declaredAreaHa: mpa.declaredAreaHa,
         dateEstablished: mpa.dateEstablished,
-        // Not edited by the record form: keep the loaded values (location description, public text).
+        locationDescription: "locationDescription" in metadataChanges ? metadataChanges.locationDescription ?? undefined : recordMpaBeingEdited.locationDescription,
+        publicDescription: "publicDescription" in metadataChanges ? metadataChanges.publicDescription ?? undefined : recordMpaBeingEdited.publicDescription,
+        publicHistory: "publicHistory" in metadataChanges ? metadataChanges.publicHistory ?? undefined : recordMpaBeingEdited.publicHistory,
       });
       setRecordMpaBeingEdited(refreshedRecord);
       setRecordFormMode("view");
@@ -1653,16 +1787,30 @@ export function MapEditor() {
     }
   };
 
-  // One metadata dialog serves the workspace "Edit MPA metadata" / "Propose metadata change" action and the Staff record modal's
-  // "Propose change".
+  // POL-03: the workspace "Edit MPA metadata" / "Propose metadata change" action opens the shared record form in its metadata scope (the same
+  // fields, validation and submission as the record editor), replacing the former separate metadata dialog.
   const mpaMetadataDialog = (
-    <MpaMetadataDialog
-      open={metadataDialogOpen}
-      existingMpa={metadataTarget}
-      onOpenChange={setMetadataDialogOpen}
-      onSave={saveMpaMetadata}
-      proposal={isStaffOnly}
-    />
+    <DialogPresence show={metadataDialogOpen && Boolean(metadataTarget)}>
+      {metadataTarget ? (
+        <ManualMpaEntryForm
+          key={metadataTarget.id}
+          scope="metadata"
+          mode="edit"
+          existingMpa={metadataTarget}
+          isStaff={isStaffOnly}
+          role={user?.role || "staff"}
+          actorId={user?.id}
+          calculateArea={calculatePolygonArea}
+          onPreviewChange={ignorePreview}
+          onSaveDraft={ignoreSubmission}
+          onSaveMpa={(mpa) => saveMpaMetadata(mpa, { reason: "" })}
+          onSubmitForApproval={ignoreSubmission}
+          onSubmitRecordProposal={isStaffOnly ? saveMpaMetadata : undefined}
+          submitError={metadataError}
+          onCancel={() => setMetadataDialogOpen(false)}
+        />
+      ) : null}
+    </DialogPresence>
   );
 
   // The lifecycle, component and boundary-draft dialogs (Phase 2E-B), rendered by the map workspace. Boundary Management, which shared
@@ -1871,6 +2019,7 @@ export function MapEditor() {
                 }}
                 onEditMetadata={() => {
                   closeSheet();
+                  setMetadataError(null);
                   setMetadataTarget(selectedForPanel);
                   setMetadataDialogOpen(true);
                 }}
@@ -1889,7 +2038,7 @@ export function MapEditor() {
             </SpatialSelectionPanel>
           ) : undefined}
         />
-        <DialogPresence show={recordModalOpen} onExited={() => { recordHandoff.flush(); openPendingProposal(); }}>
+        <DialogPresence show={recordModalOpen} onExited={recordHandoff.flush}>
           <ManualMpaEntryForm
             mode={recordFormMode}
             existingMpa={recordFormMode === "create" ? undefined : recordMpaBeingEdited ?? undefined}
@@ -1897,7 +2046,7 @@ export function MapEditor() {
             onRequestProposal={isStaffOnly && recordMpaBeingEdited ? proposeMpaChangeFromRecord : undefined}
             legalStandingState={recordMpaBeingEdited ? mpaLegalData[recordMpaBeingEdited.id]?.resolution.state : undefined}
             proposalDisabledReason={recordMpaBeingEdited?.archived || recordMpaBeingEdited?.status === "archived"
-              ? "Reactivate this MPA through its lifecycle workflow before proposing metadata changes."
+              ? "Reactivate this MPA through its lifecycle workflow before proposing changes."
               : undefined}
             editDisabled={Boolean(recordMpaBeingEdited?.archived) || recordMpaBeingEdited?.status !== "active"}
             onCancelEdit={returnToMpaRecordView}
@@ -1909,6 +2058,9 @@ export function MapEditor() {
             onSaveDraft={handleSaveNewMpa}
             onSaveMpa={handleSaveManualMpaRecord}
             onSubmitForApproval={handleSendNewMpaRequest}
+            onSubmitRecordProposal={isStaffOnly && recordFormMode === "edit" && recordMpaBeingEdited ? handleSubmitRecordProposal : undefined}
+            proposalOutcomes={recordProposalOutcomes ?? undefined}
+            proposalLocked={recordProposalLocked}
             onEditBoundaryDraft={openRecordBoundaryDraft}
             onSubmitBoundaryDraft={submitRecordBoundaryDraft}
             onApplyBoundaryDraft={applyRecordBoundaryDraft}

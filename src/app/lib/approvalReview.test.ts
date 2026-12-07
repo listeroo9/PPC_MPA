@@ -215,13 +215,28 @@ test("MPA update comparison labels short name, municipality and province and fla
     { short_name: "Reef", municipality: "Puerto Princesa City", province: "Palawan" },
   );
   const rows = Object.fromEntries(review.changes.map((row) => [row.label, row]));
-  assert.deepEqual(review.changes.map((row) => row.label), ["Short name", "Municipality", "Province"]);
-  assert.deepEqual([rows["Short name"].current, rows["Short name"].proposed, rows["Short name"].changed], ["Not recorded", "Reef", true]);
-  assert.deepEqual([rows.Municipality.current, rows.Municipality.proposed, rows.Municipality.changed], ["Old City", "Puerto Princesa City", true]);
+  // POL-03: the review uses the record form's terms (labels only; the compared fields and values are unchanged).
+  assert.deepEqual(review.changes.map((row) => row.label), ["Short Name", "Municipality / City", "Province"]);
+  assert.deepEqual([rows["Short Name"].current, rows["Short Name"].proposed, rows["Short Name"].changed], ["Not recorded", "Reef", true]);
+  assert.deepEqual([rows["Municipality / City"].current, rows["Municipality / City"].proposed, rows["Municipality / City"].changed], ["Old City", "Puerto Princesa City", true]);
   assert.equal(rows.Province.changed, false, "an unchanged value is shown but not flagged");
   // Clearing a field is a change too.
   const cleared = reviewMpaUpdate({ short_name: "Reef" }, { short_name: null });
   assert.deepEqual([cleared.changes[0].current, cleared.changes[0].proposed, cleared.changes[0].changed], ["Reef", "Not recorded", true]);
+});
+
+test("POL-03: the review shows readable classification labels for the previous and proposed values", () => {
+  const review = reviewMpaUpdate({ mpa_type: "locally-managed" }, { mpa_type: "marine sanctuary" });
+  assert.deepEqual(review.changes, [{
+    field: "mpa_type", label: "MPA Classification", current: "Locally Managed MPA", proposed: "Marine Sanctuary", changed: true,
+  }]);
+  // the stored identifiers still decide whether it changed; an unknown or legacy value stays distinguishable
+  assert.equal(reviewMpaUpdate({ mpa_type: "nipas-seascape" }, { mpa_type: "nipas-seascape" }).changes[0].changed, false);
+  assert.equal(reviewMpaUpdate({ mpa_type: "lagoon" }, { mpa_type: "marine reserve" }).changes[0].current, "lagoon (unrecognized classification)");
+  assert.equal(reviewMpaUpdate({ mpa_type: "core" }, { mpa_type: "marine reserve" }).changes[0].current, "Core Protection");
+  assert.equal(reviewMpaUpdate({ mpa_type: null }, { mpa_type: "marine reserve" }).changes[0].current, "Not recorded");
+  const created = reviewMpaCreate({ mpa: { name: "Reef", mpa_type: "nipas-seascape" }, ordinance: {}, components: [], ecosystems: [], rules: [] });
+  assert.deepEqual(created.mpa.find((row) => row.label === "MPA Classification"), { label: "MPA Classification", value: "NIPAS Protected Seascape" });
 });
 
 test("requestReasonFor shows the correction reason when the request carries no reason, and never overrides a request reason", () => {

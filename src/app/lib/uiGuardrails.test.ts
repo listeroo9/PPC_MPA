@@ -51,7 +51,7 @@ const UI4_FILES = [
   "components/MeatAssessmentForm", "components/MeatAssessmentResults", "components/ManualMpaEntryForm", "components/OrdinanceRecordEditor",
   "components/OrdinanceDeleteConfirmation", "components/OrdinanceDetailsPresentation", "components/BackendOrdinanceReadDetails",
   "components/BackendOrdinanceAdminTools", "components/MpaBoundaryApprovalsTab", "components/MpaBoundaryRevisionDialog",
-  "components/BackendBoundaryDraftDialog", "components/MpaMetadataDialog", "components/SubmitMpaRequestDialog", "components/ManualBoundaryComponentCard",
+  "components/BackendBoundaryDraftDialog", "components/SubmitMpaRequestDialog", "components/ManualBoundaryComponentCard",
   "components/OrdinanceIconSelector", "components/OrdinanceIconLibraryManager", "components/ListPagination", "components/PasswordInput",
   // D5: the last legacy-palette holdouts, now on semantic tokens
   "pages/MapEditor", "components/PasswordChangeForm", "components/PublicMeatEffectivenessSummary",

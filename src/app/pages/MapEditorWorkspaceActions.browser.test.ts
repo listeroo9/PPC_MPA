@@ -191,6 +191,8 @@ test("Staff use the workspace actions: every change is an approval request or a 
     await page.getByText("MPA metadata change proposed.").waitFor();
     assert.deepEqual([proposals(sent).at(-1)!.body.request_type, proposals(sent).at(-1)!.body.action, proposals(sent).at(-1)!.body.target_mpa_id], ["mpa", "update", "ws-mpa"]);
     assert.deepEqual(proposals(sent).at(-1)!.body.proposed_payload, { public_description: "A community-managed reef." }, "only the changed field");
+    // POL-03: the dialog's footer button sits where the success toast appears; a hovered toast stays open (Sonner), so move the pointer away.
+    await page.mouse.move(5, 5);
 
     // MPA archive: Cancel sends nothing and keeps the selection; a reason is required; a permission denial keeps the dialog.
     await box.getByRole("button", { name: "Request archive" }).click();
@@ -316,17 +318,25 @@ test("Admins get direct component actions and draft-or-apply boundaries; lifecyc
     assert.equal(await box.getByRole("button", { name: "Propose new component" }).count(), 0);
     assert.equal(await box.getByRole("button", { name: "Propose metadata change" }).count(), 0);
 
-    // Metadata parity: the full metadata dialog (fields the record's Edit form does not have) stays reachable and saves directly.
+    // Metadata entry point: POL-03 opens the shared record form in its metadata-focused scope and saves directly.
     await box.getByRole("button", { name: "Edit MPA metadata" }).click();
     const metadata = page.getByRole("dialog", { name: "Edit MPA metadata" });
-    for (const label of ["MPA name", "Short name", "Whole-MPA classification", "Location / Area Covered", "Municipality / City", "Province",
-      "Date established", "Declared legal area (ha)", "Sitio", "Additional location description", "Public description", "Public history"]) {
-      // Required fields carry a decorative "*" in their label text.
-      const exactLabel = new RegExp(`^${label.replace(/[()/]/g, "\\$&")}\\*?$`);
-      assert.ok(await metadata.getByLabel(exactLabel).isVisible(), `${label} is editable`);
+    // The record form's own fields, terms and ids (no separate metadata dialog).
+    for (const [id, label] of [["management-type", "MPA Classification"], ["mpa-name", "MPA Name / Complete Name"], ["short-name", "Short Name"], ["sitio", "Sitio"],
+      ["barangay", "Location / Area Covered"], ["municipality", "Municipality / City"], ["province", "Province"], ["declared-area", "Declared Total MPA Area (hectares)"],
+      ["location-description", "Additional location description"], ["public-description", "Public description"], ["public-history", "Public history"]]) {
+      assert.ok(await metadata.locator(`#${id}`).isVisible(), `${label} is shown`);
+      assert.ok((await metadata.locator(`label[for="${id}"]`).innerText()).startsWith(label), `${label} keeps its label`);
     }
-    const typeOptions = await metadata.getByLabel("Whole-MPA classification").locator("option").allTextContents();
-    for (const type of ["locally-managed", "nipas-seascape", "marine sanctuary", "marine reserve"]) assert.ok(typeOptions.includes(type), `${type} is selectable`);
+    assert.ok(await metadata.getByLabel("Date established", { exact: true }).isVisible(), "Date established is shown");
+    // Readable labels for the four supported stored values; the record's stored value stays selected.
+    const typeSelect = metadata.getByRole("combobox", { name: "MPA Classification" });
+    assert.equal(await typeSelect.innerText(), "Marine Sanctuary");
+    await typeSelect.click();
+    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Locally Managed MPA", "NIPAS Protected Seascape", "Marine Sanctuary", "Marine Reserve"]);
+    await page.keyboard.press("Escape");
+    assert.equal(await metadata.getByRole("heading", { name: /Proposal Information/i }).count(), 0, "no proposal section in Admin direct edit");
+    assert.equal(await metadata.getByLabel(/Reason for change/).count(), 0);
     await metadata.getByLabel("Date established", { exact: true }).fill("2004-06-15");
     await metadata.getByLabel("Additional location description", { exact: true }).fill("North cove, near the pier");
     await metadata.getByLabel("Public description", { exact: true }).fill("A community-managed reef.");
@@ -334,10 +344,13 @@ test("Admins get direct component actions and draft-or-apply boundaries; lifecyc
     await metadata.getByRole("button", { name: "Save metadata" }).click();
     await page.getByText("MPA metadata updated.").waitFor();
     const patch = writes(sent).find((item) => item.method === "PATCH" && item.path === "/api/v1/mpas/ws-mpa/")!;
-    assert.equal(patch.body.date_established, "2004-06-15");
-    assert.equal(patch.body.location_description, "North cove, near the pier");
-    assert.equal(patch.body.public_description, "A community-managed reef.");
-    assert.equal(patch.body.public_history, "Declared in 2004.");
+    // POL-03 (D4): only the four fields changed in the dialog are sent; untouched metadata is not rewritten (or audited as changed).
+    assert.deepEqual(patch.body, {
+      date_established: "2004-06-15",
+      location_description: "North cove, near the pier",
+      public_description: "A community-managed reef.",
+      public_history: "Declared in 2004.",
+    });
     assert.equal(proposals(sent).length, 0, "Admin metadata edits are direct");
     sent.length = 0;
     await selectMpa(page, /WS Map MPA/);

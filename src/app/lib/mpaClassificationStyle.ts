@@ -53,6 +53,16 @@ export function getMpaClassificationStyle(mpaType: string | null | undefined): M
   return STYLE_BY_KEY.get(normalizeClassification(mpaType)) ?? UNCLASSIFIED_MPA_STYLE;
 }
 
+/**
+ * Human-readable label for a stored whole-MPA classification (POL-03). Reads the labels above and never changes the stored value. A
+ * value with no known label stays distinguishable: it is shown as written and marked, never as another classification or "Unclassified".
+ */
+export function mpaClassificationLabel(mpaType: string | null | undefined): string {
+  if (typeof mpaType !== "string" || !mpaType.trim()) return "Not recorded";
+  const style = STYLE_BY_KEY.get(normalizeClassification(mpaType));
+  return style ? style.label : `${mpaType.trim()} (unrecognized classification)`;
+}
+
 export function getMpaClassificationColor(mpaType: string | null | undefined): string {
   return getMpaClassificationStyle(mpaType).color;
 }

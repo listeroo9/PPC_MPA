@@ -148,7 +148,7 @@ for (const theme of ["dark", "light"] as const) {
       // The X asks too; then Discard closes the form and submits nothing.
       await dialog.getByRole("button", { name: "Close" }).click();
       await settle(page, [META, DISCARD]);
-      await page.getByRole("button", { name: "Discard Changes" }).click();
+      await page.getByRole("button", { name: "Discard and Exit" }).click();
       await settle(page, []);
       assert.equal(await active(page), META, "focus returns to the form's opener after Discard");
       await clean(page);
@@ -166,7 +166,7 @@ for (const theme of ["dark", "light"] as const) {
       await page.getByRole("button", { name: "Keep Editing" }).click();
       await settle(page, [META]);
       await dialog.getByLabel("Province").fill("Palawan");
-      await dialog.getByLabel("Declared legal area (ha)").fill("10.25");
+      await dialog.getByLabel("Declared Total MPA Area (hectares)").fill("10.25");
       await page.keyboard.press("Escape");
       await settle(page, []);
       await clean(page);
@@ -281,13 +281,13 @@ test("UI-012 Staff proposal wording and the phone sheet: the confirmation fits a
       assert.ok(geometry.left >= 0 && geometry.right <= geometry.vw + 1 && geometry.top >= 0 && geometry.bottom <= geometry.vh + 1, `the confirmation fits the ${viewport.width}px screen`);
       assert.ok(geometry.overflow <= 0, "no horizontal overflow");
       assert.ok(await page.getByText("Your proposed changes have not been submitted.").isVisible(), "Staff proposal wording");
-      assert.ok(await page.getByRole("button", { name: "Discard Changes" }).isVisible());
+      assert.ok(await page.getByRole("button", { name: "Discard and Exit" }).isVisible());
       await page.getByRole("button", { name: "Keep Editing" }).click();
       await settle(page, ["Propose MPA metadata change"]);
       assert.equal(await dialog.getByLabel("MPA name").inputValue(), "Proposed rename");
       await page.keyboard.press("Escape");
       await settle(page, ["Propose MPA metadata change", DISCARD]);
-      await page.getByRole("button", { name: "Discard Changes" }).click();
+      await page.getByRole("button", { name: "Discard and Exit" }).click();
       await settle(page, []);
       await clean(page);
       assert.deepEqual(h.writes, [], "a discarded proposal submits nothing");
