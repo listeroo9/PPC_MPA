@@ -138,14 +138,25 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
       {/* Page chrome (title, description, actions, alerts): the part of a map page that may move with the navigation direction (see
           `[data-page-chrome]` in motion.css). It is a SIBLING of the map frame below, so no transform ever sits above Leaflet; the route
           surface itself stays opacity-only for map pages. */}
-      <div data-page-chrome="" className={cn("flex flex-col gap-2", !compact && "sm:gap-3")} {...(expanded ? { inert: "" } : {})}>
-        <header className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2", !compact && "sm:gap-y-3")}>
-          <div className={cn("min-w-0", compact && "sr-only")}>
-            <h1 className="text-lg font-semibold leading-snug text-fg sm:text-2xl">{title}</h1>
+      {/* POL-02a: the chrome is the size container for the header (`page-chrome`), so the header and the colour selector respond to the
+          width the page content actually has (after the dashboard sidebar, browser zoom or display scaling), not to the viewport. */}
+      <div data-page-chrome="" className={cn("@container/page-chrome flex flex-col gap-2", !compact && "sm:gap-3")} {...(expanded ? { inert: "" } : {})}>
+        {/* From 59.5rem of content width the title and the actions share the first row and the description runs underneath at full width
+            (the title box no longer reserves the description's one-line width, which pushed the actions onto a row of their own on laptop
+            screens). The threshold includes the dashboard band's side insets (below). Narrower content keeps the stacked phone and tablet
+            layout; if the actions still do not fit they wrap, never clip. DOM order (title, description, actions) is unchanged, so reading
+            and keyboard order are too.
+            Inside the dashboard shell a global rule paints every <main> <header> as a band (globals.css `.mpa-shell :where(main) header`),
+            so there the header takes the page-header band insets of PageHeader (`rounded-lg px-4 py-3 sm:px-5`); the public map has no band
+            and keeps its flush header. The header is also the `page-header` size container: the colour selector measures the width inside
+            those insets, so the padding never pushes the actions onto a row of their own. */}
+        <header className={cn("@container/page-header flex flex-wrap items-start justify-between gap-x-4 gap-y-2 [.mpa-shell_&]:rounded-lg [.mpa-shell_&]:px-4 [.mpa-shell_&]:py-3 sm:[.mpa-shell_&]:px-5", !compact && "sm:gap-y-3 @min-[59.5rem]/page-chrome:gap-y-0")}>
+          <div className={cn("min-w-0", compact ? "sr-only" : "@min-[59.5rem]/page-chrome:contents")}>
+            <h1 className="text-lg font-semibold leading-snug text-fg sm:text-2xl @min-[59.5rem]/page-chrome:order-1">{title}</h1>
             {/* Phase 2F-H1: on phones the description is one line so the map keeps the space; the full text returns from 640px. */}
-            <p className="mt-0.5 line-clamp-1 text-sm text-fg-secondary sm:mt-1 sm:line-clamp-none">{description}</p>
+            <p className="mt-0.5 line-clamp-1 text-sm text-fg-secondary sm:mt-1 sm:line-clamp-none @min-[59.5rem]/page-chrome:order-3 @min-[59.5rem]/page-chrome:mt-0 @min-[59.5rem]/page-chrome:basis-full">{description}</p>
           </div>
-          {pageActions && <div className={cn("flex flex-wrap items-center gap-2", compact && "w-full")}>{pageActions}</div>}
+          {pageActions && <div className={cn("flex flex-wrap items-center gap-2 @min-[59.5rem]/page-chrome:order-2", compact && "w-full")}>{pageActions}</div>}
         </header>
         {alerts}
       </div>

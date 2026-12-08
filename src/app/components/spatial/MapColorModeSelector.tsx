@@ -30,11 +30,12 @@ export function MapColorModeSelector({ value, onChange, className, compact = fal
             value === option.value ? "bg-selected text-fg" : "text-fg-secondary hover:bg-hover hover:text-fg",
           )}
         >
-          {/* Below xl the three full names would push the page actions onto their own row and shrink the map, so tablets draw the short
-              words as well; the accessible name is always the full name. */}
+          {/* POL-02a: the full names are drawn only when the map page's header (the SpatialWorkspace `page-header` container: the width
+              inside its insets, after the sidebar) is at least 65rem wide, so they never push the page actions onto their own row and shrink
+              the map; narrower headers, and any use outside that container, draw the short words. The accessible name is always the full name. */}
           {compact
             ? <><span aria-hidden="true">{option.short}</span><span className="sr-only">{option.label}</span></>
-            : <><span aria-hidden="true" className="xl:hidden">{option.short}</span><span className="max-xl:sr-only">{option.label}</span></>}
+            : <><span aria-hidden="true" className="@min-[65rem]/page-header:hidden">{option.short}</span><span className="sr-only @min-[65rem]/page-header:not-sr-only">{option.label}</span></>}
         </button>
       ))}
     </div>
