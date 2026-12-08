@@ -359,6 +359,12 @@
 	color-scheme: var(--scheme, dark);
 }
 
+/* POL-04: native date/time inputs draw their picker icon from color-scheme. The dark root sets --scheme but no color-scheme, so outside the
+ * theme-following modals the icon was black on a dark field; following --scheme keeps it visible in both themes (and in a dark subtree inside Light). */
+input:is([type='date'], [type='datetime-local'], [type='month'], [type='time'], [type='week']) {
+	color-scheme: var(--scheme, dark);
+}
+
 .manual-mpa-dark :not(img).bg-white,
 .manual-mpa-dark :not(img).bg-slate-50,
 .manual-mpa-dark :not(img).bg-slate-100,

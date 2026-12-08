@@ -403,6 +403,52 @@ class MpaComponentProposalTests(TransactionTestCase):
         with previously_submitted_request_rules(), self.assertRaises(DomainValidationError):
             update_mpa(mpa_id=self.other_mpa_id, actor=self.admin, mpa_type="not-a-type")
 
+    def test_pol05_future_establishment_date_in_staff_update_proposals(self):
+        today = timezone.localdate()
+        tomorrow = today + datetime.timedelta(days=1)
+        # Submission: a future date is refused and no request is stored.
+        requests_before = ApprovalRequest.objects.count()
+        with self.assertRaises(DomainValidationError) as raised:
+            self._mpa_update({"date_established": tomorrow.isoformat()})
+        self.assertEqual(_codes(raised.exception), ["mpa_date_established_future"])
+        self.assertEqual(ApprovalRequest.objects.count(), requests_before)
+
+        # Approval revalidates: a proposal stored while its date was still valid is refused once the date is
+        # in the future relative to the approval day (emulated by submitting with an earlier "today").
+        with patch("django.utils.timezone.localdate", return_value=tomorrow + datetime.timedelta(days=1)):
+            pending = self._mpa_update({"date_established": (tomorrow + datetime.timedelta(days=1)).isoformat()})
+        with self.assertRaises(DomainValidationError) as raised:
+            approve_request(pending.pk, self.admin)
+        self.assertEqual(_codes(raised.exception), ["mpa_date_established_future"])
+        pending.refresh_from_db()
+        self.assertEqual(pending.status, "pending", "refused, not silently approved or rewritten")
+        before = Mpa.objects.get(pk=self.mpa_id).date_established
+        reject_request(pending.pk, self.admin, "Future establishment date.")
+        self.assertEqual(Mpa.objects.get(pk=self.mpa_id).date_established, before)
+
+        # Past and today are approved.
+        for value in (datetime.date(2012, 5, 14), today):
+            request = self._mpa_update({"date_established": value.isoformat()})
+            approve_request(request.pk, self.admin)
+            self.assertEqual(Mpa.objects.get(pk=self.mpa_id).date_established, value)
+
+        # A record that already holds a later date keeps it through an unrelated proposal; it is never rewritten.
+        held = today + datetime.timedelta(days=30)
+        Mpa.objects.filter(pk=self.mpa_id).update(date_established=held)
+        unrelated = self._mpa_update({"location_description": "Corrected location"})
+        approve_request(unrelated.pk, self.admin)
+        self.assertEqual(Mpa.objects.get(pk=self.mpa_id).date_established, held)
+        # Clearing it (missing is valid) or correcting it to a past date remains possible.
+        cleared = self._mpa_update({"date_established": None})
+        approve_request(cleared.pk, self.admin)
+        self.assertIsNone(Mpa.objects.get(pk=self.mpa_id).date_established)
+
+        # Admin direct modification through the service is held to the same rule.
+        with self.assertRaises(DomainValidationError) as raised:
+            update_mpa(mpa_id=self.mpa_id, actor=self.admin, date_established=tomorrow)
+        self.assertEqual(_codes(raised.exception), ["mpa_date_established_future"])
+        self.assertIsNone(Mpa.objects.get(pk=self.mpa_id).date_established)
+
     def test_mpa_update_is_refused_when_stale_or_archived_after_submission(self):
         stale = self._mpa_update()
         update_mpa(mpa_id=self.mpa_id, actor=self.admin, public_history="Edited directly")

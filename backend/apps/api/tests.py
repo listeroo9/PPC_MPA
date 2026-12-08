@@ -3758,6 +3758,70 @@ class OperationalReadApiIntegrationTests(TestCase):
         self.assertIn("mpa_type_unsupported", str(reassigned_earlier_type.json()))
         self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).mpa_type, "marine sanctuary")
 
+    def test_pol05_date_established_cannot_be_in_the_future(self):
+        from datetime import timedelta
+
+        from apps.domain.models import Mpa
+
+        self._authenticate(self.admin_id)
+        today = timezone.localdate()
+        tomorrow = (today + timedelta(days=1)).isoformat()
+        # Direct API creation: a future date is refused and nothing is created; past, today and missing are accepted.
+        refused = self.client.post(
+            "/api/v1/mpas/",
+            {"name": "Future Dated MPA", "mpa_type": "locally-managed", "date_established": tomorrow},
+            format="json",
+        )
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("mpa_date_established_future", str(refused.json()))
+        self.assertFalse(Mpa.objects.filter(name="Future Dated MPA").exists())
+        for label, value in (("past", "2012-05-14"), ("today", today.isoformat()), ("missing", None)):
+            created = self.client.post(
+                "/api/v1/mpas/",
+                {"name": f"POL-05 {label}", "mpa_type": "locally-managed", "date_established": value},
+                format="json",
+            )
+            self.assertEqual(created.status_code, 201, (label, created.content))
+        # Malformed values stay a field error, distinct from the future-date rule.
+        malformed = self.client.post(
+            "/api/v1/mpas/",
+            {"name": "Malformed Date MPA", "mpa_type": "locally-managed", "date_established": "2012-13-40"},
+            format="json",
+        )
+        self.assertEqual(malformed.status_code, 400)
+        self.assertIn("date_established", str(malformed.json()))
+        self.assertNotIn("mpa_date_established_future", str(malformed.json()))
+
+        # Direct API modification: a future date is refused and the stored value is unchanged.
+        Mpa.objects.filter(mpa_id=self.mpa_id).update(date_established=date(2012, 5, 14))
+        moved = self.client.patch(f"/api/v1/mpas/{self.mpa_id}/", {"date_established": tomorrow}, format="json")
+        self.assertEqual(moved.status_code, 400)
+        self.assertIn("mpa_date_established_future", str(moved.json()))
+        self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).date_established, date(2012, 5, 14))
+        for value, expected in ((today.isoformat(), today), (None, None)):
+            accepted = self.client.patch(f"/api/v1/mpas/{self.mpa_id}/", {"date_established": value}, format="json")
+            self.assertEqual(accepted.status_code, 200, accepted.content)
+            self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).date_established, expected)
+
+        # An existing record that already holds a later date is not invalidated or rewritten by an unrelated edit,
+        # even when the client re-sends the unchanged value; a different future value is still refused.
+        held = today + timedelta(days=30)
+        Mpa.objects.filter(mpa_id=self.mpa_id).update(date_established=held)
+        unrelated = self.client.patch(
+            f"/api/v1/mpas/{self.mpa_id}/",
+            {"name": "Renamed, held date kept", "date_established": held.isoformat()},
+            format="json",
+        )
+        self.assertEqual(unrelated.status_code, 200, unrelated.content)
+        self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).date_established, held)
+        other_future = self.client.patch(
+            f"/api/v1/mpas/{self.mpa_id}/",
+            {"date_established": (held + timedelta(days=1)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(other_future.status_code, 400)
+        self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).date_established, held)
+
     def test_archived_mpa_metadata_requires_reactivation_before_editing(self):
         self._authenticate(self.admin_id)
         response = self.client.patch(

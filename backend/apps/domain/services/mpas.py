@@ -1,6 +1,7 @@
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 
 from django.db import transaction
 from django.utils import timezone
@@ -117,6 +118,23 @@ def _validate_metadata(values, *, current_mpa=None):
             "Declared MPA area cannot be negative.",
             field="declared_area_ha",
         )
+
+    # POL-05: an establishment date cannot lie in the future (today, past and missing are valid). Only a new or
+    # changed value is checked, so a record that already holds a later date is not invalidated by an unrelated edit;
+    # an Admin edit or an approved proposal that sets the date re-runs this check. "Today" is the Manila calendar day.
+    if "date_established" in values:
+        date_established = values.get("date_established")
+        if (
+            isinstance(date_established, date)
+            and date_established != getattr(current_mpa, "date_established", None)
+            and date_established > timezone.localdate()
+        ):
+            result.add_error(
+                "mpa_date_established_future",
+                "Date established cannot be in the future. Enter the documented date (today or earlier), "
+                "or leave it blank if it is not recorded.",
+                field="date_established",
+            )
 
     return result
 

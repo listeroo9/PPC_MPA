@@ -6,6 +6,7 @@ import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { scanAccessibility } from "../test-utils/axe.ts";
 import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
+import { manilaTodayIso } from "../lib/establishmentDate.ts";
 
 /**
  * Phase 2B B6 with a mocked API: Staff proposal entry points in the Map Editor and the Ordinances page, draft ownership, lifecycle
@@ -458,6 +459,27 @@ test("Date established is part of the new-MPA entry: Staff proposals and the Adm
     assert.equal(await date.inputValue(), "", "blank by default: no date is assumed");
     assert.equal(await date.getAttribute("required"), null, "optional");
     assert.match(await page.locator(`#${await date.getAttribute("aria-describedby")}`).innerText(), /^Used to determine MPA age eligibility for MEAT assessments\. Leave blank if not documented; age eligibility cannot be determined until a date is recorded\.$/);
+    // POL-05: the picker stops at today, and a typed future date is refused with field feedback; nothing is sent.
+    // "Today" is the Manila calendar date, as on the backend.
+    const today = manilaTodayIso();
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    assert.equal(await date.getAttribute("max"), today);
+    await date.fill(tomorrow);
+    assert.equal(await date.getAttribute("aria-invalid"), "true");
+    assert.match(await dialog.locator("#date-established-error").innerText(), /cannot be in the future/);
+    await dialog.getByRole("button", { name: "Send to Admin" }).click();
+    assert.equal(proposals(sent).length, 0, "a future date is not sent");
+    // A partly typed date is invalid, not a blank (missing) date.
+    await date.fill("");
+    await date.click();
+    await page.keyboard.type("12");
+    await date.blur();
+    assert.equal(await date.evaluate((node) => (node as HTMLInputElement).validity.badInput), true);
+    assert.match(await dialog.locator("#date-established-error").innerText(), /valid date established/);
+    await dialog.getByRole("button", { name: "Send to Admin" }).click();
+    assert.equal(proposals(sent).length, 0, "an incomplete date is not sent");
+    await date.fill(today);
+    assert.equal(await date.getAttribute("aria-invalid"), null, "today is accepted");
     await date.fill("2010-03-01");
     await dialog.getByRole("button", { name: "Send to Admin" }).click();
     await page.getByText('New MPA "Dated Sanctuary" proposed.').waitFor();

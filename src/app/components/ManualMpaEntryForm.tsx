@@ -48,6 +48,7 @@ import { ManualBoundaryComponentCard } from "./ManualBoundaryComponentCard";
 import { useGuidedFocus } from "./ds/useGuidedValidation";
 import { FieldErrorText } from "./ds/Field";
 import { invalidControlProps } from "../lib/guidedValidation";
+import { establishmentDateError, manilaTodayIso } from "../lib/establishmentDate";
 import { mpaClassificationDisplayLabel, mpaClassificationLabel } from "../lib/mpaClassificationStyle.ts";
 import { ASSIGNABLE_MPA_TYPES } from "../api/mpas.ts";
 import { proposalStatusText, type ProposalStepOutcome } from "../lib/recordProposalSubmission.ts";
@@ -326,6 +327,8 @@ export function ManualMpaEntryForm({
   const recordedDataReadOnly = mode !== "create";
   const recordedDataNote = mode !== "create";
   const [form, setForm] = useState<ManualMpaFormState>(() => formStateFromMpa(existingMpa, mode));
+  // A partly typed native date reports an empty value; validity.badInput tells it apart from a blank (missing) date.
+  const [dateEstablishedIncomplete, setDateEstablishedIncomplete] = useState(false);
   const [boundaryComponents, setBoundaryComponents] = useState<ManualBoundaryComponentDraft[]>(() =>
     scope === "metadata" && mode !== "create" ? [] : existingMpa ? hydrateManualBoundaryComponentDrafts(existingMpa) : [createManualBoundaryComponentDraft(0)],
   );
@@ -513,6 +516,10 @@ export function ManualMpaEntryForm({
   const penaltyAmountError = penalties.some((row) => invalidAmount(row.amount))
     ? "Penalty amounts must be zero or greater, or left blank when no amount applies."
     : "";
+  // POL-05: no future establishment date; a later date an existing record already holds is kept (the backend applies the same rule).
+  const todayIso = manilaTodayIso();
+  const recordedDateEstablished = mode === "create" ? "" : existingMpa?.dateEstablished || "";
+  const dateEstablishedError = establishmentDateError(form.dateEstablished, recordedDateEstablished, todayIso, dateEstablishedIncomplete);
   const boundaryErrors = boundaryEvaluations.flatMap((evaluation, index) => {
     const componentLabel = `Component ${index + 1}`;
     if (!evaluation.draft.name.trim()) return [`${componentLabel} name is required.`];
@@ -580,7 +587,7 @@ export function ManualMpaEntryForm({
   /** Problems in what has been entered (boundaries, areas, rules): shown as soon as they occur, as before. */
   const enteredDataReason = (!boundaryCanSave
     && (enteredBoundaryError || (boundaryRequiredMessages.length === 0 ? "Resolve spatial component validation errors." : "")))
-    || declaredAreaError || ecosystemError || penaltyAmountError
+    || dateEstablishedError || declaredAreaError || ecosystemError || penaltyAmountError
     || (incompleteRule ? "Each entered ordinance rule needs both a label and a description." : "");
   const saveBlockReason = requiredFieldReason || enteredDataReason;
   const canSave = !saveBlockReason;
@@ -848,8 +855,8 @@ export function ManualMpaEntryForm({
       setValidationMessage(boundaryError);
       return null;
     }
-    if (declaredAreaError || ecosystemError || penaltyAmountError) {
-      setValidationMessage(declaredAreaError || ecosystemError || penaltyAmountError);
+    if (dateEstablishedError || declaredAreaError || ecosystemError || penaltyAmountError) {
+      setValidationMessage(dateEstablishedError || declaredAreaError || ecosystemError || penaltyAmountError);
       return null;
     }
     if (incompleteRule) {
@@ -1071,6 +1078,8 @@ export function ManualMpaEntryForm({
     </>;
   const textareaClass = "min-h-20 rounded-md border-line-strong bg-surface text-sm text-fg shadow-none placeholder:text-fg-muted focus-visible:border-info-line focus-visible:ring-2 focus-visible:ring-info-line";
   const declaredAreaFieldError = attempted && !isViewMode ? declaredAreaError : "";
+  // Shown as soon as a future date is entered: the picker already stops at today, so this mostly answers a typed date.
+  const dateEstablishedFieldError = !isViewMode ? dateEstablishedError : "";
   // Restored from the retired metadata dialog: the declared legal area is not the GIS-calculated area, and changing it needs a legal source.
   const declaredAreaHint = mode === "create"
     ? "The legal area stated in the ordinance, in hectares. It is stored separately from the GIS-calculated area, which is measured from the boundaries; neither replaces the other."
@@ -1157,7 +1166,8 @@ export function ManualMpaEntryForm({
               "date-established",
               "Date established",
               <>
-                <Input id="date-established" type="date" className={inputClass} value={form.dateEstablished} onChange={(event) => updateForm("dateEstablished", event.target.value)} aria-describedby="date-established-help" />
+                <Input id="date-established" type="date" className={inputClass} max={form.dateEstablished && form.dateEstablished === recordedDateEstablished && recordedDateEstablished > todayIso ? undefined : todayIso} value={form.dateEstablished} onChange={(event) => { setDateEstablishedIncomplete(event.target.validity.badInput); updateForm("dateEstablished", event.target.value); }} onBlur={(event) => setDateEstablishedIncomplete(event.currentTarget.validity.badInput)} {...invalidControlProps("date-established", dateEstablishedFieldError, "date-established-help")} />
+                <FieldErrorText id="date-established" error={dateEstablishedFieldError} />
                 <p id="date-established-help" className="text-xs text-fg-secondary">Used to determine MPA age eligibility for MEAT assessments. Leave blank if not documented; age eligibility cannot be determined until a date is recorded.</p>
               </>,
               false,

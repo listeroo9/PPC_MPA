@@ -354,6 +354,39 @@ class MpaCreateProposalTests(TransactionTestCase):
         self.assertEqual(ApprovalRequest.objects.count(), requests_before)
         self.assertEqual(self._official_counts(), counts_before)
 
+    def test_pol05_create_proposal_establishment_date(self):
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        counts_before = self._official_counts()
+        requests_before = ApprovalRequest.objects.count()
+        payload = entry_payload(name="POL-05 Future Reserve")
+        payload["ordinance"]["ordinance_number"] = "9051"
+        payload["mpa"]["date_established"] = tomorrow.isoformat()
+        with self.assertRaises((DomainValidationError, ApprovalRequestConflict)) as raised:
+            self._submit(payload)
+        self.assertIn("mpa_date_established_future", _codes(raised.exception))
+        self.assertEqual(ApprovalRequest.objects.count(), requests_before)
+        self.assertEqual(self._official_counts(), counts_before)
+
+        # A create proposal stored while its date was valid is revalidated at approval and creates nothing.
+        stored = entry_payload(name="POL-05 Stored Reserve")
+        stored["ordinance"]["ordinance_number"] = "9052"
+        stored["mpa"]["date_established"] = (tomorrow + timedelta(days=1)).isoformat()
+        with patch("django.utils.timezone.localdate", return_value=tomorrow + timedelta(days=1)):
+            pending = self._submit(stored)
+        with self.assertRaises((DomainValidationError, ApprovalRequestConflict)) as raised:
+            approve_request(pending.pk, self.admin)
+        self.assertIn("mpa_date_established_future", _codes(raised.exception))
+        pending.refresh_from_db()
+        self.assertEqual(pending.status, "pending")
+        self.assertEqual(self._official_counts(), counts_before)
+
+        # Today is accepted and approved.
+        today_payload = entry_payload(name="POL-05 Today Reserve")
+        today_payload["ordinance"]["ordinance_number"] = "9053"
+        today_payload["mpa"]["date_established"] = timezone.localdate().isoformat()
+        approved = approve_request(self._submit(today_payload, requester=self.other_staff).pk, self.admin)
+        self.assertEqual(Mpa.objects.get(pk=approved.result_mpa_id).date_established, timezone.localdate())
+
     # --- identity and duplicates -------------------------------------------------
 
     def test_identity_rules_for_official_records_and_pending_proposals(self):

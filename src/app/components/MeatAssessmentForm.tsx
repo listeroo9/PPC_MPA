@@ -353,7 +353,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="meat-date" className="leading-snug">Evaluation Date{!readOnly && <span aria-hidden="true" className="ml-0.5 text-danger">*</span>}</Label>
-                    <Input id="meat-date" type="date" value={assessmentDate} onChange={(event) => setAssessmentDate(event.target.value)} readOnly={readOnly} aria-invalid={formError && !assessmentDate ? true : undefined} className={`h-10 [color-scheme:dark] pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
+                    <Input id="meat-date" type="date" value={assessmentDate} onChange={(event) => setAssessmentDate(event.target.value)} readOnly={readOnly} aria-invalid={formError && !assessmentDate ? true : undefined} className={`h-10 pointer-coarse:h-11 ${readOnly ? roClass : ""}`} />
                   </div>
                 </div>
 
