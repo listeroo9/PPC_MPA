@@ -1969,6 +1969,9 @@ export function MapEditor() {
               fitAllRequest={fitAllNonce || undefined}
               onMpaSelect={(mpa) => selectMpaFromMap(mpa)}
               onComponentSelect={(mpa, componentId) => selectMpaFromMap(mpa, componentId)}
+              // POL-02b: the same adaptive MPA / component names and symbols as View Map (zoom, overlap and control avoidance in SimpleMapView).
+              nameLabels
+              mapLabel="Map Editor map of marine protected areas"
               hideLegend
               hideBaseMapControls
               colorMode={mapEffectiveMode}

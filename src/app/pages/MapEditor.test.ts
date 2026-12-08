@@ -72,6 +72,19 @@ test("POL-02: the Map Editor uses the shared map interface (colour modes, legend
   assert.doesNotMatch(writeDisabledBranch, /<MapView\b/, "the rendered workspace uses SimpleMapView (the legacy branch is unreachable)");
 });
 
+test("POL-02b: the Map Editor draws the same adaptive MPA / component names and symbols as View Map, without hiding Draft / Pending status", () => {
+  const viewMap = readFileSync(new URL("./AuthenticatedMap.tsx", import.meta.url), "utf8");
+  const mapView = readFileSync(new URL("../components/SimpleMapView.tsx", import.meta.url), "utf8");
+  // one labelling mechanism, switched on the same way on both pages
+  for (const page of [writeDisabledBranch, viewMap]) {
+    assert.match(page, /<SimpleMapView[\s\S]*?\bnameLabels\b[\s\S]*?componentLabelMode="selected-multi"/);
+  }
+  assert.match(writeDisabledBranch, /allowRecordedBoundaries=\{isAdmin\}/, "Admins still see recorded boundaries with their status");
+  // a Draft / Pending status chip is never replaced by a drawn name
+  assert.match(mapView, /if \(boundaryStatus === "pending" \|\| boundaryStatus === "draft"\) statusMarkerRef\.current\.add\(marker\)/);
+  assert.match(mapView, /placedComponentIdsRef\.current\.has\(componentId\) && !statusMarkerRef\.current\.has\(marker\)\) return;/);
+});
+
 test("Phase 2E-C: Boundary Management and its \"Records & components\" entry are gone; the shared dialogs stay defined once", () => {
   assert.doesNotMatch(source, /showAdvancedSpatialManagement|setShowAdvancedSpatialManagement/);
   assert.doesNotMatch(source, MANAGEMENT_HEADING);

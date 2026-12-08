@@ -282,6 +282,8 @@ function SimpleMapViewComponent({
   const labelFrameRef = useRef<number | null>(null);
   const placedComponentIdsRef = useRef<Set<string>>(new Set());
   const markerComponentRef = useRef<WeakMap<L.Marker, string>>(new WeakMap());
+  /** Letter chips that carry a Draft / Pending boundary status (recorded boundaries, Admin Map Editor): never replaced by a name label. */
+  const statusMarkerRef = useRef<WeakSet<L.Marker>>(new WeakSet());
   /** Where each component letter chip sits by default, the rectangles taken by the last label pass (names and controls), so a chip can avoid them. */
   const markerHomeRef = useRef<WeakMap<L.Marker, L.LatLng>>(new WeakMap());
   const labelTakenRef = useRef<LabelRect[]>([]);
@@ -626,6 +628,7 @@ function SimpleMapViewComponent({
               }),
             });
             markerComponentRef.current.set(marker, feature.componentId);
+            if (boundaryStatus === "pending" || boundaryStatus === "draft") statusMarkerRef.current.add(marker);
             markerHomeRef.current.set(marker, anchor);
             if (componentLabelMode === "all") marker.addTo(componentLabelLayerRef.current!);
             else labelMarkersByMpaRef.current.set(mpa.id, [...(labelMarkersByMpaRef.current.get(mpa.id) ?? []), marker]);
@@ -689,7 +692,8 @@ function SimpleMapViewComponent({
     group.clearLayers();
     const markers = selectedMpaIdRef.current ? labelMarkersByMpaRef.current.get(selectedMpaIdRef.current) ?? [] : [];
     // With name labels on, a component whose NAME is drawn does not also get a letter chip (no duplicate marker); a component whose name had no
-    // room keeps its letter, which is how the details list ("A", "B", ...) still maps to the map.
+    // room keeps its letter, which is how the details list ("A", "B", ...) still maps to the map. A chip that says the boundary is a Draft or
+    // Pending one is kept even when the name is drawn: a name alone must not make proposed geometry read as the accepted boundary (POL-02b).
     // A chip never sits on a drawn name, a control or another chip: it keeps its default spot when that is clear, otherwise takes another clear
     // spot inside its own polygon, and when there is none it stays at its default spot (the letter is how the details list maps to the map).
     const map = mapRef.current;
@@ -698,7 +702,7 @@ function SimpleMapViewComponent({
     const hits = (rect: LabelRect) => taken.some((other) => !(rect.x2 + 2 <= other.x1 || rect.x1 - 2 >= other.x2 || rect.y2 + 2 <= other.y1 || rect.y1 - 2 >= other.y2));
     if (markers.length >= 2) markers.forEach((marker) => {
       const componentId = markerComponentRef.current.get(marker);
-      if (nameLabelsRef.current && componentId && placedComponentIdsRef.current.has(componentId)) return;
+      if (nameLabelsRef.current && componentId && placedComponentIdsRef.current.has(componentId) && !statusMarkerRef.current.has(marker)) return;
       const home = markerHomeRef.current.get(marker);
       if (!map || !view || !home || !nameLabelsRef.current) { marker.addTo(group); return; }
       const geometry = labelSourcesRef.current.flatMap((source) => source.components).find((component) => component.id === componentId)?.geometry;
