@@ -10,7 +10,11 @@ const globalStyles = readFileSync(new URL("../../styles/globals.css", import.met
 const spatialStyles = readFileSync(new URL("../../styles/spatial.css", import.meta.url), "utf8");
 const headerSource = readFileSync(new URL("../components/public/PublicHeader.tsx", import.meta.url), "utf8");
 const workspaceSource = readFileSync(new URL("../components/spatial/SpatialWorkspace.tsx", import.meta.url), "utf8");
-const listSource = readFileSync(new URL("../components/public/PublicMpaList.tsx", import.meta.url), "utf8");
+// POL-02: the public map uses the one shared list, search field, selected-MPA header and colour-mode state of every map
+const listSource = readFileSync(new URL("../components/spatial/MpaListPanel.tsx", import.meta.url), "utf8");
+const searchSource = readFileSync(new URL("../components/spatial/MapSearchField.tsx", import.meta.url), "utf8");
+const headerAreaSource = readFileSync(new URL("../components/spatial/SelectedMpaHeader.tsx", import.meta.url), "utf8");
+const colorModeSource = readFileSync(new URL("../components/spatial/useMapColorMode.ts", import.meta.url), "utf8");
 
 test("public map no longer renders or wires public issue reporting", () => {
   assert.doesNotMatch(pageSource, /Sign in to report issues|handleReportClick|showLoginPrompt|dashboard\/report-issue|report environmental issues/i);
@@ -26,7 +30,8 @@ test("public map keeps a way back to Home and only links existing routes", () =>
 
 test("public map composes the shared workspace with public-only data and actions", () => {
   assert.match(pageSource, /<SpatialWorkspace/);
-  assert.match(pageSource, /<PublicMpaList/);
+  assert.match(pageSource, /<MpaListPanel/);
+  assert.doesNotMatch(pageSource, /PublicMpaList/, "the public-only list copy is gone");
   assert.match(pageSource, /usePublicMapController\(/);
   // the page no longer fetches; the controller fetches the published list exactly once per mount
   assert.doesNotMatch(pageSource, /usePublicMpas/);
@@ -39,14 +44,15 @@ test("public map composes the shared workspace with public-only data and actions
 test("every public map control has a real handler", () => {
   assert.match(pageSource, /aria-label="Fit all public MPAs"[^>]*onClick=\{requestFitAll\}/);
   assert.match(controllerSource, /requestFitAll = useCallback\(\(\) => setFitAllRequest\(\(value\) => value \+ 1\)/);
-  // one map-colour selector (MPA Classification | Management Effectiveness); the old independent Effectiveness toggle is gone
+  // one map-colour selector (Component Type | MPA Classification | Management Effectiveness); the old independent Effectiveness toggle is gone
   assert.match(pageSource, /<MapColorModeSelector value=\{colorMode\} onChange=\{setColorMode\} \/>/);
   assert.doesNotMatch(pageSource, /\bshowEffectiveness\b|setShowEffectiveness/);
   assert.match(pageSource, /aria-pressed=\{showIncidents\}[\s\S]*?onClick=\{toggleIncidents\}/);
   assert.match(controllerSource, /toggleIncidents = useCallback\(\(\) => setShowIncidents\(\(value\) => !value\)/);
   assert.match(pageSource, /onBasemapChange=\{setBasemap\}/);
   assert.match(controllerSource, /basemapOverride \?\? defaultBasemap/, "the visitor's choice wins over the system default; colour mode never touches it");
-  assert.match(pageSource, /id=\{searchId\}[\s\S]*?onChange=\{\(event\) => setQuery/);
+  assert.match(pageSource, /<MapSearchField id=\{searchId\}[^>]*onChange=\{setQuery\}/);
+  assert.match(searchSource, /<Input id=\{id\}[^>]*onChange=\{\(event\) => onChange\(event\.target\.value\)\}/);
   assert.match(pageSource, /placement === "panel" \? "public-map-search-panel" : "public-map-search"/, "each rendered copy of the list gets its own search id");
   assert.match(pageSource, /Reporting Info/);
   assert.match(pageSource, /onClick=\{retryPublicMpas\}/, "a failed public load can be retried inline");
@@ -88,7 +94,10 @@ test("public incident contact uses configured phone and email actions without a 
 test("public details label calculated GIS area and declared legal area separately", () => {
   assert.match(pageSource, /Calculated GIS area/);
   assert.match(pageSource, /Declared legal area/);
-  assert.match(pageSource, /Stated in the ordinance; not derived from the map/);
+  assert.match(pageSource, /<SelectedMpaHeader/);
+  assert.match(headerAreaSource, /Calculated GIS area/);
+  assert.match(headerAreaSource, /Declared legal area/);
+  assert.match(headerAreaSource, /Stated in the ordinance; not derived from the map/);
 });
 
 test("Phase 2F-I-B: one controller owns the public map's selection, search, camera requests, colours, basemap and incidents", () => {
@@ -96,9 +105,12 @@ test("Phase 2F-I-B: one controller owns the public map's selection, search, came
   assert.doesNotMatch(pageSource, /useState<MPA \| null>|setSelectedMpa|setFitAllRequest|setFocusMpaId|setFocusComponentRequest|setMapSelectionRequest|setColorMode\(|setPublicBasemapOverride/);
   assert.doesNotMatch(pageSource, /useEffectivenessAssessments|usePublicMpas/);
   // the controller owns exactly the state the audit named
-  for (const name of ["selectedMpa", "selectedComponentId", "query", "fitAllRequest", "focusMpaId", "focusComponentRequest", "selectionPulseToken", "mapSelectionRequest", "colorMode", "showIncidents", "basemapOverride"]) {
+  for (const name of ["selectedMpa", "selectedComponentId", "query", "fitAllRequest", "focusMpaId", "focusComponentRequest", "selectionPulseToken", "mapSelectionRequest", "showIncidents", "basemapOverride"]) {
     assert.match(controllerSource, new RegExp(`const \\[${name}, set`), `${name} lives in the controller`);
   }
+  // POL-02: the colour mode is the shared map-colour state of every map, owned through the controller
+  assert.match(controllerSource, /const \{ colorMode, setColorMode, effectiveMode, effectiveness, effectivenessFor \} = useMapColorMode\(\)/);
+  assert.match(colorModeSource, /const \[colorMode, setMode\] = useState<MapColorMode>\(DEFAULT_MAP_COLOR_MODE\)/);
   // map and list select through the same handlers; the map variants only add the open request
   assert.match(controllerSource, /selectMpaFromMap = useCallback\(\(mpa: MPA\) => \{\s*selectMpa\(mpa\);\s*setMapSelectionRequest/);
   assert.match(controllerSource, /selectComponentFromMap = useCallback\(\(mpa: MPA, componentId: string\) => \{\s*selectComponent\(mpa, componentId\);\s*setMapSelectionRequest/);
@@ -106,10 +118,10 @@ test("Phase 2F-I-B: one controller owns the public map's selection, search, came
   assert.match(pageSource, /onMpaSelect=\{phone \? selectPhoneMpaFromMap : selectMpaFromMap\}/);
   assert.match(pageSource, /onSelect=\{phone \? selectPhoneMpaFromList : selectMpa\}/);
   assert.match(pageSource, /detailOpenRequest=\{mapSelectionRequest\}/);
-  // effectiveness: reviewed-only projections through the existing hook; classification until loaded; reverts on error
-  assert.match(controllerSource, /useEffectivenessAssessments\(colorMode === "effectiveness"\)/);
-  assert.match(controllerSource, /colorMode === "effectiveness" && effectivenessAssessments \? "effectiveness" : "classification"/);
-  assert.match(controllerSource, /if \(effectiveness\.error\) setColorMode\("classification"\)/);
+  // effectiveness: reviewed-only projections through the existing hook; the previous colouring until loaded; reverts on error
+  assert.match(colorModeSource, /useEffectivenessAssessments\(colorMode === "effectiveness" \|\| loadEffectiveness\)/);
+  assert.match(colorModeSource, /return assessments \? "effectiveness" : fallback;/);
+  assert.match(colorModeSource, /if \(effectiveness\.error\) setMode\(\(mode\) => \(mode === "effectiveness" \? lastBaseMode\.current : mode\)\)/);
   // search filters name and barangay in memory
   assert.match(controllerSource, /`\$\{mpa\.name\} \$\{mpa\.barangay\}`\.toLowerCase\(\)\.includes\(normalized\)/);
   // no layout knowledge, no map instance, no second fetch path, no new library
@@ -135,7 +147,7 @@ test("Phase 2F-I-C: the phone shell holds no state, sniffs no user agent, and ch
   assert.equal((pageSource.match(/<SimpleMapView/g) ?? []).length, 1);
   assert.match(pageSource, /compact=\{phone\}/);
   assert.match(pageSource, /onSearchActive=\{sheet\.showList\}/);
-  assert.match(pageSource, /\{!phone && \(\s*<div className="space-y-1\.5 border-b border-line p-4">/, "the list's own search field is not drawn next to the phone search field");
+  assert.match(pageSource, /\{!phone && <MapSearchField /, "the list's own search field is not drawn next to the phone search field");
   // the shared workspace stays additive: both new props default to the previous behaviour
   assert.match(workspaceSource, /compact = false, phoneSheet/);
   assert.doesNotMatch(workspaceSource, /listOpenRequest/, "the retired phone list-open request is gone");

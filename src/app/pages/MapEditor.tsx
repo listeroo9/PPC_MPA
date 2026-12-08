@@ -50,11 +50,17 @@ import {
   Trash2,
   Plus,
   LocateFixed,
+  ShieldAlert,
 } from "lucide-react";
 import { toast } from "sonner";
 import { SpatialWorkspace, SPATIAL_COMPASS_CLASS } from "../components/spatial/SpatialWorkspace";
 import { MpaListPanel } from "../components/spatial/MpaListPanel";
 import { MapLegend } from "../components/spatial/MapLegend";
+import { AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE } from "../lib/publicMeatEffectiveness";
+import { MapColorModeSelector } from "../components/spatial/MapColorModeSelector";
+import { MapSearchField } from "../components/spatial/MapSearchField";
+import { useMapColorMode } from "../components/spatial/useMapColorMode";
+import { EMPTY_MAP_LEGEND_DATA, type MapLegendData } from "../lib/mapLegendData";
 import { SpatialSelectionPanel } from "../components/spatial/SpatialSelectionPanel";
 import { SelectedMpaActions } from "../components/spatial/SelectedMpaActions";
 import { LifecycleActionDialog } from "../components/spatial/LifecycleActionDialog";
@@ -525,6 +531,13 @@ export function MapEditor() {
   /** Persistent failure shown inside the Manual MPA dialog (server/API save failures and blocked requests). */
   const [manualMpaError, setManualMpaError] = useState<string | null>(null);
   const [fitAllNonce, setFitAllNonce] = useState(0);
+  // POL-02 shared map interface: the Map Editor uses the same colour state (Component Type by default; MPA Classification; Management
+  // Effectiveness from the same reviewed-only public projections as View Map), legend data, search and incident overlay as the other maps.
+  const { colorMode: mapColorMode, setColorMode: setMapColorMode, effectiveMode: mapEffectiveMode, effectiveness: mapEffectiveness, effectivenessFor: mapEffectivenessFor } = useMapColorMode();
+  const [mapLegendData, setMapLegendData] = useState<MapLegendData>(EMPTY_MAP_LEGEND_DATA);
+  const [mapQuery, setMapQuery] = useState("");
+  const [mapFocusNonce, setMapFocusNonce] = useState(0);
+  const [showMapIncidents, setShowMapIncidents] = useState(false);
   const [recordMpaBeingEdited, setRecordMpaBeingEdited] = useState<MPA | null>(null);
   const [recordFormMode, setRecordFormMode] = useState<"create" | "view" | "edit">("create");
   const [recordRuleSummaries, setRecordRuleSummaries] = useState<Record<string, RecordRuleSummary>>({});
@@ -557,6 +570,11 @@ export function MapEditor() {
     ?? mapSpatialMpas.find((mpa) => mpa.status === "active")
     ?? mapSpatialMpas[0];
   const mapSelectedMpa = mapSpatialMpas.find((mpa) => mpa.id === selectedMpa);
+  // The list search filters the MPAs this person already sees here (name or barangay), exactly like the public map's search.
+  const mapListMpas = useMemo(() => {
+    const normalized = mapQuery.trim().toLowerCase();
+    return normalized ? mapSpatialMpas.filter((mpa) => `${mpa.name} ${mpa.barangay ?? ""}`.toLowerCase().includes(normalized)) : mapSpatialMpas;
+  }, [mapSpatialMpas, mapQuery]);
   const mapBoundaryDisplayErrors = readOnlyMpa
     ? (componentsByMpaId[readOnlyMpa.id] ?? [])
       .map((component) => adminDisplayBoundaryErrors[component.id])
@@ -1895,6 +1913,8 @@ export function MapEditor() {
           description="Explore marine protected areas and their current spatial information."
           pageActions={(
             <>
+              <MapColorModeSelector value={mapColorMode} onChange={setMapColorMode} />
+              <Button type="button" variant="secondary" aria-pressed={showMapIncidents} onClick={() => setShowMapIncidents((value) => !value)} className={showMapIncidents ? "border-brand bg-selected text-fg hover:bg-selected" : ""}><ShieldAlert aria-hidden="true" />Approved incidents</Button>
               <Button asChild variant="secondary">
                 <Link to="/dashboard/map">
                   <MapPin aria-hidden="true" />
@@ -1923,6 +1943,7 @@ export function MapEditor() {
           )}
           alerts={(
             <>
+              {mapEffectiveness.error && <InlineAlert tone="warning" role="alert" motion="enter">Management effectiveness results unavailable: {mapEffectiveness.error}. The map keeps its previous colours; choose Management Effectiveness again to retry.</InlineAlert>}
               {isAdmin && mapBoundaryDisplayErrors.length > 0 && (
                 <InlineAlert tone="danger" role="alert" motion="enter">
                   Recorded boundary display unavailable: {mapBoundaryDisplayErrors.join("; ")}
@@ -1944,11 +1965,16 @@ export function MapEditor() {
               selectedMpaId={mapSelectedMpa?.id}
               selectedComponentId={readOnlyComponentId}
               focusMpaId={mapSelectedMpa?.id}
+              focusMpaNonce={mapFocusNonce}
               fitAllRequest={fitAllNonce || undefined}
               onMpaSelect={(mpa) => selectMpaFromMap(mpa)}
               onComponentSelect={(mpa, componentId) => selectMpaFromMap(mpa, componentId)}
               hideLegend
               hideBaseMapControls
+              colorMode={mapEffectiveMode}
+              onLegendDataChange={setMapLegendData}
+              effectivenessAssessments={mapEffectiveness.assessments}
+              showIncidentOverlay={showMapIncidents}
               componentLabelMode="selected-multi"
               compassClassName={SPATIAL_COMPASS_CLASS}
               baseMapStyle={baseMapStyle}
@@ -1959,20 +1985,27 @@ export function MapEditor() {
           )}
           basemap={baseMapStyle}
           onBasemapChange={setBaseMapStyle}
-          legend={<MapLegend showRecorded={isAdmin} showClassification />}
+          legend={<MapLegend showRecorded={isAdmin} showClassification colorMode={mapEffectiveMode} showComponentTypes legendData={mapLegendData} effectivenessNote={AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE} />}
           mapStatus={mapSpatialMpas.length === 0 && (anyComponentLoading || allMpas.length > 0) ? (
             <p className="rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg shadow-[var(--shadow-2)]" role="status">Loading MPA boundaries…</p>
           ) : undefined}
           listTitle="All MPAs"
-          listCount={mapSpatialMpas.length}
-          list={(
-            <MpaListPanel
-              mpas={mapSpatialMpas}
-              selectedId={mapSelectedMpa?.id ?? null}
-              loading={allMpas.length > 0}
-              emptyMessage="No MPA records are currently available."
-              onSelect={(mpa) => selectMpaFromMap(mpa)}
-            />
+          listCount={mapListMpas.length}
+          list={(placement) => (
+            <div>
+              <MapSearchField id={placement === "panel" ? "map-editor-search-panel" : "map-editor-search"} label="Search MPA or barangay" value={mapQuery} onChange={setMapQuery} />
+              <MpaListPanel
+                mpas={mapListMpas}
+                selectedId={mapSelectedMpa?.id ?? null}
+                loading={allMpas.length > 0 && mapSpatialMpas.length === 0}
+                loadingLabel="Loading MPA boundaries…"
+                emptyMessage={mapQuery.trim() ? "No MPAs match that search." : "No MPA records are currently available."}
+                onSelect={(mpa) => selectMpaFromMap(mpa)}
+                colorMode={mapEffectiveMode}
+                effectivenessFor={mapEffectivenessFor}
+                showBoundaryStatus
+              />
+            </div>
           )}
           selectedLabel={selectedForPanel?.name}
           detailTitle="Selected MPA"
@@ -1980,6 +2013,12 @@ export function MapEditor() {
             <SpatialSelectionPanel
               mpa={selectedForPanel}
               isAdmin={isAdmin}
+              actions={(
+                <>
+                  <Button type="button" variant="secondary" size="icon" onClick={() => setMapFocusNonce((value) => value + 1)} aria-label="Zoom to selected MPA"><LocateFixed aria-hidden="true" /></Button>
+                  <Button type="button" variant="ghost" size="icon" onClick={() => { closeSheet(); setSelectedMpa(null); setReadOnlyComponentId(null); }} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
+                </>
+              )}
               // Close the phone details sheet first: two stacked modals would leave the record dialog's close controls inert.
               onOpenRecord={() => { closeSheet(); void handleOpenMpaRecord(selectedForPanel); }}
             >
@@ -1988,6 +2027,7 @@ export function MapEditor() {
                 selectedComponentId={readOnlyComponentId}
                 onComponentSelect={setReadOnlyComponentId}
                 showAdminMapBoundaryStatus={isAdmin}
+                colorMode={mapEffectiveMode}
               />
               {/* The MPA and component management actions, next to the selected MPA and component (Phase 2E-B/C). Each one closes the
                   phone sheet first (one modal at a time) and then runs its existing handler. A draft is continued from here only; the

@@ -59,7 +59,7 @@ def entry_payload(**mpa_overrides):
         "mpa": {
             "name": "Lacson Reef Marine Sanctuary",
             "short_name": "Lacson Reef",
-            "mpa_type": "marine sanctuary",
+            "mpa_type": "locally-managed",
             "sitio": "Tanabag",
             "barangay": "Tanabag",
             "municipality": "Puerto Princesa City",
@@ -338,6 +338,21 @@ class MpaCreateProposalTests(TransactionTestCase):
         self.assertEqual(_codes(raised.exception), ["approval_target_mismatch"])
         self.assertEqual(self._official_counts(), counts_before)
         self.assertEqual(self._submit(explicit_false).status, "pending")
+
+    def test_pol01_new_create_proposal_cannot_assign_an_earlier_classification(self):
+        # POL-01: the pre-policy compatibility scope applies only at approval; a new
+        # submission is dry-run outside it, so an earlier classification is refused.
+        counts_before = self._official_counts()
+        requests_before = ApprovalRequest.objects.count()
+        for earlier in ("marine sanctuary", "marine reserve"):
+            payload = entry_payload(name=f"POL-01 {earlier}", mpa_type=earlier)
+            with self.subTest(earlier=earlier), self.assertRaises(
+                (DomainValidationError, ApprovalRequestConflict)
+            ) as raised:
+                self._submit(payload)
+            self.assertIn("mpa_type_unsupported", _codes(raised.exception))
+        self.assertEqual(ApprovalRequest.objects.count(), requests_before)
+        self.assertEqual(self._official_counts(), counts_before)
 
     # --- identity and duplicates -------------------------------------------------
 

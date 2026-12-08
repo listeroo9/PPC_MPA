@@ -1,4 +1,5 @@
 import type { MpaSpatialGeometry, MpaSpatialPolygon } from "../data/mockData";
+import { SPATIAL_COMPONENT_TYPE_STYLES, type ComponentGlyphShape } from "./spatialComponentTypes.ts";
 
 /**
  * Geographic name labels for the map (pure logic; no Leaflet, no DOM).
@@ -586,18 +587,15 @@ export function maxAutomaticLabels(mapWidth: number): number {
 
 // ---------------------------------------------------------------- component type glyphs
 
-export type ComponentGlyphShape = "square" | "diamond" | "triangle" | "ring" | "hexagon" | "circle" | "bar" | "dot";
+export type { ComponentGlyphShape };
 
-/** One small monochrome shape per implemented component type, so the type never depends on colour. Unknown / legacy types get a plain dot. */
-export const COMPONENT_TYPE_GLYPHS: Record<string, ComponentGlyphShape> = {
-  reserve: "square",
-  sanctuary: "diamond",
-  "fish-sanctuary": "triangle",
-  zone: "ring",
-  reef: "hexagon",
-  island: "circle",
-  buffer: "bar",
-};
+/**
+ * One small monochrome shape per implemented component type, so the type never depends on colour. Unknown / legacy types get a plain dot.
+ * Derived from the one component-type table (spatialComponentTypes.ts), which also holds each type's label and fill colour.
+ */
+export const COMPONENT_TYPE_GLYPHS: Record<string, ComponentGlyphShape> = Object.fromEntries(
+  Object.values(SPATIAL_COMPONENT_TYPE_STYLES).map((style) => [style.key, style.glyph ?? "dot"]),
+);
 
 export function componentGlyphShape(type: string | undefined): ComponentGlyphShape {
   return (type && COMPONENT_TYPE_GLYPHS[type]) || "dot";

@@ -4,10 +4,14 @@
  * Classification sets the base color; boundary lifecycle (Current / Pending /
  * Draft) and selection only change line/fill treatment, never the hue.
  *
- * The hex values are the project's established map palette (previously
- * duplicated in MapView / SimpleMapView / the public legend). The current
- * classifications reuse those exact hues; the legacy zone-style keys keep
- * their original colors so older records are unaffected.
+ * Classification policy (POL-01): the project's adopted whole-MPA framework is
+ * Locally Managed MPA / NIPAS Protected Seascape. Only those two are offered for
+ * new records and new classification assignments. Marine Sanctuary and Marine
+ * Reserve were offered by earlier versions of the system; records that already
+ * hold them keep them (never rewritten, never guessed into another value) and are
+ * shown as "earlier classifications". The pre-migration zone-style keys (core,
+ * buffer, ...) are older still. Every recorded value keeps its own colour, so no
+ * historical value is drawn in a colour the legend gives to another class.
  */
 
 export interface MpaClassificationStyle {
@@ -16,20 +20,44 @@ export interface MpaClassificationStyle {
   color: string;
 }
 
-/** Current supported classifications (see SUPPORTED_MPA_TYPES in api/mpas.ts). */
-export const MPA_CLASSIFICATION_STYLES: readonly MpaClassificationStyle[] = [
-  { key: "marine sanctuary", label: "Marine Sanctuary", color: "#0ea5e9" },
-  { key: "marine reserve", label: "Marine Reserve", color: "#14b8a6" },
+/**
+ * How a stored whole-MPA classification relates to the adopted framework:
+ * - adopted: offered for new records and assignments
+ * - earlier: offered by earlier versions (Marine Sanctuary / Marine Reserve); kept on existing records only
+ * - legacy: pre-migration zone-style values; kept on existing records only
+ * - unrecognized: a recorded value the application does not know
+ * - not-recorded: null or blank
+ */
+export type MpaClassificationKind = "adopted" | "earlier" | "legacy" | "unrecognized" | "not-recorded";
+
+/** The adopted classifications, in their established order (the first is the registration default). */
+export const ADOPTED_MPA_CLASSIFICATION_STYLES: readonly MpaClassificationStyle[] = [
   { key: "locally-managed", label: "Locally Managed MPA", color: "#22c55e" },
   { key: "nipas-seascape", label: "NIPAS Protected Seascape", color: "#eab308" },
 ];
 
-/** Legacy pre-migration type values; kept so historical records render as before. */
+/** Recognised by the backend and kept on existing records, but no longer offered for new assignments. */
+export const EARLIER_MPA_CLASSIFICATION_STYLES: readonly MpaClassificationStyle[] = [
+  { key: "marine sanctuary", label: "Marine Sanctuary", color: "#0ea5e9" },
+  { key: "marine reserve", label: "Marine Reserve", color: "#14b8a6" },
+];
+
+/** Every value the backend recognises (SUPPORTED_MPA_TYPES in api/mpas.ts). */
+export const MPA_CLASSIFICATION_STYLES: readonly MpaClassificationStyle[] = [
+  ...EARLIER_MPA_CLASSIFICATION_STYLES,
+  ...ADOPTED_MPA_CLASSIFICATION_STYLES,
+];
+
+/**
+ * Legacy pre-migration type values; kept so historical records stay readable. POL-01 D3: they used to reuse the four current hues, so a
+ * legacy `buffer` MPA was drawn in the colour the legend called "Marine Reserve". Each now has its own colour (labels and stored values
+ * are unchanged).
+ */
 const LEGACY_CLASSIFICATION_STYLES: readonly MpaClassificationStyle[] = [
-  { key: "core", label: "Core Protection", color: "#0ea5e9" },
-  { key: "buffer", label: "Buffer Zone", color: "#14b8a6" },
-  { key: "multiple-use", label: "Multiple Use", color: "#22c55e" },
-  { key: "fishery-reserve", label: "Fishery Reserve", color: "#eab308" },
+  { key: "core", label: "Core Protection", color: "#c2410c" },
+  { key: "buffer", label: "Buffer Zone", color: "#a21caf" },
+  { key: "multiple-use", label: "Multiple Use", color: "#4338ca" },
+  { key: "fishery-reserve", label: "Fishery Reserve", color: "#713f12" },
 ];
 
 /** Existing neutral fallback for null / unknown / unsupported classifications. */
@@ -43,10 +71,26 @@ function normalizeClassification(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_-]+/g, " ");
 }
 
+const KIND_BY_KEY = new Map<string, MpaClassificationKind>([
+  ...ADOPTED_MPA_CLASSIFICATION_STYLES.map((style) => [normalizeClassification(style.key), "adopted"] as const),
+  ...EARLIER_MPA_CLASSIFICATION_STYLES.map((style) => [normalizeClassification(style.key), "earlier"] as const),
+  ...LEGACY_CLASSIFICATION_STYLES.map((style) => [normalizeClassification(style.key), "legacy"] as const),
+]);
+
 const STYLE_BY_KEY = new Map(
   [...MPA_CLASSIFICATION_STYLES, ...LEGACY_CLASSIFICATION_STYLES]
     .map((style) => [normalizeClassification(style.key), style]),
 );
+
+export function getMpaClassificationKind(mpaType: string | null | undefined): MpaClassificationKind {
+  if (typeof mpaType !== "string" || !mpaType.trim()) return "not-recorded";
+  return KIND_BY_KEY.get(normalizeClassification(mpaType)) ?? "unrecognized";
+}
+
+/** True only for the two classifications offered for new records and new assignments (exact stored identifiers). */
+export function isAdoptedMpaClassification(mpaType: string | null | undefined): boolean {
+  return ADOPTED_MPA_CLASSIFICATION_STYLES.some((style) => style.key === mpaType);
+}
 
 export function getMpaClassificationStyle(mpaType: string | null | undefined): MpaClassificationStyle {
   if (typeof mpaType !== "string" || !mpaType.trim()) return UNCLASSIFIED_MPA_STYLE;
@@ -63,13 +107,58 @@ export function mpaClassificationLabel(mpaType: string | null | undefined): stri
   return style ? style.label : `${mpaType.trim()} (unrecognized classification)`;
 }
 
+/** Suffix that marks a recorded value as outside the adopted framework (empty for adopted, unknown and missing values). */
+export const EARLIER_CLASSIFICATION_NOTE = "earlier classification";
+
+/**
+ * The label shown wherever a whole-MPA classification is displayed on its own (map lists, selected-MPA information, popups, reviews). An
+ * earlier or legacy value is marked, so a whole-MPA "Marine Sanctuary" is never mistaken for an adopted class or for the Marine Sanctuary
+ * component type.
+ */
+export function mpaClassificationDisplayLabel(mpaType: string | null | undefined): string {
+  const label = mpaClassificationLabel(mpaType);
+  const kind = getMpaClassificationKind(mpaType);
+  return kind === "earlier" || kind === "legacy" ? `${label} (${EARLIER_CLASSIFICATION_NOTE})` : label;
+}
+
 export function getMpaClassificationColor(mpaType: string | null | undefined): string {
   return getMpaClassificationStyle(mpaType).color;
 }
 
-/** Legend rows, derived from the same mapping used for polygons. */
-export function getMpaClassificationLegendEntries(): MpaClassificationStyle[] {
-  return [...MPA_CLASSIFICATION_STYLES, UNCLASSIFIED_MPA_STYLE];
+export interface MpaClassificationLegendEntry extends MpaClassificationStyle {
+  kind: MpaClassificationKind;
+}
+
+/**
+ * Legend rows, derived from the same mapping used for polygons.
+ *
+ * With `presentValues` (the classifications of the MPAs on the map): the two adopted classifications always, then every earlier, legacy
+ * or unclassified value only when it is actually present, each with its own colour. Without it: every recognised value plus Unclassified.
+ */
+export function getMpaClassificationLegendEntries(presentValues?: Iterable<string | null | undefined>): MpaClassificationLegendEntry[] {
+  const withKind = (style: MpaClassificationStyle, kind: MpaClassificationKind) => ({ ...style, kind });
+  if (!presentValues) {
+    return [
+      ...MPA_CLASSIFICATION_STYLES.map((style) => withKind(style, getMpaClassificationKind(style.key))),
+      withKind(UNCLASSIFIED_MPA_STYLE, "unrecognized"),
+    ];
+  }
+  const present = new Map<string, MpaClassificationLegendEntry>();
+  let unclassified = false;
+  for (const value of presentValues) {
+    const kind = getMpaClassificationKind(value);
+    if (kind === "adopted") continue;
+    if (kind === "earlier" || kind === "legacy") {
+      const style = getMpaClassificationStyle(value);
+      present.set(style.key, withKind(style, kind));
+    } else unclassified = true;
+  }
+  const order = [...EARLIER_MPA_CLASSIFICATION_STYLES, ...LEGACY_CLASSIFICATION_STYLES].map((style) => style.key);
+  return [
+    ...ADOPTED_MPA_CLASSIFICATION_STYLES.map((style) => withKind(style, "adopted")),
+    ...[...present.values()].sort((left, right) => order.indexOf(left.key) - order.indexOf(right.key)),
+    ...(unclassified ? [withKind(UNCLASSIFIED_MPA_STYLE, "unrecognized")] : []),
+  ];
 }
 
 export type BoundaryLifecycleStatus = "current" | "pending" | "draft" | string | undefined;
@@ -111,6 +200,9 @@ const LIFECYCLE_FILL_FACTOR: Record<string, number> = { pending: 0.3, draft: 0.2
 
 export const SELECTED_STROKE_SHADE = 0.6;
 
+/** Parent fill in the Component Type colouring when it has rendered children (POL-02 D5: 0.12-0.15). */
+export const REDUCED_PARENT_FILL_OPACITY = 0.13;
+
 /**
  * Leaflet path style for one component polygon.
  * classification → hue; role → fill/edge balance; lifecycle → dash + reduced fill;
@@ -126,6 +218,11 @@ export function getMpaComponentPolygonStyle(input: {
   selectedPart?: boolean;
   hoveredPart?: boolean;
   emphasized?: boolean;
+  /**
+   * Component Type colouring only (POL-02 D5): a parent drawn under children of other types keeps its own hue but only a faint fill, so
+   * the children's colours stay readable through it. Its outline is unchanged. No effect on standalone or child polygons.
+   */
+  reduceParentFill?: boolean;
 }) {
   const {
     classificationColor,
@@ -135,11 +232,13 @@ export function getMpaComponentPolygonStyle(input: {
     selectedPart = false,
     hoveredPart = false,
     emphasized = false,
+    reduceParentFill = false,
   } = input;
   const treatment = ROLE_TREATMENT[role];
+  const baseFill = role === "parent" && reduceParentFill ? REDUCED_PARENT_FILL_OPACITY : treatment.fillOpacity;
   const lifecycleFactor = boundaryStatus ? LIFECYCLE_FILL_FACTOR[boundaryStatus] ?? 1 : 1;
   const emphasisFill = selectedPart ? 0.15 : emphasized ? 0.07 : 0;
-  const fillOpacity = Math.min(0.65, Number((treatment.fillOpacity * lifecycleFactor + emphasisFill).toFixed(3)));
+  const fillOpacity = Math.min(0.65, Number((baseFill * lifecycleFactor + emphasisFill).toFixed(3)));
   return {
     color: shadeMpaColor(strokeBase ?? classificationColor, selectedPart ? SELECTED_STROKE_SHADE : treatment.strokeShade),
     fillColor: classificationColor,

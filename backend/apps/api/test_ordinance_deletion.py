@@ -148,7 +148,7 @@ class OrdinanceDeletionIntegrationTests(TestCase):
         mpa = create_mpa(
             actor=self.admin,
             name="Canonical MPA",
-            mpa_type="marine sanctuary",
+            mpa_type="locally-managed",
         )
         canonical = create_ordinance(
             actor=self.admin,

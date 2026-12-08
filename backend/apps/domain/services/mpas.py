@@ -1,4 +1,6 @@
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from django.db import transaction
 from django.utils import timezone
@@ -10,12 +12,49 @@ from apps.core.public_cache import (
 from apps.domain.models import AuditLog, Mpa
 from apps.domain.services.errors import DomainValidationError, ValidationResult
 
-SUPPORTED_MPA_TYPES = frozenset({
+# POL-01 whole-MPA classification policy. The project's adopted framework is
+# Locally Managed MPA / NIPAS Protected Seascape: only these may be newly
+# assigned (create, a changed mpa_type, a new Staff proposal). Marine Sanctuary
+# and Marine Reserve were assignable in earlier versions; records holding them
+# keep them (an unchanged value is always valid, so unrelated corrections still
+# save) and nothing here rewrites or converts them. No database change.
+ASSIGNABLE_MPA_TYPES = frozenset({
     "locally-managed",
     "nipas-seascape",
+})
+EARLIER_MPA_TYPES = frozenset({
     "marine sanctuary",
     "marine reserve",
 })
+# Every value the system recognises (existing records may hold any of them).
+SUPPORTED_MPA_TYPES = ASSIGNABLE_MPA_TYPES | EARLIER_MPA_TYPES
+
+_earlier_assignment_allowed = ContextVar(
+    "earlier_mpa_classification_assignment_allowed", default=False
+)
+
+
+@contextmanager
+def previously_submitted_request_rules():
+    """Approve a proposal under the classification rules it was submitted under.
+
+    A proposal stored before the POL-01 policy may assign Marine Sanctuary or
+    Marine Reserve. Approving it re-validates the payload; inside this scope that
+    earlier value stays acceptable, so pending requests are not invalidated.
+    Every new submission is validated outside this scope and so can only assign
+    an adopted classification. Unknown values are never accepted here.
+    """
+    token = _earlier_assignment_allowed.set(True)
+    try:
+        yield
+    finally:
+        _earlier_assignment_allowed.reset(token)
+
+
+def _classification_assignable(mpa_type):
+    if mpa_type in ASSIGNABLE_MPA_TYPES:
+        return True
+    return mpa_type in EARLIER_MPA_TYPES and _earlier_assignment_allowed.get()
 
 WRITABLE_MPA_FIELDS = frozenset({
     "name",
@@ -60,12 +99,13 @@ def _validate_metadata(values, *, current_mpa=None):
         result.add_error("mpa_type_required", "MPA type is required.", field="mpa_type")
     elif len(mpa_type) > 64:
         result.add_error("mpa_type_too_long", "MPA type must be 64 characters or fewer.", field="mpa_type")
-    elif mpa_type not in SUPPORTED_MPA_TYPES and mpa_type != current_type:
+    elif mpa_type != current_type and not _classification_assignable(mpa_type):
         result.add_error(
             "mpa_type_unsupported",
-            "Choose a supported MPA type.",
+            "Choose Locally Managed MPA or NIPAS Protected Seascape. Other "
+            "classifications are kept only on records that already hold them.",
             field="mpa_type",
-            supported_values=sorted(SUPPORTED_MPA_TYPES),
+            supported_values=sorted(ASSIGNABLE_MPA_TYPES),
         )
 
     declared_area_ha = values.get(

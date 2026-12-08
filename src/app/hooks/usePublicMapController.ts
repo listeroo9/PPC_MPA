@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import type { BasemapStyle } from "../components/spatial/BasemapToggle";
 import type { MapColorMode } from "../components/spatial/MapColorModeSelector";
-import { useEffectivenessAssessments } from "../components/spatial/useEffectivenessAssessments";
+import { useMapColorMode } from "../components/spatial/useMapColorMode";
+import type { EffectivenessAssessmentsState } from "../components/spatial/useEffectivenessAssessments";
 import type { MPA } from "../data/mockData";
-import { getPublicEffectivenessStyle, getPublicMeatEffectivenessFromProjections, type PublicEffectivenessStyle } from "../lib/publicMeatEffectiveness";
+import type { PublicEffectivenessStyle } from "../lib/publicMeatEffectiveness";
 import { usePublicMpas } from "./usePublicMpas";
 
 /**
@@ -18,7 +19,7 @@ import { usePublicMpas } from "./usePublicMpas";
  *   selection    the selected MPA and component, and the select / dismiss actions (map and list use the SAME handlers)
  *   camera asks  focus (MPA or component), Fit all, selection pulse. These are REQUESTS that the single Leaflet map answers; the
  *                camera itself stays inside SimpleMapView, so a layout change can never reset it
- *   map colours  classification or Management Effectiveness (reviewed-only public projections, loaded on demand)
+ *   map colours  Component Type (default), MPA Classification or Management Effectiveness (reviewed-only public projections, loaded on demand)
  *   basemap      the visitor's Street / Satellite choice over the system default
  *   incidents    the Approved Incidents overlay switch
  *   open request a counter bumped when a selection was made ON THE MAP, so a presentation that keeps its details in a sheet can open it
@@ -64,7 +65,7 @@ export interface PublicMapController {
   setColorMode: (mode: MapColorMode) => void;
   /** What the map is actually drawn with: Management Effectiveness only once its reviewed-only data has loaded. */
   effectiveMode: MapColorMode;
-  effectiveness: ReturnType<typeof useEffectivenessAssessments>;
+  effectiveness: EffectivenessAssessmentsState;
   effectivenessFor: ((mpaId: string) => PublicEffectivenessStyle) | undefined;
   // basemap
   basemap: BasemapStyle;
@@ -79,7 +80,6 @@ export function usePublicMapController({ defaultBasemap }: { defaultBasemap: Bas
   const [selectedMpa, setSelectedMpa] = useState<MPA | null>(null);
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [basemapOverride, setBasemap] = useState<BasemapStyle>();
-  const [colorMode, setColorMode] = useState<MapColorMode>("classification");
   const [showIncidents, setShowIncidents] = useState(false);
   const [query, setQuery] = useState("");
   const [fitAllRequest, setFitAllRequest] = useState(0);
@@ -91,18 +91,10 @@ export function usePublicMapController({ defaultBasemap }: { defaultBasemap: Bas
 
   const basemap: BasemapStyle = basemapOverride ?? defaultBasemap;
 
-  // Management Effectiveness colouring: one load of the reviewed-only public projections feeds the polygons, the legend and the list. Until it
-  // has loaded (or if it fails) everything stays on the MPA classification colours, so the three can never disagree.
-  const effectiveness = useEffectivenessAssessments(colorMode === "effectiveness");
-  const effectivenessAssessments = effectiveness.assessments;
-  const effectiveMode: MapColorMode = colorMode === "effectiveness" && effectivenessAssessments ? "effectiveness" : "classification";
-  useEffect(() => {
-    if (effectiveness.error) setColorMode("classification");
-  }, [effectiveness.error]);
-  const effectivenessFor = useMemo(
-    () => (effectivenessAssessments ? (mpaId: string) => getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections(effectivenessAssessments, mpaId)) : undefined),
-    [effectivenessAssessments],
-  );
+  // Map colours (POL-02): the shared state used by every general-purpose map. Component Type by default; Management Effectiveness from one
+  // load of the reviewed-only public projections, which feeds the polygons, the legend and the list. Until it has loaded (or if it fails)
+  // all three stay on the previous colouring, so they can never disagree.
+  const { colorMode, setColorMode, effectiveMode, effectiveness, effectivenessFor } = useMapColorMode();
 
   const matches = useMemo(() => {
     const normalized = query.trim().toLowerCase();

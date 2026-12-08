@@ -6,6 +6,8 @@ import { resolvePublishedBoundaryVersion } from "../lib/boundaryPublication";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "./ui/accordion";
+import { ComponentTypeMarker } from "./spatial/ComponentTypeMarker";
+import type { MapColorMode } from "./spatial/MapColorModeSelector";
 
 interface MpaBoundaryComponentsSectionProps {
   mpa: MPA;
@@ -15,6 +17,8 @@ interface MpaBoundaryComponentsSectionProps {
   revealRequest?: number;
   onComponentSelect?: (componentId: string) => void;
   authenticatedDetails?: boolean;
+  /** The map's active colouring: the component-type colour swatch is shown only when it is what the polygons show. */
+  colorMode?: MapColorMode;
 }
 
 function ordinanceLabel(ordinances: Ordinance[], ordinanceId?: string): string | undefined {
@@ -36,6 +40,7 @@ export function MpaBoundaryComponentsSection({
   revealRequest = 0,
   onComponentSelect,
   authenticatedDetails = false,
+  colorMode,
 }: MpaBoundaryComponentsSectionProps) {
   const explicitComponents = mpa.spatialComponents && mpa.spatialComponents.length > 0
     ? getMpaSpatialComponents(mpa)
@@ -104,7 +109,11 @@ export function MpaBoundaryComponentsSection({
                   {label && <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-surface px-1 text-xs font-bold text-fg">{label}</span>}
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium text-fg">{componentTitle(component)}</span>
-                    {component.componentType && <span className="mt-0.5 block text-xs text-fg-muted">{spatialComponentTypeLabel(component.componentType)}</span>}
+                    {/* The component's OWN stored type (symbol as on the map, colour while the map is coloured by component type); never the whole MPA's classification. */}
+                    <span className="mt-0.5 flex items-center gap-1.5 text-xs text-fg-muted" data-component-type={component.componentType ?? ""}>
+                      <ComponentTypeMarker componentType={component.componentType} showSwatch={colorMode === "component-type"} />
+                      <span className="sr-only">Component type: </span><span>{component.componentType ? spatialComponentTypeLabel(component.componentType) : "Type not recorded"}</span>
+                    </span>
                     <span className="mt-1 block text-xs text-fg-secondary">
                       {areaHa !== undefined ? `Calculated area: ${formatArea(areaHa)} ha` : "Calculated area not available"}
                       {declaredAreaHa !== undefined ? ` · Declared: ${formatArea(declaredAreaHa)} ha` : ""}

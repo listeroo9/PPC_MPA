@@ -228,12 +228,17 @@ test("MPA update comparison labels short name, municipality and province and fla
 test("POL-03: the review shows readable classification labels for the previous and proposed values", () => {
   const review = reviewMpaUpdate({ mpa_type: "locally-managed" }, { mpa_type: "marine sanctuary" });
   assert.deepEqual(review.changes, [{
-    field: "mpa_type", label: "MPA Classification", current: "Locally Managed MPA", proposed: "Marine Sanctuary", changed: true,
+    field: "mpa_type", label: "MPA Classification", current: "Locally Managed MPA", proposed: "Marine Sanctuary (earlier classification)", changed: true,
   }]);
+  // POL-01: a correction from an earlier value to an adopted one is readable on both sides
+  assert.deepEqual(
+    reviewMpaUpdate({ mpa_type: "marine reserve" }, { mpa_type: "nipas-seascape" }).changes[0],
+    { field: "mpa_type", label: "MPA Classification", current: "Marine Reserve (earlier classification)", proposed: "NIPAS Protected Seascape", changed: true },
+  );
   // the stored identifiers still decide whether it changed; an unknown or legacy value stays distinguishable
   assert.equal(reviewMpaUpdate({ mpa_type: "nipas-seascape" }, { mpa_type: "nipas-seascape" }).changes[0].changed, false);
   assert.equal(reviewMpaUpdate({ mpa_type: "lagoon" }, { mpa_type: "marine reserve" }).changes[0].current, "lagoon (unrecognized classification)");
-  assert.equal(reviewMpaUpdate({ mpa_type: "core" }, { mpa_type: "marine reserve" }).changes[0].current, "Core Protection");
+  assert.equal(reviewMpaUpdate({ mpa_type: "core" }, { mpa_type: "marine reserve" }).changes[0].current, "Core Protection (earlier classification)");
   assert.equal(reviewMpaUpdate({ mpa_type: null }, { mpa_type: "marine reserve" }).changes[0].current, "Not recorded");
   const created = reviewMpaCreate({ mpa: { name: "Reef", mpa_type: "nipas-seascape" }, ordinance: {}, components: [], ecosystems: [], rules: [] });
   assert.deepEqual(created.mpa.find((row) => row.label === "MPA Classification"), { label: "MPA Classification", value: "NIPAS Protected Seascape" });

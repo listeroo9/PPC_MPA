@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MEAT_ITEMS, createEmptyMeatAnswers, type MeatAssessment } from './meatAssessment.ts';
+import { readFileSync } from 'node:fs';
 import {
+  AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE,
   PUBLIC_EFFECTIVENESS_LEGEND_NOTE,
   PUBLIC_EFFECTIVENESS_STYLES,
   getPublicEffectivenessLegendEntries,
@@ -179,4 +181,16 @@ test('the legend lists every state from the same mapping, and says drafts and su
   assert.equal(getPublicEffectivenessLegendEntries().length, 7);
   assert.match(PUBLIC_EFFECTIVENESS_LEGEND_NOTE, /latest reviewed MEAT assessment/);
   assert.match(PUBLIC_EFFECTIVENESS_LEGEND_NOTE, /Draft and submitted assessments are not shown/);
+});
+
+test('signed-in maps keep "no reviewed assessment" distinguishable from "not publicly disclosed" (POL-02 closure)', () => {
+  assert.match(AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE, /publicly listed MPAs only/);
+  assert.match(AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE, /Draft and submitted assessments are not shown/);
+  assert.doesNotMatch(PUBLIC_EFFECTIVENESS_LEGEND_NOTE, /publicly listed/, 'the public map keeps its own note');
+  for (const page of ['../pages/AuthenticatedMap.tsx', '../pages/MapEditor.tsx']) {
+    const source = readFileSync(new URL(page, import.meta.url), 'utf8');
+    assert.match(source, /<MapLegend [^>]*effectivenessNote=\{AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE\}/, page);
+  }
+  const publicSource = readFileSync(new URL('../pages/PublicMapViewer.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(publicSource, /AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE/);
 });

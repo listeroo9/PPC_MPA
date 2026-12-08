@@ -10,12 +10,16 @@ import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundarySta
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
 import { hasDisplayableSpatialSource, UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
+import { ComponentTypeMarker } from "./spatial/ComponentTypeMarker";
+import type { MapColorMode } from "./spatial/MapColorModeSelector";
 
 interface BackendSpatialDetailsProps {
   mpa: MPA;
   selectedComponentId?: string | null;
   onComponentSelect?: (componentId: string) => void;
   showAdminMapBoundaryStatus?: boolean;
+  /** The map's active colouring: a component's colour swatch appears only while the polygons are coloured by component type. */
+  colorMode?: MapColorMode;
   className?: string;
 }
 
@@ -50,6 +54,7 @@ export function BackendSpatialDetails({
   selectedComponentId,
   onComponentSelect,
   showAdminMapBoundaryStatus = false,
+  colorMode,
   className,
 }: BackendSpatialDetailsProps) {
   const {
@@ -164,9 +169,13 @@ export function BackendSpatialDetails({
                       surface behind it keeps the badge exactly as it looks on an unselected row, in both themes. */}
                   {component.status && <span className="inline-flex shrink-0 rounded-md bg-surface"><StatusBadge status={component.status} /></span>}
                 </span>
-                <span className="text-xs text-fg-secondary">
-                  {component.componentType ? spatialComponentTypeLabel(component.componentType) : "Type not specified"}
-                  {depth === 0 && children.length > 0 ? ` · ${children.length} child component${children.length === 1 ? "" : "s"}` : ""}
+                <span className="flex items-center gap-1.5 text-xs text-fg-secondary" data-component-type={component.componentType ?? ""}>
+                  <ComponentTypeMarker componentType={component.componentType} showSwatch={colorMode === "component-type"} />
+                  <span className="sr-only">Component type: </span>
+                  <span>
+                    {component.componentType ? spatialComponentTypeLabel(component.componentType) : "Type not specified"}
+                    {depth === 0 && children.length > 0 ? ` · ${children.length} child component${children.length === 1 ? "" : "s"}` : ""}
+                  </span>
                 </span>
               </button>
             ) : (

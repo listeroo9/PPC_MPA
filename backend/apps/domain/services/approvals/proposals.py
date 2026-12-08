@@ -36,6 +36,7 @@ from django.db import connection, transaction
 
 from apps.domain.models import Mpa, MpaSpatialComponent, Ordinance
 from apps.domain.services.errors import DomainValidationError
+from apps.domain.services.mpas import previously_submitted_request_rules
 
 from .errors import ApprovalRequestConflict, workflow_error
 from .handlers import AppliedApproval, approval_context
@@ -389,20 +390,24 @@ def approve_proposal(
                 for issue in exc.result.errors
             ],
         ) from exc
-    target = operation.resolve_target(**stored_targets(request), payload=validated)
-    ensure_not_stale(request, operation.base_snapshot(target, payload=validated))
-    with proposal_audit_scope(request):
-        applied = operation.apply(
-            request=request,
-            reviewer=reviewer,
-            payload=validated,
-            target=target,
-            verification=ProposalVerification(
-                note=verification_note,
-                source_checked=source_checked,
-                legal_impact_confirmation=legal_impact_confirmation,
-            ),
-        )
+    # POL-01: a proposal pending from before the classification policy keeps the
+    # classification rules it was submitted under (new submissions are already
+    # held to the adopted framework), so it is never silently invalidated.
+    with previously_submitted_request_rules():
+        target = operation.resolve_target(**stored_targets(request), payload=validated)
+        ensure_not_stale(request, operation.base_snapshot(target, payload=validated))
+        with proposal_audit_scope(request):
+            applied = operation.apply(
+                request=request,
+                reviewer=reviewer,
+                payload=validated,
+                target=target,
+                verification=ProposalVerification(
+                    note=verification_note,
+                    source_checked=source_checked,
+                    legal_impact_confirmation=legal_impact_confirmation,
+                ),
+            )
     if not isinstance(applied, AppliedApproval):
         raise TypeError("Proposal operations must return an AppliedApproval.")
     changes = {}

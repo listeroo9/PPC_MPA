@@ -18,7 +18,13 @@ import { MapLegend } from '../components/spatial/MapLegend';
 import { MapColorModeSelector } from '../components/spatial/MapColorModeSelector';
 import { PublicHeader } from '../components/public/PublicHeader';
 import { LogoutConfirmDialog } from '../components/LogoutConfirmDialog';
-import { PublicMpaList } from '../components/public/PublicMpaList';
+import { MpaListPanel } from '../components/spatial/MpaListPanel';
+import { MapSearchField } from '../components/spatial/MapSearchField';
+import { SelectedMpaHeader, mpaLocationLabel } from '../components/spatial/SelectedMpaHeader';
+import { ComponentTypeMarker } from '../components/spatial/ComponentTypeMarker';
+import type { MapColorMode } from '../components/spatial/MapColorModeSelector';
+import { EMPTY_MAP_LEGEND_DATA, type MapLegendData } from '../lib/mapLegendData';
+import { mpaClassificationDisplayLabel } from '../lib/mpaClassificationStyle';
 import { PublicPhoneSheet, usePhoneSheet } from '../components/public/PublicPhoneSheet';
 import { getExplicitMpaSpatialComponent } from '../lib/mpaComponentMap';
 import { componentLabelFromDisplayOrder, getMpaSpatialComponents } from '../lib/mpaSpatialComponents';
@@ -39,11 +45,9 @@ import { PublicLegalBasis, PublicOrdinanceRules, publicOrdinanceLabel } from '..
 import { formatArea } from '../lib/formatArea';
 import { PublicMeatEffectivenessSummary } from '../components/PublicMeatEffectivenessSummary';
 import { MpaBoundaryComponentsSection } from '../components/MpaBoundaryComponentsSection';
-import { Input } from '../components/ui/input';
-import { Label } from '../components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
-import { LogOut, LayoutDashboard, User as UserIcon, Search, LocateFixed, X, ShieldAlert, CheckCircle2, XCircle, Mail, Phone } from 'lucide-react';
+import { LogOut, LayoutDashboard, User as UserIcon, LocateFixed, X, ShieldAlert, CheckCircle2, XCircle, Mail, Phone } from 'lucide-react';
 import { toast } from "sonner";
 import { getPublicContactLinks } from '../lib/publicContact';
 
@@ -145,10 +149,6 @@ function PublicIncidentContact({
       </InlineAlert>
     </div>
   );
-}
-
-function typeLabel(type: string): string {
-  return type.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function formatSourceRef(src?: string): string | undefined {
@@ -293,6 +293,7 @@ export function PublicMpaDetails({
   selectionRevealRequest = 0,
   onComponentSelect,
   authenticatedDetails = false,
+  colorMode,
 }: {
   mpa: MPA;
   /** Public legal information. Only the public map passes it; the two legal sections need both this and `showOrdinance`. */
@@ -306,6 +307,8 @@ export function PublicMpaDetails({
   selectionRevealRequest?: number;
   onComponentSelect?: (componentId: string) => void;
   authenticatedDetails?: boolean;
+  /** The map's active colouring, so a component card's colour swatch appears only when it matches the polygons. */
+  colorMode?: MapColorMode;
 }) {
   const [meatAssessments, setMeatAssessments] = useState<PublicMeatAssessmentProjection[]>([]);
   const [incidentSummary, setIncidentSummary] = useState<PublicIncidentSummary | null>(null);
@@ -384,6 +387,7 @@ export function PublicMpaDetails({
           revealRequest={selectionRevealRequest}
           onComponentSelect={onComponentSelect}
           authenticatedDetails={authenticatedDetails}
+          colorMode={colorMode}
         />
         <AccordionItem value="overview" className="border-line-strong">
           <AccordionTrigger className="text-fg hover:text-fg hover:no-underline">Overview</AccordionTrigger>
@@ -391,7 +395,7 @@ export function PublicMpaDetails({
             <div className="grid grid-cols-2 gap-2 text-sm">
               <div className="rounded-md border border-line-strong bg-surface p-3"><span className="text-fg-muted">Location</span><p className="mt-1 font-medium text-fg">{displayLocation}</p></div>
               <div className="rounded-md border border-line-strong bg-surface p-3"><span className="text-fg-muted">{declaredAreaText ? "Declared legal area" : "Calculated map area"}</span><p className="mt-1 font-medium text-fg">{declaredAreaText || (Number.isFinite(mpa.area) ? `${formatArea(mpa.area)} ha` : "Unavailable")}</p>{declaredAreaText && <p className="mt-1 text-xs text-fg-muted">Calculated map area: {Number.isFinite(mpa.area) ? `${formatArea(mpa.area)} ha` : "Unavailable"}</p>}</div>
-              <div className="rounded-md border border-line-strong bg-surface p-3"><span className="text-fg-muted">MPA / Zone Type</span><p className="mt-1 font-medium text-fg">{typeLabel(mpa.managementType || mpa.type)}</p></div>
+              <div className="rounded-md border border-line-strong bg-surface p-3"><span className="text-fg-muted">Whole-MPA classification</span><p className="mt-1 font-medium text-fg">{mpaClassificationDisplayLabel(mpa.type)}</p></div>
               <div className="rounded-md border border-line-strong bg-surface p-3"><span className="text-fg-muted">Status</span><p className="mt-1 font-medium capitalize text-fg">{mpa.status}</p></div>
               <div className="col-span-2 rounded-md border border-line-strong bg-surface p-3"><span className="text-fg-muted">Established</span><p className="mt-1 font-medium text-fg">{mpa.dateEstablished || "Not recorded"}</p></div>
             </div>
@@ -458,6 +462,7 @@ export default function PublicMapViewer() {
   const { settings, loading: publicSettingsLoading, error: publicSettingsError } = usePublicSystemSettings();
   const navigate = useNavigate();
   const [contactOpen, setContactOpen] = useState(false);
+  const [legendData, setLegendData] = useState<MapLegendData>(EMPTY_MAP_LEGEND_DATA);
   const [detailsScrollRequest, setDetailsScrollRequest] = useState<{ target: 'permitted' | 'prohibited'; nonce: number } | null>(null);
   // Everything about WHAT is shown (data, search, selection, camera requests, colours, basemap, incidents) lives in the controller, so the
   // desktop workspace and any later phone layout share one copy. This page only composes it with the details content and the header.
@@ -572,8 +577,8 @@ export default function PublicMapViewer() {
     <div className="space-y-2 p-3 text-sm">
       <p className="break-words text-base font-semibold leading-snug text-fg">{selectedMpa.name}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">{typeLabel(selectedMpa.managementType ?? selectedMpa.type)}</Badge>
-        <span className="text-fg-secondary">{selectedMpa.barangay}, Puerto Princesa City</span>
+        <Badge variant="outline" className="max-w-full whitespace-normal text-left" data-mpa-classification={selectedMpa.type}><span className="sr-only">Whole-MPA classification: </span>{mpaClassificationDisplayLabel(selectedMpa.type)}</Badge>
+        <span className="text-fg-secondary">{mpaLocationLabel(selectedMpa)}</span>
       </div>
       {phoneComponents.length >= 2 && (
         <div>
@@ -592,7 +597,8 @@ export default function PublicMapViewer() {
                     className={`flex min-h-11 w-full items-start gap-2 px-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${selected ? 'bg-selected' : 'hover:bg-hover'}`}
                   >
                     <span aria-hidden="true" className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-xs font-semibold text-fg">{letter}</span>
-                    <span className="min-w-0 break-words text-sm text-fg">{letter && <span className="sr-only">{`Component ${letter}: `}</span>}{name}</span>
+                    <span className="min-w-0 flex-1 break-words text-sm text-fg">{letter && <span className="sr-only">{`Component ${letter}: `}</span>}{name}</span>
+                    <ComponentTypeMarker componentType={component.componentType} showSwatch={effectiveMode === 'component-type'} className="mt-1" />
                   </button>
                 </li>
               );
@@ -613,22 +619,16 @@ export default function PublicMapViewer() {
     const searchId = placement === "panel" ? "public-map-search-panel" : "public-map-search";
     return (
   <div>
-    {!phone && (
-      <div className="space-y-1.5 border-b border-line p-4">
-        <Label htmlFor={searchId} className="text-xs font-medium text-fg-secondary">Search public MPAs</Label>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
-          <Input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name or barangay" className="pl-8" />
-        </div>
-      </div>
-    )}
-    <PublicMpaList
+    {!phone && <MapSearchField id={searchId} label="Search public MPAs" value={query} onChange={setQuery} />}
+    <MpaListPanel
       mpas={matches}
       selectedId={selectedMpa?.id ?? null}
       loading={publicMpasLoading}
+      loadingLabel="Loading public MPAs…"
       emptyMessage={query.trim() ? "No public MPAs match that search." : "No active MPAs are published on the map yet."}
       onSelect={phone ? selectPhoneMpaFromList : selectMpa}
-      effectivenessFor={effectiveMode === 'effectiveness' ? effectivenessFor : undefined}
+      colorMode={effectiveMode}
+      effectivenessFor={effectivenessFor}
     />
   </div>
     );
@@ -636,35 +636,18 @@ export default function PublicMapViewer() {
 
   const detailPanel = selectedMpa && settings.publicMap.showMpaInformation ? (
     <div className="divide-y divide-line">
-      <div className="space-y-3 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <Badge variant="outline" className="mb-2">{typeLabel(selectedMpa.managementType ?? selectedMpa.type)}</Badge>
-            <p className="break-words text-base font-semibold leading-snug text-fg">{selectedMpa.name}</p>
-            <p className="mt-1 text-sm text-fg-secondary">{selectedMpa.barangay}, Puerto Princesa City</p>
-          </div>
-          {/* On the phone this panel sits in the full-details dialog, which already has its own close X and hides the map: a "zoom" here would
-              move the map behind the dialog (it looked like it did nothing) and a second X would clear the selection. The phone summary has Zoom to MPA
-              and Exit selection instead. */}
-          {!phone && (
-            <div className="flex shrink-0 gap-1">
-              <Button type="button" variant="secondary" size="icon" onClick={refocusSelection} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
-              <Button type="button" variant="ghost" size="icon" onClick={dismissSelection} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
-            </div>
-          )}
-        </div>
-        <dl className="grid gap-3 text-sm">
-          <div>
-            <dt className="text-xs font-medium text-fg-secondary">Calculated GIS area</dt>
-            <dd className="font-medium text-fg">{Number.isFinite(selectedMpa.area) ? `${formatArea(selectedMpa.area)} ha` : "Not available"}</dd>
-          </div>
-          {selectedMpa.declaredAreaHa !== undefined && (
-            <div>
-              <dt className="text-xs font-medium text-fg-secondary">Declared legal area</dt>
-              <dd className="font-medium text-fg">{formatArea(selectedMpa.declaredAreaHa)} ha<span className="block text-xs font-normal text-fg-muted">Stated in the ordinance; not derived from the map.</span></dd>
-            </div>
-          )}
-        </dl>
+      <SelectedMpaHeader
+        mpa={selectedMpa}
+        // On the phone this panel sits in the full-details dialog, which already has its own close X and hides the map: a "zoom" here would
+        // move the map behind the dialog (it looked like it did nothing) and a second X would clear the selection. The phone summary has Zoom
+        // to MPA and Exit selection instead.
+        actions={phone ? undefined : (
+          <>
+            <Button type="button" variant="secondary" size="icon" onClick={refocusSelection} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
+            <Button type="button" variant="ghost" size="icon" onClick={dismissSelection} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
+          </>
+        )}
+      >
         {settings.publicMap.showOrdinanceInformation && <p className="text-xs text-fg-secondary">Ordinance: {publicOrdinanceLabel(legal)}</p>}
         {settings.publicMap.showOrdinanceInformation && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Ordinance quick actions for selected MPA">
@@ -672,7 +655,7 @@ export default function PublicMapViewer() {
             <Button type="button" variant="secondary" size="sm" className="min-h-9 pointer-coarse:min-h-11" onClick={() => jumpToOrdinanceSection('prohibited')} aria-label={`Don'ts: view prohibited activities for ${selectedMpa.name}`}><XCircle className="text-danger" aria-hidden="true" />Don&apos;ts</Button>
           </div>
         )}
-      </div>
+      </SelectedMpaHeader>
       <PublicMpaDetails
         mpa={selectedMpa}
         legal={legal}
@@ -682,6 +665,7 @@ export default function PublicMapViewer() {
         selectedComponentId={selectedComponentId}
         selectionRevealRequest={mapSelectionRequest}
         onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)}
+        colorMode={effectiveMode}
       />
     </div>
   ) : undefined;
@@ -746,7 +730,7 @@ export default function PublicMapViewer() {
               )}
               {effectiveness.error && (
                 <InlineAlert tone="warning" role="alert" motion="enter">
-                  Management effectiveness results unavailable: {effectiveness.error}. The map keeps the MPA classification colours; choose Management Effectiveness again to retry.
+                  Management effectiveness results unavailable: {effectiveness.error}. The map keeps its previous colours; choose Management Effectiveness again to retry.
                 </InlineAlert>
               )}
             </>
@@ -769,7 +753,8 @@ export default function PublicMapViewer() {
               frameInitially
               hideLegend
               hideBaseMapControls
-              colorMode={colorMode}
+              colorMode={effectiveMode}
+              onLegendDataChange={setLegendData}
               effectivenessAssessments={effectivenessAssessments}
               showIncidentOverlay={showIncidents}
               componentLabelMode="selected-multi"
@@ -785,7 +770,7 @@ export default function PublicMapViewer() {
           basemap={basemap}
           onBasemapChange={setBasemap}
           legend={(
-            <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes glassWhenClosed={phone} />
+            <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes legendData={legendData} glassWhenClosed={phone} />
           )}
           listTitle="Protected areas"
           listCount={matches.length}

@@ -1,6 +1,7 @@
 import type { MPA } from "../data/mockData";
 import { formatArea } from "./formatArea.ts";
 import { getMpaCompatiblePolygonArrays } from "./mpaSpatialComponents.ts";
+import { mpaClassificationDisplayLabel } from "./mpaClassificationStyle.ts";
 
 function escapeHtml(s: string): string {
   return s
@@ -44,7 +45,7 @@ export function buildMpaPopupHtml(mpa: MPA, options: { showEcosystemLayer?: bool
   const showEcosystemLayer = options.showEcosystemLayer ?? true;
   const showOrdinanceInformation = options.showOrdinanceInformation ?? true;
   const { lat, lng } = mpaApproxCenter(mpa);
-  const typeLabel = mpa.type.replace(/-/g, " ");
+  const typeLabel = mpaClassificationDisplayLabel(mpa.type);
   const statusLabel = mpa.status;
   const desc = mpa.publicDescription
     ? escapeHtml(mpa.publicDescription)
@@ -70,7 +71,7 @@ export function buildMpaPopupHtml(mpa: MPA, options: { showEcosystemLayer?: bool
           ? ` <span class="mpa-popup__badge">${mpa.multiPolygonRings.length} areas</span>`
           : ""
       }</p>
-      <p class="mpa-popup__meta"><strong>Zone type:</strong> <span class="mpa-popup__badge">${escapeHtml(typeLabel)}</span></p>
+      <p class="mpa-popup__meta"><strong>Whole-MPA classification:</strong> <span class="mpa-popup__badge">${escapeHtml(typeLabel)}</span></p>
       <p class="mpa-popup__meta"><strong>Status:</strong> ${escapeHtml(statusLabel)}</p>
       ${areaDetails}
       ${showOrdinanceInformation ? `<p class="mpa-popup__meta"><strong>Legal records:</strong> Review linked legal records in MPA details</p>` : ""}

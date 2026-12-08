@@ -152,3 +152,9 @@ export function getPublicEffectivenessLegendEntries(): readonly PublicEffectiven
 
 /** Explains what the effectiveness colours do and do not show (drafts and submitted assessments never reach the public map). */
 export const PUBLIC_EFFECTIVENESS_LEGEND_NOTE = 'Colors reflect the latest reviewed MEAT assessment. Draft and submitted assessments are not shown.';
+
+/**
+ * View Map and the Map Editor colour by the same published projection, which covers publicly listed MPAs only. The note keeps
+ * "no reviewed assessment" distinguishable from "reviewed, but not publicly disclosed" for signed-in users.
+ */
+export const AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE = 'Colors reflect the latest published reviewed MEAT assessment, which covers publicly listed MPAs only: an MPA that is not publicly listed shows as No Reviewed Assessment here even if it has one. Draft and submitted assessments are not shown. Management Effectiveness lists every reviewed assessment.';

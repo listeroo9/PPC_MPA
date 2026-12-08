@@ -26,7 +26,7 @@ class PublicMpaInvalidationWiringTests(SimpleTestCase):
             mpas.create_mpa.__wrapped__(
                 actor=actor,
                 name="Public MPA",
-                mpa_type="marine sanctuary",
+                mpa_type="locally-managed",
             )
 
         invalidate.assert_called_once_with(PUBLIC_MPA_CACHE_KEY)

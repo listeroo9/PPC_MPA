@@ -142,6 +142,13 @@
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
 }
 
+/* Component Type colouring (POL-02): the darker type colours (Marine Sanctuary, Reserve, Island, Unrecognized type) and their outlines
+   measure below 2:1 against dark satellite imagery, so their paths get the same thin light edge the Management Effectiveness colouring
+   uses (styles/effectiveness.css). Kept at low specificity so the selected-component halo below still wins. */
+path.mpa-component-type {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.9));
+}
+
 /* Selected MPA component: subtle light halo so the (same-hue, deeper) outline
    reads clearly over neighbouring polygons. Fill/hue come from classification. */
 .leaflet-interactive.mpa-component-path--selected,

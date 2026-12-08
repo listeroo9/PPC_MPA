@@ -5,7 +5,7 @@
  * re-validates every proposal at approval time and remains the authority; nothing here decides whether a change is allowed.
  */
 import { iconKeyFallbackLabel } from "./activityIconKeys.ts";
-import { mpaClassificationLabel } from "./mpaClassificationStyle.ts";
+import { mpaClassificationDisplayLabel } from "./mpaClassificationStyle.ts";
 import { ApiError } from "../api/errors.ts";
 import type { ApprovalAction, ApprovalRequestSummary, ApprovalRequestType } from "../api/approvals.ts";
 
@@ -265,7 +265,7 @@ export interface MpaUpdateReview {
 /** The classification row shows the readable label for both values (the comparison itself still uses the stored identifiers). */
 function readableClassification(change: FieldChange): FieldChange {
   if (change.field !== "mpa_type") return change;
-  const label = (value: string) => (value === "Not recorded" ? value : mpaClassificationLabel(value));
+  const label = (value: string) => (value === "Not recorded" ? value : mpaClassificationDisplayLabel(value));
   return { ...change, current: label(change.current), proposed: label(change.proposed) };
 }
 
@@ -512,7 +512,7 @@ export function reviewMpaCreate(proposedPayload: unknown): MpaCreateReview {
   return {
     mpa: Object.entries(MPA_FIELD_LABELS)
       .filter(([field]) => field in mpa)
-      .map(([field, label]) => ({ label, value: field === "mpa_type" && text(mpa[field]) ? mpaClassificationLabel(text(mpa[field])) : formatValue(mpa[field]) })),
+      .map(([field, label]) => ({ label, value: field === "mpa_type" && text(mpa[field]) ? mpaClassificationDisplayLabel(text(mpa[field])) : formatValue(mpa[field]) })),
     ordinance: {
       mode: existing ? "existing" : "new",
       existingOrdinanceId: existing,

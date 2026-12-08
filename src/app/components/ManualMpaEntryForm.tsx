@@ -48,8 +48,8 @@ import { ManualBoundaryComponentCard } from "./ManualBoundaryComponentCard";
 import { useGuidedFocus } from "./ds/useGuidedValidation";
 import { FieldErrorText } from "./ds/Field";
 import { invalidControlProps } from "../lib/guidedValidation";
-import { mpaClassificationLabel } from "../lib/mpaClassificationStyle.ts";
-import { SUPPORTED_MPA_TYPES } from "../api/mpas.ts";
+import { mpaClassificationDisplayLabel, mpaClassificationLabel } from "../lib/mpaClassificationStyle.ts";
+import { ASSIGNABLE_MPA_TYPES } from "../api/mpas.ts";
 import { proposalStatusText, type ProposalStepOutcome } from "../lib/recordProposalSubmission.ts";
 import { formatArea } from "../lib/formatArea";
 import { eventIsFromNestedModalPortal, hasOpenNestedModalPortal } from "../lib/nestedModalPortal";
@@ -60,7 +60,7 @@ import "../../styles/manual-mpa-modal.css";
 type ActivityRow = { id: string; name: string; description: string; iconKey?: string };
 type RestrictionRow = { id: string; restriction: string; description: string };
 type PenaltyRow = { id: string; offense: string; description: string; amount: string };
-type ManagementType = "locally-managed" | "nipas-seascape";
+type ManagementType = typeof ASSIGNABLE_MPA_TYPES[number];
 
 interface ManualMpaFormState {
   managementType: ManagementType;
@@ -1048,23 +1048,26 @@ export function ManualMpaEntryForm({
     ? ""
     : (attempted ? saveBlockReason : enteredDataReason) || validationMessage;
   // POL-03 (D2): the read-only record shows the stored classification itself (Marine Sanctuary, Marine Reserve, a legacy or unknown value),
-  // never a two-way collapse of it.
-  const recordedClassificationLabel = mpaClassificationLabel(existingMpa?.type?.trim() ? existingMpa.type : form.managementType);
-  // POL-03 (D3): editing an existing record offers every supported classification, as the retired metadata dialog did (no new values). A
-  // stored value outside that list is kept as its own option, so it is never silently reclassified. Registering a new MPA keeps the
-  // two registration classifications (unchanged policy).
-  const storedTypeIsSupported = SUPPORTED_MPA_TYPES.includes(form.mpaType as typeof SUPPORTED_MPA_TYPES[number]);
+  // never a two-way collapse of it. POL-01: a value outside the adopted framework is marked as an earlier classification.
+  const recordedClassificationLabel = mpaClassificationDisplayLabel(existingMpa?.type?.trim() ? existingMpa.type : form.managementType);
+  // POL-01: every new assignment uses the adopted framework (Locally Managed MPA / NIPAS Protected Seascape), for registration and for
+  // editing alike. An existing record's recorded value outside it (Marine Sanctuary, Marine Reserve, a legacy or unknown value) is kept as
+  // its own, clearly marked option: it is never rewritten or guessed into another class, it stays valid while other fields change, and an
+  // authorized person may correct it to an adopted class.
+  const recordedTypeIsAssignable = ASSIGNABLE_MPA_TYPES.includes(form.mpaType as typeof ASSIGNABLE_MPA_TYPES[number]);
   const classificationControl = mode === "create"
-    ? <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content"><SelectItem value="locally-managed">{mpaClassificationLabel("locally-managed")}</SelectItem><SelectItem value="nipas-seascape">{mpaClassificationLabel("nipas-seascape")}</SelectItem></SelectContent></Select>
+    ? <Select value={form.managementType} onValueChange={(value) => updateForm("managementType", value as ManagementType)}><SelectTrigger id="management-type" className={inputClass}><SelectValue /></SelectTrigger><SelectContent className="manual-mpa-select-content">{ASSIGNABLE_MPA_TYPES.map((type) => <SelectItem key={type} value={type}>{mpaClassificationLabel(type)}</SelectItem>)}</SelectContent></Select>
     : <>
       <Select value={form.mpaType || undefined} onValueChange={(value) => updateForm("mpaType", value)}>
         <SelectTrigger id="management-type" className={inputClass} aria-describedby="management-type-hint"><SelectValue placeholder="Not recorded — select a classification" /></SelectTrigger>
         <SelectContent className="manual-mpa-select-content">
-          {form.mpaType && !storedTypeIsSupported && <SelectItem value={form.mpaType}>{mpaClassificationLabel(form.mpaType)} (existing value)</SelectItem>}
-          {SUPPORTED_MPA_TYPES.map((type) => <SelectItem key={type} value={type}>{mpaClassificationLabel(type)}</SelectItem>)}
+          {form.mpaType && !recordedTypeIsAssignable && <SelectItem value={form.mpaType}>{mpaClassificationLabel(form.mpaType)} (recorded value, kept; not offered for new assignments)</SelectItem>}
+          {ASSIGNABLE_MPA_TYPES.map((type) => <SelectItem key={type} value={type}>{mpaClassificationLabel(type)}</SelectItem>)}
         </SelectContent>
       </Select>
-      <p id="management-type-hint" className="text-xs text-fg-secondary">The whole-MPA classification, not an internal zone or spatial component type. It is kept unless you choose another one.</p>
+      <p id="management-type-hint" className="text-xs text-fg-secondary">
+        The whole-MPA classification, not an internal zone or spatial component type. New assignments use Locally Managed MPA or NIPAS Protected Seascape. The recorded value is kept unless you choose another one.
+      </p>
     </>;
   const textareaClass = "min-h-20 rounded-md border-line-strong bg-surface text-sm text-fg shadow-none placeholder:text-fg-muted focus-visible:border-info-line focus-visible:ring-2 focus-visible:ring-info-line";
   const declaredAreaFieldError = attempted && !isViewMode ? declaredAreaError : "";

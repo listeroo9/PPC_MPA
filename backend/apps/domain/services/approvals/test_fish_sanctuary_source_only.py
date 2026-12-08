@@ -38,7 +38,7 @@ def payload(component_type):
         "mpa": {
             "name": "Sabang Reef Fish Sanctuary",
             "short_name": "Sabang Reef",
-            "mpa_type": "marine sanctuary",
+            "mpa_type": "locally-managed",
             "barangay": "Sabang",
             "municipality": "Puerto Princesa City",
             "province": "Palawan",

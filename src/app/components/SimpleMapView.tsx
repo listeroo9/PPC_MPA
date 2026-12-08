@@ -32,7 +32,8 @@ import {
 import { InlineAlert } from "./ds/InlineAlert";
 import { distinctComponentName, horizontalHalfChord, labelAnchorForGeometry, labelSpotsForGeometry, maxAutomaticLabels, placeExternalLabels, placeLabels, type ComponentOutline, type ExternalLabelCandidate, type LabelCandidate, type LabelRect } from "../lib/mapLabels";
 import { measurePick, resolvePick, type PickCandidate, type PixelPoint } from "../lib/mapSelection";
-import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
+import { getSpatialComponentTypeStyle, spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
+import { summarizeMapLegendData, type MapLegendData } from "../lib/mapLegendData";
 import { buildChooser, buildLeaderLine, buildNameLabel } from "./spatial/mapNameLabelDom";
 import type { MpaSpatialGeometry } from "../data/mockData";
 import { ESRI_IMAGERY_ATTRIBUTION, ESRI_IMAGERY_TILE_URL, OSM_ATTRIBUTION, OSM_TILE_URL } from "../lib/mapTiles";
@@ -77,11 +78,13 @@ interface SimpleMapViewProps {
   hideLegend?: boolean;
   hideBaseMapControls?: boolean;
   /**
-   * What the polygon colours mean: the MPA classification (default) or the latest REVIEWED MEAT assessment. The caller owns the data
-   * (`effectivenessAssessments`, from useEffectivenessAssessments); until it has loaded, the classification colours stay, so polygons, legend
-   * and list never show different things.
+   * What the polygon colours mean: the MPA classification (default here, so embedded previews are unchanged), each polygon's own spatial
+   * component type, or the latest REVIEWED MEAT assessment. The general-purpose maps pass the mode resolved by useMapColorMode, so polygons,
+   * legend and list never show different things.
    */
   colorMode?: MapColorMode;
+  /** Called with what the legend needs about the polygons actually drawn (see summarizeMapLegendData). */
+  onLegendDataChange?: (data: MapLegendData) => void;
   effectivenessAssessments?: PublicMeatAssessmentProjection[] | null;
   showIncidentOverlay?: boolean;
   usePublicGeometryEligibility?: boolean;
@@ -135,6 +138,8 @@ interface ComponentLayerRecord {
   color: string;
   /** Outline tone for effectiveness colouring (light fills need a darker edge); undefined for classification colouring. */
   strokeBase?: string;
+  /** Component Type colouring: a parent keeps only a faint fill so its children's colours stay readable (POL-02 D5). */
+  reduceParentFill: boolean;
   boundaryStatus?: string;
   role: MpaComponentRole;
   depth: number;
@@ -219,6 +224,7 @@ function SimpleMapViewComponent({
   hideLegend = false,
   hideBaseMapControls = false,
   colorMode = "classification",
+  onLegendDataChange,
   effectivenessAssessments = null,
   showIncidentOverlay = false,
   usePublicGeometryEligibility = true,
@@ -244,6 +250,13 @@ function SimpleMapViewComponent({
       ? hasValidPublishedPolygon(mpa)
       : isAuthenticatedGeometryEligible(mpa)));
   }, [allowRecordedBoundaries, mapMpas, mpas, usePublicGeometryEligibility]);
+  // What the legend needs to know about the polygons actually drawn (recorded classifications, fallback component types). The page's own
+  // legend receives it through onLegendDataChange, so a legend row exists exactly when such a polygon is on the map.
+  const legendData = useMemo(() => summarizeMapLegendData(mapDisplayMpas), [mapDisplayMpas]);
+  const legendDataKey = JSON.stringify(legendData);
+  const onLegendDataChangeRef = useRef(onLegendDataChange);
+  onLegendDataChangeRef.current = onLegendDataChange;
+  useEffect(() => { onLegendDataChangeRef.current?.(legendData); }, [legendDataKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const settings = useSystemSettings(publicSettings);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -475,7 +488,10 @@ function SimpleMapViewComponent({
       const effectivenessStyle = colorMode === "effectiveness" && effectivenessAssessments
         ? getPublicEffectivenessStyle(getPublicMeatEffectivenessFromProjections(effectivenessAssessments, mpa.id))
         : null;
-      const color = effectivenessStyle?.color ?? getMpaClassificationColor(mpa.type);
+      // Whole-MPA colour (Management Effectiveness or MPA Classification). In the Component Type colouring each polygon instead takes its own
+      // stored component type below (never the MPA's, never one guessed from a name), so one MPA can show several colours.
+      const mpaColor = effectivenessStyle?.color ?? getMpaClassificationColor(mpa.type);
+      const componentColouring = colorMode === "component-type";
       const labeledComponents = new Set<string>();
       const labelSource: LabelSource = { mpaId: mpa.id, mpaName: mpa.name, components: [] };
       const features = getMpaComponentMapFeatures(mpa);
@@ -528,6 +544,8 @@ function SimpleMapViewComponent({
         const boundaryStatus = allowRecordedBoundaries
           ? feature.component?.boundaryVersions?.[0]?.status
           : undefined;
+        // A legacy whole-MPA boundary has no component and so no component type: it is "Type not recorded", not "Unrecognized".
+        const color = componentColouring ? getSpatialComponentTypeStyle(feature.component?.componentType).color : mpaColor;
         let record = componentLayersRef.current.get(identityKey);
         if (!record) {
           record = {
@@ -535,6 +553,7 @@ function SimpleMapViewComponent({
             componentId: feature.componentId,
             color,
             strokeBase: effectivenessStyle?.strokeBase,
+            reduceParentFill: componentColouring,
             boundaryStatus,
             role,
             depth,
@@ -551,8 +570,8 @@ function SimpleMapViewComponent({
           labelSource.components.push({ id: feature.componentId, name: feature.component.name || mpa.name, type: feature.component.componentType, role, geometry: feature.component.geometry, parentId: feature.parentComponentId || undefined });
         }
         const layerOptions: ComponentLayerOptions = {
-          ...getMpaComponentPolygonStyle({ classificationColor: color, strokeBase: effectivenessStyle?.strokeBase, boundaryStatus, role }),
-          className: effectivenessStyle ? `mpa-effectiveness mpa-effectiveness--${effectivenessStyle.pattern}` : undefined,
+          ...getMpaComponentPolygonStyle({ classificationColor: color, strokeBase: effectivenessStyle?.strokeBase, boundaryStatus, role, reduceParentFill: componentColouring }),
+          className: effectivenessStyle ? `mpa-effectiveness mpa-effectiveness--${effectivenessStyle.pattern}` : componentColouring ? "mpa-component-type" : undefined,
           interactive,
           mpaId: feature.mpaId,
           componentId: feature.componentId,
@@ -639,6 +658,7 @@ function SimpleMapViewComponent({
           strokeBase: record.strokeBase,
           boundaryStatus: record.boundaryStatus,
           role: record.role,
+          reduceParentFill: record.reduceParentFill,
           selectedPart,
           hoveredPart,
           emphasized,
@@ -1148,7 +1168,7 @@ function SimpleMapViewComponent({
       )}
       {interactive && <NorthArrow className={`absolute ${compassClassName ?? "z-[1000] right-3 top-14 pointer-coarse:top-16"}`} />}
       {!hideBaseMapControls && interactive && <BasemapToggle value={baseMap} onChange={changeBaseMap} className="absolute right-3 top-3 z-[1000]" />}
-      {!hideLegend && interactive && <MapLegend showRecorded={false} showClassification colorMode={effectivenessAssessments ? colorMode : "classification"} className="absolute bottom-3 left-3 z-[1000]" />}
+      {!hideLegend && interactive && <MapLegend showRecorded={false} showClassification colorMode={colorMode === "effectiveness" && !effectivenessAssessments ? "classification" : colorMode} legendData={legendData} className="absolute bottom-3 left-3 z-[1000]" />}
     </div>
   );
 }

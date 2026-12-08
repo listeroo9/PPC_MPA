@@ -584,7 +584,8 @@ test("POL-03: the refined Staff metadata proposal sends only intended changes wi
     assert.deepEqual(ids, ["management-type", "mpa-name", "short-name", "sitio", "barangay", "municipality", "province", "date-established",
       "location-description", "public-description", "public-history", "declared-area", "proposal-reason"]);
     const classification = dialog.getByRole("combobox", { name: "MPA Classification" });
-    assert.equal(await classification.innerText(), "Marine Sanctuary");
+    // POL-01: the earlier value stays selected and kept, clearly marked as not offered for new assignments
+    assert.equal(await classification.innerText(), "Marine Sanctuary (recorded value, kept; not offered for new assignments)");
     assert.equal(await dialog.getByLabel("MPA Name / Complete Name").inputValue(), "B6 Map MPA");
     assert.equal(await dialog.getByLabel("Location / Area Covered").inputValue(), "Tagburos");
     assert.equal(await dialog.getByLabel("Sitio").evaluate((node) => `${node.tagName}:${(node as HTMLInputElement).maxLength}`), "INPUT:255");
@@ -756,11 +757,12 @@ test("Admin keeps direct Edit with no Propose change, and Legal Basis is read-on
     const edit = page.getByRole("dialog", { name: /Marine Protected Area Record — Edit/ });
     await edit.waitFor();
     assert.ok(await edit.getByRole("textbox", { name: /MPA Name/ }).isEditable(), "MPA fields stay directly editable for Admin");
-    // POL-03 (D3): Edit shows the stored Marine Sanctuary itself and offers every supported classification (no collapse, no note needed).
+    // POL-01 (D1): Edit shows the stored Marine Sanctuary itself (kept, never collapsed or converted) and offers only the two adopted
+    // classifications for a new assignment.
     const classification = edit.getByRole("combobox", { name: "MPA Classification" });
-    assert.equal(await classification.innerText(), "Marine Sanctuary");
+    assert.equal(await classification.innerText(), "Marine Sanctuary (recorded value, kept; not offered for new assignments)");
     await classification.click();
-    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Locally Managed MPA", "NIPAS Protected Seascape", "Marine Sanctuary", "Marine Reserve"]);
+    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Marine Sanctuary (recorded value, kept; not offered for new assignments)", "Locally Managed MPA", "NIPAS Protected Seascape"]);
     await page.keyboard.press("Escape");
     assert.match(await edit.getByTestId("legal-basis-note").innerText(), /Ordinances module/);
     for (const name of [/Ordinance Number/, /Ordinance Title/, /Issuing Body/, /Source \/ Legal Reference/, /Adoption Date/, /Approval Date/]) {

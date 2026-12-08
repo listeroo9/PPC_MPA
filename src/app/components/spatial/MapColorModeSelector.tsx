@@ -1,14 +1,18 @@
 import { cn } from "../ui/utils";
 
-export type MapColorMode = "classification" | "effectiveness";
+export type MapColorMode = "component-type" | "classification" | "effectiveness";
+
+/** The general-purpose maps (public map, View Map, Map Editor) open on the spatial component colours (POL-02). */
+export const DEFAULT_MAP_COLOR_MODE: MapColorMode = "component-type";
 
 const OPTIONS: Array<{ value: MapColorMode; label: string; short: string }> = [
+  { value: "component-type", label: "Component Type", short: "Components" },
   { value: "classification", label: "MPA Classification", short: "Classification" },
   { value: "effectiveness", label: "Management Effectiveness", short: "Effectiveness" },
 ];
 
 /**
- * What the polygon colours on the map mean. One selector replaces the old independent "Effectiveness" toggle, so there is never a
+ * What the polygon colours on the map mean. One selector, shared by the public map, View Map and the Map Editor, so there is never a
  * second control competing for the same job. Same segmented look as the Street / Satellite control (BasemapToggle); each segment is a
  * toggle button with `aria-pressed`. It is independent of the basemap choice.
  */
@@ -26,7 +30,11 @@ export function MapColorModeSelector({ value, onChange, className, compact = fal
             value === option.value ? "bg-selected text-fg" : "text-fg-secondary hover:bg-hover hover:text-fg",
           )}
         >
-          {compact ? <><span aria-hidden="true">{option.short}</span><span className="sr-only">{option.label}</span></> : option.label}
+          {/* Below xl the three full names would push the page actions onto their own row and shrink the map, so tablets draw the short
+              words as well; the accessible name is always the full name. */}
+          {compact
+            ? <><span aria-hidden="true">{option.short}</span><span className="sr-only">{option.label}</span></>
+            : <><span aria-hidden="true" className="xl:hidden">{option.short}</span><span className="max-xl:sr-only">{option.label}</span></>}
         </button>
       ))}
     </div>

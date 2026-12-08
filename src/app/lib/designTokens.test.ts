@@ -186,7 +186,7 @@ test("UI-8: the default control transition lives in the base layer and is token-
 
 test("UI-8 M2 controls: targeted transitions only, press feedback stays at 0.98 and never applies to disabled or link-style buttons", () => {
   const read = (path: string) => readFileSync(new URL(`../components/${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const controls = ["ui/button.tsx", "ui/input.tsx", "ui/textarea.tsx", "ui/select.tsx", "ui/checkbox.tsx", "ui/switch.tsx", "ui/tabs.tsx", "ui/badge.tsx", "ds/DataTable.tsx", "spatial/MpaListPanel.tsx", "public/PublicMpaList.tsx"];
+  const controls = ["ui/button.tsx", "ui/input.tsx", "ui/textarea.tsx", "ui/select.tsx", "ui/checkbox.tsx", "ui/switch.tsx", "ui/tabs.tsx", "ui/badge.tsx", "ds/DataTable.tsx", "spatial/MpaListPanel.tsx"];
   for (const file of controls) assert.equal(/transition-all/.test(read(file)), false, `${file} lists its transition properties instead of transition-all`);
   // press feedback: only the approved scale, only while enabled
   const button = read("ui/button.tsx");
@@ -196,7 +196,7 @@ test("UI-8 M2 controls: targeted transitions only, press feedback stays at 0.98 
   for (const press of presses) assert.ok(["[&:not(:disabled)]:active:scale-[0.98]", "[&:not(:disabled)]:active:scale-100"].includes(press), `only 0.98 (or reset), and only while not disabled, found ${press}`);
   assert.equal(/\benabled:/.test(button), false, "`:enabled` never matches links (Button asChild renders <a>): use :not(:disabled)");
   assert.match(button, /link: "[^"]*\[&:not\(:disabled\)\]:active:scale-100/, "link-style buttons never press-scale");
-  for (const file of ["ui/dialog.tsx", "ui/sheet.tsx", "ui/tabs.tsx", "ui/badge.tsx", "ds/DataTable.tsx", "spatial/MpaListPanel.tsx", "public/PublicMpaList.tsx"]) assert.equal(/\bactive:scale-/.test(read(file)), false, `${file} has no press scale (rows, tabs and badges do not bounce)`);
+  for (const file of ["ui/dialog.tsx", "ui/sheet.tsx", "ui/tabs.tsx", "ui/badge.tsx", "ds/DataTable.tsx", "spatial/MpaListPanel.tsx"]) assert.equal(/\bactive:scale-/.test(read(file)), false, `${file} has no press scale (rows, tabs and badges do not bounce)`);
   // fields ease border/ring/colour through the shared utility
   for (const file of ["ui/input.tsx", "ui/textarea.tsx", "ui/select.tsx", "ui/checkbox.tsx", "ui/switch.tsx", "ui/tabs.tsx", "ui/badge.tsx"]) assert.match(read(file), /transition-controls/, `${file} uses transition-controls`);
   assert.match(read("ui/checkbox.tsx"), /motion-pop/, "the check mark pops in on mount");
@@ -204,7 +204,7 @@ test("UI-8 M2 controls: targeted transitions only, press feedback stays at 0.98 
   assert.match(read("ui/tabs.tsx"), /data-\[state=active\]:fade-in-0/, "tab panels fade in, opacity only");
   assert.equal(/slide-in/.test(read("ui/tabs.tsx")), false, "tab panels never slide");
   assert.match(read("ui/button.tsx"), /motion-pop[^"]*"[^>]*aria-hidden="true"/, "the loading spinner pops in");
-  for (const file of ["spatial/MpaListPanel.tsx", "public/PublicMpaList.tsx"]) assert.match(read(file), /motion-pop[^"]*"[^/]*aria-label="Selected"/, `${file}: the selected check pops in and keeps its accessible label`);
+  for (const file of ["spatial/MpaListPanel.tsx"]) assert.match(read(file), /motion-pop[^"]*"[^/]*aria-label="Selected"/, `${file}: the selected check pops in and keeps its accessible label`);
   assert.match(read("ds/DataTable.tsx"), /rotate-180/, "the sort arrow rotates for descending");
 });
 

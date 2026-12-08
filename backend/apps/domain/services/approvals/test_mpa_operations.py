@@ -361,6 +361,48 @@ class MpaComponentProposalTests(TransactionTestCase):
         self.assertEqual(_codes(raised.exception), ["mpa_not_active_conflict"])
         self.assertFalse(ApprovalRequest.objects.filter(target_mpa_id=self.other_mpa_id).exists())
 
+    def test_pol01_classification_policy_for_staff_proposals(self):
+        # The fixture MPA holds the earlier classification "marine sanctuary".
+        # A new proposal may not assign an earlier classification to another MPA...
+        with self.assertRaises(DomainValidationError) as raised:
+            self._submit("mpa", "update", {"mpa_type": "marine sanctuary"}, target_mpa_id=self.other_mpa_id)
+        self.assertEqual(_codes(raised.exception), ["mpa_type_unsupported"])
+        self.assertEqual(
+            raised.exception.result.errors[0].details["supported_values"],
+            ["locally-managed", "nipas-seascape"],
+        )
+        self.assertFalse(ApprovalRequest.objects.filter(target_mpa_id=self.other_mpa_id).exists())
+        # ...but an unrelated change keeps the recorded earlier value, and is approved unchanged.
+        unrelated = self._mpa_update({"location_description": "Corrected location"})
+        approve_request(unrelated.pk, self.admin)
+        mpa = Mpa.objects.get(pk=self.mpa_id)
+        self.assertEqual(mpa.mpa_type, "marine sanctuary", "never rewritten or converted")
+        self.assertEqual(mpa.location_description, "Corrected location")
+        # An authorized correction to an adopted classification remains possible through the same workflow.
+        correction = self._mpa_update({"mpa_type": "locally-managed"})
+        approve_request(correction.pk, self.admin)
+        self.assertEqual(Mpa.objects.get(pk=self.mpa_id).mpa_type, "locally-managed")
+        correction.refresh_from_db()
+        self.assertEqual(correction.previous_snapshot["mpa_type"], "marine sanctuary", "the earlier value stays traceable")
+
+    def test_pol01_pending_proposal_from_before_the_policy_is_not_invalidated(self):
+        from apps.domain.services.mpas import previously_submitted_request_rules
+
+        # Emulate a proposal stored before the policy: it was validated under the earlier rules.
+        with previously_submitted_request_rules():
+            pending = self._submit("mpa", "update", {"mpa_type": "marine sanctuary"}, target_mpa_id=self.other_mpa_id)
+        self.assertEqual(pending.status, "pending")
+        approved = approve_request(pending.pk, self.admin)
+        self.assertEqual(approved.status, "approved")
+        self.assertEqual(Mpa.objects.get(pk=self.other_mpa_id).mpa_type, "marine sanctuary")
+        # The allowance is scoped to approval: a direct new assignment is still refused afterwards.
+        with self.assertRaises(DomainValidationError) as raised:
+            update_mpa(mpa_id=self.other_mpa_id, actor=self.admin, mpa_type="marine reserve")
+        self.assertEqual(_codes(raised.exception), ["mpa_type_unsupported"])
+        # Unknown values are never accepted, even under the earlier rules.
+        with previously_submitted_request_rules(), self.assertRaises(DomainValidationError):
+            update_mpa(mpa_id=self.other_mpa_id, actor=self.admin, mpa_type="not-a-type")
+
     def test_mpa_update_is_refused_when_stale_or_archived_after_submission(self):
         stale = self._mpa_update()
         update_mpa(mpa_id=self.mpa_id, actor=self.admin, public_history="Edited directly")

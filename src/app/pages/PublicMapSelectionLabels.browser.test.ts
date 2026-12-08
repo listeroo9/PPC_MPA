@@ -553,13 +553,15 @@ test("expanded map: every top-bar control is visible and unclipped, the covered 
         // 1. every top-bar control is on screen, unclipped, non-overlapping and a usable size; nothing scrolls sideways
         const bar = await page.evaluate(() => {
           const bar = document.querySelector("[data-expanded-bar]") as HTMLElement;
-          const rects = [...bar.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return { name: (b.textContent ?? "").trim(), x: r.x, y: r.y, w: r.width, h: r.height, clipped: b.scrollWidth > b.clientWidth + 1 }; });
+          // the announced name: visually short words are aria-hidden and the full name is kept for assistive technology
+          const announced = (b: Element) => [...b.childNodes].filter((n) => !(n instanceof HTMLElement && n.getAttribute("aria-hidden") === "true")).map((n) => n.textContent).join("").trim();
+          const rects = [...bar.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return { name: announced(b), x: r.x, y: r.y, w: r.width, h: r.height, clipped: b.scrollWidth > b.clientWidth + 1 }; });
           let overlaps = 0;
           for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) { const a = rects[i], c = rects[j]; if (!(a.x + a.w <= c.x + 0.5 || c.x + c.w <= a.x + 0.5 || a.y + a.h <= c.y + 0.5 || c.y + c.h <= a.y + 0.5)) overlaps++; }
           return { rects, overlaps, barScroll: bar.scrollWidth - bar.clientWidth, vw: innerWidth, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, mapH: document.querySelector(".leaflet-container")!.getBoundingClientRect().height };
         });
         const names = bar.rects.map((r) => r.name);
-        for (const wanted of [/^Exit/, /^MPA Classification$/, /^Management Effectiveness$/, /^Approved incidents$/]) assert.ok(names.some((n) => wanted.test(n)), `${tag}: ${wanted} is in the top bar (${names.join(" | ")})`);
+        for (const wanted of [/^Exit/, /^Component Type$/, /^MPA Classification$/, /^Management Effectiveness$/, /^Approved incidents$/]) assert.ok(names.some((n) => wanted.test(n)), `${tag}: ${wanted} is in the top bar (${names.join(" | ")})`);
         assert.ok(bar.rects.every((r) => r.x >= -0.5 && r.x + r.w <= bar.vw + 0.5), `${tag}: every control is fully inside the viewport width`);
         assert.ok(bar.rects.every((r) => !r.clipped), `${tag}: no control text is clipped`);
         assert.equal(bar.overlaps, 0, `${tag}: controls do not overlap`);
@@ -765,7 +767,8 @@ test("Phase 2F-I-C phone shell: map-first controls, one search field, compact co
           const peek = document.querySelector("[data-map-obstacle].absolute.inset-x-0")?.getBoundingClientRect();
           return { controls, overlaps, mapH: map.height, vh: innerHeight, vw: innerWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, attributionVisible: attribution.width > 0 && attribution.right <= map.right + 1 && (!peek || attribution.bottom <= peek.top + 1) };
         });
-        assert.ok(layout.controls.length === 4, `${tag}: search, incidents and two colour options (${layout.controls.map((c) => c.name).join(" | ")})`);
+        // POL-02: three colour options (Component Type | MPA Classification | Management Effectiveness)
+        assert.ok(layout.controls.length === 5, `${tag}: search, incidents and three colour options (${layout.controls.map((c) => c.name).join(" | ")})`);
         assert.ok(layout.controls.every((c) => c.x >= -0.5 && c.x + c.w <= layout.vw + 0.5 && !c.clipped), `${tag}: every phone control is inside the viewport and unclipped`);
         assert.equal(layout.overlaps, 0, `${tag}: the phone controls do not overlap`);
         assert.ok(layout.controls.every((c) => c.h >= 36), `${tag}: touch targets are at least 36px tall`);
@@ -779,7 +782,7 @@ test("Phase 2F-I-C phone shell: map-first controls, one search field, compact co
 
         // colour mode, incidents, basemap, legend
         const modes = page.getByRole("group", { name: "Map colours" });
-        assert.equal(await modes.getByRole("button", { name: "MPA Classification" }).getAttribute("aria-pressed"), "true", `${tag}: Classification is the default`);
+        assert.equal(await modes.getByRole("button", { name: "Component Type" }).getAttribute("aria-pressed"), "true", `${tag}: Component Type is the default`);
         await modes.getByRole("button", { name: "Management Effectiveness" }).click();
         await page.locator(".mpa-effectiveness").first().waitFor({ state: "attached" });
         assert.equal(await modes.getByRole("button", { name: "Management Effectiveness" }).getAttribute("aria-pressed"), "true", `${tag}: Effectiveness switches`);
@@ -798,14 +801,14 @@ test("Phase 2F-I-C phone shell: map-first controls, one search field, compact co
         await page.getByRole("button", { name: "Fit all public MPAs" }).click();
         await page.waitForTimeout(800);
 
-        // keyboard order follows the visual order inside the strip: search, incidents, then the two colour options
+        // keyboard order follows the visual order inside the strip: search, incidents, then the three colour options
         await page.locator("#public-map-search").focus();
         const order: string[] = [];
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 5; i++) {
           order.push(await page.evaluate(() => { const a = document.activeElement; if (a?.id === "public-map-search") return "search"; return [...(a?.childNodes ?? [])].filter((n) => !(n instanceof HTMLElement && n.getAttribute("aria-hidden") === "true")).map((n) => n.textContent).join("").trim(); }));
           await page.keyboard.press("Tab");
         }
-        assert.deepEqual(order, ["search", "Approved incidents", "MPA Classification", "Management Effectiveness"], `${tag}: Tab order matches the visual order`);
+        assert.deepEqual(order, ["search", "Approved incidents", "Component Type", "MPA Classification", "Management Effectiveness"], `${tag}: Tab order matches the visual order`);
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
         // search: one field drives the bottom sheet's list; focusing or typing brings the sheet up; picking an MPA selects it and shows its summary

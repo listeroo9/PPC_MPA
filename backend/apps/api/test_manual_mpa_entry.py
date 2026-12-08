@@ -45,7 +45,7 @@ def valid_payload(*, adoption_date="2007-04-16", approval_date="2007-05-21"):
         "mpa": {
             "name": "Lacson Reef Marine Sanctuary",
             "short_name": "Lacson Reef",
-            "mpa_type": "marine sanctuary",
+            "mpa_type": "locally-managed",
             "sitio": "Tanabag",
             "barangay": "Tanabag",
             "municipality": "Puerto Princesa City",

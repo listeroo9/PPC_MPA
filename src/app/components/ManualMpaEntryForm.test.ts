@@ -73,15 +73,18 @@ test("manual MPA entry separates MPA identity from legal dates and provenance", 
   }
   assert.match(formSource, /isViewMode && !onRequestEdit && onRequestProposal[\s\S]*?Propose change/);
   // POL-03 (D2): the read-only classification is the stored value's label, not a two-way collapse.
-  assert.match(formSource, /const recordedClassificationLabel = mpaClassificationLabel\(existingMpa\?\.type\?\.trim\(\) \? existingMpa\.type : form\.managementType\)/);
+  // POL-01: the read-only value is the stored value's label, marked when it is an earlier classification
+  assert.match(formSource, /const recordedClassificationLabel = mpaClassificationDisplayLabel\(existingMpa\?\.type\?\.trim\(\) \? existingMpa\.type : form\.managementType\)/);
   assert.match(sectionA, /fieldRow\("management-type", "MPA Classification", classificationControl, "none", "", recordedClassificationLabel\)/);
-  // POL-03 (D3): registering keeps its two classifications; editing an existing record offers every supported classification (as the
-  // retired metadata dialog did) and keeps an unrecognised stored value as its own option, so nothing is silently reclassified.
+  // POL-01 (D1): registration and editing offer only the two adopted classifications. A record that already holds an earlier or
+  // unrecognised value keeps it as its own, clearly marked option, so an unrelated edit never reclassifies it.
   const control = formSource.slice(formSource.indexOf('const classificationControl = mode === "create"'), formSource.indexOf("const textareaClass ="));
   const editStart = control.indexOf(": <>");
-  assert.equal((control.slice(0, editStart).match(/<SelectItem value=/g) ?? []).length, 2, "registration keeps the two classification options");
-  assert.match(control.slice(editStart), /SUPPORTED_MPA_TYPES\.map\(\(type\) => <SelectItem key=\{type\} value=\{type\}>\{mpaClassificationLabel\(type\)\}/);
-  assert.match(control.slice(editStart), /form\.mpaType && !storedTypeIsSupported && <SelectItem value=\{form\.mpaType\}>\{mpaClassificationLabel\(form\.mpaType\)\} \(existing value\)/);
+  assert.match(control.slice(0, editStart), /ASSIGNABLE_MPA_TYPES\.map\(\(type\) => <SelectItem key=\{type\} value=\{type\}>\{mpaClassificationLabel\(type\)\}/, "registration offers the two adopted classifications");
+  assert.match(control.slice(editStart), /ASSIGNABLE_MPA_TYPES\.map\(\(type\) => <SelectItem key=\{type\} value=\{type\}>\{mpaClassificationLabel\(type\)\}/);
+  assert.doesNotMatch(control, /SUPPORTED_MPA_TYPES/, "earlier classifications are never offered for assignment");
+  assert.match(control.slice(editStart), /form\.mpaType && !recordedTypeIsAssignable && <SelectItem value=\{form\.mpaType\}>\{mpaClassificationLabel\(form\.mpaType\)\} \(recorded value, kept; not offered for new assignments\)/);
+  assert.match(formSource, /type ManagementType = typeof ASSIGNABLE_MPA_TYPES\[number\]/);
   assert.match(formSource, /mpaType: existingMpa\.type\?\.trim\(\) \|\| ""/, "edit starts from the stored classification, never a default");
   assert.doesNotMatch(sectionA, /"nipas-seascape" \? "NIPAS Seascape" : "Locally-managed MPA"/);
   // Ecosystem coverage and the ordinance rules are created with a new record but not persisted by the record save:

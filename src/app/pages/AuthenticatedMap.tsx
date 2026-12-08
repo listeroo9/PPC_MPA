@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadingState } from "../components/ds/LoadingState";
 import { Link } from "react-router";
-import { LocateFixed, Pencil, Search, X, ShieldAlert } from "lucide-react";
+import { LocateFixed, Pencil, X, ShieldAlert } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { BackendOrdinanceReadDetails } from "../components/BackendOrdinanceReadDetails";
-import { Input } from "../components/ui/input";
 import { SpatialWorkspace, SPATIAL_COMPASS_CLASS } from "../components/spatial/SpatialWorkspace";
 import { MpaListPanel } from "../components/spatial/MpaListPanel";
 import { MapLegend } from "../components/spatial/MapLegend";
-import { MapColorModeSelector, type MapColorMode } from "../components/spatial/MapColorModeSelector";
-import { useEffectivenessAssessments } from "../components/spatial/useEffectivenessAssessments";
+import { AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE } from "../lib/publicMeatEffectiveness";
+import { MapColorModeSelector } from "../components/spatial/MapColorModeSelector";
+import { useMapColorMode } from "../components/spatial/useMapColorMode";
+import { MapSearchField } from "../components/spatial/MapSearchField";
+import { SelectedMpaHeader } from "../components/spatial/SelectedMpaHeader";
+import { EMPTY_MAP_LEGEND_DATA, type MapLegendData } from "../lib/mapLegendData";
 import type { BasemapStyle } from "../components/spatial/BasemapToggle";
 import { InlineAlert } from "../components/ds/InlineAlert";
-import { Label } from "../components/ui/label";
 import { SimpleMapView } from "../components/SimpleMapView";
 import { BackendSpatialDetails } from "../components/BackendSpatialDetails";
 import { useMpa } from "../contexts/MpaContext";
@@ -38,15 +40,12 @@ export function AuthenticatedMap() {
   const [selectionPulseToken, setSelectionPulseToken] = useState(0);
   const [baseMap, setBaseMap] = useState<BasemapStyle>(() => settings.publicMap.defaultBasemap);
   const [mapSelectionRequest, setMapSelectionRequest] = useState(0);
-  const [colorMode, setColorMode] = useState<MapColorMode>("classification");
   // The backend's latest reviewed assessment per MPA (public projection, reviewed only; the same data for Staff and Admin). Loaded once
-  // for the colouring or once an MPA is first selected, and kept: selecting other MPAs makes no further request.
+  // for the colouring or once an MPA is first selected, and kept: selecting other MPAs makes no further request. The colour state is the
+  // one shared by every general-purpose map (Component Type by default).
   const [effectivenessWanted, setEffectivenessWanted] = useState(false);
-  const effectiveness = useEffectivenessAssessments(colorMode === "effectiveness" || effectivenessWanted);
-  const effectiveMode: MapColorMode = colorMode === "effectiveness" && effectiveness.assessments ? "effectiveness" : "classification";
-  useEffect(() => {
-    if (effectiveness.error) setColorMode("classification");
-  }, [effectiveness.error]);
+  const { colorMode, setColorMode, effectiveMode, effectiveness, effectivenessFor } = useMapColorMode({ loadEffectiveness: effectivenessWanted });
+  const [legendData, setLegendData] = useState<MapLegendData>(EMPTY_MAP_LEGEND_DATA);
   const [showIncidents, setShowIncidents] = useState(false);
   const [remoteMatches, setRemoteMatches] = useState<MPA[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -207,27 +206,23 @@ export function AuthenticatedMap() {
 
   const detailContent = selectedMpa ? (
     <div className="divide-y divide-line">
-      <div className="flex items-start justify-between gap-3 p-4">
-        <div className="min-w-0">
-          <p className="text-xs font-medium capitalize text-fg-secondary">{selectedMpa.type.replace(/-/g, " ")}</p>
-          <p className="break-words text-base font-semibold text-fg">{selectedMpa.name}</p>
-          <p className="mt-0.5 text-xs text-fg-secondary">{selectedMpa.barangay}, Puerto Princesa City</p>
-          <p className="mt-0.5 text-xs text-fg-muted">
-            Calculated GIS area: {Number.isFinite(selectedMpa.area) ? `${selectedMpa.area.toFixed(2)} ha` : "unavailable"}
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-1">
-          <Button type="button" variant="secondary" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
-          <Button type="button" variant="ghost" size="icon" onClick={dismissSelectedMpa} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
-        </div>
-      </div>
+      <SelectedMpaHeader
+        mpa={selectedMpa}
+        actions={(
+          <>
+            <Button type="button" variant="secondary" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>
+            <Button type="button" variant="ghost" size="icon" onClick={dismissSelectedMpa} aria-label="Dismiss selected MPA"><X aria-hidden="true" /></Button>
+          </>
+        )}
+        declaredArea="always"
+      />
       {detailLoading ? <LoadingState label="Loading current MPA details…" rows={2} className="p-4" /> : (
         <>
           <div className="space-y-3 p-4">
-            <PublicMpaDetails mpa={selectedMpa} showEcosystem={settings.publicMap.showEcosystemLayer} showOrdinance={false} showEffectivenessSummary={false} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} authenticatedDetails />
+            <PublicMpaDetails mpa={selectedMpa} showEcosystem={settings.publicMap.showEcosystemLayer} showOrdinance={false} showEffectivenessSummary={false} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} authenticatedDetails colorMode={effectiveMode} />
             {settings.publicMap.showOrdinanceInformation && <BackendOrdinanceReadDetails mpaId={selectedMpa.id} componentId={selectedComponentId} dark />}
           </div>
-          <BackendSpatialDetails mpa={selectedMpa} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} />
+          <BackendSpatialDetails mpa={selectedMpa} selectedComponentId={selectedComponentId} onComponentSelect={(componentId) => selectComponent(selectedMpa, componentId)} colorMode={effectiveMode} />
           {effectivenessSummary}
         </>
       )}
@@ -255,7 +250,7 @@ export function AuthenticatedMap() {
             </InlineAlert>
           )}
           {detailError && <InlineAlert tone="danger" role="alert" motion="enter">Unable to load MPA details: {detailError}</InlineAlert>}
-          {effectiveness.error && <InlineAlert tone="warning" role="alert" motion="enter">Management effectiveness results unavailable: {effectiveness.error}. The map keeps the MPA classification colours; choose Management Effectiveness again to retry.</InlineAlert>}
+          {effectiveness.error && <InlineAlert tone="warning" role="alert" motion="enter">Management effectiveness results unavailable: {effectiveness.error}. The map keeps its previous colours; choose Management Effectiveness again to retry.</InlineAlert>}
         </>
       )}
       map={(
@@ -278,7 +273,8 @@ export function AuthenticatedMap() {
           compassClassName={SPATIAL_COMPASS_CLASS}
           baseMapStyle={baseMap}
           onBaseMapStyleChange={setBaseMap}
-          colorMode={colorMode}
+          colorMode={effectiveMode}
+          onLegendDataChange={setLegendData}
           effectivenessAssessments={effectiveness.assessments}
           showIncidentOverlay={showIncidents}
           usePublicGeometryEligibility={false}
@@ -287,28 +283,27 @@ export function AuthenticatedMap() {
       basemap={baseMap}
       onBasemapChange={setBaseMap}
       legend={(
-        <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes />
+        <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes legendData={legendData} effectivenessNote={AUTHENTICATED_EFFECTIVENESS_LEGEND_NOTE} />
       )}
       mapStatus={spatialLoading ? <p className="rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg shadow-[var(--shadow-2)]" role="status" aria-live="polite">Loading backend spatial components and current boundaries…</p> : undefined}
       listTitle="MPAs"
       listCount={matches.length}
       list={(
         <div>
-          <div className="space-y-1.5 border-b border-line p-4">
-            <Label htmlFor="authenticated-map-search" className="text-xs font-medium text-fg-secondary">Search MPA or barangay</Label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
-              <Input id="authenticated-map-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search MPA or barangay" className="pl-8" />
-            </div>
+          <MapSearchField id="authenticated-map-search" label="Search MPA or barangay" value={query} onChange={setQuery}>
             {searchLoading && <p className="text-xs text-fg-secondary" role="status">Searching current MPA records…</p>}
             {searchError && <p className="text-xs text-danger" role="alert">Search failed: {searchError}</p>}
-          </div>
+          </MapSearchField>
           <MpaListPanel
             mpas={matches}
             selectedId={selectedMpa?.id ?? null}
             loading={spatialLoading}
+            loadingLabel="Loading MPA boundaries…"
             emptyMessage={query.trim() ? "No MPAs match that search." : "No MPAs are currently available."}
             onSelect={selectMpa}
+            colorMode={effectiveMode}
+            effectivenessFor={effectivenessFor}
+            showBoundaryStatus
           />
         </div>
       )}

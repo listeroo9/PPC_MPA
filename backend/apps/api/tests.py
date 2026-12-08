@@ -3625,7 +3625,7 @@ class OperationalReadApiIntegrationTests(TestCase):
             "/api/v1/mpas/",
             {
                 "name": "New Metadata MPA",
-                "mpa_type": "marine sanctuary",
+                "mpa_type": "locally-managed",
                 "barangay": "San Isidro",
                 "location_description": "North coast",
                 "date_established": "2024-06-01",
@@ -3687,6 +3687,17 @@ class OperationalReadApiIntegrationTests(TestCase):
         self.assertIn("mpa_type_unsupported", str(invalid_type.json()))
         self.assertFalse(Mpa.objects.filter(name="Invalid Type MPA").exists())
 
+        # POL-01: new records use the adopted framework only; the earlier classifications are not newly assignable.
+        for earlier in ("marine sanctuary", "marine reserve"):
+            refused = self.client.post(
+                "/api/v1/mpas/",
+                {"name": f"Earlier {earlier}", "mpa_type": earlier},
+                format="json",
+            )
+            self.assertEqual(refused.status_code, 400, earlier)
+            self.assertIn("mpa_type_unsupported", str(refused.json()))
+            self.assertFalse(Mpa.objects.filter(name=f"Earlier {earlier}").exists())
+
         for field in ("status", "created_by", "created_at", "geometry", "mpa_id"):
             response = self.client.post(
                 "/api/v1/mpas/",
@@ -3728,6 +3739,24 @@ class OperationalReadApiIntegrationTests(TestCase):
         )
         self.assertEqual(rejected_zone_type.status_code, 400)
         self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).mpa_type, "core")
+
+        # POL-01: an Admin edit keeps a recorded earlier classification but cannot newly assign one.
+        Mpa.objects.filter(mpa_id=self.mpa_id).update(mpa_type="marine sanctuary")
+        kept_earlier_type = self.client.patch(
+            f"/api/v1/mpas/{self.mpa_id}/",
+            {"name": "Renamed, earlier classification kept", "mpa_type": "marine sanctuary"},
+            format="json",
+        )
+        self.assertEqual(kept_earlier_type.status_code, 200, kept_earlier_type.content)
+        self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).mpa_type, "marine sanctuary")
+        reassigned_earlier_type = self.client.patch(
+            f"/api/v1/mpas/{self.mpa_id}/",
+            {"mpa_type": "marine reserve"},
+            format="json",
+        )
+        self.assertEqual(reassigned_earlier_type.status_code, 400)
+        self.assertIn("mpa_type_unsupported", str(reassigned_earlier_type.json()))
+        self.assertEqual(Mpa.objects.get(mpa_id=self.mpa_id).mpa_type, "marine sanctuary")
 
     def test_archived_mpa_metadata_requires_reactivation_before_editing(self):
         self._authenticate(self.admin_id)

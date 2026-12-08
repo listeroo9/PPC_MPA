@@ -14,7 +14,9 @@ const MANAGEMENT_HEADING = /<h1[^>]*>\s*Boundary Management\s*<\/h1>/;
 test("MPA cards open the record modal; spatial editing stays in it, and the workspace is the only management view", () => {
   // UI-5: the list and the map now SELECT an MPA (shown in the side panel); "Open MPA record" opens the record modal.
   assert.match(writeDisabledBranch, /listTitle="All MPAs"/);
-  assert.match(writeDisabledBranch, /listCount=\{mapSpatialMpas\.length\}/);
+  // POL-02: the list count follows the shared search field (name or barangay), as on the public map and View Map
+  assert.match(writeDisabledBranch, /listCount=\{mapListMpas\.length\}/);
+  assert.match(writeDisabledBranch, /<MapSearchField id=\{placement === "panel" \? "map-editor-search-panel" : "map-editor-search"\}[^>]*onChange=\{setMapQuery\}/);
   assert.match(writeDisabledBranch, /onMpaSelect=\{\(mpa\) => selectMpaFromMap\(mpa\)\}/);
   assert.match(writeDisabledBranch, /onSelect=\{\(mpa\) => selectMpaFromMap\(mpa\)\}/);
   assert.match(writeDisabledBranch, /onOpenRecord=\{\(\) => \{ closeSheet\(\); void handleOpenMpaRecord\(selectedForPanel\); \}\}/);
@@ -54,6 +56,20 @@ test("MPA cards open the record modal; spatial editing stays in it, and the work
   assert.doesNotMatch(writeDisabledBranch, /Add spatial component|Edit MPA metadata/);
   // The map workspace itself never renders the management view or its heading.
   assert.doesNotMatch(writeDisabledBranch, MANAGEMENT_HEADING);
+});
+
+test("POL-02: the Map Editor uses the shared map interface (colour modes, legend, list, search) of the public map and View Map", () => {
+  assert.match(source, /useMapColorMode\(\)/);
+  assert.match(writeDisabledBranch, /<MapColorModeSelector value=\{mapColorMode\} onChange=\{setMapColorMode\} \/>/);
+  // the map, its legend, the list and the component details are drawn with the same effective mode
+  for (const pattern of [/<SimpleMapView[\s\S]*?colorMode=\{mapEffectiveMode\}/, /<MapLegend[^>]*colorMode=\{mapEffectiveMode\}[^>]*showComponentTypes[^>]*legendData=\{mapLegendData\}/, /<MpaListPanel[\s\S]*?colorMode=\{mapEffectiveMode\}/, /<BackendSpatialDetails[\s\S]*?colorMode=\{mapEffectiveMode\}/]) {
+    assert.match(writeDisabledBranch, pattern);
+  }
+  assert.match(writeDisabledBranch, /onLegendDataChange=\{setMapLegendData\}/);
+  // differences from the public map come from role and data only: no second renderer, list or legend
+  assert.equal((writeDisabledBranch.match(/<SimpleMapView/g) ?? []).length, 1);
+  assert.doesNotMatch(source, /PublicMpaList/);
+  assert.doesNotMatch(writeDisabledBranch, /<MapView\b/, "the rendered workspace uses SimpleMapView (the legacy branch is unreachable)");
 });
 
 test("Phase 2E-C: Boundary Management and its \"Records & components\" entry are gone; the shared dialogs stay defined once", () => {

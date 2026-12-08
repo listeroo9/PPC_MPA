@@ -637,7 +637,9 @@ test("POL-03: a Staff record proposal files the existing approval requests with 
     await dialog.getByRole("textbox", { name: "MPA Name / Complete Name" }).fill("Record Test Sanctuary (Proposed)");
     await dialog.getByRole("textbox", { name: "Public description" }).fill("An updated reef description.");
     await dialog.getByRole("combobox", { name: "MPA Classification" }).click();
-    await page.getByRole("option", { name: "Marine Reserve" }).click();
+    // POL-01: an earlier classification is corrected to an adopted one through the normal proposal workflow
+    assert.equal(await page.getByRole("option", { name: "Marine Reserve" }).count(), 0, "earlier classifications are not offered for assignment");
+    await page.getByRole("option", { name: "NIPAS Protected Seascape" }).click();
     await dialog.getByRole("textbox", { name: "Component Name" }).first().fill("Core Zone A");
     await dialog.getByRole("button", { name: "Add component" }).click();
     const added = dialog.getByRole("article", { name: /^Boundary component/ }).last();
@@ -655,7 +657,7 @@ test("POL-03: a Staff record proposal files the existing approval requests with 
     assert.deepEqual(posted.map((body) => `${body.request_type}/${body.action}`), ["mpa/update", "mpa_component/update", "mpa_component/create"]);
     assert.deepEqual(posted[0], {
       request_type: "mpa", action: "update", target_mpa_id: "rec-mpa", reason: "Corrected from the 2026 survey.",
-      proposed_payload: { name: "Record Test Sanctuary (Proposed)", mpa_type: "marine reserve", public_description: "An updated reef description." },
+      proposed_payload: { name: "Record Test Sanctuary (Proposed)", mpa_type: "nipas-seascape", public_description: "An updated reef description." },
     }, "only the changed metadata, with the reason");
     assert.deepEqual(posted[1], { request_type: "mpa_component", action: "update", target_spatial_component_id: "comp-core", target_mpa_id: "rec-mpa", proposed_payload: { name: "Core Zone A" }, reason: "Corrected from the 2026 survey." });
     assert.deepEqual(posted[2], { request_type: "mpa_component", action: "create", target_mpa_id: "rec-mpa", proposed_payload: { name: "North Buffer", component_type: "buffer", parent_component_id: "comp-core", display_order: 2 }, reason: "Corrected from the 2026 survey." });

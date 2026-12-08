@@ -61,13 +61,15 @@ const UI4_FILES = [
 /** UI-6: public landing, public map and the login family. Token-only (no palette classes, hex or gradients). */
 const UI6_FILES = [
   "pages/Landing", "pages/Login", "pages/AccessDenied", "pages/NotFound", "pages/RequiredPasswordChange", "pages/PublicMapViewer",
-  "components/public/AuthShell", "components/public/HeroMedia", "components/public/PublicHeader", "components/public/PublicMpaList",
+  "components/public/AuthShell", "components/public/HeroMedia", "components/public/PublicHeader",
   "components/SimpleMapView", "components/MpaBoundaryComponentsSection",
 ].map((name) => `app/${name}.tsx`);
 
 const UI5_FILES = [
   "components/spatial/BasemapToggle", "components/spatial/MapLegend", "components/spatial/MpaListPanel",
   "components/spatial/SpatialSelectionPanel", "components/spatial/SpatialWorkspace",
+  // POL-02: the shared map-interface pieces (one list, search, selected-MPA header and component marker for every map)
+  "components/spatial/MapSearchField", "components/spatial/SelectedMpaHeader", "components/spatial/ComponentTypeMarker",
   "components/BackendSpatialDetails", "components/SpatialComponentMetadataDialog", "pages/AuthenticatedMap",
 ].map((name) => `app/${name}.tsx`);
 

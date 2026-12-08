@@ -7,6 +7,7 @@ import { createServer, type ViteDevServer } from "vite";
 import { scanAccessibility } from "../test-utils/axe.ts";
 import { PUBLIC_EFFECTIVENESS_STYLES } from "../lib/publicMeatEffectiveness.ts";
 import { MPA_CLASSIFICATION_STYLES } from "../lib/mpaClassificationStyle.ts";
+import { SPATIAL_COMPONENT_TYPE_STYLES } from "../lib/spatialComponentTypes.ts";
 
 /**
  * Public map: explicit map-colour mode (MPA Classification | Management Effectiveness), a legend that matches the mode, effectiveness
@@ -100,22 +101,39 @@ const openLegend = async (page: Page) => {
 };
 const expectedFill = (key: string) => PUBLIC_EFFECTIVENESS_STYLES.find((style) => style.key === key)!;
 
-test("default is MPA Classification: the original colours, the classification legend, classification dots in the list, one selector", { timeout: 180_000 }, async () => {
+const COMPONENT_HEADING = "Spatial component type (fill colour and symbol)";
+const CLASSIFICATION_HEADING = "Whole-MPA classification (fill colour)";
+const classificationFills = () => TYPES.map((type) => MPA_CLASSIFICATION_STYLES.find((style) => style.key === type)!.color.toLowerCase()).sort();
+// every fixture component is a "zone"; POL-02 D4 colours it by its stored type, whatever the MPA's classification
+const ZONE_FILL = SPATIAL_COMPONENT_TYPE_STYLES.zone.color.toLowerCase();
+
+test("POL-02: default is Component Type; MPA Classification keeps the original colours, its legend and the list dots; one selector", { timeout: 180_000 }, async () => {
   await withServer(async (browser, base) => {
     for (const theme of ["dark", "light"] as const) {
       const { page, close, meatRequests } = await openMap(browser, base, { scenario: "mixed", theme });
       assert.equal(await page.getByRole("button", { name: "Effectiveness", exact: true }).count(), 0, "the old independent Effectiveness toggle is gone");
-      assert.equal(await modeButton(page, "MPA Classification").getAttribute("aria-pressed"), "true");
+      assert.equal(await modeButton(page, "Component Type").getAttribute("aria-pressed"), "true");
+      assert.equal(await modeButton(page, "MPA Classification").getAttribute("aria-pressed"), "false");
       assert.equal(await modeButton(page, "Management Effectiveness").getAttribute("aria-pressed"), "false");
-      const fills = (await paths(page)).map((entry) => entry.fill).sort();
-      const expected = TYPES.map((type) => MPA_CLASSIFICATION_STYLES.find((style) => style.key === type)!.color.toLowerCase()).sort();
-      assert.deepEqual(fills, expected, `${theme}: every polygon has its classification colour`);
+      assert.deepEqual((await paths(page)).map((entry) => entry.fill), MPAS.map(() => ZONE_FILL), `${theme}: every polygon has its component-type colour`);
       assert.equal(meatRequests(), 0, "effectiveness data is not even requested until it is chosen");
       await openLegend(page);
-      assert.ok(await page.getByText("MPA classification (fill colour)").isVisible());
-      assert.equal(await page.getByText("MPA effectiveness (fill colour)").count(), 0);
+      assert.ok(await page.getByText(COMPONENT_HEADING).isVisible());
+      assert.equal(await page.getByText(CLASSIFICATION_HEADING).count(), 0);
       await expandList(page);
+      assert.equal(await page.locator("[data-classification-swatch]").count(), 0, "no whole-MPA swatch in the list in component mode");
+      assert.equal(await page.locator("[data-effectiveness]").count(), 0);
+
+      await modeButton(page, "MPA Classification").click();
+      await page.waitForTimeout(500);
+      assert.deepEqual((await paths(page)).map((entry) => entry.fill).sort(), classificationFills(), `${theme}: every polygon has its classification colour`);
+      assert.ok(await page.getByText(CLASSIFICATION_HEADING).isVisible());
+      assert.ok(await page.getByText("Earlier classifications (kept on existing records)").isVisible(), "the fixture's marine sanctuary / reserve MPAs are keyed as earlier classifications");
+      assert.equal(await page.getByText(COMPONENT_HEADING).count(), 0);
+      assert.ok(await page.locator("[data-classification-swatch]:visible").count() > 0, "classification dots in the list");
+      assert.equal(await page.getByText("MPA effectiveness (fill colour)").count(), 0);
       assert.equal(await page.locator("[data-effectiveness]").count(), 0, "no effectiveness chips in classification mode");
+      assert.equal(meatRequests(), 0);
       await close();
     }
   });
@@ -160,7 +178,8 @@ for (const scenario of ["none", "one", "unavailable", "mixed", "all"] as const) 
       const legend = await openLegend(page);
       assert.match((await legend.innerText()).replace(/\s+/g, " "), /Legend Management Effectiveness/, "even collapsed, the legend button names the mode");
       assert.ok(await page.getByText("MPA effectiveness (fill colour)").isVisible());
-      assert.equal(await page.getByText("MPA classification (fill colour)").count(), 0, "no classification key over effectiveness fills");
+      assert.equal(await page.getByText(CLASSIFICATION_HEADING).count(), 0, "no classification key over effectiveness fills");
+      assert.equal(await page.getByText(COMPONENT_HEADING).count(), 0, "no component-type key over effectiveness fills");
       const rows = page.locator("li", { hasText: "MPA effectiveness (fill colour)" }).locator("ul > li");
       assert.deepEqual(await rows.allInnerTexts().then((texts) => texts.map((t) => t.trim())), PUBLIC_EFFECTIVENESS_STYLES.map((style) => style.label));
       assert.equal(await page.locator("li", { hasText: "MPA effectiveness (fill colour)" }).locator("ul > li").locator("span[style*='background-color'], svg").count(), 7, "one visual key per state");
@@ -194,7 +213,7 @@ test("changing modes while an MPA is selected keeps the selection and its emphas
     await modeButton(page, "MPA Classification").click();
     await page.waitForTimeout(800);
     const back = (await paths(page)).map((entry) => entry.fill).sort();
-    assert.deepEqual(back, TYPES.map((type) => MPA_CLASSIFICATION_STYLES.find((style) => style.key === type)!.color.toLowerCase()).sort());
+    assert.deepEqual(back, classificationFills());
     assert.equal(await page.locator(".mpa-effectiveness").count(), 0, "no effectiveness styling is left behind");
     assert.ok(spread(await weights()) > 0, "the emphasis is still there after returning to classification");
     await close();
@@ -246,7 +265,7 @@ test("the mode selector is a labelled keyboard group; axe is clean in both modes
       const { page, close } = await openMap(browser, base, { scenario: "mixed", theme, width, height });
       const group = page.getByRole("group", { name: "Map colours" });
       // the phone selector draws short words and keeps the full names for assistive technology, so compare what is announced (text that is not aria-hidden)
-      assert.deepEqual(await group.getByRole("button").evaluateAll((buttons) => buttons.map((button) => [...button.childNodes].filter((node) => !(node instanceof HTMLElement && node.getAttribute("aria-hidden") === "true")).map((node) => node.textContent).join("").trim())), ["MPA Classification", "Management Effectiveness"]);
+      assert.deepEqual(await group.getByRole("button").evaluateAll((buttons) => buttons.map((button) => [...button.childNodes].filter((node) => !(node instanceof HTMLElement && node.getAttribute("aria-hidden") === "true")).map((node) => node.textContent).join("").trim())), ["Component Type", "MPA Classification", "Management Effectiveness"]);
       await modeButton(page, "Management Effectiveness").focus();
       await page.keyboard.press("Enter");
       await page.locator(".mpa-effectiveness").first().waitFor({ state: "attached" });
@@ -255,7 +274,7 @@ test("the mode selector is a labelled keyboard group; axe is clean in both modes
       await page.keyboard.press("Space");
       await page.waitForTimeout(400);
       assert.equal(await modeButton(page, "MPA Classification").getAttribute("aria-pressed"), "true", "Space selects it again");
-      for (const mode of ["MPA Classification", "Management Effectiveness"]) {
+      for (const mode of ["Component Type", "MPA Classification", "Management Effectiveness"]) {
         await modeButton(page, mode).click();
         await page.waitForTimeout(800);
         await openLegend(page);
@@ -296,17 +315,25 @@ test("phones: the legend, the selector and the list fit at 390px and 320px, the 
   });
 });
 
-test("if the effectiveness data cannot load, the map says so, keeps classification colours everywhere, and can retry", { timeout: 180_000 }, async () => {
+test("if the effectiveness data cannot load, the map says so, keeps its previous colours everywhere, and can retry", { timeout: 180_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, close, failMeat } = await openMap(browser, base, { scenario: "all" });
+    // the previous colouring is whatever was chosen last: first the default (Component Type), then MPA Classification
     failMeat(true);
     await modeButton(page, "Management Effectiveness").click();
     await page.getByRole("alert").filter({ hasText: "Management effectiveness results unavailable" }).waitFor();
-    assert.equal(await modeButton(page, "MPA Classification").getAttribute("aria-pressed"), "true", "the selector falls back, so it never claims a mode the map is not showing");
+    assert.equal(await modeButton(page, "Component Type").getAttribute("aria-pressed"), "true", "the selector falls back, so it never claims a mode the map is not showing");
     assert.equal(await page.locator(".mpa-effectiveness").count(), 0);
-    assert.deepEqual((await paths(page)).map((entry) => entry.fill).sort(), TYPES.map((type) => MPA_CLASSIFICATION_STYLES.find((style) => style.key === type)!.color.toLowerCase()).sort());
+    assert.deepEqual((await paths(page)).map((entry) => entry.fill), MPAS.map(() => ZONE_FILL));
+    await modeButton(page, "MPA Classification").click();
+    await page.waitForTimeout(400);
+    await modeButton(page, "Management Effectiveness").click();
+    await page.waitForTimeout(1500);
+    assert.equal(await modeButton(page, "MPA Classification").getAttribute("aria-pressed"), "true", "falls back to the colouring chosen last");
+    assert.equal(await page.locator(".mpa-effectiveness").count(), 0);
+    assert.deepEqual((await paths(page)).map((entry) => entry.fill).sort(), classificationFills());
     await openLegend(page);
-    assert.ok(await page.getByText("MPA classification (fill colour)").isVisible());
+    assert.ok(await page.getByText(CLASSIFICATION_HEADING).isVisible());
     failMeat(false);
     await modeButton(page, "Management Effectiveness").click();
     await page.locator(".mpa-effectiveness").first().waitFor({ state: "attached" });

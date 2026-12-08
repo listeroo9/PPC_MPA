@@ -13,9 +13,11 @@ import { cn } from "../ui/utils";
  * ever mounted.
  *
  *   row 1  search (one labelled field; focusing or typing asks the page to show the existing list of matches) + Approved incidents
- *   row 2  map colours: Classification | Effectiveness, one line, full width
+ *   row 2  map colours: Components | Classification | Effectiveness, one line, full width
  *
- * A phone held sideways has room for everything on one row (the search field grows from 10rem).
+ * A phone held sideways has room for everything on one row (the search field grows from 10rem). The colour options never shrink below
+ * their words: sideways the search field gives way, and on a narrow phone with large text the options wrap onto a second line instead
+ * of being clipped.
  */
 export function PublicPhoneChrome({ query, onQueryChange, onSearchActive, colorMode, onColorModeChange, showIncidents, onToggleIncidents }: {
   query: string;
@@ -57,7 +59,7 @@ export function PublicPhoneChrome({ query, onQueryChange, onSearchActive, colorM
           <span className="sr-only">Approved incidents</span>
         </Button>
       </div>
-      <MapColorModeSelector compact value={colorMode} onChange={onColorModeChange} className="flex-1 [&>button]:min-h-10 [&>button]:flex-1 [&>button]:px-2" />
+      <MapColorModeSelector compact value={colorMode} onChange={onColorModeChange} className="flex-1 max-[639px]:flex-wrap min-[640px]:min-w-fit [&>button]:min-h-10 [&>button]:min-w-fit [&>button]:flex-1 [&>button]:px-2" />
     </div>
   );
 }

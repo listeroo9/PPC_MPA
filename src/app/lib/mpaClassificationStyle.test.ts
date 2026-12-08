@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { SUPPORTED_MPA_TYPES } from "../api/mpas.ts";
+import { ASSIGNABLE_MPA_TYPES, SUPPORTED_MPA_TYPES } from "../api/mpas.ts";
 import { mapPublicMpa } from "../api/publicMpas.ts";
 import { mapBoundaryDetail, mapSpatialComponent, type BoundaryDetailDto, type SpatialComponentDto } from "../api/spatial.ts";
 import type { MPA } from "../data/mockData.ts";
 import {
   MPA_CLASSIFICATION_STYLES,
+  REDUCED_PARENT_FILL_OPACITY,
   SELECTED_STROKE_SHADE,
   UNCLASSIFIED_MPA_STYLE,
   approximateRingArea,
@@ -14,9 +15,12 @@ import {
   getMpaComponentDepth,
   shadeMpaColor,
   getMpaClassificationColor,
+  getMpaClassificationKind,
   getMpaClassificationLegendEntries,
   getMpaClassificationStyle,
   getMpaComponentPolygonStyle,
+  isAdoptedMpaClassification,
+  mpaClassificationDisplayLabel,
   mpaClassificationLabel,
 } from "./mpaClassificationStyle.ts";
 import { getMpaComponentMapFeatures } from "./mpaComponentMap.ts";
@@ -61,11 +65,49 @@ test("different current classifications are visually distinct", () => {
   assert.notEqual(getMpaClassificationColor("marine reserve"), getMpaClassificationColor("locally-managed"));
 });
 
-test("legacy zone-style values keep their original colors", () => {
-  assert.equal(getMpaClassificationColor("core"), "#0ea5e9");
-  assert.equal(getMpaClassificationColor("buffer"), "#14b8a6");
-  assert.equal(getMpaClassificationColor("multiple-use"), "#22c55e");
-  assert.equal(getMpaClassificationColor("fishery-reserve"), "#eab308");
+test("POL-01 D3: legacy zone-style values keep their labels but no longer share a colour with another classification", () => {
+  assert.equal(getMpaClassificationColor("core"), "#c2410c");
+  assert.equal(getMpaClassificationColor("buffer"), "#a21caf");
+  assert.equal(getMpaClassificationColor("multiple-use"), "#4338ca");
+  assert.equal(getMpaClassificationColor("fishery-reserve"), "#713f12");
+  assert.equal(mpaClassificationLabel("buffer"), "Buffer Zone");
+  const all = [...SUPPORTED_MPA_TYPES, "core", "buffer", "multiple-use", "fishery-reserve"].map(getMpaClassificationColor);
+  assert.equal(new Set(all).size, all.length, "every recognised value is drawn in its own colour");
+  assert.ok(!all.includes(NEUTRAL));
+});
+
+test("POL-01 D1: only the two adopted classifications are assignable; earlier values are recognised and marked, never relabelled", () => {
+  assert.deepEqual([...ASSIGNABLE_MPA_TYPES], ["locally-managed", "nipas-seascape"]);
+  assert.ok(ASSIGNABLE_MPA_TYPES.every((type) => SUPPORTED_MPA_TYPES.includes(type)), "assignable values are a subset of recognised values");
+  assert.deepEqual(ASSIGNABLE_MPA_TYPES.map(isAdoptedMpaClassification), [true, true]);
+  for (const value of ["marine sanctuary", "marine reserve", "core", "", null, "lagoon park"]) {
+    assert.equal(isAdoptedMpaClassification(value), false, String(value));
+  }
+  assert.equal(getMpaClassificationKind("locally-managed"), "adopted");
+  assert.equal(getMpaClassificationKind("Marine_Sanctuary"), "earlier");
+  assert.equal(getMpaClassificationKind("marine reserve"), "earlier");
+  assert.equal(getMpaClassificationKind("buffer"), "legacy");
+  assert.equal(getMpaClassificationKind("lagoon park"), "unrecognized");
+  assert.equal(getMpaClassificationKind("  "), "not-recorded");
+  assert.equal(mpaClassificationDisplayLabel("locally-managed"), "Locally Managed MPA");
+  assert.equal(mpaClassificationDisplayLabel("marine sanctuary"), "Marine Sanctuary (earlier classification)");
+  assert.equal(mpaClassificationDisplayLabel("marine reserve"), "Marine Reserve (earlier classification)");
+  assert.equal(mpaClassificationDisplayLabel("core"), "Core Protection (earlier classification)");
+  assert.equal(mpaClassificationDisplayLabel("lagoon park"), "lagoon park (unrecognized classification)", "an unknown value is never presented as an earlier class");
+  assert.equal(mpaClassificationDisplayLabel(null), "Not recorded");
+});
+
+test("POL-01 D6: the map legend lists the adopted classes, then only the earlier values actually on the map, each in its own colour", () => {
+  const adoptedOnly = getMpaClassificationLegendEntries(["locally-managed", "nipas-seascape"]);
+  assert.deepEqual(adoptedOnly.map((entry) => [entry.key, entry.kind]), [["locally-managed", "adopted"], ["nipas-seascape", "adopted"]]);
+  const mixed = getMpaClassificationLegendEntries(["buffer", "locally-managed", "Marine Reserve", "marine sanctuary", null, "lagoon park"]);
+  assert.deepEqual(mixed.map((entry) => [entry.key, entry.kind]), [
+    ["locally-managed", "adopted"], ["nipas-seascape", "adopted"],
+    ["marine sanctuary", "earlier"], ["marine reserve", "earlier"], ["buffer", "legacy"],
+    ["unclassified", "unrecognized"],
+  ]);
+  for (const entry of mixed.slice(0, -1)) assert.equal(getMpaClassificationColor(entry.key), entry.color, "legend and polygons share one mapping");
+  assert.equal(new Set(mixed.map((entry) => entry.color)).size, mixed.length);
 });
 
 test("null, empty and unsupported classifications use the neutral fallback, never a real class", () => {
@@ -77,11 +119,16 @@ test("null, empty and unsupported classifications use the neutral fallback, neve
 
 test("legend rows come from the same mapping as polygons", () => {
   const entries = getMpaClassificationLegendEntries();
-  assert.deepEqual(entries.slice(0, MPA_CLASSIFICATION_STYLES.length), [...MPA_CLASSIFICATION_STYLES]);
+  assert.deepEqual(
+    entries.slice(0, MPA_CLASSIFICATION_STYLES.length).map(({ key, label, color }) => ({ key, label, color })),
+    [...MPA_CLASSIFICATION_STYLES],
+  );
   for (const entry of entries.slice(0, -1)) {
     assert.equal(getMpaClassificationColor(entry.key), entry.color);
+    assert.equal(entry.kind, getMpaClassificationKind(entry.key));
   }
-  assert.equal(entries.at(-1), UNCLASSIFIED_MPA_STYLE);
+  const { kind: _kind, ...last } = entries.at(-1)!;
+  assert.deepEqual(last, UNCLASSIFIED_MPA_STYLE);
 });
 
 /** True when `stroke` is `base` darkened toward black (same hue family). */
@@ -127,6 +174,25 @@ test("parent with children gets a calmer fill; child gets a stronger, darker sam
   assert.ok(child.opacity > parent.opacity || child.opacity === 1);
   // Child outline is materially darker than the parent's outline, not a tiny opacity tweak.
   assert.ok(parseInt(child.color.slice(3, 5), 16) < parseInt(parent.color.slice(3, 5), 16) * 0.8);
+});
+
+test("POL-02 D5: in component colouring a parent with drawn children is reduced to a faint fill and keeps its outline", () => {
+  const color = "#0f766e";
+  const parent = getMpaComponentPolygonStyle({ classificationColor: color, role: "parent" });
+  const reduced = getMpaComponentPolygonStyle({ classificationColor: color, role: "parent", reduceParentFill: true });
+  assert.equal(reduced.fillOpacity, REDUCED_PARENT_FILL_OPACITY);
+  assert.ok(REDUCED_PARENT_FILL_OPACITY >= 0.12 && REDUCED_PARENT_FILL_OPACITY <= 0.15);
+  assert.ok(reduced.fillOpacity < parent.fillOpacity);
+  assert.equal(reduced.color, parent.color, "the outline is unchanged");
+  assert.equal(reduced.weight, parent.weight);
+  assert.equal(reduced.dashArray, parent.dashArray);
+  // only a parent is affected; standalone and child styles ignore the flag
+  for (const role of ["standalone", "child"] as const) {
+    assert.deepEqual(
+      getMpaComponentPolygonStyle({ classificationColor: color, role, reduceParentFill: true }),
+      getMpaComponentPolygonStyle({ classificationColor: color, role }),
+    );
+  }
 });
 
 test("Pending and Draft keep the classification color with distinct lifecycle treatment", () => {

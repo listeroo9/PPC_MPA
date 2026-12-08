@@ -2,7 +2,7 @@ import {
   declaredAreaSourcePayload,
   mapMpaMetadataInput,
   mapMpaMetadataPatch,
-  SUPPORTED_MPA_TYPES,
+  ASSIGNABLE_MPA_TYPES,
   type BackendMpaDto,
   type DeclaredAreaSourceInput,
   type MpaMetadataInput,
@@ -96,7 +96,7 @@ export function metadataInputFor(mpa: MPA | null): MpaMetadataInput {
   const textOrNull = (value: string | null | undefined) => (value ?? "").trim() || null;
   return {
     name: (mpa?.name ?? "").trim(),
-    mpaType: mpa?.type ?? SUPPORTED_MPA_TYPES[0],
+    mpaType: mpa?.type ?? ASSIGNABLE_MPA_TYPES[0],
     shortName: textOrNull(mpa?.shortName),
     municipality: textOrNull(mpa?.municipality),
     province: textOrNull(mpa?.province),

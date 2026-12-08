@@ -53,11 +53,21 @@ export interface MpaListOptions extends MpaListFilters {
   signal?: AbortSignal;
 }
 
+/** Every whole-MPA classification the backend recognises (an existing record may hold any of them). */
 export const SUPPORTED_MPA_TYPES = [
   "locally-managed",
   "nipas-seascape",
   "marine sanctuary",
   "marine reserve",
+] as const;
+
+/**
+ * POL-01: the project's adopted whole-MPA classification framework. Only these are offered for new records and new classification
+ * assignments (registration, editing, Staff proposals); an existing record's recorded value is kept until an authorized person changes it.
+ */
+export const ASSIGNABLE_MPA_TYPES = [
+  "locally-managed",
+  "nipas-seascape",
 ] as const;
 
 export interface MpaMetadataInput {

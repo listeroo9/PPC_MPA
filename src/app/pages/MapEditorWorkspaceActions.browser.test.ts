@@ -329,11 +329,11 @@ test("Admins get direct component actions and draft-or-apply boundaries; lifecyc
       assert.ok((await metadata.locator(`label[for="${id}"]`).innerText()).startsWith(label), `${label} keeps its label`);
     }
     assert.ok(await metadata.getByLabel("Date established", { exact: true }).isVisible(), "Date established is shown");
-    // Readable labels for the four supported stored values; the record's stored value stays selected.
+    // POL-01 (D1): the record's stored earlier value stays selected and kept (marked); only the two adopted classifications are offered.
     const typeSelect = metadata.getByRole("combobox", { name: "MPA Classification" });
-    assert.equal(await typeSelect.innerText(), "Marine Sanctuary");
+    assert.equal(await typeSelect.innerText(), "Marine Sanctuary (recorded value, kept; not offered for new assignments)");
     await typeSelect.click();
-    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Locally Managed MPA", "NIPAS Protected Seascape", "Marine Sanctuary", "Marine Reserve"]);
+    assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Marine Sanctuary (recorded value, kept; not offered for new assignments)", "Locally Managed MPA", "NIPAS Protected Seascape"]);
     await page.keyboard.press("Escape");
     assert.equal(await metadata.getByRole("heading", { name: /Proposal Information/i }).count(), 0, "no proposal section in Admin direct edit");
     assert.equal(await metadata.getByLabel(/Reason for change/).count(), 0);

@@ -44,8 +44,12 @@ test("the workspace is token-only, never hides attribution, and the phone panel 
 test("the selection panel launches existing flows only: no approve or apply controls of its own", () => {
   const panel = read("./SpatialSelectionPanel.tsx");
   assert.match(panel, /Open MPA record/);
-  assert.match(panel, /Declared legal area/);
-  assert.match(panel, /Calculated GIS area/);
+  // POL-02: the area lines come from the shared selected-MPA header; the editor always shows the declared line, even when not recorded
+  assert.match(panel, /<SelectedMpaHeader/);
+  assert.match(panel, /declaredArea="always"/);
+  const header = read("./SelectedMpaHeader.tsx");
+  assert.match(header, /Declared legal area/);
+  assert.match(header, /calculatedAreaLabel = "Calculated GIS area"/);
   assert.match(panel, /\/dashboard\/admin-approvals/);
   assert.doesNotMatch(panel, />\s*(Approve|Apply Boundary|Reject)\s*</, "approval and direct-apply controls stay in their existing workflows");
   assert.match(panel, /Staff cannot approve boundaries/);
