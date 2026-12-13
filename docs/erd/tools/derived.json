@@ -1,0 +1,277 @@
+{
+ "panels": {
+  "a": {
+   "file": "erd-01a-overview-panel-a",
+   "title": "MPA, spatial components, MEAT, field incidents and ecosystems",
+   "core": [
+    "mpas",
+    "mpa_spatial_components",
+    "mpa_component_boundary_versions",
+    "mpa_geometries",
+    "effectiveness_assessments",
+    "meat_items",
+    "meat_assessment_responses",
+    "ecosystem_records",
+    "field_incidents",
+    "field_incident_analysis"
+   ],
+   "shared": [
+    "ordinances",
+    "source_documents"
+   ],
+   "edges": 13
+  },
+  "b": {
+   "file": "erd-01b-overview-panel-b",
+   "title": "Ordinances, legal provisions and spatial provenance",
+   "core": [
+    "ordinances",
+    "ordinance_mpas",
+    "source_documents",
+    "ordinance_dates",
+    "ordinance_sections",
+    "ordinance_rules",
+    "ordinance_relationships",
+    "activity_icons",
+    "ordinance_declared_areas",
+    "ordinance_map_references",
+    "ordinance_spatial_sources",
+    "ordinance_spatial_points"
+   ],
+   "shared": [
+    "mpas",
+    "mpa_spatial_components",
+    "mpa_component_boundary_versions"
+   ],
+   "edges": 25
+  },
+  "c": {
+   "file": "erd-01c-overview-panel-c",
+   "title": "Identity, Protected Authority, approvals, notifications, audit and settings",
+   "core": [
+    "roles",
+    "users",
+    "approval_requests",
+    "notifications",
+    "audit_logs",
+    "system_settings",
+    "protected_authority_holders",
+    "authority_requests",
+    "identity_refresh_token_sessions",
+    "identity_login_mfa_challenges",
+    "identity_user_email_verifications"
+   ],
+   "shared": [
+    "mpas",
+    "mpa_spatial_components",
+    "mpa_component_boundary_versions",
+    "ordinances"
+   ],
+   "edges": 16
+  },
+  "d": {
+   "file": "erd-01d-overview-panel-d",
+   "title": "Research access requests, grants, credentials and access logs",
+   "core": [
+    "research_api_clients",
+    "research_api_access_logs",
+    "research_access_requests",
+    "research_api_claims",
+    "research_access_request_items",
+    "research_access_request_item_targets",
+    "research_access_grants",
+    "research_access_grant_items",
+    "research_access_grant_item_targets"
+   ],
+   "shared": [
+    "mpas",
+    "ordinances"
+   ],
+   "edges": 17
+  }
+ },
+ "disc": [
+  [
+   "ordinance_rules",
+   "custom_icon_id",
+   "Column exists in SQL but is not mapped by Django model OrdinanceRule."
+  ],
+  [
+   "ordinance_spatial_sources",
+   "boundary_version_id",
+   "Django models a simple ForeignKey to mpa_component_boundary_versions; SQL has only the composite FK fk_ordinance_spatial_sources_boundary_version_component (boundary_version_id, spatial_component_id)."
+  ],
+  [
+   "research_access_request_item_targets",
+   "request_item_id",
+   "Django models a simple ForeignKey to research_access_request_items; SQL has only the composite FK fk_research_access_request_item_targets_item_kind (request_item_id, target_kind)."
+  ],
+  [
+   "research_access_grant_items",
+   "source_request_item_id",
+   "Django models a simple ForeignKey to research_access_request_items; SQL has only the composite FK fk_research_access_grant_items_source_scope (source_request_item_id, scope)."
+  ],
+  [
+   "research_access_grant_item_targets",
+   "grant_item_id",
+   "Django models a simple ForeignKey to research_access_grant_items; SQL has only the composite FK fk_research_access_grant_item_targets_item_kind (grant_item_id, target_kind)."
+  ]
+ ],
+ "modules": {
+  "M1": {
+   "file": "erd-m1-identity-security",
+   "core": [
+    "roles",
+    "users",
+    "protected_authority_holders",
+    "authority_requests",
+    "identity_refresh_token_sessions",
+    "identity_login_mfa_challenges",
+    "identity_user_email_verifications"
+   ],
+   "shared": []
+  },
+  "M2": {
+   "file": "erd-m2-mpa-spatial",
+   "core": [
+    "mpas",
+    "mpa_spatial_components",
+    "mpa_component_boundary_versions",
+    "mpa_geometries"
+   ],
+   "shared": [
+    "users",
+    "ordinances"
+   ]
+  },
+  "M3": {
+   "file": "erd-m3-ordinance-legal",
+   "core": [
+    "ordinances",
+    "ordinance_mpas",
+    "source_documents",
+    "ordinance_dates",
+    "ordinance_sections",
+    "ordinance_rules",
+    "ordinance_relationships",
+    "activity_icons"
+   ],
+   "shared": [
+    "users",
+    "mpas",
+    "mpa_spatial_components"
+   ]
+  },
+  "M4": {
+   "file": "erd-m4-ordinance-spatial-provenance",
+   "core": [
+    "ordinance_declared_areas",
+    "ordinance_map_references",
+    "ordinance_spatial_sources",
+    "ordinance_spatial_points"
+   ],
+   "shared": [
+    "ordinances",
+    "mpa_spatial_components",
+    "source_documents",
+    "mpa_component_boundary_versions"
+   ]
+  },
+  "M5": {
+   "file": "erd-m5-workflow-audit-settings",
+   "core": [
+    "approval_requests",
+    "notifications",
+    "audit_logs",
+    "system_settings"
+   ],
+   "shared": [
+    "users",
+    "mpas",
+    "mpa_spatial_components",
+    "mpa_component_boundary_versions",
+    "ordinances"
+   ]
+  },
+  "M6": {
+   "file": "erd-m6-incidents-ecosystems",
+   "core": [
+    "ecosystem_records",
+    "field_incidents",
+    "field_incident_analysis"
+   ],
+   "shared": [
+    "mpas",
+    "users",
+    "source_documents"
+   ]
+  },
+  "M7": {
+   "file": "erd-m7-meat-assessment",
+   "core": [
+    "effectiveness_assessments",
+    "meat_items",
+    "meat_assessment_responses"
+   ],
+   "shared": [
+    "mpas",
+    "users"
+   ]
+  },
+  "M8": {
+   "file": "erd-m8-research-access",
+   "core": [
+    "research_api_clients",
+    "research_api_access_logs",
+    "research_access_requests",
+    "research_api_claims",
+    "research_access_request_items",
+    "research_access_request_item_targets",
+    "research_access_grants",
+    "research_access_grant_items",
+    "research_access_grant_item_targets"
+   ],
+   "shared": [
+    "users",
+    "mpas",
+    "ordinances"
+   ]
+  }
+ },
+ "shared_usage": {
+  "users": [
+   "M2",
+   "M3",
+   "M5",
+   "M6",
+   "M7",
+   "M8"
+  ],
+  "ordinances": [
+   "M2",
+   "M4",
+   "M5",
+   "M8"
+  ],
+  "mpas": [
+   "M3",
+   "M5",
+   "M6",
+   "M7",
+   "M8"
+  ],
+  "mpa_spatial_components": [
+   "M3",
+   "M4",
+   "M5"
+  ],
+  "source_documents": [
+   "M4",
+   "M6"
+  ],
+  "mpa_component_boundary_versions": [
+   "M4",
+   "M5"
+  ]
+ }
+}

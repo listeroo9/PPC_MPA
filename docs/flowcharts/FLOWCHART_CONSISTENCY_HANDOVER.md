@@ -165,6 +165,20 @@ Every finding in Section 3 is resolved by a diagram revision or by accepted manu
 - **Researcher API:** whether request limits identify the client's network address correctly behind the production reverse proxy is **unverified**; it is a limitation, not a confirmed application defect (KB 19.3, 24).
 - **Application and production:** the application limitations, deferred IT expert recommendations, known historical test failures, the outstanding full regression and the provisional reading of the "API Name" feedback (O9) are unchanged (KB 24). Production status is unchanged: last documented deployment `56f2b31`; releases up to `1aae6b3` developer-confirmed in production; `aa41997`, `5721f92`, `471537d` and `297d88f` not confirmed, and the API must be deployed before the frontend for them, followed by the production checks in KB 19.3 and 22.4. Nothing here is evidence of deployment.
 
+### 0.7 Post-closure terminology and map-mode correction (2026-12-13)
+
+A limited documentation correction after the system polishing cycle (POL-01 to POL-06, application commit `71957b5`). No other diagram was reopened and no new consistency investigation was made.
+
+| Diagram | Change | Files |
+|---|---|---|
+| FC-00 (Figure 3.3) | Branch label "Public visitor" → "Public User"; end node "visitor leaves" → "Public User leaves" | `.mmd`, SVG, PNG, Google Docs PNG |
+| FC-09 (Figure 3.12) | "Visitor"/"visitor" → "Public User" (start, open map, select MPA, end, header comment). Map node now reads "Show MPA on map, coloured by the selected mode: Component Type (default), MPA Classification, or Management Effectiveness (latest Reviewed MEAT result, where available)", replacing "by classification or latest Reviewed MEAT rating" (POL-02) | `.mmd`, SVG, PNG, Google Docs PNG |
+
+- Structure and logic are unchanged: same nodes, edges, decisions and order. FC-00's size is unchanged; FC-09 grew from 4,477 to 4,573 units tall because the map node wraps to more lines. The FC-09 group-title adjustment still clears the incoming arrow.
+- Rendering used Mermaid 11.4.1 in Chromium with the original output conventions. Before the edit, the renderer reproduced the committed FC-00 and FC-09 SVG, PNG and Google Docs PNG files byte for byte. The one-off render script was kept outside the repository.
+- Participant names now follow the knowledge base: Administrator, Staff, Public User, Researcher. Other diagrams still use "Admin" as the short form of Administrator, which the knowledge base accepts.
+- Manuscript: the figure text for 3.3 and 3.12 should be updated to match; insertion is not confirmed to Claude.
+
 ---
 
 ## 1. Baseline

@@ -1,0 +1,104 @@
+%% PPC MPA - MODULE M2: MPA profiles, spatial components and boundary versions.
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  mpas {
+    uuid mpa_id PK
+    varchar(100) legacy_mpa_id UK
+    varchar(255) name "NN"
+    varchar(255) short_name
+    varchar(64) mpa_type "NN"
+    varchar(255) sitio
+    varchar(255) barangay
+    varchar(255) municipality
+    varchar(255) province
+    numeric(14_4) declared_area_ha
+    text location_description
+    mpa_status status "NN"
+    date date_established
+    text public_description
+    text public_history
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    timestamptz deleted_at
+    timestamptz archived_at
+    uuid archived_by FK
+    text archive_reason
+  }
+  mpa_spatial_components {
+    uuid spatial_component_id PK
+    uuid mpa_id FK "NN"
+    uuid ordinance_id FK
+    uuid parent_component_id FK
+    varchar(255) name "NN"
+    varchar(100) component_type "NN"
+    varchar(255) zone_name
+    varchar(255) site_name
+    text boundary_description
+    geometry(MultiPolygon_4326) boundary "SRID 4326"
+    geometry_lifecycle_status geometry_status "NN; SRID 4326"
+    verification_status verification_status "NN"
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    integer display_order "NN"
+    spatial_component_status status "NN"
+    timestamptz retired_at
+    uuid retired_by FK
+    text retirement_reason
+    uuid source_ordinance_id FK
+  }
+  mpa_component_boundary_versions {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK "NN"
+    geometry(MultiPolygon_4326) geometry "SRID 4326"
+    boundary_version_status status "NN"
+    verification_status verification_status
+    uuid verified_by FK
+    timestamptz verified_at
+    text verification_note
+    boolean source_checked
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    uuid source_ordinance_id FK
+    date effective_date
+    numeric(14_4) declared_area_ha
+    jsonb coordinate_source
+  }
+  mpa_geometries {
+    uuid geometry_id PK
+    uuid mpa_id FK "NN"
+    geometry(MultiPolygon_4326) geometry "SRID 4326"
+    geometry_lifecycle_status geometry_status "NN; SRID 4326"
+    verification_status verification_status "NN"
+    varchar(64) source_type
+    boolean is_current "NN"
+    uuid verified_by FK
+    timestamptz verified_at
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  users["users (shared, see M1)"] {
+    uuid user_id PK
+  }
+  ordinances["ordinances (shared, see M3)"] {
+    uuid ordinance_id PK
+  }
+  users |o--o{ mpas : "created_by"
+  users |o--o{ mpas : "archived_by"
+  mpas ||--o{ mpa_geometries : "mpa_id"
+  users |o--o{ mpa_geometries : "verified_by"
+  users |o--o{ mpa_geometries : "created_by"
+  mpas ||--o{ mpa_spatial_components : "mpa_id"
+  ordinances |o--o{ mpa_spatial_components : "ordinance_id"
+  mpa_spatial_components |o--o{ mpa_spatial_components : "parent_component_id"
+  mpa_spatial_components |o--o{ mpa_spatial_components : "(parent_component_id, mpa_id) composite"
+  users |o--o{ mpa_spatial_components : "retired_by"
+  ordinances |o--o{ mpa_spatial_components : "source_ordinance_id"
+  mpa_spatial_components ||--o{ mpa_component_boundary_versions : "spatial_component_id"
+  users |o--o{ mpa_component_boundary_versions : "verified_by"
+  users |o--o{ mpa_component_boundary_versions : "created_by"
+  ordinances |o--o{ mpa_component_boundary_versions : "source_ordinance_id"

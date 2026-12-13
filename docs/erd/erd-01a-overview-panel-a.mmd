@@ -1,0 +1,69 @@
+%% PPC MPA - OVERVIEW ERD, PANEL A: MPA, spatial components, MEAT, field incidents and ecosystems.
+%% Overview (not the complete attribute-level model): PK and relationship FK columns only; user-attribution FKs omitted;
+%% several FKs between the same two tables are drawn as one line whose label lists the columns.
+%% Entities labelled 'shared ...' are core in another panel and show key columns only. Solid = physical FK; dashed = logical, no FK.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 14}}}%%
+erDiagram
+  mpas {
+    uuid mpa_id PK
+  }
+  mpa_spatial_components {
+    uuid spatial_component_id PK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid parent_component_id FK
+    uuid source_ordinance_id FK
+  }
+  mpa_component_boundary_versions {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK
+    uuid source_ordinance_id FK
+  }
+  mpa_geometries {
+    uuid geometry_id PK
+    uuid mpa_id FK
+  }
+  effectiveness_assessments {
+    uuid assessment_id PK
+    uuid mpa_id FK
+  }
+  meat_items {
+    uuid meat_item_id PK
+  }
+  meat_assessment_responses {
+    uuid response_id PK
+    uuid assessment_id FK
+    uuid meat_item_id FK
+  }
+  ecosystem_records {
+    uuid ecosystem_record_id PK
+    uuid mpa_id FK
+    uuid source_document_id FK
+  }
+  field_incidents {
+    uuid incident_id PK
+    uuid mpa_id FK
+  }
+  field_incident_analysis {
+    uuid analysis_id PK
+    uuid incident_id FK, UK
+  }
+  ordinances["ordinances (shared, see panel B)"] {
+    uuid ordinance_id PK
+  }
+  source_documents["source_documents (shared, see panel B)"] {
+    uuid source_document_id PK
+  }
+  mpas ||--o{ mpa_geometries : "mpa_id"
+  mpas ||--o{ mpa_spatial_components : "mpa_id"
+  ordinances |o--o{ mpa_spatial_components : "ordinance_id / source_ordinance_id"
+  mpa_spatial_components |o--o{ mpa_spatial_components : "parent_component_id"
+  mpa_spatial_components ||--o{ mpa_component_boundary_versions : "spatial_component_id"
+  ordinances |o--o{ mpa_component_boundary_versions : "source_ordinance_id"
+  mpas ||--o{ effectiveness_assessments : "mpa_id"
+  effectiveness_assessments ||--o{ meat_assessment_responses : "assessment_id"
+  meat_items ||--o{ meat_assessment_responses : "meat_item_id"
+  mpas ||--o{ ecosystem_records : "mpa_id"
+  source_documents |o--o{ ecosystem_records : "source_document_id"
+  mpas |o--o{ field_incidents : "mpa_id"
+  field_incidents ||--o| field_incident_analysis : "incident_id"

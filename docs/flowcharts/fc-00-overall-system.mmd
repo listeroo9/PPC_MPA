@@ -10,13 +10,13 @@ flowchart TD
 
     E -->|"Admin or Staff"| L[["FC-1a to FC-1c Authentication, session and role-based access"]]
     E -->|"Researcher"| RT{"Has a valid research token?"}
-    E -->|"Public visitor"| P[["FC-9 Public information access"]]
+    E -->|"Public User"| P[["FC-9 Public information access"]]
 
     RT -->|"No"| R7[["FC-7 Research access request and credential issuance"]]
     R7 -->|"Token issued"| R8[["FC-8 Research API authorization"]]
     RT -->|"Yes"| R8
     R8 --> END3(["End: data returned or access denied"])
-    P --> END2(["End: visitor leaves"])
+    P --> END2(["End: Public User leaves"])
 
     L --> ROLE{"Authorized role?"}
     ROLE -->|"Staff"| SD["Staff dashboard"]

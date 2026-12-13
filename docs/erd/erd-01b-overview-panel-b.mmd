@@ -1,0 +1,102 @@
+%% PPC MPA - OVERVIEW ERD, PANEL B: Ordinances, legal provisions and spatial provenance.
+%% Overview (not the complete attribute-level model): PK and relationship FK columns only; user-attribution FKs omitted;
+%% several FKs between the same two tables are drawn as one line whose label lists the columns.
+%% Entities labelled 'shared ...' are core in another panel and show key columns only. Solid = physical FK; dashed = logical, no FK.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 14}}}%%
+erDiagram
+  ordinances {
+    uuid ordinance_id PK
+  }
+  ordinance_mpas {
+    uuid ordinance_id PK, FK
+    uuid mpa_id PK, FK
+  }
+  source_documents {
+    uuid source_document_id PK
+    uuid ordinance_id FK
+  }
+  ordinance_dates {
+    uuid ordinance_date_id PK
+    uuid ordinance_id FK
+    uuid source_document_id FK
+  }
+  ordinance_sections {
+    uuid section_id PK
+    uuid ordinance_id FK
+    uuid source_document_id FK
+  }
+  ordinance_rules {
+    uuid rule_id PK
+    uuid ordinance_id FK
+    uuid section_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    uuid custom_icon_id FK
+  }
+  ordinance_relationships {
+    uuid relationship_id PK
+    uuid source_ordinance_id FK
+    uuid target_ordinance_id FK
+    uuid source_document_id FK
+  }
+  activity_icons {
+    uuid activity_icon_id PK
+  }
+  ordinance_declared_areas {
+    uuid declared_area_id PK
+    uuid ordinance_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+  }
+  ordinance_map_references {
+    uuid map_reference_id PK
+    uuid ordinance_id FK
+    uuid source_document_id FK
+  }
+  ordinance_spatial_sources {
+    uuid spatial_source_id PK
+    uuid ordinance_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    uuid boundary_version_id FK
+    uuid map_reference_id FK
+  }
+  ordinance_spatial_points {
+    uuid spatial_point_id PK
+    uuid spatial_source_id FK
+  }
+  mpas["mpas (shared, see panel A)"] {
+    uuid mpa_id PK
+  }
+  mpa_spatial_components["mpa_spatial_components (shared, see panel A)"] {
+    uuid spatial_component_id PK
+  }
+  mpa_component_boundary_versions["mpa_component_boundary_versions (shared, see panel A)"] {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK
+  }
+  ordinances ||--o{ ordinance_mpas : "ordinance_id"
+  mpas ||--o{ ordinance_mpas : "mpa_id"
+  ordinances ||--o{ source_documents : "ordinance_id"
+  ordinances ||--o{ ordinance_dates : "ordinance_id"
+  source_documents |o--o{ ordinance_dates : "source_document_id"
+  ordinances ||--o{ ordinance_sections : "ordinance_id"
+  source_documents |o--o{ ordinance_sections : "source_document_id"
+  ordinances ||--o{ ordinance_rules : "ordinance_id"
+  ordinance_sections |o--o{ ordinance_rules : "section_id"
+  mpa_spatial_components |o--o{ ordinance_rules : "spatial_component_id"
+  source_documents |o--o{ ordinance_rules : "source_document_id"
+  activity_icons |o--o{ ordinance_rules : "custom_icon_id"
+  ordinances ||--o{ ordinance_relationships : "source_ordinance_id / target_ordinance_id"
+  source_documents |o--o{ ordinance_relationships : "source_document_id"
+  ordinances ||--o{ ordinance_declared_areas : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_declared_areas : "spatial_component_id"
+  source_documents |o--o{ ordinance_declared_areas : "source_document_id"
+  ordinances ||--o{ ordinance_map_references : "ordinance_id"
+  source_documents |o--o{ ordinance_map_references : "source_document_id"
+  ordinances ||--o{ ordinance_spatial_sources : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_spatial_sources : "spatial_component_id"
+  source_documents |o--o{ ordinance_spatial_sources : "source_document_id"
+  mpa_component_boundary_versions |o--o{ ordinance_spatial_sources : "(boundary_version_id, spatial_component_id)"
+  ordinance_map_references |o--o{ ordinance_spatial_sources : "map_reference_id"
+  ordinance_spatial_sources ||--o{ ordinance_spatial_points : "spatial_source_id"

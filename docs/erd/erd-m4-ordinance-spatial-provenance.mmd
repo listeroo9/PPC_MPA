@@ -1,0 +1,102 @@
+%% PPC MPA - MODULE M4: Ordinance spatial provenance (declared areas, map references, coordinate sources).
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  ordinance_declared_areas {
+    uuid declared_area_id PK
+    uuid ordinance_id FK "NN"
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    varchar(255) area_name
+    numeric(14_4) declared_value "NN"
+    varchar(32) unit "NN"
+    text scope
+    varchar(80) area_type
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+    text raw_declared_value
+    text source_reference
+  }
+  ordinance_map_references {
+    uuid map_reference_id PK
+    uuid ordinance_id FK "NN"
+    uuid source_document_id FK
+    varchar(255) label "NN"
+    varchar(64) reference_type "NN"
+    text description
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+    text source_reference
+  }
+  ordinance_spatial_sources {
+    uuid spatial_source_id PK
+    uuid ordinance_id FK "NN"
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    coordinate_source_type source_type "NN"
+    varchar(255) coordinate_table_label
+    text raw_legal_description
+    text raw_coordinate_text
+    integer source_page
+    text source_reference
+    text axis_description
+    varchar(64) units
+    text crs_raw_text
+    text datum
+    text projection
+    text grid_zone
+    varchar(32) epsg_code
+    verification_status verification_status "NN"
+    text unresolved_note
+    jsonb provenance
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    uuid boundary_version_id FK "composite FK only"
+    numeric source_x
+    numeric source_y
+    uuid map_reference_id FK
+  }
+  ordinance_spatial_points {
+    uuid spatial_point_id PK
+    uuid spatial_source_id FK "NN"
+    varchar(100) point_label
+    text raw_coordinate_text
+    text raw_row_text
+    text candidate_first
+    text candidate_second
+    spatial_point_status status "NN"
+    text source_note
+    numeric(10_7) latitude
+    numeric(10_7) longitude
+    geometry(Point_4326) geometry "SRID 4326"
+    verification_status verification_status "NN"
+    integer source_page
+    integer sequence_number
+  }
+  ordinances["ordinances (shared, see M3)"] {
+    uuid ordinance_id PK
+  }
+  mpa_spatial_components["mpa_spatial_components (shared, see M2)"] {
+    uuid spatial_component_id PK
+  }
+  source_documents["source_documents (shared, see M3)"] {
+    uuid source_document_id PK
+  }
+  mpa_component_boundary_versions["mpa_component_boundary_versions (shared, see M2)"] {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK
+  }
+  ordinances ||--o{ ordinance_declared_areas : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_declared_areas : "spatial_component_id"
+  source_documents |o--o{ ordinance_declared_areas : "source_document_id"
+  ordinances ||--o{ ordinance_map_references : "ordinance_id"
+  source_documents |o--o{ ordinance_map_references : "source_document_id"
+  ordinances ||--o{ ordinance_spatial_sources : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_spatial_sources : "spatial_component_id"
+  source_documents |o--o{ ordinance_spatial_sources : "source_document_id"
+  mpa_component_boundary_versions |o--o{ ordinance_spatial_sources : "(boundary_version_id, spatial_component_id) composite"
+  ordinance_map_references |o--o{ ordinance_spatial_sources : "map_reference_id"
+  ordinance_spatial_sources ||--o{ ordinance_spatial_points : "spatial_source_id"

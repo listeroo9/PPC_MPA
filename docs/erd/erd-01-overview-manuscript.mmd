@@ -1,0 +1,286 @@
+%% PPC MPA - OVERVIEW ERD for the manuscript (Chapter 4). NOT the complete attribute-level model.
+%% All 42 application-owned tables; only PK and the FK columns of the drawn relationships are shown.
+%% Omitted: non-key attributes and 35 user-attribution FKs (created_by, reviewed_by, revoked_by ...) to users.
+%% Where one table has several FKs to the same parent, they are drawn as ONE line whose label lists the columns.
+%% Solid = physical FK; dashed = logical relationship without an FK. Full detail: erd-00-master-complete.mmd.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 14}}}%%
+erDiagram
+  roles {
+    uuid role_id PK
+  }
+  users {
+    uuid user_id PK
+    uuid role_id FK
+  }
+  mpas {
+    uuid mpa_id PK
+  }
+  mpa_spatial_components {
+    uuid spatial_component_id PK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid parent_component_id FK
+    uuid source_ordinance_id FK
+  }
+  mpa_component_boundary_versions {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK
+    uuid source_ordinance_id FK
+  }
+  mpa_geometries {
+    uuid geometry_id PK
+    uuid mpa_id FK
+  }
+  ordinances {
+    uuid ordinance_id PK
+  }
+  ordinance_mpas {
+    uuid ordinance_id PK, FK
+    uuid mpa_id PK, FK
+  }
+  source_documents {
+    uuid source_document_id PK
+    uuid ordinance_id FK
+  }
+  ordinance_dates {
+    uuid ordinance_date_id PK
+    uuid ordinance_id FK
+    uuid source_document_id FK
+  }
+  ordinance_sections {
+    uuid section_id PK
+    uuid ordinance_id FK
+    uuid source_document_id FK
+  }
+  ordinance_rules {
+    uuid rule_id PK
+    uuid ordinance_id FK
+    uuid section_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    uuid custom_icon_id FK
+  }
+  ordinance_relationships {
+    uuid relationship_id PK
+    uuid source_ordinance_id FK
+    uuid target_ordinance_id FK
+    uuid source_document_id FK
+  }
+  activity_icons {
+    uuid activity_icon_id PK
+  }
+  ordinance_declared_areas {
+    uuid declared_area_id PK
+    uuid ordinance_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+  }
+  ordinance_map_references {
+    uuid map_reference_id PK
+    uuid ordinance_id FK
+    uuid source_document_id FK
+  }
+  ordinance_spatial_sources {
+    uuid spatial_source_id PK
+    uuid ordinance_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    uuid boundary_version_id FK
+    uuid map_reference_id FK
+  }
+  ordinance_spatial_points {
+    uuid spatial_point_id PK
+    uuid spatial_source_id FK
+  }
+  effectiveness_assessments {
+    uuid assessment_id PK
+    uuid mpa_id FK
+  }
+  meat_items {
+    uuid meat_item_id PK
+  }
+  meat_assessment_responses {
+    uuid response_id PK
+    uuid assessment_id FK
+    uuid meat_item_id FK
+  }
+  ecosystem_records {
+    uuid ecosystem_record_id PK
+    uuid mpa_id FK
+    uuid source_document_id FK
+  }
+  field_incidents {
+    uuid incident_id PK
+    uuid mpa_id FK
+  }
+  field_incident_analysis {
+    uuid analysis_id PK
+    uuid incident_id FK, UK
+  }
+  approval_requests {
+    uuid approval_request_id PK
+    uuid target_mpa_id FK
+    uuid target_spatial_component_id FK
+    uuid target_boundary_version_id FK
+    uuid target_ordinance_id FK
+    uuid result_mpa_id FK
+    uuid result_spatial_component_id FK
+    uuid result_boundary_version_id FK
+    uuid result_ordinance_id FK
+  }
+  notifications {
+    uuid notification_id PK
+    uuid recipient_user_id FK
+    uuid request_id FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid spatial_component_id FK
+    uuid boundary_version_id FK
+  }
+  audit_logs {
+    uuid audit_log_id PK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid approval_request_id FK
+  }
+  system_settings {
+    varchar(100) setting_key PK
+  }
+  research_api_clients {
+    uuid research_client_id PK
+    uuid rotated_from_client_id FK
+    uuid grant_id FK
+  }
+  research_api_access_logs {
+    uuid access_log_id PK
+    uuid research_client_id FK
+    uuid grant_item_id FK
+  }
+  research_access_requests {
+    uuid request_id PK
+  }
+  research_api_claims {
+    uuid claim_id PK
+    uuid request_id FK
+    uuid research_client_id FK
+  }
+  research_access_request_items {
+    uuid request_item_id PK
+    uuid request_id FK
+  }
+  research_access_request_item_targets {
+    uuid request_item_target_id PK
+    uuid request_item_id FK
+    varchar(16) target_kind FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+  }
+  research_access_grants {
+    uuid grant_id PK
+    uuid request_id FK, UK
+  }
+  research_access_grant_items {
+    uuid grant_item_id PK
+    uuid grant_id FK
+    varchar(64) scope FK
+    uuid source_request_item_id FK, UK
+  }
+  research_access_grant_item_targets {
+    uuid grant_item_target_id PK
+    uuid grant_item_id FK
+    varchar(16) target_kind FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid source_request_target_id FK
+  }
+  protected_authority_holders {
+    uuid holder_id PK
+    uuid user_id FK
+  }
+  authority_requests {
+    uuid request_id PK
+    uuid subject_user_id FK
+  }
+  identity_refresh_token_sessions {
+    varchar(255) jti PK
+  }
+  identity_login_mfa_challenges {
+    uuid challenge_id PK
+  }
+  identity_user_email_verifications {
+    uuid user_id PK
+  }
+  roles ||--o{ users : "role_id"
+  mpas ||--o{ mpa_geometries : "mpa_id"
+  mpas ||--o{ mpa_spatial_components : "mpa_id"
+  ordinances |o--o{ mpa_spatial_components : "ordinance_id / source_ordinance_id"
+  mpa_spatial_components |o--o{ mpa_spatial_components : "parent_component_id"
+  mpa_spatial_components ||--o{ mpa_component_boundary_versions : "spatial_component_id"
+  ordinances |o--o{ mpa_component_boundary_versions : "source_ordinance_id"
+  ordinances ||--o{ ordinance_mpas : "ordinance_id"
+  mpas ||--o{ ordinance_mpas : "mpa_id"
+  ordinances ||--o{ source_documents : "ordinance_id"
+  ordinances ||--o{ ordinance_dates : "ordinance_id"
+  source_documents |o--o{ ordinance_dates : "source_document_id"
+  ordinances ||--o{ ordinance_sections : "ordinance_id"
+  source_documents |o--o{ ordinance_sections : "source_document_id"
+  ordinances ||--o{ ordinance_rules : "ordinance_id"
+  ordinance_sections |o--o{ ordinance_rules : "section_id"
+  mpa_spatial_components |o--o{ ordinance_rules : "spatial_component_id"
+  source_documents |o--o{ ordinance_rules : "source_document_id"
+  activity_icons |o--o{ ordinance_rules : "custom_icon_id"
+  ordinances ||--o{ ordinance_relationships : "source_ordinance_id / target_ordinance_id"
+  source_documents |o--o{ ordinance_relationships : "source_document_id"
+  ordinances ||--o{ ordinance_declared_areas : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_declared_areas : "spatial_component_id"
+  source_documents |o--o{ ordinance_declared_areas : "source_document_id"
+  ordinances ||--o{ ordinance_map_references : "ordinance_id"
+  source_documents |o--o{ ordinance_map_references : "source_document_id"
+  ordinances ||--o{ ordinance_spatial_sources : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_spatial_sources : "spatial_component_id"
+  source_documents |o--o{ ordinance_spatial_sources : "source_document_id"
+  mpa_component_boundary_versions |o--o{ ordinance_spatial_sources : "(boundary_version_id, spatial_component_id)"
+  ordinance_map_references |o--o{ ordinance_spatial_sources : "map_reference_id"
+  ordinance_spatial_sources ||--o{ ordinance_spatial_points : "spatial_source_id"
+  mpas ||--o{ effectiveness_assessments : "mpa_id"
+  effectiveness_assessments ||--o{ meat_assessment_responses : "assessment_id"
+  meat_items ||--o{ meat_assessment_responses : "meat_item_id"
+  mpas ||--o{ ecosystem_records : "mpa_id"
+  source_documents |o--o{ ecosystem_records : "source_document_id"
+  mpas |o--o{ field_incidents : "mpa_id"
+  field_incidents ||--o| field_incident_analysis : "incident_id"
+  mpas |o--o{ approval_requests : "target_mpa_id / result_mpa_id"
+  mpa_spatial_components |o--o{ approval_requests : "target_spatial_component_id / result_spatial_component_id"
+  mpa_component_boundary_versions |o--o{ approval_requests : "target_boundary_version_id / result_boundary_version_id"
+  ordinances |o--o{ approval_requests : "target_ordinance_id / result_ordinance_id"
+  users ||--o{ notifications : "recipient_user_id"
+  approval_requests |o--o{ notifications : "request_id"
+  mpas |o--o{ notifications : "mpa_id"
+  ordinances |o--o{ notifications : "ordinance_id"
+  mpa_spatial_components |o--o{ notifications : "spatial_component_id"
+  mpa_component_boundary_versions |o--o{ notifications : "boundary_version_id"
+  mpas |o--o{ audit_logs : "mpa_id"
+  ordinances |o--o{ audit_logs : "ordinance_id"
+  approval_requests |o--o{ audit_logs : "approval_request_id"
+  research_api_clients |o--o{ research_api_clients : "rotated_from_client_id"
+  research_access_grants ||--o{ research_api_clients : "grant_id"
+  research_api_clients ||--o{ research_api_access_logs : "research_client_id"
+  research_access_grant_items |o--o{ research_api_access_logs : "grant_item_id"
+  research_access_requests ||--o{ research_api_claims : "request_id"
+  research_api_clients |o--o| research_api_claims : "research_client_id"
+  research_access_requests ||--o{ research_access_request_items : "request_id"
+  research_access_request_items ||--o{ research_access_request_item_targets : "(request_item_id, target_kind)"
+  mpas |o--o{ research_access_request_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_request_item_targets : "ordinance_id"
+  research_access_requests |o--o| research_access_grants : "request_id"
+  research_access_grants ||--o{ research_access_grant_items : "grant_id"
+  research_access_request_items |o--o| research_access_grant_items : "(source_request_item_id, scope)"
+  research_access_grant_items ||--o{ research_access_grant_item_targets : "(grant_item_id, target_kind)"
+  mpas |o--o{ research_access_grant_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_grant_item_targets : "ordinance_id"
+  research_access_request_item_targets |o--o{ research_access_grant_item_targets : "source_request_target_id"
+  users ||--o{ protected_authority_holders : "user_id"
+  users ||--o{ authority_requests : "subject_user_id"
+  users ||..o{ identity_refresh_token_sessions : "logical, no FK: user_id"
+  users ||..o{ identity_login_mfa_challenges : "logical, no FK: user_id"
+  users ||..o| identity_user_email_verifications : "logical, no FK: user_id"

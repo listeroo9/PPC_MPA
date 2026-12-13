@@ -1,0 +1,160 @@
+%% PPC MPA - MODULE M8: Research access requests, grants, credentials and access logs.
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  research_api_clients {
+    uuid research_client_id PK
+    varchar(200) name "NN"
+    varchar(255) organization "NN"
+    varchar(320) contact_email "NN"
+    text purpose "NN"
+    varchar(16) status "NN"
+    varchar(16) token_prefix UK "NN"
+    char(64) token_hash UK "NN"
+    text[] scopes "NN"
+    uuid created_by FK "NN"
+    timestamptz created_at "NN"
+    timestamptz expires_at
+    timestamptz last_used_at
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revocation_reason
+    uuid rotated_from_client_id FK
+    uuid grant_id FK "NN"
+  }
+  research_api_access_logs {
+    uuid access_log_id PK
+    uuid research_client_id FK "NN"
+    timestamptz requested_at "NN"
+    varchar(10) method "NN"
+    varchar(2048) path "NN"
+    smallint status_code "NN"
+    varchar(64) scope
+    integer result_count
+    inet ip_address
+    varchar(512) user_agent
+    uuid grant_item_id FK
+    uuid target_filter_id
+  }
+  research_access_requests {
+    uuid request_id PK
+    varchar(200) requester_name "NN"
+    varchar(320) requester_email "NN"
+    varchar(255) organization
+    text purpose "NN"
+    text[] requested_scopes "NN"
+    varchar(16) status "NN"
+    timestamptz submitted_at "NN"
+    timestamptz reviewed_at
+    uuid reviewed_by FK
+    text[] granted_scopes
+    smallint claim_lifetime_days
+    smallint token_lifetime_days
+    text admin_note
+    smallint requested_token_lifetime_days
+    varchar(16) status_prefix
+    char(64) status_hash
+  }
+  research_api_claims {
+    uuid claim_id PK
+    uuid request_id FK "NN"
+    uuid research_client_id FK
+    varchar(16) claim_prefix UK "NN"
+    char(64) claim_hash UK "NN"
+    timestamptz created_at "NN"
+    timestamptz expires_at "NN"
+    timestamptz claimed_at
+    timestamptz invalidated_at
+  }
+  research_access_request_items {
+    uuid request_item_id PK
+    uuid request_id FK "NN"
+    varchar(64) scope "NN"
+    varchar(16) target_kind "NN"
+    varchar(16) target_mode "NN"
+    text assisted_description
+    varchar(16) decision "NN"
+    timestamptz decided_at
+    uuid decided_by FK
+    text resolution_note
+    timestamptz created_at "NN"
+  }
+  research_access_request_item_targets {
+    uuid request_item_target_id PK
+    uuid request_item_id FK "NN"
+    varchar(16) target_kind FK "NN"
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(24) origin "NN"
+    uuid resolved_by FK
+    timestamptz resolved_at
+    timestamptz created_at "NN"
+  }
+  research_access_grants {
+    uuid grant_id PK
+    uuid request_id FK, UK
+    uuid created_by FK "NN"
+    timestamptz created_at "NN"
+    varchar(16) researcher_confirmation "NN"
+    timestamptz researcher_responded_at
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revocation_reason
+  }
+  research_access_grant_items {
+    uuid grant_item_id PK
+    uuid grant_id FK "NN"
+    varchar(64) scope FK "NN"
+    varchar(16) target_kind "NN"
+    varchar(16) target_mode "NN"
+    uuid source_request_item_id FK, UK
+    timestamptz created_at "NN"
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revocation_reason
+  }
+  research_access_grant_item_targets {
+    uuid grant_item_target_id PK
+    uuid grant_item_id FK "NN"
+    varchar(16) target_kind FK "NN"
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(24) origin "NN"
+    uuid source_request_target_id FK
+    timestamptz created_at "NN"
+  }
+  users["users (shared, see M1)"] {
+    uuid user_id PK
+  }
+  mpas["mpas (shared, see M2)"] {
+    uuid mpa_id PK
+  }
+  ordinances["ordinances (shared, see M3)"] {
+    uuid ordinance_id PK
+  }
+  users ||--o{ research_api_clients : "created_by"
+  users |o--o{ research_api_clients : "revoked_by"
+  research_api_clients |o--o{ research_api_clients : "rotated_from_client_id"
+  research_access_grants ||--o{ research_api_clients : "grant_id"
+  research_api_clients ||--o{ research_api_access_logs : "research_client_id"
+  research_access_grant_items |o--o{ research_api_access_logs : "grant_item_id"
+  users |o--o{ research_access_requests : "reviewed_by"
+  research_access_requests ||--o{ research_api_claims : "request_id"
+  research_api_clients |o--o| research_api_claims : "research_client_id"
+  research_access_requests ||--o{ research_access_request_items : "request_id"
+  users |o--o{ research_access_request_items : "decided_by"
+  research_access_request_items ||--o{ research_access_request_item_targets : "(request_item_id, target_kind) composite"
+  mpas |o--o{ research_access_request_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_request_item_targets : "ordinance_id"
+  users |o--o{ research_access_request_item_targets : "resolved_by"
+  research_access_requests |o--o| research_access_grants : "request_id"
+  users ||--o{ research_access_grants : "created_by"
+  users |o--o{ research_access_grants : "revoked_by"
+  research_access_grants ||--o{ research_access_grant_items : "grant_id"
+  research_access_request_items |o--o| research_access_grant_items : "(source_request_item_id, scope) composite"
+  users |o--o{ research_access_grant_items : "revoked_by"
+  research_access_grant_items ||--o{ research_access_grant_item_targets : "(grant_item_id, target_kind) composite"
+  mpas |o--o{ research_access_grant_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_grant_item_targets : "ordinance_id"
+  research_access_request_item_targets |o--o{ research_access_grant_item_targets : "source_request_target_id"

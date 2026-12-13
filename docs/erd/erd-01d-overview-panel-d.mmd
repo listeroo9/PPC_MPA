@@ -1,0 +1,76 @@
+%% PPC MPA - OVERVIEW ERD, PANEL D: Research access requests, grants, credentials and access logs.
+%% Overview (not the complete attribute-level model): PK and relationship FK columns only; user-attribution FKs omitted;
+%% several FKs between the same two tables are drawn as one line whose label lists the columns.
+%% Entities labelled 'shared ...' are core in another panel and show key columns only. Solid = physical FK; dashed = logical, no FK.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 14}}}%%
+erDiagram
+  research_api_clients {
+    uuid research_client_id PK
+    uuid rotated_from_client_id FK
+    uuid grant_id FK
+  }
+  research_api_access_logs {
+    uuid access_log_id PK
+    uuid research_client_id FK
+    uuid grant_item_id FK
+  }
+  research_access_requests {
+    uuid request_id PK
+  }
+  research_api_claims {
+    uuid claim_id PK
+    uuid request_id FK
+    uuid research_client_id FK
+  }
+  research_access_request_items {
+    uuid request_item_id PK
+    uuid request_id FK
+  }
+  research_access_request_item_targets {
+    uuid request_item_target_id PK
+    uuid request_item_id FK
+    varchar(16) target_kind FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+  }
+  research_access_grants {
+    uuid grant_id PK
+    uuid request_id FK, UK
+  }
+  research_access_grant_items {
+    uuid grant_item_id PK
+    uuid grant_id FK
+    varchar(64) scope FK
+    uuid source_request_item_id FK, UK
+  }
+  research_access_grant_item_targets {
+    uuid grant_item_target_id PK
+    uuid grant_item_id FK
+    varchar(16) target_kind FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid source_request_target_id FK
+  }
+  mpas["mpas (shared, see panel A)"] {
+    uuid mpa_id PK
+  }
+  ordinances["ordinances (shared, see panel B)"] {
+    uuid ordinance_id PK
+  }
+  research_api_clients |o--o{ research_api_clients : "rotated_from_client_id"
+  research_access_grants ||--o{ research_api_clients : "grant_id"
+  research_api_clients ||--o{ research_api_access_logs : "research_client_id"
+  research_access_grant_items |o--o{ research_api_access_logs : "grant_item_id"
+  research_access_requests ||--o{ research_api_claims : "request_id"
+  research_api_clients |o--o| research_api_claims : "research_client_id"
+  research_access_requests ||--o{ research_access_request_items : "request_id"
+  research_access_request_items ||--o{ research_access_request_item_targets : "(request_item_id, target_kind)"
+  mpas |o--o{ research_access_request_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_request_item_targets : "ordinance_id"
+  research_access_requests |o--o| research_access_grants : "request_id"
+  research_access_grants ||--o{ research_access_grant_items : "grant_id"
+  research_access_request_items |o--o| research_access_grant_items : "(source_request_item_id, scope)"
+  research_access_grant_items ||--o{ research_access_grant_item_targets : "(grant_item_id, target_kind)"
+  mpas |o--o{ research_access_grant_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_grant_item_targets : "ordinance_id"
+  research_access_request_item_targets |o--o{ research_access_grant_item_targets : "source_request_target_id"

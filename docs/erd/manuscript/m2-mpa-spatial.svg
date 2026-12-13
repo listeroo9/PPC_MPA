@@ -1,0 +1,258 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="539.2pt" height="514.2pt" viewBox="0 0 539.2 514.2" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="M2 - MPA profiles, spatial components and boundary versions">
+<rect x="0" y="0" width="539.2" height="514.2" fill="#ffffff"/>
+<text x="10.0" y="16" font-size="11.5" font-weight="bold" fill="#111111">M2 - MPA profiles, spatial components and boundary versions</text>
+<g stroke="#333333" stroke-width="0.9" fill="none">
+<polyline points="180.9,68.8 246.4,68.8 246.4,235.2 222.4,235.2"/>
+<line x1="186.9" y1="64.8" x2="186.9" y2="72.8"/>
+<line x1="190.9" y1="64.8" x2="190.9" y2="72.8"/>
+<line x1="231.4" y1="235.2" x2="222.4" y2="230.2"/>
+<line x1="231.4" y1="235.2" x2="222.4" y2="235.2"/>
+<line x1="231.4" y1="235.2" x2="222.4" y2="240.2"/>
+<circle cx="235.9" cy="235.2" r="3.2" fill="#ffffff"/>
+<polyline points="180.9,50.8 241.4,50.8 241.4,64.2 290.4,64.2"/>
+<line x1="186.9" y1="46.8" x2="186.9" y2="54.8"/>
+<line x1="190.9" y1="46.8" x2="190.9" y2="54.8"/>
+<line x1="281.4" y1="64.2" x2="290.4" y2="59.2"/>
+<line x1="281.4" y1="64.2" x2="290.4" y2="64.2"/>
+<line x1="281.4" y1="64.2" x2="290.4" y2="69.2"/>
+<circle cx="276.9" cy="64.2" r="3.2" fill="#ffffff"/>
+<polyline points="120.1,352.2 251.4,352.2 251.4,77.8 290.4,77.8"/>
+<line x1="126.1" y1="348.2" x2="126.1" y2="356.2"/>
+<circle cx="133.6" cy="352.2" r="3.2" fill="#ffffff"/>
+<line x1="281.4" y1="77.8" x2="290.4" y2="72.8"/>
+<line x1="281.4" y1="77.8" x2="290.4" y2="77.8"/>
+<line x1="281.4" y1="77.8" x2="290.4" y2="82.8"/>
+<circle cx="276.9" cy="77.8" r="3.2" fill="#ffffff"/>
+<polyline points="290.4,101.8 256.4,101.8 256.4,91.2 290.4,91.2"/>
+<line x1="284.4" y1="97.8" x2="284.4" y2="105.8"/>
+<circle cx="276.9" cy="101.8" r="3.2" fill="#ffffff"/>
+<line x1="281.4" y1="91.2" x2="290.4" y2="86.2"/>
+<line x1="281.4" y1="91.2" x2="290.4" y2="91.2"/>
+<line x1="281.4" y1="91.2" x2="290.4" y2="96.2"/>
+<circle cx="276.9" cy="91.2" r="3.2" fill="#ffffff"/>
+<polyline points="120.1,362.2 266.4,362.2 266.4,185.8 290.4,185.8"/>
+<line x1="126.1" y1="358.2" x2="126.1" y2="366.2"/>
+<circle cx="133.6" cy="362.2" r="3.2" fill="#ffffff"/>
+<line x1="281.4" y1="185.8" x2="290.4" y2="180.8"/>
+<line x1="281.4" y1="185.8" x2="290.4" y2="185.8"/>
+<line x1="281.4" y1="185.8" x2="290.4" y2="190.8"/>
+<circle cx="276.9" cy="185.8" r="3.2" fill="#ffffff"/>
+<polyline points="290.4,111.8 261.4,111.8 261.4,248.8 290.4,248.8"/>
+<line x1="284.4" y1="107.8" x2="284.4" y2="115.8"/>
+<line x1="280.4" y1="107.8" x2="280.4" y2="115.8"/>
+<line x1="281.4" y1="248.8" x2="290.4" y2="243.8"/>
+<line x1="281.4" y1="248.8" x2="290.4" y2="248.8"/>
+<line x1="281.4" y1="248.8" x2="290.4" y2="253.8"/>
+<circle cx="276.9" cy="248.8" r="3.2" fill="#ffffff"/>
+<polyline points="120.1,372.2 271.4,372.2 271.4,329.8 290.4,329.8"/>
+<line x1="126.1" y1="368.2" x2="126.1" y2="376.2"/>
+<circle cx="133.6" cy="372.2" r="3.2" fill="#ffffff"/>
+<line x1="281.4" y1="329.8" x2="290.4" y2="324.8"/>
+<line x1="281.4" y1="329.8" x2="290.4" y2="329.8"/>
+<line x1="281.4" y1="329.8" x2="290.4" y2="334.8"/>
+<circle cx="276.9" cy="329.8" r="3.2" fill="#ffffff"/>
+</g>
+<g>
+<rect x="10.0" y="26.0" width="170.9" height="157.0" fill="#ffffff" stroke="#111111" stroke-width="0.9"/>
+<rect x="10.0" y="26.0" width="170.9" height="18.0" fill="#dde5ee" stroke="#111111" stroke-width="0.9"/>
+<text x="15.0" y="38.6" font-size="10.5" font-weight="bold" fill="#111111">mpas</text>
+<text x="15.0" y="54.0" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="33.5" y="54.0" font-size="9.5" fill="#111111">mpa_id</text>
+<text x="175.9" y="54.0" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="10.5" y="57.5" width="169.9" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="67.5" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="67.5" font-size="9.5" fill="#111111">name</text>
+<text x="175.9" y="67.5" font-size="9.0" fill="#444444" text-anchor="end">varchar(255)</text>
+<text x="15.0" y="81.0" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="81.0" font-size="9.5" fill="#111111">mpa_type</text>
+<text x="175.9" y="81.0" font-size="9.0" fill="#444444" text-anchor="end">varchar(64)</text>
+<rect x="10.5" y="84.5" width="169.9" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="94.5" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="94.5" font-size="9.5" fill="#111111">barangay</text>
+<text x="175.9" y="94.5" font-size="9.0" fill="#444444" text-anchor="end">varchar(255)</text>
+<text x="15.0" y="108.0" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="108.0" font-size="9.5" fill="#111111">declared_area_ha</text>
+<text x="175.9" y="108.0" font-size="9.0" fill="#444444" text-anchor="end">numeric(14,4)</text>
+<rect x="10.5" y="111.5" width="169.9" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="121.5" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="121.5" font-size="9.5" fill="#111111">status</text>
+<text x="175.9" y="121.5" font-size="9.0" fill="#444444" text-anchor="end">mpa_status</text>
+<text x="15.0" y="135.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="135.1" font-size="9.5" fill="#111111">date_established</text>
+<text x="175.9" y="135.1" font-size="9.0" fill="#444444" text-anchor="end">date</text>
+<rect x="10.5" y="138.5" width="169.9" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="148.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="148.6" font-size="9.5" fill="#111111">created_by</text>
+<text x="175.9" y="148.6" font-size="9.0" fill="#444444" text-anchor="end">uuid  → users</text>
+<text x="15.0" y="162.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="162.1" font-size="9.5" fill="#111111">archived_at</text>
+<text x="175.9" y="162.1" font-size="9.0" fill="#444444" text-anchor="end">timestamptz</text>
+<rect x="10.5" y="165.5" width="169.9" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="175.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="175.6" font-size="9.5" fill="#111111">archived_by</text>
+<text x="175.9" y="175.6" font-size="9.0" fill="#444444" text-anchor="end">uuid  → users</text>
+</g>
+<g>
+<rect x="10.0" y="197.0" width="212.4" height="116.5" fill="#ffffff" stroke="#111111" stroke-width="0.9"/>
+<rect x="10.0" y="197.0" width="212.4" height="18.0" fill="#dde5ee" stroke="#111111" stroke-width="0.9"/>
+<text x="15.0" y="209.6" font-size="10.5" font-weight="bold" fill="#111111">mpa_geometries</text>
+<text x="15.0" y="225.1" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="33.5" y="225.1" font-size="9.5" fill="#111111">geometry_id</text>
+<text x="217.4" y="225.1" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="10.5" y="228.5" width="211.4" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="238.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="238.6" font-size="9.5" fill="#111111">mpa_id</text>
+<text x="217.4" y="238.6" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="15.0" y="252.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="252.1" font-size="9.5" fill="#111111">geometry</text>
+<text x="217.4" y="252.1" font-size="9.0" fill="#444444" text-anchor="end">MultiPolygon 4326</text>
+<rect x="10.5" y="255.5" width="211.4" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="265.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="265.6" font-size="9.5" fill="#111111">geometry_status</text>
+<text x="217.4" y="265.6" font-size="9.0" fill="#444444" text-anchor="end">geometry_lifecycle_status</text>
+<text x="15.0" y="279.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="279.1" font-size="9.5" fill="#111111">is_current</text>
+<text x="217.4" y="279.1" font-size="9.0" fill="#444444" text-anchor="end">boolean</text>
+<rect x="10.5" y="282.5" width="211.4" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="292.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="292.6" font-size="9.5" fill="#111111">verified_by</text>
+<text x="217.4" y="292.6" font-size="9.0" fill="#444444" text-anchor="end">uuid  → users</text>
+<text x="15.0" y="306.1" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="306.1" font-size="9.5" fill="#111111">created_by</text>
+<text x="217.4" y="306.1" font-size="9.0" fill="#444444" text-anchor="end">uuid  → users</text>
+</g>
+<g>
+<rect x="10.0" y="327.5" width="110.1" height="60.8" fill="#ffffff" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<rect x="10.0" y="327.5" width="110.1" height="18.0" fill="#eeeeee" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<text x="15.0" y="340.1" font-size="10.5" font-weight="bold" fill="#111111">ordinances<tspan font-size="9.0" font-weight="normal" fill="#444444">  (ref. M3)</tspan></text>
+<text x="15.0" y="355.6" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="33.5" y="355.6" font-size="9.5" fill="#111111">ordinance_id</text>
+<text x="115.1" y="355.6" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g>
+<rect x="290.4" y="26.0" width="238.8" height="170.5" fill="#ffffff" stroke="#111111" stroke-width="0.9"/>
+<rect x="290.4" y="26.0" width="238.8" height="18.0" fill="#dde5ee" stroke="#111111" stroke-width="0.9"/>
+<text x="295.4" y="38.6" font-size="10.5" font-weight="bold" fill="#111111">mpa_spatial_components</text>
+<text x="295.4" y="54.0" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="313.9" y="54.0" font-size="9.5" fill="#111111">spatial_component_id</text>
+<text x="524.2" y="54.0" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="290.9" y="57.5" width="237.8" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="67.5" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="67.5" font-size="9.5" fill="#111111">mpa_id</text>
+<text x="524.2" y="67.5" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="295.4" y="81.0" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="81.0" font-size="9.5" fill="#111111">ordinance_id</text>
+<text x="524.2" y="81.0" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="290.9" y="84.5" width="237.8" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="94.5" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="94.5" font-size="9.5" fill="#111111">parent_component_id*</text>
+<text x="524.2" y="94.5" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="295.4" y="108.0" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="108.0" font-size="9.5" fill="#111111">name</text>
+<text x="524.2" y="108.0" font-size="9.0" fill="#444444" text-anchor="end">varchar(255)</text>
+<rect x="290.9" y="111.5" width="237.8" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="121.5" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="121.5" font-size="9.5" fill="#111111">component_type</text>
+<text x="524.2" y="121.5" font-size="9.0" fill="#444444" text-anchor="end">varchar(100)</text>
+<text x="295.4" y="135.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="135.1" font-size="9.5" fill="#111111">boundary</text>
+<text x="524.2" y="135.1" font-size="9.0" fill="#444444" text-anchor="end">MultiPolygon 4326</text>
+<rect x="290.9" y="138.5" width="237.8" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="148.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="148.6" font-size="9.5" fill="#111111">display_order</text>
+<text x="524.2" y="148.6" font-size="9.0" fill="#444444" text-anchor="end">integer</text>
+<text x="295.4" y="162.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="162.1" font-size="9.5" fill="#111111">status</text>
+<text x="524.2" y="162.1" font-size="9.0" fill="#444444" text-anchor="end">spatial_component_status</text>
+<rect x="290.9" y="165.5" width="237.8" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="175.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="175.6" font-size="9.5" fill="#111111">retired_by</text>
+<text x="524.2" y="175.6" font-size="9.0" fill="#444444" text-anchor="end">uuid  → users</text>
+<text x="295.4" y="189.1" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="189.1" font-size="9.5" fill="#111111">source_ordinance_id</text>
+<text x="524.2" y="189.1" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g>
+<rect x="290.4" y="210.5" width="231.6" height="157.0" fill="#ffffff" stroke="#111111" stroke-width="0.9"/>
+<rect x="290.4" y="210.5" width="231.6" height="18.0" fill="#dde5ee" stroke="#111111" stroke-width="0.9"/>
+<text x="295.4" y="223.1" font-size="10.5" font-weight="bold" fill="#111111">mpa_component_boundary_versions</text>
+<text x="295.4" y="238.6" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="313.9" y="238.6" font-size="9.5" fill="#111111">boundary_version_id</text>
+<text x="517.0" y="238.6" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="290.9" y="242.0" width="230.6" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="252.1" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="252.1" font-size="9.5" fill="#111111">spatial_component_id</text>
+<text x="517.0" y="252.1" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="295.4" y="265.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="265.6" font-size="9.5" fill="#111111">geometry</text>
+<text x="517.0" y="265.6" font-size="9.0" fill="#444444" text-anchor="end">MultiPolygon 4326</text>
+<rect x="290.9" y="269.0" width="230.6" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="279.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="279.1" font-size="9.5" fill="#111111">status</text>
+<text x="517.0" y="279.1" font-size="9.0" fill="#444444" text-anchor="end">boundary_version_status</text>
+<text x="295.4" y="292.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="292.6" font-size="9.5" fill="#111111">verification_status</text>
+<text x="517.0" y="292.6" font-size="9.0" fill="#444444" text-anchor="end">verification_status</text>
+<rect x="290.9" y="296.0" width="230.6" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="306.1" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="306.1" font-size="9.5" fill="#111111">verified_by</text>
+<text x="517.0" y="306.1" font-size="9.0" fill="#444444" text-anchor="end">uuid  → users</text>
+<text x="295.4" y="319.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="319.6" font-size="9.5" fill="#111111">created_by</text>
+<text x="517.0" y="319.6" font-size="9.0" fill="#444444" text-anchor="end">uuid  → users</text>
+<rect x="290.9" y="323.0" width="230.6" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="333.1" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="313.9" y="333.1" font-size="9.5" fill="#111111">source_ordinance_id</text>
+<text x="517.0" y="333.1" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="295.4" y="346.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="346.6" font-size="9.5" fill="#111111">effective_date</text>
+<text x="517.0" y="346.6" font-size="9.0" fill="#444444" text-anchor="end">date</text>
+<rect x="290.9" y="350.0" width="230.6" height="13.5" fill="#f5f5f5"/>
+<text x="295.4" y="360.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="313.9" y="360.1" font-size="9.5" fill="#111111">declared_area_ha</text>
+<text x="517.0" y="360.1" font-size="9.0" fill="#444444" text-anchor="end">numeric(14,4)</text>
+</g>
+<g font-size="9.0" fill="#111111">
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="10.0" y1="400.2" x2="56.0" y2="400.2"/>
+<line x1="16.0" y1="396.2" x2="16.0" y2="404.2"/>
+<line x1="20.0" y1="396.2" x2="20.0" y2="404.2"/>
+<line x1="47.0" y1="400.2" x2="56.0" y2="395.2"/>
+<line x1="47.0" y1="400.2" x2="56.0" y2="400.2"/>
+<line x1="47.0" y1="400.2" x2="56.0" y2="405.2"/>
+<circle cx="42.5" cy="400.2" r="3.2" fill="#ffffff"/>
+</g>
+<text x="60.0" y="403.2">one : zero-or-many (FK NOT NULL)</text>
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="217.0" y1="400.2" x2="263.0" y2="400.2"/>
+<line x1="223.0" y1="396.2" x2="223.0" y2="404.2"/>
+<circle cx="230.5" cy="400.2" r="3.2" fill="#ffffff"/>
+<line x1="254.0" y1="400.2" x2="263.0" y2="395.2"/>
+<line x1="254.0" y1="400.2" x2="263.0" y2="400.2"/>
+<line x1="254.0" y1="400.2" x2="263.0" y2="405.2"/>
+<circle cx="249.5" cy="400.2" r="3.2" fill="#ffffff"/>
+</g>
+<text x="267.0" y="403.2">zero-or-one : zero-or-many (FK nullable)</text>
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="10.0" y1="413.2" x2="56.0" y2="413.2"/>
+<line x1="16.0" y1="409.2" x2="16.0" y2="417.2"/>
+<line x1="20.0" y1="409.2" x2="20.0" y2="417.2"/>
+<line x1="49.0" y1="409.2" x2="49.0" y2="417.2"/>
+<circle cx="42.5" cy="413.2" r="3.2" fill="#ffffff"/>
+</g>
+<text x="60.0" y="416.2">one : zero-or-one (unique FK)</text>
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="192.5" y1="413.2" x2="238.5" y2="413.2" stroke-dasharray="3.5,2.5"/>
+<line x1="198.5" y1="409.2" x2="198.5" y2="417.2"/>
+<line x1="202.5" y1="409.2" x2="202.5" y2="417.2"/>
+<line x1="229.5" y1="413.2" x2="238.5" y2="408.2"/>
+<line x1="229.5" y1="413.2" x2="238.5" y2="413.2"/>
+<line x1="229.5" y1="413.2" x2="238.5" y2="418.2"/>
+<circle cx="225.0" cy="413.2" r="3.2" fill="#ffffff"/>
+</g>
+<text x="242.5" y="416.2">logical reference, no FK</text>
+<rect x="10.0" y="422.2" width="40" height="9" fill="#eeeeee" stroke="#111111" stroke-width="0.8" stroke-dasharray="3,2"/>
+<text x="60.0" y="429.2">grey header, dashed border = reference entity (documented elsewhere)</text>
+<text x="10.0" y="444.2" fill="#111111">PK = primary key  ·  FK = foreign key  ·  LR = logical reference (no FK)  ·  * = composite FK (see note)</text>
+<text x="10.0" y="454.8" fill="#444444">* mpa_spatial_components.parent_component_id is also part of composite FK (parent_component_id, mpa_id) -&gt;</text>
+<text x="10.0" y="465.2" fill="#444444">   mpa_spatial_components.(spatial_component_id, mpa_id).</text>
+<text x="10.0" y="475.8" fill="#444444">uuid -&gt; users: actor-attribution FK to users.user_id (e.g. created_by, reviewed_by); line not drawn, see relationship inventory.</text>
+<text x="10.0" y="486.2" fill="#444444">Lines end at the child's FK row; the parent end refers to the parent's primary key (or to the composite key in a * note).</text>
+<text x="10.0" y="496.8" fill="#444444">Selected attributes only; the complete column list of every table is in DATABASE_DATA_DICTIONARY.md.</text>
+</g></svg>

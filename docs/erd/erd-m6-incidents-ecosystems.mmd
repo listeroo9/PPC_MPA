@@ -1,0 +1,80 @@
+%% PPC MPA - MODULE M6: Field incident reporting and ecosystem inventory.
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  ecosystem_records {
+    uuid ecosystem_record_id PK
+    uuid mpa_id FK "NN"
+    varchar(64) ecosystem_type "NN"
+    numeric(14_4) area_value
+    varchar(32) area_unit "NN"
+    date observation_date
+    varchar(32) status
+    text source_reference
+    uuid recorded_by FK
+    text notes
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    ecosystem_record_kind record_kind
+    uuid source_document_id FK
+    verification_status verification_status "NN"
+    uuid verified_by FK
+    timestamptz verified_at
+  }
+  field_incidents {
+    uuid incident_id PK
+    uuid mpa_id FK
+    uuid reported_by FK "NN"
+    varchar(150) violation_type
+    varchar(32) severity
+    varchar(32) priority
+    varchar(32) status "NN"
+    text suspects
+    text evidence_description
+    text location_description
+    text raw_location_text
+    geometry(Point_4326) location "SRID 4326"
+    text notes
+    timestamptz occurred_at
+    incident_report_source report_source
+    text source_description
+    incident_location_certainty location_certainty
+    text incident_narrative
+    text immediate_action
+    boolean immediate_response_required "NN"
+    incident_review_status review_status "NN"
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text review_feedback
+    timestamptz reported_at "NN"
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  field_incident_analysis {
+    uuid analysis_id PK
+    uuid incident_id FK, UK "NN"
+    text summary
+    text recommended_action
+    varchar(32) suggested_severity
+    varchar(32) priority_level
+    jsonb detected_risk_factors
+    timestamptz created_at "NN"
+  }
+  mpas["mpas (shared, see M2)"] {
+    uuid mpa_id PK
+  }
+  users["users (shared, see M1)"] {
+    uuid user_id PK
+  }
+  source_documents["source_documents (shared, see M3)"] {
+    uuid source_document_id PK
+  }
+  mpas ||--o{ ecosystem_records : "mpa_id"
+  users |o--o{ ecosystem_records : "recorded_by"
+  source_documents |o--o{ ecosystem_records : "source_document_id"
+  users |o--o{ ecosystem_records : "verified_by"
+  mpas |o--o{ field_incidents : "mpa_id"
+  users ||--o{ field_incidents : "reported_by"
+  users |o--o{ field_incidents : "reviewed_by"
+  field_incidents ||--o| field_incident_analysis : "incident_id"

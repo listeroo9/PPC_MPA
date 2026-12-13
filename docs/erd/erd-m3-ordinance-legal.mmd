@@ -1,0 +1,150 @@
+%% PPC MPA - MODULE M3: Ordinances, legal provisions, relationships and activity icons.
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  ordinances {
+    uuid ordinance_id PK
+    varchar(100) legacy_ordinance_id UK
+    varchar(100) ordinance_number "NN"
+    text title "NN"
+    text summary
+    date date_enacted
+    date effectivity_date
+    varchar(255) issuing_body "NN"
+    text source_reference
+    ordinance_status legal_status "NN"
+    boolean is_active "NN"
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    timestamptz deleted_at
+    ordinance_lifecycle_status lifecycle_status "NN"
+    timestamptz retired_at
+    uuid retired_by FK
+    text retirement_reason
+  }
+  ordinance_mpas {
+    uuid ordinance_id PK, FK
+    uuid mpa_id PK, FK
+    varchar(64) relationship_scope "NN"
+    boolean is_primary "NN"
+    timestamptz created_at "NN"
+  }
+  source_documents {
+    uuid source_document_id PK
+    uuid ordinance_id FK "NN"
+    varchar(500) file_name "NN"
+    varchar(100) document_type
+    varchar(150) mime_type
+    text storage_key "NN"
+    integer page_count
+    varchar(128) checksum
+    uuid uploaded_by FK
+    timestamptz uploaded_at "NN"
+    verification_status verification_status "NN"
+    jsonb metadata
+  }
+  ordinance_dates {
+    uuid ordinance_date_id PK
+    uuid ordinance_id FK "NN"
+    varchar(64) date_role "NN"
+    date date_value "NN"
+    uuid source_document_id FK
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+  }
+  ordinance_sections {
+    uuid section_id PK
+    uuid ordinance_id FK "NN"
+    uuid source_document_id FK
+    varchar(100) section_label "NN"
+    integer sequence_number "NN"
+    text title
+    text content "NN"
+    varchar(80) category
+    integer source_page
+    text source_reference
+    verification_status verification_status "NN"
+    jsonb provenance
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  ordinance_rules {
+    uuid rule_id PK
+    uuid ordinance_id FK "NN"
+    uuid section_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    ordinance_rule_type rule_type "NN"
+    text description "NN"
+    varchar(80) scope
+    varchar(100) icon_key
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    text rule_label
+    numeric(14_2) penalty_amount
+    char(3) penalty_currency
+    uuid custom_icon_id FK "generated"
+  }
+  ordinance_relationships {
+    uuid relationship_id PK
+    uuid source_ordinance_id FK "NN"
+    uuid target_ordinance_id FK "NN"
+    ordinance_relationship_type relationship_type "NN"
+    varchar(100) affected_section
+    uuid source_document_id FK
+    integer source_page
+    text source_reference
+    verification_status verification_status "NN"
+    uuid created_by FK
+    timestamptz created_at "NN"
+    date effective_date
+    text note
+  }
+  activity_icons {
+    uuid activity_icon_id PK
+    varchar(80) name "NN"
+    varchar(16) category "NN"
+    bytea image "NN"
+    char(64) image_sha256 "NN"
+    smallint width "NN"
+    smallint height "NN"
+    boolean is_active "NN"
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  users["users (shared, see M1)"] {
+    uuid user_id PK
+  }
+  mpas["mpas (shared, see M2)"] {
+    uuid mpa_id PK
+  }
+  mpa_spatial_components["mpa_spatial_components (shared, see M2)"] {
+    uuid spatial_component_id PK
+  }
+  users |o--o{ ordinances : "created_by"
+  users |o--o{ ordinances : "retired_by"
+  ordinances ||--o{ ordinance_mpas : "ordinance_id"
+  mpas ||--o{ ordinance_mpas : "mpa_id"
+  ordinances ||--o{ source_documents : "ordinance_id"
+  users |o--o{ source_documents : "uploaded_by"
+  ordinances ||--o{ ordinance_dates : "ordinance_id"
+  source_documents |o--o{ ordinance_dates : "source_document_id"
+  ordinances ||--o{ ordinance_sections : "ordinance_id"
+  source_documents |o--o{ ordinance_sections : "source_document_id"
+  ordinances ||--o{ ordinance_rules : "ordinance_id"
+  ordinance_sections |o--o{ ordinance_rules : "section_id"
+  mpa_spatial_components |o--o{ ordinance_rules : "spatial_component_id"
+  source_documents |o--o{ ordinance_rules : "source_document_id"
+  activity_icons |o--o{ ordinance_rules : "custom_icon_id"
+  ordinances ||--o{ ordinance_relationships : "source_ordinance_id"
+  ordinances ||--o{ ordinance_relationships : "target_ordinance_id"
+  source_documents |o--o{ ordinance_relationships : "source_document_id"
+  users |o--o{ ordinance_relationships : "created_by"
+  users |o--o{ activity_icons : "created_by"

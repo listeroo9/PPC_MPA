@@ -1,0 +1,5189 @@
+
+{
+"protected_authority_holders": {
+"model": "ProtectedAuthorityHolder",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "holder_id",
+"column": "holder_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "user",
+"column": "user_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "granted_how",
+"column": "granted_how",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "granted_by",
+"column": "granted_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "granted_at",
+"column": "granted_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "activated_at",
+"column": "activated_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_at",
+"column": "revoked_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_by",
+"column": "revoked_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "revoke_reason",
+"column": "revoke_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "totp_secret_enc",
+"column": "totp_secret_enc",
+"type": "BinaryField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "totp_enrolled_at",
+"column": "totp_enrolled_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "totp_last_counter",
+"column": "totp_last_counter",
+"type": "BigIntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "failed_attempts",
+"column": "failed_attempts",
+"type": "IntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "locked_until",
+"column": "locked_until",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"authority_requests": {
+"model": "AuthorityRequest",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "request_id",
+"column": "request_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "kind",
+"column": "kind",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "subject_user",
+"column": "subject_user_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "proposed_by",
+"column": "proposed_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "cosigned_by",
+"column": "cosigned_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "cosigned_at",
+"column": "cosigned_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "state",
+"column": "state",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "reason",
+"column": "reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "not_before",
+"column": "not_before",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "expires_at",
+"column": "expires_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "decided_at",
+"column": "decided_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"effectiveness_assessments": {
+"model": "EffectivenessAssessment",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "assessment_id",
+"column": "assessment_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "assessment_date",
+"column": "assessment_date",
+"type": "DateField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "submitted_by",
+"column": "submitted_by",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "evaluator_name",
+"column": "evaluator_name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "evaluator_organization",
+"column": "evaluator_organization",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "evaluator_role",
+"column": "evaluator_role",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "notes",
+"column": "notes",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "admin_feedback",
+"column": "admin_feedback",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "reviewed_by",
+"column": "reviewed_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "reviewed_at",
+"column": "reviewed_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "returned_by",
+"column": "returned_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "returned_at",
+"column": "returned_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"meat_items": {
+"model": "MeatItem",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "meat_item_id",
+"column": "meat_item_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "item_code",
+"column": "item_code",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "level_number",
+"column": "level_number",
+"type": "IntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "section_code",
+"column": "section_code",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "title",
+"column": "title",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "guide_question",
+"column": "guide_question",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_guidance",
+"column": "verification_guidance",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "max_points",
+"column": "max_points",
+"type": "SmallIntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "is_threshold",
+"column": "is_threshold",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "sequence_number",
+"column": "sequence_number",
+"type": "IntegerField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"meat_assessment_responses": {
+"model": "MeatAssessmentResponse",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "response_id",
+"column": "response_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "assessment",
+"column": "assessment_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "effectiveness_assessments",
+"to_col": "assessment_id",
+"on_delete": "CASCADE",
+"one_to_one": false
+},
+{
+"name": "meat_item",
+"column": "meat_item_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "meat_items",
+"to_col": "meat_item_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "actual_points",
+"column": "actual_points",
+"type": "SmallIntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "remarks",
+"column": "remarks",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"ecosystem_records": {
+"model": "EcosystemRecord",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "ecosystem_record_id",
+"column": "ecosystem_record_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "ecosystem_type",
+"column": "ecosystem_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "area_value",
+"column": "area_value",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "area_unit",
+"column": "area_unit",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "observation_date",
+"column": "observation_date",
+"type": "DateField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_reference",
+"column": "source_reference",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "recorded_by",
+"column": "recorded_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "notes",
+"column": "notes",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "record_kind",
+"column": "record_kind",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verified_by",
+"column": "verified_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "verified_at",
+"column": "verified_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"activity_icons": {
+"model": "ActivityIcon",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "activity_icon_id",
+"column": "activity_icon_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "name",
+"column": "name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "category",
+"column": "category",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "image",
+"column": "image",
+"type": "BinaryField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "image_sha256",
+"column": "image_sha256",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "width",
+"column": "width",
+"type": "SmallIntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "height",
+"column": "height",
+"type": "SmallIntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "is_active",
+"column": "is_active",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"roles": {
+"model": "Role",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "role_id",
+"column": "role_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "role_code",
+"column": "role_code",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "role_name",
+"column": "role_name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"users": {
+"model": "User",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "user_id",
+"column": "user_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "role",
+"column": "role_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "roles",
+"to_col": "role_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "email",
+"column": "email",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "display_name",
+"column": "display_name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "password_hash",
+"column": "password_hash",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "must_change_password",
+"column": "must_change_password",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "last_login_at",
+"column": "last_login_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "deleted_at",
+"column": "deleted_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"field_incidents": {
+"model": "FieldIncident",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "incident_id",
+"column": "incident_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "reported_by",
+"column": "reported_by",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "violation_type",
+"column": "violation_type",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "severity",
+"column": "severity",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "priority",
+"column": "priority",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "suspects",
+"column": "suspects",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "evidence_description",
+"column": "evidence_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "location_description",
+"column": "location_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "raw_location_text",
+"column": "raw_location_text",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "location",
+"column": "location",
+"type": "PointField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "notes",
+"column": "notes",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "occurred_at",
+"column": "occurred_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "report_source",
+"column": "report_source",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_description",
+"column": "source_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "location_certainty",
+"column": "location_certainty",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "incident_narrative",
+"column": "incident_narrative",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "immediate_action",
+"column": "immediate_action",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "immediate_response_required",
+"column": "immediate_response_required",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "review_status",
+"column": "review_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "reviewed_by",
+"column": "reviewed_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "reviewed_at",
+"column": "reviewed_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "review_feedback",
+"column": "review_feedback",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "reported_at",
+"column": "reported_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"field_incident_analysis": {
+"model": "FieldIncidentAnalysis",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "analysis_id",
+"column": "analysis_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "incident",
+"column": "incident_id",
+"type": "OneToOneField",
+"null": false,
+"pk": false,
+"unique": true,
+"fk": "field_incidents",
+"to_col": "incident_id",
+"on_delete": "RESTRICT",
+"one_to_one": true
+},
+{
+"name": "summary",
+"column": "summary",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "recommended_action",
+"column": "recommended_action",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "suggested_severity",
+"column": "suggested_severity",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "priority_level",
+"column": "priority_level",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "detected_risk_factors",
+"column": "detected_risk_factors",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"mpas": {
+"model": "Mpa",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "mpa_id",
+"column": "mpa_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "legacy_mpa_id",
+"column": "legacy_mpa_id",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": true
+},
+{
+"name": "name",
+"column": "name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "short_name",
+"column": "short_name",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "mpa_type",
+"column": "mpa_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "sitio",
+"column": "sitio",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "barangay",
+"column": "barangay",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "municipality",
+"column": "municipality",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "province",
+"column": "province",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "declared_area_ha",
+"column": "declared_area_ha",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "location_description",
+"column": "location_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "date_established",
+"column": "date_established",
+"type": "DateField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "public_description",
+"column": "public_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "public_history",
+"column": "public_history",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "archived_at",
+"column": "archived_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "archived_by",
+"column": "archived_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "archive_reason",
+"column": "archive_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "deleted_at",
+"column": "deleted_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"mpa_geometries": {
+"model": "MpaGeometry",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "geometry_id",
+"column": "geometry_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "geometry",
+"column": "geometry",
+"type": "MultiPolygonField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "geometry_status",
+"column": "geometry_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_type",
+"column": "source_type",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "is_current",
+"column": "is_current",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verified_by",
+"column": "verified_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "verified_at",
+"column": "verified_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"mpa_spatial_components": {
+"model": "MpaSpatialComponent",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "spatial_component_id",
+"column": "spatial_component_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "parent_component",
+"column": "parent_component_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "name",
+"column": "name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "component_type",
+"column": "component_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "zone_name",
+"column": "zone_name",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "site_name",
+"column": "site_name",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "boundary_description",
+"column": "boundary_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "boundary",
+"column": "boundary",
+"type": "MultiPolygonField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "geometry_status",
+"column": "geometry_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "display_order",
+"column": "display_order",
+"type": "IntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "retired_at",
+"column": "retired_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "retired_by",
+"column": "retired_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "retirement_reason",
+"column": "retirement_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_ordinance",
+"column": "source_ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"mpa_component_boundary_versions": {
+"model": "MpaComponentBoundaryVersion",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "boundary_version_id",
+"column": "boundary_version_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "spatial_component",
+"column": "spatial_component_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "geometry",
+"column": "geometry",
+"type": "MultiPolygonField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verified_by",
+"column": "verified_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "verified_at",
+"column": "verified_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_note",
+"column": "verification_note",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_checked",
+"column": "source_checked",
+"type": "BooleanField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_ordinance",
+"column": "source_ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "effective_date",
+"column": "effective_date",
+"type": "DateField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "declared_area_ha",
+"column": "declared_area_ha",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "coordinate_source",
+"column": "coordinate_source",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinances": {
+"model": "Ordinance",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "ordinance_id",
+"column": "ordinance_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "legacy_ordinance_id",
+"column": "legacy_ordinance_id",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": true
+},
+{
+"name": "ordinance_number",
+"column": "ordinance_number",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "title",
+"column": "title",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "summary",
+"column": "summary",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "date_enacted",
+"column": "date_enacted",
+"type": "DateField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "effectivity_date",
+"column": "effectivity_date",
+"type": "DateField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "issuing_body",
+"column": "issuing_body",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_reference",
+"column": "source_reference",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "legal_status",
+"column": "legal_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "lifecycle_status",
+"column": "lifecycle_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "retired_at",
+"column": "retired_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "retired_by",
+"column": "retired_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "retirement_reason",
+"column": "retirement_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "is_active",
+"column": "is_active",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "deleted_at",
+"column": "deleted_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_mpas": {
+"model": "OrdinanceMpa",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "relationship_scope",
+"column": "relationship_scope",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "is_primary",
+"column": "is_primary",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"source_documents": {
+"model": "SourceDocument",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "source_document_id",
+"column": "source_document_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "file_name",
+"column": "file_name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "document_type",
+"column": "document_type",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "mime_type",
+"column": "mime_type",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "storage_key",
+"column": "storage_key",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "page_count",
+"column": "page_count",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "checksum",
+"column": "checksum",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "uploaded_by",
+"column": "uploaded_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "uploaded_at",
+"column": "uploaded_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "metadata",
+"column": "metadata",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_dates": {
+"model": "OrdinanceDate",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "ordinance_date_id",
+"column": "ordinance_date_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "date_role",
+"column": "date_role",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "date_value",
+"column": "date_value",
+"type": "DateField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "provenance",
+"column": "provenance",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_sections": {
+"model": "OrdinanceSection",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "section_id",
+"column": "section_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "section_label",
+"column": "section_label",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "sequence_number",
+"column": "sequence_number",
+"type": "IntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "title",
+"column": "title",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "content",
+"column": "content",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "category",
+"column": "category",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_reference",
+"column": "source_reference",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "provenance",
+"column": "provenance",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_rules": {
+"model": "OrdinanceRule",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "rule_id",
+"column": "rule_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "section",
+"column": "section_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinance_sections",
+"to_col": "section_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "spatial_component",
+"column": "spatial_component_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "rule_type",
+"column": "rule_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "rule_label",
+"column": "rule_label",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "description",
+"column": "description",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "scope",
+"column": "scope",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "icon_key",
+"column": "icon_key",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "penalty_amount",
+"column": "penalty_amount",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "penalty_currency",
+"column": "penalty_currency",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "provenance",
+"column": "provenance",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_relationships": {
+"model": "OrdinanceRelationship",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "relationship_id",
+"column": "relationship_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "source_ordinance",
+"column": "source_ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_ordinance",
+"column": "target_ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "relationship_type",
+"column": "relationship_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "affected_section",
+"column": "affected_section",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_reference",
+"column": "source_reference",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "effective_date",
+"column": "effective_date",
+"type": "DateField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "note",
+"column": "note",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_declared_areas": {
+"model": "OrdinanceDeclaredArea",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "declared_area_id",
+"column": "declared_area_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "spatial_component",
+"column": "spatial_component_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "area_name",
+"column": "area_name",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "declared_value",
+"column": "declared_value",
+"type": "DecimalField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "unit",
+"column": "unit",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "scope",
+"column": "scope",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "area_type",
+"column": "area_type",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "provenance",
+"column": "provenance",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "raw_declared_value",
+"column": "raw_declared_value",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_reference",
+"column": "source_reference",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_map_references": {
+"model": "OrdinanceMapReference",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "map_reference_id",
+"column": "map_reference_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "label",
+"column": "label",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "reference_type",
+"column": "reference_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "description",
+"column": "description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "provenance",
+"column": "provenance",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_reference",
+"column": "source_reference",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"ordinance_spatial_sources": {
+"model": "OrdinanceSpatialSource",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "spatial_source_id",
+"column": "spatial_source_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "spatial_component",
+"column": "spatial_component_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "source_document",
+"column": "source_document_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "source_documents",
+"to_col": "source_document_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "source_type",
+"column": "source_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "coordinate_table_label",
+"column": "coordinate_table_label",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "raw_legal_description",
+"column": "raw_legal_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "raw_coordinate_text",
+"column": "raw_coordinate_text",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_reference",
+"column": "source_reference",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "axis_description",
+"column": "axis_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "units",
+"column": "units",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "crs_raw_text",
+"column": "crs_raw_text",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "datum",
+"column": "datum",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "projection",
+"column": "projection",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "grid_zone",
+"column": "grid_zone",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "epsg_code",
+"column": "epsg_code",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "unresolved_note",
+"column": "unresolved_note",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "provenance",
+"column": "provenance",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "boundary_version",
+"column": "boundary_version_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_component_boundary_versions",
+"to_col": "boundary_version_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "source_x",
+"column": "source_x",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_y",
+"column": "source_y",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "map_reference",
+"column": "map_reference_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinance_map_references",
+"to_col": "map_reference_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+}
+]
+},
+"ordinance_spatial_points": {
+"model": "OrdinanceSpatialPoint",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "spatial_point_id",
+"column": "spatial_point_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "spatial_source",
+"column": "spatial_source_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "ordinance_spatial_sources",
+"to_col": "spatial_source_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "point_label",
+"column": "point_label",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "raw_coordinate_text",
+"column": "raw_coordinate_text",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "raw_row_text",
+"column": "raw_row_text",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "candidate_first",
+"column": "candidate_first",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "candidate_second",
+"column": "candidate_second",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_note",
+"column": "source_note",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "latitude",
+"column": "latitude",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "longitude",
+"column": "longitude",
+"type": "DecimalField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "geometry",
+"column": "geometry",
+"type": "PointField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "verification_status",
+"column": "verification_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_page",
+"column": "source_page",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "sequence_number",
+"column": "sequence_number",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_api_clients": {
+"model": "ResearchApiClient",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "research_client_id",
+"column": "research_client_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "name",
+"column": "name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "organization",
+"column": "organization",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "contact_email",
+"column": "contact_email",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "purpose",
+"column": "purpose",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "token_prefix",
+"column": "token_prefix",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "token_hash",
+"column": "token_hash",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "scopes",
+"column": "scopes",
+"type": "ArrayField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "expires_at",
+"column": "expires_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "last_used_at",
+"column": "last_used_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_at",
+"column": "revoked_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_by",
+"column": "revoked_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "revocation_reason",
+"column": "revocation_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "rotated_from_client",
+"column": "rotated_from_client_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "research_api_clients",
+"to_col": "research_client_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "grant",
+"column": "grant_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "research_access_grants",
+"to_col": "grant_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+}
+]
+},
+"research_api_access_logs": {
+"model": "ResearchApiAccessLog",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "access_log_id",
+"column": "access_log_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "research_client",
+"column": "research_client_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "research_api_clients",
+"to_col": "research_client_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "requested_at",
+"column": "requested_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "method",
+"column": "method",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "path",
+"column": "path",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "status_code",
+"column": "status_code",
+"type": "SmallIntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "scope",
+"column": "scope",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "result_count",
+"column": "result_count",
+"type": "IntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "ip_address",
+"column": "ip_address",
+"type": "GenericIPAddressField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "user_agent",
+"column": "user_agent",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "grant_item",
+"column": "grant_item_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "research_access_grant_items",
+"to_col": "grant_item_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_filter_id",
+"column": "target_filter_id",
+"type": "UUIDField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_access_requests": {
+"model": "ResearchAccessRequest",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "request_id",
+"column": "request_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "requester_name",
+"column": "requester_name",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "requester_email",
+"column": "requester_email",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "organization",
+"column": "organization",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "purpose",
+"column": "purpose",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "requested_scopes",
+"column": "requested_scopes",
+"type": "ArrayField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "submitted_at",
+"column": "submitted_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "reviewed_at",
+"column": "reviewed_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "reviewed_by",
+"column": "reviewed_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "granted_scopes",
+"column": "granted_scopes",
+"type": "ArrayField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "claim_lifetime_days",
+"column": "claim_lifetime_days",
+"type": "SmallIntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "token_lifetime_days",
+"column": "token_lifetime_days",
+"type": "SmallIntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "admin_note",
+"column": "admin_note",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "requested_token_lifetime_days",
+"column": "requested_token_lifetime_days",
+"type": "SmallIntegerField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status_prefix",
+"column": "status_prefix",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status_hash",
+"column": "status_hash",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_api_claims": {
+"model": "ResearchApiClaim",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "claim_id",
+"column": "claim_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "request",
+"column": "request_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "research_access_requests",
+"to_col": "request_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "research_client",
+"column": "research_client_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "research_api_clients",
+"to_col": "research_client_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "claim_prefix",
+"column": "claim_prefix",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "claim_hash",
+"column": "claim_hash",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": true
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "expires_at",
+"column": "expires_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "claimed_at",
+"column": "claimed_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "invalidated_at",
+"column": "invalidated_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_access_request_items": {
+"model": "ResearchAccessRequestItem",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "request_item_id",
+"column": "request_item_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "request",
+"column": "request_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "research_access_requests",
+"to_col": "request_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "scope",
+"column": "scope",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_kind",
+"column": "target_kind",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_mode",
+"column": "target_mode",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "assisted_description",
+"column": "assisted_description",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "decision",
+"column": "decision",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "decided_at",
+"column": "decided_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "decided_by",
+"column": "decided_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "resolution_note",
+"column": "resolution_note",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_access_request_item_targets": {
+"model": "ResearchAccessRequestItemTarget",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "request_item_target_id",
+"column": "request_item_target_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "request_item",
+"column": "request_item_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "research_access_request_items",
+"to_col": "request_item_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_kind",
+"column": "target_kind",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "origin",
+"column": "origin",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "resolved_by",
+"column": "resolved_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "resolved_at",
+"column": "resolved_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_access_grants": {
+"model": "ResearchAccessGrant",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "grant_id",
+"column": "grant_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "request",
+"column": "request_id",
+"type": "OneToOneField",
+"null": true,
+"pk": false,
+"unique": true,
+"fk": "research_access_requests",
+"to_col": "request_id",
+"on_delete": "RESTRICT",
+"one_to_one": true
+},
+{
+"name": "created_by",
+"column": "created_by",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "researcher_confirmation",
+"column": "researcher_confirmation",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "researcher_responded_at",
+"column": "researcher_responded_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_at",
+"column": "revoked_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_by",
+"column": "revoked_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "revocation_reason",
+"column": "revocation_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_access_grant_items": {
+"model": "ResearchAccessGrantItem",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "grant_item_id",
+"column": "grant_item_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "grant",
+"column": "grant_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "research_access_grants",
+"to_col": "grant_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "scope",
+"column": "scope",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_kind",
+"column": "target_kind",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_mode",
+"column": "target_mode",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_request_item",
+"column": "source_request_item_id",
+"type": "OneToOneField",
+"null": true,
+"pk": false,
+"unique": true,
+"fk": "research_access_request_items",
+"to_col": "request_item_id",
+"on_delete": "RESTRICT",
+"one_to_one": true
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_at",
+"column": "revoked_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_by",
+"column": "revoked_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "revocation_reason",
+"column": "revocation_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"research_access_grant_item_targets": {
+"model": "ResearchAccessGrantItemTarget",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "grant_item_target_id",
+"column": "grant_item_target_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "grant_item",
+"column": "grant_item_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "research_access_grant_items",
+"to_col": "grant_item_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_kind",
+"column": "target_kind",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "origin",
+"column": "origin",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "source_request_target",
+"column": "source_request_target_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "research_access_request_item_targets",
+"to_col": "request_item_target_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"approval_requests": {
+"model": "ApprovalRequest",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "approval_request_id",
+"column": "approval_request_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "legacy_request_id",
+"column": "legacy_request_id",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "request_type",
+"column": "request_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "action",
+"column": "action",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "requester",
+"column": "requester_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "reviewer",
+"column": "reviewer_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_entity_type",
+"column": "target_entity_type",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_entity_id",
+"column": "target_entity_id",
+"type": "UUIDField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "reason",
+"column": "reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "rejection_reason",
+"column": "rejection_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "approval_notes",
+"column": "approval_notes",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "proposed_payload",
+"column": "proposed_payload",
+"type": "JSONField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "previous_snapshot",
+"column": "previous_snapshot",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "submitted_at",
+"column": "submitted_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "reviewed_at",
+"column": "reviewed_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_mpa",
+"column": "target_mpa_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_spatial_component",
+"column": "target_spatial_component_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_boundary_version",
+"column": "target_boundary_version_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_component_boundary_versions",
+"to_col": "boundary_version_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "target_ordinance",
+"column": "target_ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "result_mpa",
+"column": "result_mpa_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "result_spatial_component",
+"column": "result_spatial_component_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "result_boundary_version",
+"column": "result_boundary_version_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_component_boundary_versions",
+"to_col": "boundary_version_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "result_ordinance",
+"column": "result_ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "decision_note",
+"column": "decision_note",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "approved_snapshot",
+"column": "approved_snapshot",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"notifications": {
+"model": "Notification",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "notification_id",
+"column": "notification_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "recipient_user",
+"column": "recipient_user_id",
+"type": "ForeignKey",
+"null": false,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "request",
+"column": "request_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "approval_requests",
+"to_col": "approval_request_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "notification_type",
+"column": "notification_type",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "title",
+"column": "title",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "message",
+"column": "message",
+"type": "TextField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "rejection_reason",
+"column": "rejection_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "is_read",
+"column": "is_read",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "read_at",
+"column": "read_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "spatial_component",
+"column": "spatial_component_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_spatial_components",
+"to_col": "spatial_component_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "boundary_version",
+"column": "boundary_version_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpa_component_boundary_versions",
+"to_col": "boundary_version_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "deduplication_key",
+"column": "deduplication_key",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+}
+]
+},
+"audit_logs": {
+"model": "AuditLog",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "audit_log_id",
+"column": "audit_log_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "actor_user",
+"column": "actor_user_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "action",
+"column": "action",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "entity_type",
+"column": "entity_type",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "entity_id",
+"column": "entity_id",
+"type": "UUIDField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "mpa",
+"column": "mpa_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "mpas",
+"to_col": "mpa_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "ordinance",
+"column": "ordinance_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "ordinances",
+"to_col": "ordinance_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "status",
+"column": "status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "module",
+"column": "module",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_label",
+"column": "target_label",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "details",
+"column": "details",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "metadata",
+"column": "metadata",
+"type": "JSONField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "ip_address",
+"column": "ip_address",
+"type": "GenericIPAddressField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "device",
+"column": "device",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "browser",
+"column": "browser",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "severity",
+"column": "severity",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "approval_request",
+"column": "approval_request_id",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "approval_requests",
+"to_col": "approval_request_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+}
+]
+},
+"system_settings": {
+"model": "SystemSetting",
+"app": "domain",
+"managed": false,
+"fields": [
+{
+"name": "setting_key",
+"column": "setting_key",
+"type": "CharField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "setting_value",
+"column": "setting_value",
+"type": "JSONField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_by",
+"column": "updated_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "SET_NULL",
+"one_to_one": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"identity_refresh_token_sessions": {
+"model": "RefreshTokenSession",
+"app": "identity",
+"managed": true,
+"fields": [
+{
+"name": "jti",
+"column": "jti",
+"type": "CharField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "user_id",
+"column": "user_id",
+"type": "UUIDField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "expires_at",
+"column": "expires_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "revoked_at",
+"column": "revoked_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"identity_user_email_verifications": {
+"model": "UserEmailVerification",
+"app": "identity",
+"managed": true,
+"fields": [
+{
+"name": "user_id",
+"column": "user_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "email_verified",
+"column": "email_verified",
+"type": "BooleanField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "verified_email",
+"column": "verified_email",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "email_verified_at",
+"column": "email_verified_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "updated_at",
+"column": "updated_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+},
+"identity_login_mfa_challenges": {
+"model": "LoginMfaChallenge",
+"app": "identity",
+"managed": true,
+"fields": [
+{
+"name": "challenge_id",
+"column": "challenge_id",
+"type": "UUIDField",
+"null": false,
+"pk": true,
+"unique": true
+},
+{
+"name": "user_id",
+"column": "user_id",
+"type": "UUIDField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "purpose",
+"column": "purpose",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "target_email",
+"column": "target_email",
+"type": "CharField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "otp_hash",
+"column": "otp_hash",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "created_at",
+"column": "created_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "expires_at",
+"column": "expires_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "last_sent_at",
+"column": "last_sent_at",
+"type": "DateTimeField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "consumed_at",
+"column": "consumed_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "invalidated_at",
+"column": "invalidated_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "attempt_count",
+"column": "attempt_count",
+"type": "PositiveSmallIntegerField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "max_attempts",
+"column": "max_attempts",
+"type": "PositiveSmallIntegerField",
+"null": false,
+"pk": false,
+"unique": false
+}
+]
+}
+}

@@ -1,0 +1,1609 @@
+{
+ "ov-1-mpa-spatial-meat-incidents-ecosystems": {
+  "id": "ov-1-mpa-spatial-meat-incidents-ecosystems",
+  "title": "Overview panel 1 of 7 - MPA and spatial (M2), incidents and ecosystems (M6), MEAT (M7)",
+  "mode": "keys",
+  "width_pt": 655.0,
+  "height_pt": 450.8,
+  "orientation": "landscape",
+  "fit_scale": 0.989,
+  "printed_pt": {
+   "entity_name": 10.4,
+   "attribute": 9.4,
+   "key_type_note": 8.9,
+   "legend_note": 8.9
+  },
+  "display_width_in": 9.0,
+  "display_height_in": 6.19,
+  "principal": [
+   "field_incident_analysis",
+   "field_incidents",
+   "effectiveness_assessments",
+   "meat_assessment_responses",
+   "meat_items",
+   "mpas",
+   "mpa_geometries",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions",
+   "ecosystem_records"
+  ],
+  "references": [
+   "ordinances",
+   "source_documents"
+  ],
+  "cross_refs": [
+   "ecosystem_records.source_document_id -> source_documents",
+   "mpa_component_boundary_versions.source_ordinance_id -> ordinances",
+   "mpa_spatial_components.ordinance_id -> ordinances",
+   "mpa_spatial_components.source_ordinance_id -> ordinances"
+  ],
+  "relationships": 14,
+  "logical": 0,
+  "omitted_attributes": {
+   "field_incident_analysis": [
+    "summary",
+    "recommended_action",
+    "suggested_severity",
+    "priority_level",
+    "detected_risk_factors",
+    "created_at"
+   ],
+   "field_incidents": [
+    "reported_by",
+    "violation_type",
+    "severity",
+    "priority",
+    "status",
+    "suspects",
+    "evidence_description",
+    "location_description",
+    "raw_location_text",
+    "location",
+    "notes",
+    "occurred_at",
+    "report_source",
+    "source_description",
+    "location_certainty",
+    "incident_narrative",
+    "immediate_action",
+    "immediate_response_required",
+    "review_status",
+    "reviewed_by",
+    "reviewed_at",
+    "review_feedback",
+    "reported_at",
+    "created_at",
+    "updated_at"
+   ],
+   "effectiveness_assessments": [
+    "assessment_date",
+    "submitted_by",
+    "status",
+    "evaluator_name",
+    "evaluator_organization",
+    "evaluator_role",
+    "notes",
+    "admin_feedback",
+    "reviewed_by",
+    "reviewed_at",
+    "returned_by",
+    "returned_at",
+    "created_at",
+    "updated_at"
+   ],
+   "meat_assessment_responses": [
+    "actual_points",
+    "remarks",
+    "created_at",
+    "updated_at"
+   ],
+   "meat_items": [
+    "item_code",
+    "level_number",
+    "section_code",
+    "title",
+    "guide_question",
+    "verification_guidance",
+    "max_points",
+    "is_threshold",
+    "sequence_number",
+    "created_at"
+   ],
+   "mpas": [
+    "legacy_mpa_id",
+    "name",
+    "short_name",
+    "mpa_type",
+    "sitio",
+    "barangay",
+    "municipality",
+    "province",
+    "declared_area_ha",
+    "location_description",
+    "status",
+    "date_established",
+    "public_description",
+    "public_history",
+    "created_by",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+    "archived_at",
+    "archived_by",
+    "archive_reason"
+   ],
+   "mpa_geometries": [
+    "geometry",
+    "geometry_status",
+    "verification_status",
+    "source_type",
+    "is_current",
+    "verified_by",
+    "verified_at",
+    "created_by",
+    "created_at",
+    "updated_at"
+   ],
+   "mpa_spatial_components": [
+    "name",
+    "component_type",
+    "zone_name",
+    "site_name",
+    "boundary_description",
+    "boundary",
+    "geometry_status",
+    "verification_status",
+    "created_at",
+    "updated_at",
+    "display_order",
+    "status",
+    "retired_at",
+    "retired_by",
+    "retirement_reason"
+   ],
+   "mpa_component_boundary_versions": [
+    "geometry",
+    "status",
+    "verification_status",
+    "verified_by",
+    "verified_at",
+    "verification_note",
+    "source_checked",
+    "created_by",
+    "created_at",
+    "updated_at",
+    "effective_date",
+    "declared_area_ha",
+    "coordinate_source"
+   ],
+   "ecosystem_records": [
+    "ecosystem_type",
+    "area_value",
+    "area_unit",
+    "observation_date",
+    "status",
+    "source_reference",
+    "recorded_by",
+    "notes",
+    "created_at",
+    "updated_at",
+    "record_kind",
+    "verification_status",
+    "verified_by",
+    "verified_at"
+   ]
+  }
+ },
+ "ov-2-ordinance-legal-records": {
+  "id": "ov-2-ordinance-legal-records",
+  "title": "Overview panel 2 of 7 - Ordinance legal records and activity icons (M3)",
+  "mode": "keys",
+  "width_pt": 586.3,
+  "height_pt": 401.2,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 8.14,
+  "display_height_in": 5.57,
+  "principal": [
+   "ordinance_mpas",
+   "ordinance_dates",
+   "ordinance_relationships",
+   "ordinances",
+   "source_documents",
+   "ordinance_sections",
+   "ordinance_rules",
+   "activity_icons"
+  ],
+  "references": [
+   "mpas",
+   "mpa_spatial_components"
+  ],
+  "cross_refs": [
+   "ordinance_mpas.mpa_id -> mpas",
+   "ordinance_rules.spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 15,
+  "logical": 0,
+  "omitted_attributes": {
+   "ordinance_mpas": [
+    "relationship_scope",
+    "is_primary",
+    "created_at"
+   ],
+   "ordinance_dates": [
+    "date_role",
+    "date_value",
+    "source_page",
+    "verification_status",
+    "provenance"
+   ],
+   "ordinance_relationships": [
+    "relationship_type",
+    "affected_section",
+    "source_page",
+    "source_reference",
+    "verification_status",
+    "created_by",
+    "created_at",
+    "effective_date",
+    "note"
+   ],
+   "ordinances": [
+    "legacy_ordinance_id",
+    "ordinance_number",
+    "title",
+    "summary",
+    "date_enacted",
+    "effectivity_date",
+    "issuing_body",
+    "source_reference",
+    "legal_status",
+    "is_active",
+    "created_by",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+    "lifecycle_status",
+    "retired_at",
+    "retired_by",
+    "retirement_reason"
+   ],
+   "source_documents": [
+    "file_name",
+    "document_type",
+    "mime_type",
+    "storage_key",
+    "page_count",
+    "checksum",
+    "uploaded_by",
+    "uploaded_at",
+    "verification_status",
+    "metadata"
+   ],
+   "ordinance_sections": [
+    "section_label",
+    "sequence_number",
+    "title",
+    "content",
+    "category",
+    "source_page",
+    "source_reference",
+    "verification_status",
+    "provenance",
+    "created_at",
+    "updated_at"
+   ],
+   "ordinance_rules": [
+    "rule_type",
+    "description",
+    "scope",
+    "icon_key",
+    "source_page",
+    "verification_status",
+    "provenance",
+    "created_at",
+    "updated_at",
+    "rule_label",
+    "penalty_amount",
+    "penalty_currency"
+   ],
+   "activity_icons": [
+    "name",
+    "category",
+    "image",
+    "image_sha256",
+    "width",
+    "height",
+    "is_active",
+    "created_by",
+    "created_at",
+    "updated_at"
+   ]
+  }
+ },
+ "ov-3-ordinance-spatial-provenance": {
+  "id": "ov-3-ordinance-spatial-provenance",
+  "title": "Overview panel 3 of 7 - Ordinance spatial provenance (M4)",
+  "mode": "keys",
+  "width_pt": 666.9,
+  "height_pt": 408.5,
+  "orientation": "landscape",
+  "fit_scale": 0.972,
+  "printed_pt": {
+   "entity_name": 10.2,
+   "attribute": 9.2,
+   "key_type_note": 8.7,
+   "legend_note": 8.7
+  },
+  "display_width_in": 9.0,
+  "display_height_in": 5.51,
+  "principal": [
+   "ordinance_declared_areas",
+   "ordinance_map_references",
+   "ordinance_spatial_sources",
+   "ordinance_spatial_points"
+  ],
+  "references": [
+   "ordinances",
+   "source_documents",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions"
+  ],
+  "cross_refs": [
+   "ordinance_declared_areas.ordinance_id -> ordinances",
+   "ordinance_declared_areas.source_document_id -> source_documents",
+   "ordinance_declared_areas.spatial_component_id -> mpa_spatial_components",
+   "ordinance_map_references.ordinance_id -> ordinances",
+   "ordinance_map_references.source_document_id -> source_documents",
+   "ordinance_spatial_sources.boundary_version_id -> mpa_component_boundary_versions",
+   "ordinance_spatial_sources.ordinance_id -> ordinances",
+   "ordinance_spatial_sources.source_document_id -> source_documents",
+   "ordinance_spatial_sources.spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 11,
+  "logical": 0,
+  "omitted_attributes": {
+   "ordinance_declared_areas": [
+    "area_name",
+    "declared_value",
+    "unit",
+    "scope",
+    "area_type",
+    "source_page",
+    "verification_status",
+    "provenance",
+    "raw_declared_value",
+    "source_reference"
+   ],
+   "ordinance_map_references": [
+    "label",
+    "reference_type",
+    "description",
+    "source_page",
+    "verification_status",
+    "provenance",
+    "source_reference"
+   ],
+   "ordinance_spatial_sources": [
+    "source_type",
+    "coordinate_table_label",
+    "raw_legal_description",
+    "raw_coordinate_text",
+    "source_page",
+    "source_reference",
+    "axis_description",
+    "units",
+    "crs_raw_text",
+    "datum",
+    "projection",
+    "grid_zone",
+    "epsg_code",
+    "verification_status",
+    "unresolved_note",
+    "provenance",
+    "created_at",
+    "updated_at",
+    "source_x",
+    "source_y"
+   ],
+   "ordinance_spatial_points": [
+    "point_label",
+    "raw_coordinate_text",
+    "raw_row_text",
+    "candidate_first",
+    "candidate_second",
+    "status",
+    "source_note",
+    "latitude",
+    "longitude",
+    "geometry",
+    "verification_status",
+    "source_page",
+    "sequence_number"
+   ]
+  }
+ },
+ "ov-4-identity-authority": {
+  "id": "ov-4-identity-authority",
+  "title": "Overview panel 4 of 7 - Identity, sessions and Protected Authority (M1)",
+  "mode": "keys",
+  "width_pt": 502.7,
+  "height_pt": 292.5,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 6.98,
+  "display_height_in": 4.06,
+  "principal": [
+   "identity_refresh_token_sessions",
+   "identity_login_mfa_challenges",
+   "identity_user_email_verifications",
+   "users",
+   "roles",
+   "protected_authority_holders",
+   "authority_requests"
+  ],
+  "references": [],
+  "cross_refs": [],
+  "relationships": 6,
+  "logical": 3,
+  "omitted_attributes": {
+   "identity_refresh_token_sessions": [
+    "expires_at",
+    "revoked_at",
+    "created_at"
+   ],
+   "identity_login_mfa_challenges": [
+    "purpose",
+    "otp_hash",
+    "created_at",
+    "expires_at",
+    "last_sent_at",
+    "consumed_at",
+    "invalidated_at",
+    "attempt_count",
+    "max_attempts",
+    "target_email"
+   ],
+   "identity_user_email_verifications": [
+    "email_verified",
+    "verified_email",
+    "email_verified_at",
+    "created_at",
+    "updated_at"
+   ],
+   "users": [
+    "email",
+    "display_name",
+    "password_hash",
+    "must_change_password",
+    "status",
+    "last_login_at",
+    "created_at",
+    "updated_at",
+    "deleted_at"
+   ],
+   "roles": [
+    "role_code",
+    "role_name",
+    "created_at"
+   ],
+   "protected_authority_holders": [
+    "status",
+    "granted_how",
+    "granted_by",
+    "granted_at",
+    "activated_at",
+    "revoked_at",
+    "revoked_by",
+    "revoke_reason",
+    "totp_secret_enc",
+    "totp_enrolled_at",
+    "totp_last_counter",
+    "failed_attempts",
+    "locked_until",
+    "created_at",
+    "updated_at"
+   ],
+   "authority_requests": [
+    "kind",
+    "proposed_by",
+    "cosigned_by",
+    "cosigned_at",
+    "state",
+    "reason",
+    "not_before",
+    "expires_at",
+    "decided_at",
+    "created_at",
+    "updated_at"
+   ]
+  }
+ },
+ "ov-5-approval-requests": {
+  "id": "ov-5-approval-requests",
+  "title": "Overview panel 5 of 7 - Approval requests (M5)",
+  "mode": "keys",
+  "width_pt": 482.4,
+  "height_pt": 502.0,
+  "orientation": "portrait",
+  "fit_scale": 0.97,
+  "printed_pt": {
+   "entity_name": 10.2,
+   "attribute": 9.2,
+   "key_type_note": 8.7,
+   "legend_note": 8.7
+  },
+  "display_width_in": 6.5,
+  "display_height_in": 6.76,
+  "principal": [
+   "approval_requests"
+  ],
+  "references": [
+   "mpas",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions",
+   "ordinances"
+  ],
+  "cross_refs": [
+   "approval_requests.result_boundary_version_id -> mpa_component_boundary_versions",
+   "approval_requests.result_mpa_id -> mpas",
+   "approval_requests.result_ordinance_id -> ordinances",
+   "approval_requests.result_spatial_component_id -> mpa_spatial_components",
+   "approval_requests.target_boundary_version_id -> mpa_component_boundary_versions",
+   "approval_requests.target_mpa_id -> mpas",
+   "approval_requests.target_ordinance_id -> ordinances",
+   "approval_requests.target_spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 8,
+  "logical": 0,
+  "omitted_attributes": {
+   "approval_requests": [
+    "legacy_request_id",
+    "request_type",
+    "action",
+    "requester_id",
+    "reviewer_id",
+    "status",
+    "reason",
+    "rejection_reason",
+    "approval_notes",
+    "proposed_payload",
+    "previous_snapshot",
+    "submitted_at",
+    "reviewed_at",
+    "created_at",
+    "updated_at",
+    "decision_note",
+    "approved_snapshot"
+   ]
+  }
+ },
+ "ov-6-notifications-audit-settings": {
+  "id": "ov-6-notifications-audit-settings",
+  "title": "Overview panel 6 of 7 - Notifications, audit logs and settings (M5)",
+  "mode": "keys",
+  "width_pt": 602.0,
+  "height_pt": 401.2,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 8.36,
+  "display_height_in": 5.57,
+  "principal": [
+   "audit_logs",
+   "system_settings",
+   "notifications"
+  ],
+  "references": [
+   "approval_requests",
+   "mpas",
+   "ordinances",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions",
+   "users"
+  ],
+  "cross_refs": [
+   "audit_logs.approval_request_id -> approval_requests",
+   "audit_logs.mpa_id -> mpas",
+   "audit_logs.ordinance_id -> ordinances",
+   "notifications.boundary_version_id -> mpa_component_boundary_versions",
+   "notifications.mpa_id -> mpas",
+   "notifications.ordinance_id -> ordinances",
+   "notifications.recipient_user_id -> users",
+   "notifications.request_id -> approval_requests",
+   "notifications.spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 9,
+  "logical": 0,
+  "omitted_attributes": {
+   "audit_logs": [
+    "actor_user_id",
+    "action",
+    "status",
+    "module",
+    "target_label",
+    "details",
+    "metadata",
+    "ip_address",
+    "device",
+    "browser",
+    "severity",
+    "created_at"
+   ],
+   "system_settings": [
+    "setting_value",
+    "updated_by",
+    "updated_at"
+   ],
+   "notifications": [
+    "notification_type",
+    "title",
+    "message",
+    "rejection_reason",
+    "is_read",
+    "created_at",
+    "read_at",
+    "deduplication_key"
+   ]
+  }
+ },
+ "ov-7-research-access": {
+  "id": "ov-7-research-access",
+  "title": "Overview panel 7 of 7 - Research access (M8)",
+  "mode": "keys",
+  "width_pt": 714.6,
+  "height_pt": 478.8,
+  "orientation": "landscape",
+  "fit_scale": 0.907,
+  "printed_pt": {
+   "entity_name": 9.5,
+   "attribute": 8.6,
+   "key_type_note": 8.2,
+   "legend_note": 8.2
+  },
+  "display_width_in": 9.0,
+  "display_height_in": 6.03,
+  "principal": [
+   "research_access_requests",
+   "research_api_claims",
+   "research_api_clients",
+   "research_access_request_items",
+   "research_access_request_item_targets",
+   "research_access_grants",
+   "research_api_access_logs",
+   "research_access_grant_items",
+   "research_access_grant_item_targets"
+  ],
+  "references": [
+   "mpas",
+   "ordinances"
+  ],
+  "cross_refs": [
+   "research_access_grant_item_targets.mpa_id -> mpas",
+   "research_access_grant_item_targets.ordinance_id -> ordinances",
+   "research_access_request_item_targets.mpa_id -> mpas",
+   "research_access_request_item_targets.ordinance_id -> ordinances"
+  ],
+  "relationships": 17,
+  "logical": 0,
+  "omitted_attributes": {
+   "research_access_requests": [
+    "requester_name",
+    "requester_email",
+    "organization",
+    "purpose",
+    "requested_scopes",
+    "status",
+    "submitted_at",
+    "reviewed_at",
+    "reviewed_by",
+    "granted_scopes",
+    "claim_lifetime_days",
+    "token_lifetime_days",
+    "admin_note",
+    "requested_token_lifetime_days",
+    "status_prefix",
+    "status_hash"
+   ],
+   "research_api_claims": [
+    "claim_prefix",
+    "claim_hash",
+    "created_at",
+    "expires_at",
+    "claimed_at",
+    "invalidated_at"
+   ],
+   "research_api_clients": [
+    "name",
+    "organization",
+    "contact_email",
+    "purpose",
+    "status",
+    "token_prefix",
+    "token_hash",
+    "scopes",
+    "created_by",
+    "created_at",
+    "expires_at",
+    "last_used_at",
+    "revoked_at",
+    "revoked_by",
+    "revocation_reason"
+   ],
+   "research_access_request_items": [
+    "scope",
+    "target_kind",
+    "target_mode",
+    "assisted_description",
+    "decision",
+    "decided_at",
+    "decided_by",
+    "resolution_note",
+    "created_at"
+   ],
+   "research_access_request_item_targets": [
+    "origin",
+    "resolved_by",
+    "resolved_at",
+    "created_at"
+   ],
+   "research_access_grants": [
+    "created_by",
+    "created_at",
+    "researcher_confirmation",
+    "researcher_responded_at",
+    "revoked_at",
+    "revoked_by",
+    "revocation_reason"
+   ],
+   "research_api_access_logs": [
+    "requested_at",
+    "method",
+    "path",
+    "status_code",
+    "scope",
+    "result_count",
+    "ip_address",
+    "user_agent"
+   ],
+   "research_access_grant_items": [
+    "target_kind",
+    "target_mode",
+    "created_at",
+    "revoked_at",
+    "revoked_by",
+    "revocation_reason"
+   ],
+   "research_access_grant_item_targets": [
+    "origin",
+    "created_at"
+   ]
+  }
+ },
+ "m1-identity-authority": {
+  "id": "m1-identity-authority",
+  "title": "M1 - Identity, sessions and Protected Authority",
+  "mode": "detail",
+  "width_pt": 647.0,
+  "height_pt": 419.0,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 8.99,
+  "display_height_in": 5.82,
+  "principal": [
+   "identity_refresh_token_sessions",
+   "identity_login_mfa_challenges",
+   "identity_user_email_verifications",
+   "users",
+   "roles",
+   "protected_authority_holders",
+   "authority_requests"
+  ],
+  "references": [],
+  "cross_refs": [],
+  "relationships": 6,
+  "logical": 3,
+  "omitted_attributes": {
+   "identity_refresh_token_sessions": [
+    "created_at"
+   ],
+   "identity_login_mfa_challenges": [
+    "otp_hash",
+    "created_at",
+    "last_sent_at",
+    "invalidated_at",
+    "max_attempts",
+    "target_email"
+   ],
+   "identity_user_email_verifications": [
+    "created_at",
+    "updated_at"
+   ],
+   "users": [
+    "password_hash",
+    "last_login_at",
+    "created_at",
+    "updated_at"
+   ],
+   "roles": [
+    "created_at"
+   ],
+   "protected_authority_holders": [
+    "granted_at",
+    "revoke_reason",
+    "totp_secret_enc",
+    "totp_last_counter",
+    "failed_attempts",
+    "locked_until",
+    "created_at",
+    "updated_at"
+   ],
+   "authority_requests": [
+    "cosigned_at",
+    "reason",
+    "created_at",
+    "updated_at"
+   ]
+  }
+ },
+ "m2-mpa-spatial": {
+  "id": "m2-mpa-spatial",
+  "title": "M2 - MPA profiles, spatial components and boundary versions",
+  "mode": "detail",
+  "width_pt": 539.2,
+  "height_pt": 514.2,
+  "orientation": "landscape",
+  "fit_scale": 0.91,
+  "printed_pt": {
+   "entity_name": 9.6,
+   "attribute": 8.6,
+   "key_type_note": 8.2,
+   "legend_note": 8.2
+  },
+  "display_width_in": 6.82,
+  "display_height_in": 6.5,
+  "principal": [
+   "mpas",
+   "mpa_geometries",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions"
+  ],
+  "references": [
+   "ordinances"
+  ],
+  "cross_refs": [
+   "mpa_component_boundary_versions.source_ordinance_id -> ordinances",
+   "mpa_spatial_components.ordinance_id -> ordinances",
+   "mpa_spatial_components.source_ordinance_id -> ordinances"
+  ],
+  "relationships": 7,
+  "logical": 0,
+  "omitted_attributes": {
+   "mpas": [
+    "legacy_mpa_id",
+    "short_name",
+    "sitio",
+    "municipality",
+    "province",
+    "location_description",
+    "public_description",
+    "public_history",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+    "archive_reason"
+   ],
+   "mpa_geometries": [
+    "verification_status",
+    "source_type",
+    "verified_at",
+    "created_at",
+    "updated_at"
+   ],
+   "mpa_spatial_components": [
+    "zone_name",
+    "site_name",
+    "boundary_description",
+    "geometry_status",
+    "verification_status",
+    "created_at",
+    "updated_at",
+    "retired_at",
+    "retirement_reason"
+   ],
+   "mpa_component_boundary_versions": [
+    "verified_at",
+    "verification_note",
+    "source_checked",
+    "created_at",
+    "updated_at",
+    "coordinate_source"
+   ]
+  }
+ },
+ "m3a-ordinance-records": {
+  "id": "m3a-ordinance-records",
+  "title": "M3a - Ordinances, MPA links, source documents, dates, sections, relationships",
+  "mode": "detail",
+  "width_pt": 685.8,
+  "height_pt": 495.5,
+  "orientation": "landscape",
+  "fit_scale": 0.945,
+  "printed_pt": {
+   "entity_name": 9.9,
+   "attribute": 9.0,
+   "key_type_note": 8.5,
+   "legend_note": 8.5
+  },
+  "display_width_in": 9.0,
+  "display_height_in": 6.5,
+  "principal": [
+   "ordinance_mpas",
+   "ordinance_relationships",
+   "ordinance_dates",
+   "ordinances",
+   "source_documents",
+   "ordinance_sections"
+  ],
+  "references": [
+   "mpas"
+  ],
+  "cross_refs": [
+   "ordinance_mpas.mpa_id -> mpas"
+  ],
+  "relationships": 10,
+  "logical": 0,
+  "omitted_attributes": {
+   "ordinance_mpas": [
+    "created_at"
+   ],
+   "ordinance_relationships": [
+    "affected_section",
+    "source_page",
+    "source_reference",
+    "verification_status",
+    "created_at",
+    "note"
+   ],
+   "ordinance_dates": [
+    "source_page",
+    "verification_status",
+    "provenance"
+   ],
+   "ordinances": [
+    "legacy_ordinance_id",
+    "summary",
+    "source_reference",
+    "is_active",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+    "retired_at",
+    "retirement_reason"
+   ],
+   "source_documents": [
+    "document_type",
+    "mime_type",
+    "page_count",
+    "checksum",
+    "uploaded_at",
+    "metadata"
+   ],
+   "ordinance_sections": [
+    "title",
+    "content",
+    "category",
+    "source_page",
+    "source_reference",
+    "verification_status",
+    "provenance",
+    "created_at",
+    "updated_at"
+   ]
+  }
+ },
+ "m3b-ordinance-rules-icons": {
+  "id": "m3b-ordinance-rules-icons",
+  "title": "M3b - Ordinance rules (regulatory provisions) and activity icons",
+  "mode": "detail",
+  "width_pt": 648.2,
+  "height_pt": 288.5,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 9.0,
+  "display_height_in": 4.01,
+  "principal": [
+   "ordinance_rules",
+   "activity_icons"
+  ],
+  "references": [
+   "ordinances",
+   "ordinance_sections",
+   "source_documents",
+   "mpa_spatial_components"
+  ],
+  "cross_refs": [
+   "ordinance_rules.ordinance_id -> ordinances",
+   "ordinance_rules.section_id -> ordinance_sections",
+   "ordinance_rules.source_document_id -> source_documents",
+   "ordinance_rules.spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 5,
+  "logical": 0,
+  "omitted_attributes": {
+   "ordinance_rules": [
+    "description",
+    "scope",
+    "source_page",
+    "verification_status",
+    "provenance",
+    "created_at",
+    "updated_at"
+   ],
+   "activity_icons": [
+    "image",
+    "image_sha256",
+    "width",
+    "height",
+    "created_at",
+    "updated_at"
+   ]
+  }
+ },
+ "m4a-declared-areas-map-references": {
+  "id": "m4a-declared-areas-map-references",
+  "title": "M4a - Ordinance declared areas and map references",
+  "mode": "detail",
+  "width_pt": 442.0,
+  "height_pt": 361.0,
+  "orientation": "portrait",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 6.14,
+  "display_height_in": 5.01,
+  "principal": [
+   "ordinance_declared_areas",
+   "ordinance_map_references"
+  ],
+  "references": [
+   "ordinances",
+   "source_documents",
+   "mpa_spatial_components"
+  ],
+  "cross_refs": [
+   "ordinance_declared_areas.ordinance_id -> ordinances",
+   "ordinance_declared_areas.source_document_id -> source_documents",
+   "ordinance_declared_areas.spatial_component_id -> mpa_spatial_components",
+   "ordinance_map_references.ordinance_id -> ordinances",
+   "ordinance_map_references.source_document_id -> source_documents"
+  ],
+  "relationships": 5,
+  "logical": 0,
+  "omitted_attributes": {
+   "ordinance_declared_areas": [
+    "area_name",
+    "scope",
+    "area_type",
+    "source_page",
+    "verification_status",
+    "provenance",
+    "raw_declared_value",
+    "source_reference"
+   ],
+   "ordinance_map_references": [
+    "description",
+    "source_page",
+    "verification_status",
+    "provenance",
+    "source_reference"
+   ]
+  }
+ },
+ "m4b-spatial-sources-points": {
+  "id": "m4b-spatial-sources-points",
+  "title": "M4b - Ordinance spatial sources and coordinate points",
+  "mode": "detail",
+  "width_pt": 545.1,
+  "height_pt": 415.5,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 7.57,
+  "display_height_in": 5.77,
+  "principal": [
+   "ordinance_spatial_sources",
+   "ordinance_spatial_points"
+  ],
+  "references": [
+   "ordinances",
+   "ordinance_map_references",
+   "source_documents",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions"
+  ],
+  "cross_refs": [
+   "ordinance_spatial_sources.boundary_version_id -> mpa_component_boundary_versions",
+   "ordinance_spatial_sources.map_reference_id -> ordinance_map_references",
+   "ordinance_spatial_sources.ordinance_id -> ordinances",
+   "ordinance_spatial_sources.source_document_id -> source_documents",
+   "ordinance_spatial_sources.spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 6,
+  "logical": 0,
+  "omitted_attributes": {
+   "ordinance_spatial_sources": [
+    "coordinate_table_label",
+    "raw_legal_description",
+    "source_page",
+    "source_reference",
+    "axis_description",
+    "units",
+    "crs_raw_text",
+    "projection",
+    "grid_zone",
+    "verification_status",
+    "unresolved_note",
+    "provenance",
+    "created_at",
+    "updated_at",
+    "source_x",
+    "source_y"
+   ],
+   "ordinance_spatial_points": [
+    "point_label",
+    "raw_coordinate_text",
+    "raw_row_text",
+    "candidate_first",
+    "candidate_second",
+    "status",
+    "source_note",
+    "verification_status",
+    "source_page"
+   ]
+  }
+ },
+ "m5a-approval-requests": {
+  "id": "m5a-approval-requests",
+  "title": "M5a - Approval requests and their typed targets/results",
+  "mode": "detail",
+  "width_pt": 583.9,
+  "height_pt": 483.0,
+  "orientation": "landscape",
+  "fit_scale": 0.969,
+  "printed_pt": {
+   "entity_name": 10.2,
+   "attribute": 9.2,
+   "key_type_note": 8.7,
+   "legend_note": 8.7
+  },
+  "display_width_in": 7.86,
+  "display_height_in": 6.5,
+  "principal": [
+   "approval_requests"
+  ],
+  "references": [
+   "mpas",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions",
+   "ordinances"
+  ],
+  "cross_refs": [
+   "approval_requests.result_boundary_version_id -> mpa_component_boundary_versions",
+   "approval_requests.result_mpa_id -> mpas",
+   "approval_requests.result_ordinance_id -> ordinances",
+   "approval_requests.result_spatial_component_id -> mpa_spatial_components",
+   "approval_requests.target_boundary_version_id -> mpa_component_boundary_versions",
+   "approval_requests.target_mpa_id -> mpas",
+   "approval_requests.target_ordinance_id -> ordinances",
+   "approval_requests.target_spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 8,
+  "logical": 0,
+  "omitted_attributes": {
+   "approval_requests": [
+    "legacy_request_id",
+    "reason",
+    "rejection_reason",
+    "approval_notes",
+    "previous_snapshot",
+    "created_at",
+    "updated_at",
+    "decision_note",
+    "approved_snapshot"
+   ]
+  }
+ },
+ "m5b-notifications-audit-settings": {
+  "id": "m5b-notifications-audit-settings",
+  "title": "M5b - Notifications, audit logs and system settings",
+  "mode": "detail",
+  "width_pt": 728.5,
+  "height_pt": 388.2,
+  "orientation": "landscape",
+  "fit_scale": 0.889,
+  "printed_pt": {
+   "entity_name": 9.3,
+   "attribute": 8.5,
+   "key_type_note": 8.0,
+   "legend_note": 8.0
+  },
+  "display_width_in": 9.0,
+  "display_height_in": 4.8,
+  "principal": [
+   "audit_logs",
+   "system_settings",
+   "notifications"
+  ],
+  "references": [
+   "approval_requests",
+   "mpas",
+   "ordinances",
+   "mpa_spatial_components",
+   "mpa_component_boundary_versions",
+   "users"
+  ],
+  "cross_refs": [
+   "audit_logs.approval_request_id -> approval_requests",
+   "audit_logs.mpa_id -> mpas",
+   "audit_logs.ordinance_id -> ordinances",
+   "notifications.boundary_version_id -> mpa_component_boundary_versions",
+   "notifications.mpa_id -> mpas",
+   "notifications.ordinance_id -> ordinances",
+   "notifications.recipient_user_id -> users",
+   "notifications.request_id -> approval_requests",
+   "notifications.spatial_component_id -> mpa_spatial_components"
+  ],
+  "relationships": 9,
+  "logical": 0,
+  "omitted_attributes": {
+   "audit_logs": [
+    "status",
+    "module",
+    "target_label",
+    "details",
+    "metadata",
+    "ip_address",
+    "device",
+    "browser",
+    "severity"
+   ],
+   "system_settings": [],
+   "notifications": [
+    "title",
+    "message",
+    "rejection_reason",
+    "created_at",
+    "read_at",
+    "deduplication_key"
+   ]
+  }
+ },
+ "m6-incidents-ecosystems": {
+  "id": "m6-incidents-ecosystems",
+  "title": "M6 - Field incidents and ecosystem records",
+  "mode": "detail",
+  "width_pt": 662.9,
+  "height_pt": 351.5,
+  "orientation": "landscape",
+  "fit_scale": 0.978,
+  "printed_pt": {
+   "entity_name": 10.3,
+   "attribute": 9.3,
+   "key_type_note": 8.8,
+   "legend_note": 8.8
+  },
+  "display_width_in": 9.0,
+  "display_height_in": 4.77,
+  "principal": [
+   "field_incident_analysis",
+   "field_incidents",
+   "ecosystem_records"
+  ],
+  "references": [
+   "mpas",
+   "source_documents"
+  ],
+  "cross_refs": [
+   "ecosystem_records.mpa_id -> mpas",
+   "ecosystem_records.source_document_id -> source_documents",
+   "field_incidents.mpa_id -> mpas"
+  ],
+  "relationships": 4,
+  "logical": 0,
+  "omitted_attributes": {
+   "field_incident_analysis": [
+    "recommended_action",
+    "priority_level",
+    "detected_risk_factors",
+    "created_at"
+   ],
+   "field_incidents": [
+    "severity",
+    "priority",
+    "suspects",
+    "evidence_description",
+    "location_description",
+    "raw_location_text",
+    "notes",
+    "report_source",
+    "source_description",
+    "location_certainty",
+    "incident_narrative",
+    "immediate_action",
+    "immediate_response_required",
+    "reviewed_at",
+    "review_feedback",
+    "reported_at",
+    "created_at",
+    "updated_at"
+   ],
+   "ecosystem_records": [
+    "area_unit",
+    "status",
+    "source_reference",
+    "notes",
+    "created_at",
+    "updated_at",
+    "verified_at"
+   ]
+  }
+ },
+ "m7-meat": {
+  "id": "m7-meat",
+  "title": "M7 - MPA MEAT assessment",
+  "mode": "detail",
+  "width_pt": 612.8,
+  "height_pt": 315.8,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 8.51,
+  "display_height_in": 4.39,
+  "principal": [
+   "effectiveness_assessments",
+   "meat_assessment_responses",
+   "meat_items"
+  ],
+  "references": [
+   "mpas"
+  ],
+  "cross_refs": [
+   "effectiveness_assessments.mpa_id -> mpas"
+  ],
+  "relationships": 3,
+  "logical": 0,
+  "omitted_attributes": {
+   "effectiveness_assessments": [
+    "evaluator_organization",
+    "evaluator_role",
+    "notes",
+    "admin_feedback",
+    "reviewed_at",
+    "returned_at",
+    "created_at",
+    "updated_at"
+   ],
+   "meat_assessment_responses": [
+    "remarks",
+    "created_at",
+    "updated_at"
+   ],
+   "meat_items": [
+    "section_code",
+    "title",
+    "guide_question",
+    "verification_guidance",
+    "created_at"
+   ]
+  }
+ },
+ "m8a-research-requests": {
+  "id": "m8a-research-requests",
+  "title": "M8a - Research access requests, requested targets and claims",
+  "mode": "detail",
+  "width_pt": 603.9,
+  "height_pt": 440.2,
+  "orientation": "landscape",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 8.39,
+  "display_height_in": 6.11,
+  "principal": [
+   "research_access_requests",
+   "research_api_claims",
+   "research_access_request_items",
+   "research_access_request_item_targets"
+  ],
+  "references": [
+   "research_api_clients",
+   "mpas",
+   "ordinances"
+  ],
+  "cross_refs": [
+   "research_access_request_item_targets.mpa_id -> mpas",
+   "research_access_request_item_targets.ordinance_id -> ordinances",
+   "research_api_claims.research_client_id -> research_api_clients"
+  ],
+  "relationships": 6,
+  "logical": 0,
+  "omitted_attributes": {
+   "research_access_requests": [
+    "requester_name",
+    "organization",
+    "purpose",
+    "reviewed_at",
+    "granted_scopes",
+    "claim_lifetime_days",
+    "token_lifetime_days",
+    "admin_note",
+    "requested_token_lifetime_days",
+    "status_prefix",
+    "status_hash"
+   ],
+   "research_api_claims": [
+    "claim_hash",
+    "created_at"
+   ],
+   "research_access_request_items": [
+    "assisted_description",
+    "decided_at",
+    "resolution_note",
+    "created_at"
+   ],
+   "research_access_request_item_targets": [
+    "resolved_at",
+    "created_at"
+   ]
+  }
+ },
+ "m8b-research-grants": {
+  "id": "m8b-research-grants",
+  "title": "M8b - Research access grants, grant items and grant targets",
+  "mode": "detail",
+  "width_pt": 675.3,
+  "height_pt": 516.5,
+  "orientation": "landscape",
+  "fit_scale": 0.906,
+  "printed_pt": {
+   "entity_name": 9.5,
+   "attribute": 8.6,
+   "key_type_note": 8.2,
+   "legend_note": 8.2
+  },
+  "display_width_in": 8.5,
+  "display_height_in": 6.5,
+  "principal": [
+   "research_access_grants",
+   "research_access_grant_items",
+   "research_access_grant_item_targets"
+  ],
+  "references": [
+   "research_access_requests",
+   "research_access_request_items",
+   "research_access_request_item_targets",
+   "mpas",
+   "ordinances"
+  ],
+  "cross_refs": [
+   "research_access_grant_item_targets.mpa_id -> mpas",
+   "research_access_grant_item_targets.ordinance_id -> ordinances",
+   "research_access_grant_item_targets.source_request_target_id -> research_access_request_item_targets",
+   "research_access_grant_items.source_request_item_id -> research_access_request_items",
+   "research_access_grants.request_id -> research_access_requests"
+  ],
+  "relationships": 7,
+  "logical": 0,
+  "omitted_attributes": {
+   "research_access_grants": [
+    "created_at",
+    "researcher_responded_at",
+    "revocation_reason"
+   ],
+   "research_access_grant_items": [
+    "created_at",
+    "revocation_reason"
+   ],
+   "research_access_grant_item_targets": [
+    "created_at"
+   ]
+  }
+ },
+ "m8c-research-credentials-logs": {
+  "id": "m8c-research-credentials-logs",
+  "title": "M8c - Research API credentials and access logs",
+  "mode": "detail",
+  "width_pt": 459.4,
+  "height_pt": 474.0,
+  "orientation": "portrait",
+  "fit_scale": 1.0,
+  "printed_pt": {
+   "entity_name": 10.5,
+   "attribute": 9.5,
+   "key_type_note": 9.0,
+   "legend_note": 9.0
+  },
+  "display_width_in": 6.38,
+  "display_height_in": 6.58,
+  "principal": [
+   "research_api_clients",
+   "research_api_access_logs"
+  ],
+  "references": [
+   "research_access_grants",
+   "research_access_grant_items"
+  ],
+  "cross_refs": [
+   "research_api_access_logs.grant_item_id -> research_access_grant_items",
+   "research_api_clients.grant_id -> research_access_grants"
+  ],
+  "relationships": 4,
+  "logical": 0,
+  "omitted_attributes": {
+   "research_api_clients": [
+    "name",
+    "organization",
+    "contact_email",
+    "purpose",
+    "token_hash",
+    "created_at",
+    "last_used_at",
+    "revocation_reason"
+   ],
+   "research_api_access_logs": [
+    "method",
+    "result_count",
+    "ip_address",
+    "user_agent"
+   ]
+  }
+ }
+}

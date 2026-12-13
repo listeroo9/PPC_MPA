@@ -1,0 +1,20 @@
+{
+ "n_fk_lines": 116,
+ "n_fk_constraints": 117,
+ "n_composite": 8,
+ "n_composite_overlap": 4,
+ "n_pairs": 91,
+ "n_self": 3,
+ "by_ondel": {
+  "RESTRICT": 89,
+  "SET NULL": 27,
+  "CASCADE": 1
+ },
+ "n_users": 38,
+ "n_notvalid": 3,
+ "n_cols": 557,
+ "n_logical": 6,
+ "overview_edges": 71,
+ "n_attr_omitted": 35,
+ "n_tables": 42
+}

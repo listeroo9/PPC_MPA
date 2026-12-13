@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="545.1pt" height="415.5pt" viewBox="0 0 545.1 415.5" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="M4b - Ordinance spatial sources and coordinate points">
+<rect x="0" y="0" width="545.1" height="415.5" fill="#ffffff"/>
+<text x="10.0" y="16" font-size="11.5" font-weight="bold" fill="#111111">M4b - Ordinance spatial sources and coordinate points</text>
+<g stroke="#333333" stroke-width="0.9" fill="none">
+<polyline points="300.1,55.8 261.1,55.8 261.1,64.2 237.1,64.2"/>
+<line x1="294.1" y1="51.8" x2="294.1" y2="59.8"/>
+<line x1="290.1" y1="51.8" x2="290.1" y2="59.8"/>
+<line x1="246.1" y1="64.2" x2="237.1" y2="59.2"/>
+<line x1="246.1" y1="64.2" x2="237.1" y2="64.2"/>
+<line x1="246.1" y1="64.2" x2="237.1" y2="69.2"/>
+<circle cx="250.6" cy="64.2" r="3.2" fill="#ffffff"/>
+<polyline points="300.1,215.0 266.1,215.0 266.1,77.8 237.1,77.8"/>
+<line x1="294.1" y1="211.0" x2="294.1" y2="219.0"/>
+<circle cx="286.6" cy="215.0" r="3.2" fill="#ffffff"/>
+<line x1="246.1" y1="77.8" x2="237.1" y2="72.8"/>
+<line x1="246.1" y1="77.8" x2="237.1" y2="77.8"/>
+<line x1="246.1" y1="77.8" x2="237.1" y2="82.8"/>
+<circle cx="250.6" cy="77.8" r="3.2" fill="#ffffff"/>
+<polyline points="300.1,163.2 271.1,163.2 271.1,91.2 237.1,91.2"/>
+<line x1="294.1" y1="159.2" x2="294.1" y2="167.2"/>
+<circle cx="286.6" cy="163.2" r="3.2" fill="#ffffff"/>
+<line x1="246.1" y1="91.2" x2="237.1" y2="86.2"/>
+<line x1="246.1" y1="91.2" x2="237.1" y2="91.2"/>
+<line x1="246.1" y1="91.2" x2="237.1" y2="96.2"/>
+<circle cx="250.6" cy="91.2" r="3.2" fill="#ffffff"/>
+<polyline points="300.1,269.8 281.1,269.8 281.1,158.8 237.1,158.8"/>
+<line x1="294.1" y1="265.8" x2="294.1" y2="273.8"/>
+<circle cx="286.6" cy="269.8" r="3.2" fill="#ffffff"/>
+<line x1="246.1" y1="158.8" x2="237.1" y2="153.8"/>
+<line x1="246.1" y1="158.8" x2="237.1" y2="158.8"/>
+<line x1="246.1" y1="158.8" x2="237.1" y2="163.8"/>
+<circle cx="250.6" cy="158.8" r="3.2" fill="#ffffff"/>
+<polyline points="300.1,105.5 276.1,105.5 276.1,172.2 237.1,172.2"/>
+<line x1="294.1" y1="101.5" x2="294.1" y2="109.5"/>
+<circle cx="286.6" cy="105.5" r="3.2" fill="#ffffff"/>
+<line x1="246.1" y1="172.2" x2="237.1" y2="167.2"/>
+<line x1="246.1" y1="172.2" x2="237.1" y2="172.2"/>
+<line x1="246.1" y1="172.2" x2="237.1" y2="177.2"/>
+<circle cx="250.6" cy="172.2" r="3.2" fill="#ffffff"/>
+<polyline points="237.1,50.8 256.1,50.8 256.1,235.2 183.0,235.2"/>
+<line x1="243.1" y1="46.8" x2="243.1" y2="54.8"/>
+<line x1="247.1" y1="46.8" x2="247.1" y2="54.8"/>
+<line x1="192.0" y1="235.2" x2="183.0" y2="230.2"/>
+<line x1="192.0" y1="235.2" x2="183.0" y2="235.2"/>
+<line x1="192.0" y1="235.2" x2="183.0" y2="240.2"/>
+<circle cx="196.5" cy="235.2" r="3.2" fill="#ffffff"/>
+</g>
+<g>
+<rect x="10.0" y="26.0" width="227.1" height="157.0" fill="#ffffff" stroke="#111111" stroke-width="0.9"/>
+<rect x="10.0" y="26.0" width="227.1" height="18.0" fill="#dde5ee" stroke="#111111" stroke-width="0.9"/>
+<text x="15.0" y="38.6" font-size="10.5" font-weight="bold" fill="#111111">ordinance_spatial_sources</text>
+<text x="15.0" y="54.0" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="33.5" y="54.0" font-size="9.5" fill="#111111">spatial_source_id</text>
+<text x="232.1" y="54.0" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="10.5" y="57.5" width="226.1" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="67.5" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="67.5" font-size="9.5" fill="#111111">ordinance_id</text>
+<text x="232.1" y="67.5" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="15.0" y="81.0" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="81.0" font-size="9.5" fill="#111111">spatial_component_id</text>
+<text x="232.1" y="81.0" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="10.5" y="84.5" width="226.1" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="94.5" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="94.5" font-size="9.5" fill="#111111">source_document_id</text>
+<text x="232.1" y="94.5" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="15.0" y="108.0" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="108.0" font-size="9.5" fill="#111111">source_type</text>
+<text x="232.1" y="108.0" font-size="9.0" fill="#444444" text-anchor="end">coordinate_source_type</text>
+<rect x="10.5" y="111.5" width="226.1" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="121.5" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="121.5" font-size="9.5" fill="#111111">raw_coordinate_text</text>
+<text x="232.1" y="121.5" font-size="9.0" fill="#444444" text-anchor="end">text</text>
+<text x="15.0" y="135.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="135.1" font-size="9.5" fill="#111111">datum</text>
+<text x="232.1" y="135.1" font-size="9.0" fill="#444444" text-anchor="end">text</text>
+<rect x="10.5" y="138.5" width="226.1" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="148.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="148.6" font-size="9.5" fill="#111111">epsg_code</text>
+<text x="232.1" y="148.6" font-size="9.0" fill="#444444" text-anchor="end">varchar(32)</text>
+<text x="15.0" y="162.1" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="162.1" font-size="9.5" fill="#111111">boundary_version_id*</text>
+<text x="232.1" y="162.1" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="10.5" y="165.5" width="226.1" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="175.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="175.6" font-size="9.5" fill="#111111">map_reference_id</text>
+<text x="232.1" y="175.6" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g>
+<rect x="10.0" y="197.0" width="173.0" height="103.0" fill="#ffffff" stroke="#111111" stroke-width="0.9"/>
+<rect x="10.0" y="197.0" width="173.0" height="18.0" fill="#dde5ee" stroke="#111111" stroke-width="0.9"/>
+<text x="15.0" y="209.6" font-size="10.5" font-weight="bold" fill="#111111">ordinance_spatial_points</text>
+<text x="15.0" y="225.1" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="33.5" y="225.1" font-size="9.5" fill="#111111">spatial_point_id</text>
+<text x="178.0" y="225.1" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="10.5" y="228.5" width="172.0" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="238.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="33.5" y="238.6" font-size="9.5" fill="#111111">spatial_source_id</text>
+<text x="178.0" y="238.6" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<text x="15.0" y="252.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="252.1" font-size="9.5" fill="#111111">latitude</text>
+<text x="178.0" y="252.1" font-size="9.0" fill="#444444" text-anchor="end">numeric(10,7)</text>
+<rect x="10.5" y="255.5" width="172.0" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="265.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="265.6" font-size="9.5" fill="#111111">longitude</text>
+<text x="178.0" y="265.6" font-size="9.0" fill="#444444" text-anchor="end">numeric(10,7)</text>
+<text x="15.0" y="279.1" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="279.1" font-size="9.5" fill="#111111">geometry</text>
+<text x="178.0" y="279.1" font-size="9.0" fill="#444444" text-anchor="end">Point 4326</text>
+<rect x="10.5" y="282.5" width="172.0" height="13.5" fill="#f5f5f5"/>
+<text x="15.0" y="292.6" font-size="9.0" font-weight="bold" fill="#111111"></text>
+<text x="33.5" y="292.6" font-size="9.5" fill="#111111">sequence_number</text>
+<text x="178.0" y="292.6" font-size="9.0" fill="#444444" text-anchor="end">integer</text>
+</g>
+<g>
+<rect x="300.1" y="26.0" width="110.1" height="40.8" fill="#ffffff" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<rect x="300.1" y="26.0" width="110.1" height="18.0" fill="#eeeeee" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<text x="305.1" y="38.6" font-size="10.5" font-weight="bold" fill="#111111">ordinances<tspan font-size="9.0" font-weight="normal" fill="#444444">  (ref. M3)</tspan></text>
+<text x="305.1" y="54.0" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="323.6" y="54.0" font-size="9.5" fill="#111111">ordinance_id</text>
+<text x="405.2" y="54.0" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g>
+<rect x="300.1" y="80.8" width="185.0" height="40.8" fill="#ffffff" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<rect x="300.1" y="80.8" width="185.0" height="18.0" fill="#eeeeee" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<text x="305.1" y="93.3" font-size="10.5" font-weight="bold" fill="#111111">ordinance_map_references<tspan font-size="9.0" font-weight="normal" fill="#444444">  (ref. M4)</tspan></text>
+<text x="305.1" y="108.8" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="323.6" y="108.8" font-size="9.5" fill="#111111">map_reference_id</text>
+<text x="480.1" y="108.8" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g>
+<rect x="300.1" y="135.5" width="144.9" height="40.8" fill="#ffffff" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<rect x="300.1" y="135.5" width="144.9" height="18.0" fill="#eeeeee" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<text x="305.1" y="148.1" font-size="10.5" font-weight="bold" fill="#111111">source_documents<tspan font-size="9.0" font-weight="normal" fill="#444444">  (ref. M3)</tspan></text>
+<text x="305.1" y="163.6" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="323.6" y="163.6" font-size="9.5" fill="#111111">source_document_id</text>
+<text x="440.0" y="163.6" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g>
+<rect x="300.1" y="190.2" width="177.4" height="40.8" fill="#ffffff" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<rect x="300.1" y="190.2" width="177.4" height="18.0" fill="#eeeeee" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<text x="305.1" y="202.8" font-size="10.5" font-weight="bold" fill="#111111">mpa_spatial_components<tspan font-size="9.0" font-weight="normal" fill="#444444">  (ref. M2)</tspan></text>
+<text x="305.1" y="218.3" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="323.6" y="218.3" font-size="9.5" fill="#111111">spatial_component_id</text>
+<text x="472.5" y="218.3" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g>
+<rect x="300.1" y="245.0" width="235.0" height="49.0" fill="#ffffff" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<rect x="300.1" y="245.0" width="235.0" height="18.0" fill="#eeeeee" stroke="#111111" stroke-width="0.9" stroke-dasharray="4,2.5"/>
+<text x="305.1" y="257.6" font-size="10.5" font-weight="bold" fill="#111111">mpa_component_boundary_versions<tspan font-size="9.0" font-weight="normal" fill="#444444">  (ref. M2)</tspan></text>
+<text x="305.1" y="273.1" font-size="9.0" font-weight="bold" fill="#111111">PK</text>
+<text x="323.6" y="273.1" font-size="9.5" fill="#111111">boundary_version_id</text>
+<text x="530.1" y="273.1" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+<rect x="300.6" y="276.5" width="234.0" height="13.5" fill="#f5f5f5"/>
+<text x="305.1" y="286.6" font-size="9.0" font-weight="bold" fill="#111111">FK</text>
+<text x="323.6" y="286.6" font-size="9.5" fill="#111111">spatial_component_id</text>
+<text x="530.1" y="286.6" font-size="9.0" fill="#444444" text-anchor="end">uuid</text>
+</g>
+<g font-size="9.0" fill="#111111">
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="10.0" y1="312.0" x2="56.0" y2="312.0"/>
+<line x1="16.0" y1="308.0" x2="16.0" y2="316.0"/>
+<line x1="20.0" y1="308.0" x2="20.0" y2="316.0"/>
+<line x1="47.0" y1="312.0" x2="56.0" y2="307.0"/>
+<line x1="47.0" y1="312.0" x2="56.0" y2="312.0"/>
+<line x1="47.0" y1="312.0" x2="56.0" y2="317.0"/>
+<circle cx="42.5" cy="312.0" r="3.2" fill="#ffffff"/>
+</g>
+<text x="60.0" y="315.0">one : zero-or-many (FK NOT NULL)</text>
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="217.0" y1="312.0" x2="263.0" y2="312.0"/>
+<line x1="223.0" y1="308.0" x2="223.0" y2="316.0"/>
+<circle cx="230.5" cy="312.0" r="3.2" fill="#ffffff"/>
+<line x1="254.0" y1="312.0" x2="263.0" y2="307.0"/>
+<line x1="254.0" y1="312.0" x2="263.0" y2="312.0"/>
+<line x1="254.0" y1="312.0" x2="263.0" y2="317.0"/>
+<circle cx="249.5" cy="312.0" r="3.2" fill="#ffffff"/>
+</g>
+<text x="267.0" y="315.0">zero-or-one : zero-or-many (FK nullable)</text>
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="10.0" y1="325.0" x2="56.0" y2="325.0"/>
+<line x1="16.0" y1="321.0" x2="16.0" y2="329.0"/>
+<line x1="20.0" y1="321.0" x2="20.0" y2="329.0"/>
+<line x1="49.0" y1="321.0" x2="49.0" y2="329.0"/>
+<circle cx="42.5" cy="325.0" r="3.2" fill="#ffffff"/>
+</g>
+<text x="60.0" y="328.0">one : zero-or-one (unique FK)</text>
+<g stroke="#333333" stroke-width="0.9" fill="none"><line x1="192.5" y1="325.0" x2="238.5" y2="325.0" stroke-dasharray="3.5,2.5"/>
+<line x1="198.5" y1="321.0" x2="198.5" y2="329.0"/>
+<line x1="202.5" y1="321.0" x2="202.5" y2="329.0"/>
+<line x1="229.5" y1="325.0" x2="238.5" y2="320.0"/>
+<line x1="229.5" y1="325.0" x2="238.5" y2="325.0"/>
+<line x1="229.5" y1="325.0" x2="238.5" y2="330.0"/>
+<circle cx="225.0" cy="325.0" r="3.2" fill="#ffffff"/>
+</g>
+<text x="242.5" y="328.0">logical reference, no FK</text>
+<rect x="10.0" y="334.0" width="40" height="9" fill="#eeeeee" stroke="#111111" stroke-width="0.8" stroke-dasharray="3,2"/>
+<text x="60.0" y="341.0">grey header, dashed border = reference entity (documented elsewhere)</text>
+<text x="10.0" y="356.0" fill="#111111">PK = primary key  ·  FK = foreign key  ·  LR = logical reference (no FK)  ·  * = composite FK (see note)</text>
+<text x="10.0" y="366.5" fill="#444444">* ordinance_spatial_sources.(boundary_version_id, spatial_component_id) = one composite FK -&gt;</text>
+<text x="10.0" y="377.0" fill="#444444">   mpa_component_boundary_versions.(boundary_version_id, spatial_component_id) (one line).</text>
+<text x="10.0" y="387.5" fill="#444444">Lines end at the child's FK row; the parent end refers to the parent's primary key (or to the composite key in a * note).</text>
+<text x="10.0" y="398.0" fill="#444444">Selected attributes only; the complete column list of every table is in DATABASE_DATA_DICTIONARY.md.</text>
+</g></svg>

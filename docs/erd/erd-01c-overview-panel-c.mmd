@@ -1,0 +1,92 @@
+%% PPC MPA - OVERVIEW ERD, PANEL C: Identity, Protected Authority, approvals, notifications, audit and settings.
+%% Overview (not the complete attribute-level model): PK and relationship FK columns only; user-attribution FKs omitted;
+%% several FKs between the same two tables are drawn as one line whose label lists the columns.
+%% Entities labelled 'shared ...' are core in another panel and show key columns only. Solid = physical FK; dashed = logical, no FK.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 14}}}%%
+erDiagram
+  roles {
+    uuid role_id PK
+  }
+  users {
+    uuid user_id PK
+    uuid role_id FK
+  }
+  approval_requests {
+    uuid approval_request_id PK
+    uuid target_mpa_id FK
+    uuid target_spatial_component_id FK
+    uuid target_boundary_version_id FK
+    uuid target_ordinance_id FK
+    uuid result_mpa_id FK
+    uuid result_spatial_component_id FK
+    uuid result_boundary_version_id FK
+    uuid result_ordinance_id FK
+  }
+  notifications {
+    uuid notification_id PK
+    uuid recipient_user_id FK
+    uuid request_id FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid spatial_component_id FK
+    uuid boundary_version_id FK
+  }
+  audit_logs {
+    uuid audit_log_id PK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    uuid approval_request_id FK
+  }
+  system_settings {
+    varchar(100) setting_key PK
+  }
+  protected_authority_holders {
+    uuid holder_id PK
+    uuid user_id FK
+  }
+  authority_requests {
+    uuid request_id PK
+    uuid subject_user_id FK
+  }
+  identity_refresh_token_sessions {
+    varchar(255) jti PK
+  }
+  identity_login_mfa_challenges {
+    uuid challenge_id PK
+  }
+  identity_user_email_verifications {
+    uuid user_id PK
+  }
+  mpas["mpas (shared, see panel A)"] {
+    uuid mpa_id PK
+  }
+  mpa_spatial_components["mpa_spatial_components (shared, see panel A)"] {
+    uuid spatial_component_id PK
+    uuid mpa_id FK
+  }
+  mpa_component_boundary_versions["mpa_component_boundary_versions (shared, see panel A)"] {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK
+  }
+  ordinances["ordinances (shared, see panel B)"] {
+    uuid ordinance_id PK
+  }
+  roles ||--o{ users : "role_id"
+  mpas |o--o{ approval_requests : "target_mpa_id / result_mpa_id"
+  mpa_spatial_components |o--o{ approval_requests : "target_spatial_component_id / result_spatial_component_id"
+  mpa_component_boundary_versions |o--o{ approval_requests : "target_boundary_version_id / result_boundary_version_id"
+  ordinances |o--o{ approval_requests : "target_ordinance_id / result_ordinance_id"
+  users ||--o{ notifications : "recipient_user_id"
+  approval_requests |o--o{ notifications : "request_id"
+  mpas |o--o{ notifications : "mpa_id"
+  ordinances |o--o{ notifications : "ordinance_id"
+  mpa_spatial_components |o--o{ notifications : "spatial_component_id"
+  mpa_component_boundary_versions |o--o{ notifications : "boundary_version_id"
+  mpas |o--o{ audit_logs : "mpa_id"
+  ordinances |o--o{ audit_logs : "ordinance_id"
+  approval_requests |o--o{ audit_logs : "approval_request_id"
+  users ||--o{ protected_authority_holders : "user_id"
+  users ||--o{ authority_requests : "subject_user_id"
+  users ||..o{ identity_refresh_token_sessions : "logical, no FK: user_id"
+  users ||..o{ identity_login_mfa_challenges : "logical, no FK: user_id"
+  users ||..o| identity_user_email_verifications : "logical, no FK: user_id"

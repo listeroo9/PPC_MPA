@@ -1,0 +1,57 @@
+%% PPC MPA - MODULE M7: MPA MEAT assessment.
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  effectiveness_assessments {
+    uuid assessment_id PK
+    uuid mpa_id FK "NN"
+    date assessment_date "NN"
+    uuid submitted_by FK "NN"
+    assessment_status status "NN"
+    varchar(200) evaluator_name "NN"
+    varchar(255) evaluator_organization
+    varchar(128) evaluator_role
+    text notes
+    text admin_feedback
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    uuid returned_by FK
+    timestamptz returned_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  meat_items {
+    uuid meat_item_id PK
+    varchar(16) item_code UK "NN"
+    integer level_number "NN"
+    varchar(16) section_code
+    text title "NN"
+    text guide_question "NN"
+    text verification_guidance
+    smallint max_points "NN"
+    boolean is_threshold "NN"
+    integer sequence_number UK "NN"
+    timestamptz created_at "NN"
+  }
+  meat_assessment_responses {
+    uuid response_id PK
+    uuid assessment_id FK "NN"
+    uuid meat_item_id FK "NN"
+    smallint actual_points
+    text remarks
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  mpas["mpas (shared, see M2)"] {
+    uuid mpa_id PK
+  }
+  users["users (shared, see M1)"] {
+    uuid user_id PK
+  }
+  mpas ||--o{ effectiveness_assessments : "mpa_id"
+  users ||--o{ effectiveness_assessments : "submitted_by"
+  users |o--o{ effectiveness_assessments : "reviewed_by"
+  users |o--o{ effectiveness_assessments : "returned_by"
+  effectiveness_assessments ||--o{ meat_assessment_responses : "assessment_id"
+  meat_items ||--o{ meat_assessment_responses : "meat_item_id"

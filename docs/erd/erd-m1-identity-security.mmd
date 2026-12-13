@@ -1,0 +1,97 @@
+%% PPC MPA - MODULE M1: Identity, authentication, sessions and Protected Authority.
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  roles {
+    uuid role_id PK
+    varchar(32) role_code UK "NN"
+    varchar(100) role_name "NN"
+    timestamptz created_at "NN"
+  }
+  users {
+    uuid user_id PK
+    uuid role_id FK "NN"
+    varchar(320) email UK "NN"
+    varchar(200) display_name "NN"
+    text password_hash
+    boolean must_change_password "NN"
+    user_status status "NN"
+    timestamptz last_login_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    timestamptz deleted_at
+  }
+  protected_authority_holders {
+    uuid holder_id PK
+    uuid user_id FK "NN"
+    varchar(24) status "NN"
+    varchar(16) granted_how "NN"
+    uuid granted_by FK
+    timestamptz granted_at "NN"
+    timestamptz activated_at
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revoke_reason
+    bytea totp_secret_enc
+    timestamptz totp_enrolled_at
+    bigint totp_last_counter
+    integer failed_attempts "NN"
+    timestamptz locked_until
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  authority_requests {
+    uuid request_id PK
+    varchar(16) kind "NN"
+    uuid subject_user_id FK "NN"
+    uuid proposed_by FK
+    uuid cosigned_by FK
+    timestamptz cosigned_at
+    varchar(16) state "NN"
+    text reason
+    timestamptz not_before
+    timestamptz expires_at "NN"
+    timestamptz decided_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  identity_refresh_token_sessions {
+    varchar(255) jti PK
+    uuid user_id "NN"
+    timestamptz expires_at "NN"
+    timestamptz revoked_at
+    timestamptz created_at "NN"
+  }
+  identity_login_mfa_challenges {
+    uuid challenge_id PK
+    uuid user_id "NN"
+    varchar(64) purpose "NN"
+    varchar(255) otp_hash "NN"
+    timestamptz created_at "NN"
+    timestamptz expires_at "NN"
+    timestamptz last_sent_at "NN"
+    timestamptz consumed_at
+    timestamptz invalidated_at
+    smallint attempt_count "NN"
+    smallint max_attempts "NN"
+    varchar(320) target_email
+  }
+  identity_user_email_verifications {
+    uuid user_id PK
+    boolean email_verified "NN"
+    varchar(320) verified_email
+    timestamptz email_verified_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  roles ||--o{ users : "role_id"
+  users ||--o{ protected_authority_holders : "user_id"
+  users |o--o{ protected_authority_holders : "granted_by"
+  users |o--o{ protected_authority_holders : "revoked_by"
+  users ||--o{ authority_requests : "subject_user_id"
+  users |o--o{ authority_requests : "proposed_by"
+  users |o--o{ authority_requests : "cosigned_by"
+  users ||..o{ identity_refresh_token_sessions : "logical, no FK: user_id"
+  users ||..o{ identity_login_mfa_challenges : "logical, no FK: user_id"
+  users ||..o| identity_user_email_verifications : "logical, no FK: user_id"

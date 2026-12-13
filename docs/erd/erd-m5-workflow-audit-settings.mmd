@@ -1,0 +1,119 @@
+%% PPC MPA - MODULE M5: Approvals, notifications, audit and system settings.
+%% Core entities show all attributes. Entities labelled 'shared ...' belong to another module and show key columns only.
+%% Solid = physical FK; dashed = logical relationship without an FK. Types: '_' inside parentheses = comma.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  approval_requests {
+    uuid approval_request_id PK
+    varchar(100) legacy_request_id
+    approval_request_type request_type "NN"
+    approval_action action "NN"
+    uuid requester_id FK "NN"
+    uuid reviewer_id FK
+    varchar(100) target_entity_type
+    uuid target_entity_id
+    approval_status status "NN"
+    text reason
+    text rejection_reason
+    text approval_notes
+    jsonb proposed_payload "NN"
+    jsonb previous_snapshot
+    timestamptz submitted_at "NN"
+    timestamptz reviewed_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    uuid target_mpa_id FK
+    uuid target_spatial_component_id FK
+    uuid target_boundary_version_id FK
+    uuid target_ordinance_id FK
+    uuid result_mpa_id FK
+    uuid result_spatial_component_id FK
+    uuid result_boundary_version_id FK
+    uuid result_ordinance_id FK
+    text decision_note
+    jsonb approved_snapshot
+  }
+  notifications {
+    uuid notification_id PK
+    uuid recipient_user_id FK "NN"
+    uuid request_id FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(100) notification_type "NN"
+    varchar(255) title "NN"
+    text message "NN"
+    text rejection_reason
+    boolean is_read "NN"
+    timestamptz created_at "NN"
+    timestamptz read_at
+    uuid spatial_component_id FK
+    uuid boundary_version_id FK
+    text deduplication_key
+  }
+  audit_logs {
+    uuid audit_log_id PK
+    uuid actor_user_id FK
+    varchar(150) action "NN"
+    varchar(100) entity_type
+    uuid entity_id
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(32) status "NN"
+    varchar(100) module
+    text target_label
+    text details
+    jsonb metadata
+    inet ip_address
+    varchar(64) device
+    text browser
+    varchar(32) severity
+    timestamptz created_at "NN"
+    uuid approval_request_id FK
+  }
+  system_settings {
+    varchar(100) setting_key PK
+    jsonb setting_value "NN"
+    uuid updated_by FK
+    timestamptz updated_at "NN"
+  }
+  users["users (shared, see M1)"] {
+    uuid user_id PK
+  }
+  mpas["mpas (shared, see M2)"] {
+    uuid mpa_id PK
+  }
+  mpa_spatial_components["mpa_spatial_components (shared, see M2)"] {
+    uuid spatial_component_id PK
+    uuid mpa_id FK
+  }
+  mpa_component_boundary_versions["mpa_component_boundary_versions (shared, see M2)"] {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK
+  }
+  ordinances["ordinances (shared, see M3)"] {
+    uuid ordinance_id PK
+  }
+  users ||--o{ approval_requests : "requester_id"
+  users |o--o{ approval_requests : "reviewer_id"
+  mpas |o--o{ approval_requests : "target_mpa_id"
+  mpa_spatial_components |o--o{ approval_requests : "target_spatial_component_id"
+  mpa_spatial_components |o--o{ approval_requests : "(target_spatial_component_id, target_mpa_id) composite NOT VALID"
+  mpa_component_boundary_versions |o--o{ approval_requests : "target_boundary_version_id"
+  mpa_component_boundary_versions |o--o{ approval_requests : "(target_boundary_version_id, target_spatial_component_id) composite NOT VALID"
+  ordinances |o--o{ approval_requests : "target_ordinance_id"
+  mpas |o--o{ approval_requests : "result_mpa_id"
+  mpa_spatial_components |o--o{ approval_requests : "result_spatial_component_id"
+  mpa_spatial_components |o--o{ approval_requests : "(result_spatial_component_id, target_mpa_id) composite NOT VALID"
+  mpa_component_boundary_versions |o--o{ approval_requests : "result_boundary_version_id"
+  ordinances |o--o{ approval_requests : "result_ordinance_id"
+  users ||--o{ notifications : "recipient_user_id"
+  approval_requests |o--o{ notifications : "request_id"
+  mpas |o--o{ notifications : "mpa_id"
+  ordinances |o--o{ notifications : "ordinance_id"
+  mpa_spatial_components |o--o{ notifications : "spatial_component_id"
+  mpa_component_boundary_versions |o--o{ notifications : "boundary_version_id"
+  users |o--o{ audit_logs : "actor_user_id"
+  mpas |o--o{ audit_logs : "mpa_id"
+  ordinances |o--o{ audit_logs : "ordinance_id"
+  approval_requests |o--o{ audit_logs : "approval_request_id"
+  users |o--o{ system_settings : "updated_by"

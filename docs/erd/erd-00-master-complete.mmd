@@ -1,0 +1,767 @@
+%% PPC MPA - COMPLETE MASTER ERD (attribute level). Generated from the effective repository schema
+%% (database/ppc_mpa_schema.sql + migrations 001-019 + Django identity 0001-0004). 42 application-owned tables.
+%% Solid line = physical FOREIGN KEY constraint. Dashed line = logical relationship WITHOUT an FK (label says so).
+%% Types: '_' inside parentheses stands for a comma, e.g. numeric(14_4) = numeric(14,4); geometry(MultiPolygon_4326).
+%% NN = NOT NULL. UK = single-column unconditional UNIQUE. Composite/partial uniques: see DATABASE_DATA_DICTIONARY.md.
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "LR", "minEntityWidth": 100, "entityPadding": 12, "fontSize": 13}}}%%
+erDiagram
+  roles {
+    uuid role_id PK
+    varchar(32) role_code UK "NN"
+    varchar(100) role_name "NN"
+    timestamptz created_at "NN"
+  }
+  users {
+    uuid user_id PK
+    uuid role_id FK "NN"
+    varchar(320) email UK "NN"
+    varchar(200) display_name "NN"
+    text password_hash
+    boolean must_change_password "NN"
+    user_status status "NN"
+    timestamptz last_login_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    timestamptz deleted_at
+  }
+  mpas {
+    uuid mpa_id PK
+    varchar(100) legacy_mpa_id UK
+    varchar(255) name "NN"
+    varchar(255) short_name
+    varchar(64) mpa_type "NN"
+    varchar(255) sitio
+    varchar(255) barangay
+    varchar(255) municipality
+    varchar(255) province
+    numeric(14_4) declared_area_ha
+    text location_description
+    mpa_status status "NN"
+    date date_established
+    text public_description
+    text public_history
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    timestamptz deleted_at
+    timestamptz archived_at
+    uuid archived_by FK
+    text archive_reason
+  }
+  mpa_spatial_components {
+    uuid spatial_component_id PK
+    uuid mpa_id FK "NN"
+    uuid ordinance_id FK
+    uuid parent_component_id FK
+    varchar(255) name "NN"
+    varchar(100) component_type "NN"
+    varchar(255) zone_name
+    varchar(255) site_name
+    text boundary_description
+    geometry(MultiPolygon_4326) boundary "SRID 4326"
+    geometry_lifecycle_status geometry_status "NN; SRID 4326"
+    verification_status verification_status "NN"
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    integer display_order "NN"
+    spatial_component_status status "NN"
+    timestamptz retired_at
+    uuid retired_by FK
+    text retirement_reason
+    uuid source_ordinance_id FK
+  }
+  mpa_component_boundary_versions {
+    uuid boundary_version_id PK
+    uuid spatial_component_id FK "NN"
+    geometry(MultiPolygon_4326) geometry "SRID 4326"
+    boundary_version_status status "NN"
+    verification_status verification_status
+    uuid verified_by FK
+    timestamptz verified_at
+    text verification_note
+    boolean source_checked
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    uuid source_ordinance_id FK
+    date effective_date
+    numeric(14_4) declared_area_ha
+    jsonb coordinate_source
+  }
+  mpa_geometries {
+    uuid geometry_id PK
+    uuid mpa_id FK "NN"
+    geometry(MultiPolygon_4326) geometry "SRID 4326"
+    geometry_lifecycle_status geometry_status "NN; SRID 4326"
+    verification_status verification_status "NN"
+    varchar(64) source_type
+    boolean is_current "NN"
+    uuid verified_by FK
+    timestamptz verified_at
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  ordinances {
+    uuid ordinance_id PK
+    varchar(100) legacy_ordinance_id UK
+    varchar(100) ordinance_number "NN"
+    text title "NN"
+    text summary
+    date date_enacted
+    date effectivity_date
+    varchar(255) issuing_body "NN"
+    text source_reference
+    ordinance_status legal_status "NN"
+    boolean is_active "NN"
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    timestamptz deleted_at
+    ordinance_lifecycle_status lifecycle_status "NN"
+    timestamptz retired_at
+    uuid retired_by FK
+    text retirement_reason
+  }
+  ordinance_mpas {
+    uuid ordinance_id PK, FK
+    uuid mpa_id PK, FK
+    varchar(64) relationship_scope "NN"
+    boolean is_primary "NN"
+    timestamptz created_at "NN"
+  }
+  source_documents {
+    uuid source_document_id PK
+    uuid ordinance_id FK "NN"
+    varchar(500) file_name "NN"
+    varchar(100) document_type
+    varchar(150) mime_type
+    text storage_key "NN"
+    integer page_count
+    varchar(128) checksum
+    uuid uploaded_by FK
+    timestamptz uploaded_at "NN"
+    verification_status verification_status "NN"
+    jsonb metadata
+  }
+  ordinance_dates {
+    uuid ordinance_date_id PK
+    uuid ordinance_id FK "NN"
+    varchar(64) date_role "NN"
+    date date_value "NN"
+    uuid source_document_id FK
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+  }
+  ordinance_sections {
+    uuid section_id PK
+    uuid ordinance_id FK "NN"
+    uuid source_document_id FK
+    varchar(100) section_label "NN"
+    integer sequence_number "NN"
+    text title
+    text content "NN"
+    varchar(80) category
+    integer source_page
+    text source_reference
+    verification_status verification_status "NN"
+    jsonb provenance
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  ordinance_rules {
+    uuid rule_id PK
+    uuid ordinance_id FK "NN"
+    uuid section_id FK
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    ordinance_rule_type rule_type "NN"
+    text description "NN"
+    varchar(80) scope
+    varchar(100) icon_key
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    text rule_label
+    numeric(14_2) penalty_amount
+    char(3) penalty_currency
+    uuid custom_icon_id FK "generated"
+  }
+  ordinance_relationships {
+    uuid relationship_id PK
+    uuid source_ordinance_id FK "NN"
+    uuid target_ordinance_id FK "NN"
+    ordinance_relationship_type relationship_type "NN"
+    varchar(100) affected_section
+    uuid source_document_id FK
+    integer source_page
+    text source_reference
+    verification_status verification_status "NN"
+    uuid created_by FK
+    timestamptz created_at "NN"
+    date effective_date
+    text note
+  }
+  activity_icons {
+    uuid activity_icon_id PK
+    varchar(80) name "NN"
+    varchar(16) category "NN"
+    bytea image "NN"
+    char(64) image_sha256 "NN"
+    smallint width "NN"
+    smallint height "NN"
+    boolean is_active "NN"
+    uuid created_by FK
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  ordinance_declared_areas {
+    uuid declared_area_id PK
+    uuid ordinance_id FK "NN"
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    varchar(255) area_name
+    numeric(14_4) declared_value "NN"
+    varchar(32) unit "NN"
+    text scope
+    varchar(80) area_type
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+    text raw_declared_value
+    text source_reference
+  }
+  ordinance_map_references {
+    uuid map_reference_id PK
+    uuid ordinance_id FK "NN"
+    uuid source_document_id FK
+    varchar(255) label "NN"
+    varchar(64) reference_type "NN"
+    text description
+    integer source_page
+    verification_status verification_status "NN"
+    jsonb provenance
+    text source_reference
+  }
+  ordinance_spatial_sources {
+    uuid spatial_source_id PK
+    uuid ordinance_id FK "NN"
+    uuid spatial_component_id FK
+    uuid source_document_id FK
+    coordinate_source_type source_type "NN"
+    varchar(255) coordinate_table_label
+    text raw_legal_description
+    text raw_coordinate_text
+    integer source_page
+    text source_reference
+    text axis_description
+    varchar(64) units
+    text crs_raw_text
+    text datum
+    text projection
+    text grid_zone
+    varchar(32) epsg_code
+    verification_status verification_status "NN"
+    text unresolved_note
+    jsonb provenance
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    uuid boundary_version_id FK "composite FK only"
+    numeric source_x
+    numeric source_y
+    uuid map_reference_id FK
+  }
+  ordinance_spatial_points {
+    uuid spatial_point_id PK
+    uuid spatial_source_id FK "NN"
+    varchar(100) point_label
+    text raw_coordinate_text
+    text raw_row_text
+    text candidate_first
+    text candidate_second
+    spatial_point_status status "NN"
+    text source_note
+    numeric(10_7) latitude
+    numeric(10_7) longitude
+    geometry(Point_4326) geometry "SRID 4326"
+    verification_status verification_status "NN"
+    integer source_page
+    integer sequence_number
+  }
+  effectiveness_assessments {
+    uuid assessment_id PK
+    uuid mpa_id FK "NN"
+    date assessment_date "NN"
+    uuid submitted_by FK "NN"
+    assessment_status status "NN"
+    varchar(200) evaluator_name "NN"
+    varchar(255) evaluator_organization
+    varchar(128) evaluator_role
+    text notes
+    text admin_feedback
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    uuid returned_by FK
+    timestamptz returned_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  meat_items {
+    uuid meat_item_id PK
+    varchar(16) item_code UK "NN"
+    integer level_number "NN"
+    varchar(16) section_code
+    text title "NN"
+    text guide_question "NN"
+    text verification_guidance
+    smallint max_points "NN"
+    boolean is_threshold "NN"
+    integer sequence_number UK "NN"
+    timestamptz created_at "NN"
+  }
+  meat_assessment_responses {
+    uuid response_id PK
+    uuid assessment_id FK "NN"
+    uuid meat_item_id FK "NN"
+    smallint actual_points
+    text remarks
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  ecosystem_records {
+    uuid ecosystem_record_id PK
+    uuid mpa_id FK "NN"
+    varchar(64) ecosystem_type "NN"
+    numeric(14_4) area_value
+    varchar(32) area_unit "NN"
+    date observation_date
+    varchar(32) status
+    text source_reference
+    uuid recorded_by FK
+    text notes
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    ecosystem_record_kind record_kind
+    uuid source_document_id FK
+    verification_status verification_status "NN"
+    uuid verified_by FK
+    timestamptz verified_at
+  }
+  field_incidents {
+    uuid incident_id PK
+    uuid mpa_id FK
+    uuid reported_by FK "NN"
+    varchar(150) violation_type
+    varchar(32) severity
+    varchar(32) priority
+    varchar(32) status "NN"
+    text suspects
+    text evidence_description
+    text location_description
+    text raw_location_text
+    geometry(Point_4326) location "SRID 4326"
+    text notes
+    timestamptz occurred_at
+    incident_report_source report_source
+    text source_description
+    incident_location_certainty location_certainty
+    text incident_narrative
+    text immediate_action
+    boolean immediate_response_required "NN"
+    incident_review_status review_status "NN"
+    uuid reviewed_by FK
+    timestamptz reviewed_at
+    text review_feedback
+    timestamptz reported_at "NN"
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  field_incident_analysis {
+    uuid analysis_id PK
+    uuid incident_id FK, UK "NN"
+    text summary
+    text recommended_action
+    varchar(32) suggested_severity
+    varchar(32) priority_level
+    jsonb detected_risk_factors
+    timestamptz created_at "NN"
+  }
+  approval_requests {
+    uuid approval_request_id PK
+    varchar(100) legacy_request_id
+    approval_request_type request_type "NN"
+    approval_action action "NN"
+    uuid requester_id FK "NN"
+    uuid reviewer_id FK
+    varchar(100) target_entity_type
+    uuid target_entity_id
+    approval_status status "NN"
+    text reason
+    text rejection_reason
+    text approval_notes
+    jsonb proposed_payload "NN"
+    jsonb previous_snapshot
+    timestamptz submitted_at "NN"
+    timestamptz reviewed_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+    uuid target_mpa_id FK
+    uuid target_spatial_component_id FK
+    uuid target_boundary_version_id FK
+    uuid target_ordinance_id FK
+    uuid result_mpa_id FK
+    uuid result_spatial_component_id FK
+    uuid result_boundary_version_id FK
+    uuid result_ordinance_id FK
+    text decision_note
+    jsonb approved_snapshot
+  }
+  notifications {
+    uuid notification_id PK
+    uuid recipient_user_id FK "NN"
+    uuid request_id FK
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(100) notification_type "NN"
+    varchar(255) title "NN"
+    text message "NN"
+    text rejection_reason
+    boolean is_read "NN"
+    timestamptz created_at "NN"
+    timestamptz read_at
+    uuid spatial_component_id FK
+    uuid boundary_version_id FK
+    text deduplication_key
+  }
+  audit_logs {
+    uuid audit_log_id PK
+    uuid actor_user_id FK
+    varchar(150) action "NN"
+    varchar(100) entity_type
+    uuid entity_id
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(32) status "NN"
+    varchar(100) module
+    text target_label
+    text details
+    jsonb metadata
+    inet ip_address
+    varchar(64) device
+    text browser
+    varchar(32) severity
+    timestamptz created_at "NN"
+    uuid approval_request_id FK
+  }
+  system_settings {
+    varchar(100) setting_key PK
+    jsonb setting_value "NN"
+    uuid updated_by FK
+    timestamptz updated_at "NN"
+  }
+  research_api_clients {
+    uuid research_client_id PK
+    varchar(200) name "NN"
+    varchar(255) organization "NN"
+    varchar(320) contact_email "NN"
+    text purpose "NN"
+    varchar(16) status "NN"
+    varchar(16) token_prefix UK "NN"
+    char(64) token_hash UK "NN"
+    text[] scopes "NN"
+    uuid created_by FK "NN"
+    timestamptz created_at "NN"
+    timestamptz expires_at
+    timestamptz last_used_at
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revocation_reason
+    uuid rotated_from_client_id FK
+    uuid grant_id FK "NN"
+  }
+  research_api_access_logs {
+    uuid access_log_id PK
+    uuid research_client_id FK "NN"
+    timestamptz requested_at "NN"
+    varchar(10) method "NN"
+    varchar(2048) path "NN"
+    smallint status_code "NN"
+    varchar(64) scope
+    integer result_count
+    inet ip_address
+    varchar(512) user_agent
+    uuid grant_item_id FK
+    uuid target_filter_id
+  }
+  research_access_requests {
+    uuid request_id PK
+    varchar(200) requester_name "NN"
+    varchar(320) requester_email "NN"
+    varchar(255) organization
+    text purpose "NN"
+    text[] requested_scopes "NN"
+    varchar(16) status "NN"
+    timestamptz submitted_at "NN"
+    timestamptz reviewed_at
+    uuid reviewed_by FK
+    text[] granted_scopes
+    smallint claim_lifetime_days
+    smallint token_lifetime_days
+    text admin_note
+    smallint requested_token_lifetime_days
+    varchar(16) status_prefix
+    char(64) status_hash
+  }
+  research_api_claims {
+    uuid claim_id PK
+    uuid request_id FK "NN"
+    uuid research_client_id FK
+    varchar(16) claim_prefix UK "NN"
+    char(64) claim_hash UK "NN"
+    timestamptz created_at "NN"
+    timestamptz expires_at "NN"
+    timestamptz claimed_at
+    timestamptz invalidated_at
+  }
+  research_access_request_items {
+    uuid request_item_id PK
+    uuid request_id FK "NN"
+    varchar(64) scope "NN"
+    varchar(16) target_kind "NN"
+    varchar(16) target_mode "NN"
+    text assisted_description
+    varchar(16) decision "NN"
+    timestamptz decided_at
+    uuid decided_by FK
+    text resolution_note
+    timestamptz created_at "NN"
+  }
+  research_access_request_item_targets {
+    uuid request_item_target_id PK
+    uuid request_item_id FK "NN"
+    varchar(16) target_kind FK "NN"
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(24) origin "NN"
+    uuid resolved_by FK
+    timestamptz resolved_at
+    timestamptz created_at "NN"
+  }
+  research_access_grants {
+    uuid grant_id PK
+    uuid request_id FK, UK
+    uuid created_by FK "NN"
+    timestamptz created_at "NN"
+    varchar(16) researcher_confirmation "NN"
+    timestamptz researcher_responded_at
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revocation_reason
+  }
+  research_access_grant_items {
+    uuid grant_item_id PK
+    uuid grant_id FK "NN"
+    varchar(64) scope FK "NN"
+    varchar(16) target_kind "NN"
+    varchar(16) target_mode "NN"
+    uuid source_request_item_id FK, UK
+    timestamptz created_at "NN"
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revocation_reason
+  }
+  research_access_grant_item_targets {
+    uuid grant_item_target_id PK
+    uuid grant_item_id FK "NN"
+    varchar(16) target_kind FK "NN"
+    uuid mpa_id FK
+    uuid ordinance_id FK
+    varchar(24) origin "NN"
+    uuid source_request_target_id FK
+    timestamptz created_at "NN"
+  }
+  protected_authority_holders {
+    uuid holder_id PK
+    uuid user_id FK "NN"
+    varchar(24) status "NN"
+    varchar(16) granted_how "NN"
+    uuid granted_by FK
+    timestamptz granted_at "NN"
+    timestamptz activated_at
+    timestamptz revoked_at
+    uuid revoked_by FK
+    text revoke_reason
+    bytea totp_secret_enc
+    timestamptz totp_enrolled_at
+    bigint totp_last_counter
+    integer failed_attempts "NN"
+    timestamptz locked_until
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  authority_requests {
+    uuid request_id PK
+    varchar(16) kind "NN"
+    uuid subject_user_id FK "NN"
+    uuid proposed_by FK
+    uuid cosigned_by FK
+    timestamptz cosigned_at
+    varchar(16) state "NN"
+    text reason
+    timestamptz not_before
+    timestamptz expires_at "NN"
+    timestamptz decided_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  identity_refresh_token_sessions {
+    varchar(255) jti PK
+    uuid user_id "NN"
+    timestamptz expires_at "NN"
+    timestamptz revoked_at
+    timestamptz created_at "NN"
+  }
+  identity_login_mfa_challenges {
+    uuid challenge_id PK
+    uuid user_id "NN"
+    varchar(64) purpose "NN"
+    varchar(255) otp_hash "NN"
+    timestamptz created_at "NN"
+    timestamptz expires_at "NN"
+    timestamptz last_sent_at "NN"
+    timestamptz consumed_at
+    timestamptz invalidated_at
+    smallint attempt_count "NN"
+    smallint max_attempts "NN"
+    varchar(320) target_email
+  }
+  identity_user_email_verifications {
+    uuid user_id PK
+    boolean email_verified "NN"
+    varchar(320) verified_email
+    timestamptz email_verified_at
+    timestamptz created_at "NN"
+    timestamptz updated_at "NN"
+  }
+  roles ||--o{ users : "role_id"
+  users |o--o{ mpas : "created_by"
+  users |o--o{ mpas : "archived_by"
+  users |o--o{ ordinances : "created_by"
+  users |o--o{ ordinances : "retired_by"
+  mpas ||--o{ mpa_geometries : "mpa_id"
+  users |o--o{ mpa_geometries : "verified_by"
+  users |o--o{ mpa_geometries : "created_by"
+  mpas ||--o{ mpa_spatial_components : "mpa_id"
+  ordinances |o--o{ mpa_spatial_components : "ordinance_id"
+  mpa_spatial_components |o--o{ mpa_spatial_components : "parent_component_id"
+  mpa_spatial_components |o--o{ mpa_spatial_components : "(parent_component_id, mpa_id) composite"
+  users |o--o{ mpa_spatial_components : "retired_by"
+  ordinances |o--o{ mpa_spatial_components : "source_ordinance_id"
+  mpa_spatial_components ||--o{ mpa_component_boundary_versions : "spatial_component_id"
+  users |o--o{ mpa_component_boundary_versions : "verified_by"
+  users |o--o{ mpa_component_boundary_versions : "created_by"
+  ordinances |o--o{ mpa_component_boundary_versions : "source_ordinance_id"
+  ordinances ||--o{ ordinance_mpas : "ordinance_id"
+  mpas ||--o{ ordinance_mpas : "mpa_id"
+  ordinances ||--o{ source_documents : "ordinance_id"
+  users |o--o{ source_documents : "uploaded_by"
+  ordinances ||--o{ ordinance_dates : "ordinance_id"
+  source_documents |o--o{ ordinance_dates : "source_document_id"
+  ordinances ||--o{ ordinance_sections : "ordinance_id"
+  source_documents |o--o{ ordinance_sections : "source_document_id"
+  ordinances ||--o{ ordinance_rules : "ordinance_id"
+  ordinance_sections |o--o{ ordinance_rules : "section_id"
+  mpa_spatial_components |o--o{ ordinance_rules : "spatial_component_id"
+  source_documents |o--o{ ordinance_rules : "source_document_id"
+  activity_icons |o--o{ ordinance_rules : "custom_icon_id"
+  ordinances ||--o{ ordinance_relationships : "source_ordinance_id"
+  ordinances ||--o{ ordinance_relationships : "target_ordinance_id"
+  source_documents |o--o{ ordinance_relationships : "source_document_id"
+  users |o--o{ ordinance_relationships : "created_by"
+  ordinances ||--o{ ordinance_declared_areas : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_declared_areas : "spatial_component_id"
+  source_documents |o--o{ ordinance_declared_areas : "source_document_id"
+  ordinances ||--o{ ordinance_map_references : "ordinance_id"
+  source_documents |o--o{ ordinance_map_references : "source_document_id"
+  ordinances ||--o{ ordinance_spatial_sources : "ordinance_id"
+  mpa_spatial_components |o--o{ ordinance_spatial_sources : "spatial_component_id"
+  source_documents |o--o{ ordinance_spatial_sources : "source_document_id"
+  mpa_component_boundary_versions |o--o{ ordinance_spatial_sources : "(boundary_version_id, spatial_component_id) composite"
+  ordinance_map_references |o--o{ ordinance_spatial_sources : "map_reference_id"
+  ordinance_spatial_sources ||--o{ ordinance_spatial_points : "spatial_source_id"
+  mpas ||--o{ effectiveness_assessments : "mpa_id"
+  users ||--o{ effectiveness_assessments : "submitted_by"
+  users |o--o{ effectiveness_assessments : "reviewed_by"
+  users |o--o{ effectiveness_assessments : "returned_by"
+  effectiveness_assessments ||--o{ meat_assessment_responses : "assessment_id"
+  meat_items ||--o{ meat_assessment_responses : "meat_item_id"
+  mpas ||--o{ ecosystem_records : "mpa_id"
+  users |o--o{ ecosystem_records : "recorded_by"
+  source_documents |o--o{ ecosystem_records : "source_document_id"
+  users |o--o{ ecosystem_records : "verified_by"
+  mpas |o--o{ field_incidents : "mpa_id"
+  users ||--o{ field_incidents : "reported_by"
+  users |o--o{ field_incidents : "reviewed_by"
+  field_incidents ||--o| field_incident_analysis : "incident_id"
+  users ||--o{ approval_requests : "requester_id"
+  users |o--o{ approval_requests : "reviewer_id"
+  mpas |o--o{ approval_requests : "target_mpa_id"
+  mpa_spatial_components |o--o{ approval_requests : "target_spatial_component_id"
+  mpa_spatial_components |o--o{ approval_requests : "(target_spatial_component_id, target_mpa_id) composite NOT VALID"
+  mpa_component_boundary_versions |o--o{ approval_requests : "target_boundary_version_id"
+  mpa_component_boundary_versions |o--o{ approval_requests : "(target_boundary_version_id, target_spatial_component_id) composite NOT VALID"
+  ordinances |o--o{ approval_requests : "target_ordinance_id"
+  mpas |o--o{ approval_requests : "result_mpa_id"
+  mpa_spatial_components |o--o{ approval_requests : "result_spatial_component_id"
+  mpa_spatial_components |o--o{ approval_requests : "(result_spatial_component_id, target_mpa_id) composite NOT VALID"
+  mpa_component_boundary_versions |o--o{ approval_requests : "result_boundary_version_id"
+  ordinances |o--o{ approval_requests : "result_ordinance_id"
+  users ||--o{ notifications : "recipient_user_id"
+  approval_requests |o--o{ notifications : "request_id"
+  mpas |o--o{ notifications : "mpa_id"
+  ordinances |o--o{ notifications : "ordinance_id"
+  mpa_spatial_components |o--o{ notifications : "spatial_component_id"
+  mpa_component_boundary_versions |o--o{ notifications : "boundary_version_id"
+  users |o--o{ audit_logs : "actor_user_id"
+  mpas |o--o{ audit_logs : "mpa_id"
+  ordinances |o--o{ audit_logs : "ordinance_id"
+  approval_requests |o--o{ audit_logs : "approval_request_id"
+  users |o--o{ system_settings : "updated_by"
+  users ||--o{ research_api_clients : "created_by"
+  users |o--o{ research_api_clients : "revoked_by"
+  research_api_clients |o--o{ research_api_clients : "rotated_from_client_id"
+  research_access_grants ||--o{ research_api_clients : "grant_id"
+  research_api_clients ||--o{ research_api_access_logs : "research_client_id"
+  research_access_grant_items |o--o{ research_api_access_logs : "grant_item_id"
+  users |o--o{ research_access_requests : "reviewed_by"
+  research_access_requests ||--o{ research_api_claims : "request_id"
+  research_api_clients |o--o| research_api_claims : "research_client_id"
+  research_access_requests ||--o{ research_access_request_items : "request_id"
+  users |o--o{ research_access_request_items : "decided_by"
+  research_access_request_items ||--o{ research_access_request_item_targets : "(request_item_id, target_kind) composite"
+  mpas |o--o{ research_access_request_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_request_item_targets : "ordinance_id"
+  users |o--o{ research_access_request_item_targets : "resolved_by"
+  research_access_requests |o--o| research_access_grants : "request_id"
+  users ||--o{ research_access_grants : "created_by"
+  users |o--o{ research_access_grants : "revoked_by"
+  research_access_grants ||--o{ research_access_grant_items : "grant_id"
+  research_access_request_items |o--o| research_access_grant_items : "(source_request_item_id, scope) composite"
+  users |o--o{ research_access_grant_items : "revoked_by"
+  research_access_grant_items ||--o{ research_access_grant_item_targets : "(grant_item_id, target_kind) composite"
+  mpas |o--o{ research_access_grant_item_targets : "mpa_id"
+  ordinances |o--o{ research_access_grant_item_targets : "ordinance_id"
+  research_access_request_item_targets |o--o{ research_access_grant_item_targets : "source_request_target_id"
+  users ||--o{ protected_authority_holders : "user_id"
+  users |o--o{ protected_authority_holders : "granted_by"
+  users |o--o{ protected_authority_holders : "revoked_by"
+  users ||--o{ authority_requests : "subject_user_id"
+  users |o--o{ authority_requests : "proposed_by"
+  users |o--o{ authority_requests : "cosigned_by"
+  users |o--o{ activity_icons : "created_by"
+  users ||..o{ identity_refresh_token_sessions : "logical, no FK: user_id"
+  users ||..o{ identity_login_mfa_challenges : "logical, no FK: user_id"
+  users ||..o| identity_user_email_verifications : "logical, no FK: user_id"

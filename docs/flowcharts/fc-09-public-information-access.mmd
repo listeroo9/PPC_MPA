@@ -1,5 +1,5 @@
 %% FC-9 Public Information Access
-%% Purpose: what an unauthenticated visitor can see on the public website and map.
+%% Purpose: what an unauthenticated Public User can see on the public website and map.
 %% The legal section shows the applicable ordinance, its activities and penalties, or states
 %% why they are withheld. There is no public incident submission;
 %% incidents appear only as per-MPA summaries without coordinates or reporter identity.
@@ -9,11 +9,11 @@
 %% Presentation only: themeCSS shifts the group title left so the incoming arrow does not cross it.
 %%{init: {"theme": "neutral", "themeCSS": ".cluster-label foreignObject { overflow: visible; } .cluster-label span.nodeLabel { position: relative; left: -180px; }"}}%%
 flowchart TD
-    S(["Start: visitor opens the public website"]) --> W{"First visit in this browser tab?"}
+    S(["Start: Public User opens the public website"]) --> W{"First visit in this browser tab?"}
     W -->|"Yes"| WEL["Play welcome introduction once"]
     WEL --> LAND["Landing page"]
     W -->|"No"| LAND
-    LAND --> MAP[/"Visitor opens the public map"/]
+    LAND --> MAP[/"Public User opens the public map"/]
     MAP --> LOAD["Load public settings and published MPA data"]
 
     subgraph PUBR["Server publication rules"]
@@ -33,9 +33,9 @@ flowchart TD
     LG --> BND
     BND -->|"No"| HIDE
     HIDE --> E1(["End: this MPA not published; other MPAs unaffected"])
-    BND -->|"Yes"| SHOW["Show MPA on map by classification or latest Reviewed MEAT rating, where available"]
+    BND -->|"Yes"| SHOW["Show MPA on map, coloured by the selected mode: Component Type (default), MPA Classification, or Management Effectiveness (latest Reviewed MEAT result, where available)"]
 
-    SHOW --> SEL[/"Visitor selects an MPA"/]
+    SHOW --> SEL[/"Public User selects an MPA"/]
     SEL --> DET["Show overview, history, boundary components and, if enabled, ecosystem information"]
     DET --> MT{"Latest Reviewed MEAT result available and calculable?"}
     MT -->|"Yes"| MS["Show latest Reviewed effectiveness summary; assessment date only if enabled"]
@@ -48,7 +48,7 @@ flowchart TD
     LY --> REP
     LN --> REP[/"Reporting guidance: official telephone and email contacts"/]
     NOPUB --> REP
-    REP --> E2(["End: visitor leaves"])
+    REP --> E2(["End: Public User leaves"])
 
     classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
     classDef decision fill:#f5f5f5,stroke:#222,color:#000
