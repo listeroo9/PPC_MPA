@@ -12,7 +12,7 @@ This is the reference for the Chapter 4 ERD section. Use it with the other two f
 | Item | Value |
 |---|---|
 | Branch | `backup/before-rollback` |
-| Repository state investigated | `58cedb5` (application baseline `297d88f`; no schema files changed after it) |
+| Repository state investigated | `58cedb5` (application baseline `297d88f`; no schema files changed after it), **plus migration 020** (MEAT assessment lifecycle, 2026-12-15; uncommitted when this update was made): four columns, one FK, one CHECK, two triggers and one partial index on the MEAT tables |
 | Schema authority | `database/ppc_mpa_schema.sql`, then `database/migrations/001`–`019` in numeric order (SQL owns the domain schema) |
 | Django-owned tables | `backend/apps/identity/migrations/0001`–`0004` (three `identity_*` tables), applied with `migrate identity` only |
 | Cross-checked against | the unmanaged Django models in `backend/apps/domain/models/` and `backend/apps/identity/models.py` (read through Django model metadata without a database connection) |
@@ -51,8 +51,8 @@ Other database objects defined by the repository SQL (repository-derived counts)
 | Enumerated types | 20 | listed at the end of the data dictionary |
 | PL/pgSQL / SQL functions | 24 | `set_updated_at` plus guard and helper functions (migrations 002–019) |
 | Triggers | 40 | 17 `updated_at` triggers (`set_updated_at`), 18 guard/validation triggers, and 5 deferred constraint triggers |
-| Foreign-key constraints | 117 | 116 distinct relationships; `field_incidents.reviewed_by` has two identical constraints (§9.1) |
-| Physical columns (42 tables) | 557 | |
+| Foreign-key constraints | 118 | 117 distinct relationships; `field_incidents.reviewed_by` has two identical constraints (§9.1) |
+| Physical columns (42 tables) | 561 | |
 | GiST spatial indexes | 5 | one per geometry column |
 
 ## 2. Application-owned entity inventory
@@ -141,12 +141,12 @@ Several tables also hold **historical** records: `mpa_geometries`, `mpa_componen
 
 Full detail is in `DATABASE_RELATIONSHIP_INVENTORY.md`.
 
-- **116 physical foreign-key relationships** (117 constraints), linking **91** distinct parent→child table pairs.
+- **117 physical foreign-key relationships** (118 constraints), linking **91** distinct parent→child table pairs.
 - **Deletion behaviour:**
-  - RESTRICT: 89 constraints.
+  - RESTRICT: 90 constraints.
   - SET NULL: 27.
   - CASCADE: 1 (`meat_assessment_responses.assessment_id`).
-- **38 relationships point to `users`**, mostly actor attribution (`created_by`, `reviewed_by`, `revoked_by`, and similar). Users are soft-removed, never deleted, so attribution survives.
+- **39 relationships point to `users`**, mostly actor attribution (`created_by`, `reviewed_by`, `revoked_by`, and similar). Users are soft-removed, never deleted, so attribution survives.
 - **8 composite FKs:**
   - 4 add a same-MPA or same-component rule on top of a simple FK: the parent same-MPA FK on `mpa_spatial_components`, plus three on `approval_requests`, which are `NOT VALID`.
   - 4 are the only FK on their columns: `ordinance_spatial_sources` → boundary version, plus three research-target pairing FKs.
@@ -230,8 +230,8 @@ All Mermaid sources are in `docs/erd/`. Rendered files are in `docs/erd/rendered
 
 | File | Content |
 |---|---|
-| `erd-00-master-complete.mmd` | **Complete master ERD:** all 42 tables, all 557 columns with types and keys, all 116 FK relationships and the 3 user-level logical relationships |
-| `erd-01-overview-manuscript.mmd` | **Overview ERD, single figure:** all 42 tables with PK and relationship FK columns only. 71 relationship lines: the 35 user-attribution FKs are omitted, and several FKs between the same two tables are drawn as one labelled line. **Not** the complete attribute-level model. Very wide (landscape/supplementary; see §10) |
+| `erd-00-master-complete.mmd` | **Complete master ERD:** all 42 tables, all 561 columns with types and keys, all 117 FK relationships and the 3 user-level logical relationships |
+| `erd-01-overview-manuscript.mmd` | **Overview ERD, single figure:** all 42 tables with PK and relationship FK columns only. 71 relationship lines: the 36 user-attribution FKs are omitted, and several FKs between the same two tables are drawn as one labelled line. **Not** the complete attribute-level model. Very wide (landscape/supplementary; see §10) |
 | `erd-01a-overview-panel-a.mmd` … `erd-01d-overview-panel-d.mmd` | **The same overview split into four panels**, each table core in exactly one panel, hubs repeated as `(shared, see panel X)`: **A** MPA, spatial, MEAT, incidents and ecosystems (M2+M6+M7, 10 tables); **B** ordinances, legal provisions and spatial provenance (M3+M4, 12); **C** identity, Protected Authority, approvals, notifications, audit and settings (M1+M5, 11); **D** research access (M8, 9) |
 | `erd-m1-identity-security.mmd` | M1: roles, users, identity_* (3), protected_authority_holders, authority_requests |
 | `erd-m2-mpa-spatial.mmd` | M2: mpas, mpa_spatial_components, mpa_component_boundary_versions, mpa_geometries |
@@ -308,7 +308,7 @@ A module shows only the FKs **owned by its core tables**. For example, M2 does n
 | mpa_geometries | `geometry_status`, `verification_status`, `is_current` |
 | ordinances | `legal_status` (active/amended/replaced/repealed) ≠ `lifecycle_status` (active/retired); `retired_at/by/reason`; deprecated `is_active`; legacy `deleted_at`; legal dates `date_enacted`, `effectivity_date` (+ `ordinance_dates`, `ordinance_relationships.effective_date`) |
 | Ordinance child records | `verification_status` on sections, rules, dates, documents, relationships, declared areas, map references, spatial sources and points; points also have a `status` |
-| effectiveness_assessments | `status` (draft/submitted/reviewed/returned), `reviewed_by/at`, `returned_by/at` |
+| effectiveness_assessments | `status` (draft/submitted/reviewed/returned), `reviewed_by/at`, `returned_by/at`; separate Admin lifecycle `lifecycle_status` (active/inactive, 020) with `lifecycle_changed_by/at` and `lifecycle_reason`. Only reviewed **and** active assessments are recognized results |
 | field_incidents | `review_status` (draft/pending_review/approved/returned) and operational `status` (Open/Investigating/Resolved/Archived) |
 | ecosystem_records | `record_kind` (baseline/monitoring/NULL), `verification_status` (unreviewed/verified), `verified_by/at` |
 | approval_requests | `status` (pending/approved/rejected), `reviewer_id`, `reviewed_at` |
@@ -365,7 +365,7 @@ The script lives in the session scratchpad and is not committed, and neither is 
 
 | Diagram | SVG viewBox (px) | `rendered/png/` | `rendered/png-google-docs/` (≤ 24 MP) |
 |---|---|---|---|
-| `erd-00-master-complete` | 2760 × 14490 | 3049 × 16001 | 2136 × 11213 (24.0 MP) |
+| `erd-00-master-complete` | 2760 × 15035 | 2938 × 16000 | 2097 × 11422 (24.0 MP) |
 | `erd-01-overview-manuscript` | 8169 × 1344 | 16000 × 2632 | 12065 × 1985 (23.9 MP) |
 | `erd-01a-overview-panel-a` | 2042 × 511 | 8168 × 2044 | 8168 × 2044 (16.7 MP) |
 | `erd-01b-overview-panel-b` | 3220 × 891 | 12880 × 3564 | 9303 × 2574 (23.9 MP) |
@@ -377,15 +377,17 @@ The script lives in the session scratchpad and is not committed, and neither is 
 | `erd-m4-ordinance-spatial-provenance` | 1636 × 1553 | 6544 × 6212 | 5024 × 4769 (24.0 MP) |
 | `erd-m5-workflow-audit-settings` | 2578 × 1270 | 10316 × 5080 | 6975 × 3435 (24.0 MP) |
 | `erd-m6-incidents-ecosystems` | 1113 × 1030 | 4456 × 4120 | 4456 × 4120 (18.4 MP) |
-| `erd-m7-meat-assessment` | 684 × 790 | 2740 × 3160 | 2740 × 3160 (8.7 MP) |
+| `erd-m7-meat-assessment` | 746 × 870 | 2988 × 3480 | 2988 × 3480 (10.4 MP) |
 | `erd-m8-research-access` | 2214 × 1736 | 8860 × 6944 | 5529 × 4333 (24.0 MP) |
 
 The PNG scale is up to 4×, capped so that no side exceeds about 16,000 px. The Google Docs PNG is scaled to ≤ 23.95 megapixels, so "24.0 MP" is a rounded value.
 
+**Migration 020 update (2026-12-15):** only `erd-00-master-complete` and `erd-m7-meat-assessment` were re-rendered (new columns and the `lifecycle_changed_by` FK). `erd-01-overview-manuscript` changed only in a comment (36 instead of 35 omitted attribution FKs); its rendered files were regenerated and are byte-identical. Before rendering, the renderer reproduced the committed M7 SVG and PNGs from the previous source byte for byte.
+
 Verification performed:
 
 - Every diagram parsed and rendered.
-- Entity and line counts in the SVGs match the spec: master 42 entities and 119 lines (116 FKs + 3 logical); single overview 42 and 74; each module and panel matches its listed tables.
+- Entity and line counts in the SVGs match the spec: master 42 entities and 120 lines (117 FKs + 3 logical); single overview 42 and 74; each module and panel matches its listed tables.
 - Every Google Docs PNG is ≤ 24 MP.
 - Full-resolution crops of the master and M5 were inspected: entity boxes (types, names, keys) are sharp and not clipped.
 
@@ -395,13 +397,13 @@ Verification performed:
   - Box size and edge labels do not change this materially (overviews were tested with names only, PK only and empty labels).
   - The ER renderer exposes no rank or node spacing setting.
   - Other layout engines were not used because they would add a rendering dependency.
-- **Master ERD:** drawn left-to-right (2760 × 14490). It is a **reference for on-screen zooming (SVG)**. Its Google Docs PNG (scale ≈ 0.77) is **illegible on a page**; do not use the master as a manuscript figure.
+- **Master ERD:** drawn left-to-right (2760 × 15035). It is a **reference for on-screen zooming (SVG)**. Its Google Docs PNG (scale ≈ 0.76) is **illegible on a page**; do not use the master as a manuscript figure.
 - **Single overview (`erd-01`):** about 6:1 landscape. Even on a landscape page its text prints at roughly 2 pt, so treat it as supplementary.
 - **Printed text size**, computed for the best fit in a 6.5 × 9 in text area (portrait or landscape, 96 px per inch):
 
   | Diagrams | Printed text size |
   |---|---|
-  | M7 | 8.9 pt |
+  | M7 | 8.2 pt |
   | M1, M6 | 5.5–5.7 pt |
   | Panels A, D | 4.4–4.7 pt |
   | M2, M3, M4, M5, M8 | 3.1–3.7 pt |

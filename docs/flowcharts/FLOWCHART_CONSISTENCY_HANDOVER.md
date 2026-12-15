@@ -179,6 +179,18 @@ A limited documentation correction after the system polishing cycle (POL-01 to P
 - Participant names now follow the knowledge base: Administrator, Staff, Public User, Researcher. Other diagrams still use "Admin" as the short form of Administrator, which the knowledge base accepts.
 - Manuscript: the figure text for 3.3 and 3.12 should be updated to match; insertion is not confirmed to Claude.
 
+### 0.8 Post-closure MEAT lifecycle revision of FC-06 (2026-12-15)
+
+A functional revision for the MEAT assessment lifecycle (Active/Inactive, migration 020; knowledge base 11.7). No other diagram was reopened and no new consistency investigation was made. **Not committed** at the time of writing; it belongs to the same uncommitted change set as the application work.
+
+| Diagram | Change | Files |
+|---|---|---|
+| FC-06 (Figure 3.9) | New Administrator lane: start "Admin opens an assessment (any status)" → "Choose Deactivate or Reactivate; enter reason (required)" → server check (active Admin, reason given, not already in the requested state) → refused, **Inactive** (workflow status unchanged; recorded, audited, Staff notified; read-only history; the next active Reviewed assessment becomes the shown result) or **Active** (original workflow status kept, no re-review). Existing nodes: the save, submission check and review re-check now require the assessment to be Active; the publication decision reads "latest active Reviewed assessment … (by assessment date, then review time)"; the history node reads "earlier or Inactive record"; the FC-8 node reads "active Reviewed assessments only"; header comment explains the lifecycle | `.mmd`, SVG, PNG, Google Docs PNG |
+
+- The Staff/Admin workflow keeps its nodes, edges and order. The new lane is a separate start-to-end path, so Mermaid places it beside the main flow; the diagram grew from 1,379 × 3,216 to 2,133 × 3,839 units (PNG 8,532 × 15,360; Google Docs PNG 3,648 × 6,567, 23.96 MP). Text checked at Google Docs resolution: legible and not clipped.
+- Rendering used Mermaid 11.4.1 in Chromium with the original conventions (one-off script outside the repository, adapted from `docs/erd/tools/render-erd.mjs`). Before the edit it reproduced the committed FC-06 PNG byte for byte and the SVG apart from Mermaid's internal node counters; the Google Docs PNG differs by a few pixels between renders, as noted in Section 11.
+- Manuscript: the text for Figure 3.9 needs a sentence on the lifecycle (Administrator only, reason required, workflow status unchanged, Inactive excluded from public, report and research results). Not prepared or inserted.
+
 ---
 
 ## 1. Baseline

@@ -89,7 +89,11 @@
     "returned_by",
     "returned_at",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "lifecycle_status",
+    "lifecycle_changed_at",
+    "lifecycle_changed_by",
+    "lifecycle_reason"
    ],
    "meat_assessment_responses": [
     "actual_points",
@@ -1391,18 +1395,18 @@
   "id": "m7-meat",
   "title": "M7 - MPA MEAT assessment",
   "mode": "detail",
-  "width_pt": 612.8,
-  "height_pt": 315.8,
+  "width_pt": 666.3,
+  "height_pt": 329.8,
   "orientation": "landscape",
-  "fit_scale": 1.0,
+  "fit_scale": 0.973,
   "printed_pt": {
-   "entity_name": 10.5,
-   "attribute": 9.5,
-   "key_type_note": 9.0,
-   "legend_note": 9.0
+   "entity_name": 10.2,
+   "attribute": 9.2,
+   "key_type_note": 8.8,
+   "legend_note": 8.8
   },
-  "display_width_in": 8.51,
-  "display_height_in": 4.39,
+  "display_width_in": 9.0,
+  "display_height_in": 4.45,
   "principal": [
    "effectiveness_assessments",
    "meat_assessment_responses",
@@ -1425,7 +1429,9 @@
     "reviewed_at",
     "returned_at",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "lifecycle_changed_at",
+    "lifecycle_reason"
    ],
    "meat_assessment_responses": [
     "remarks",

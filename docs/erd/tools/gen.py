@@ -201,7 +201,7 @@ def write(name, text):
 
 # ------------------------------------------------------------------ master ERD
 L = ["%% PPC MPA - COMPLETE MASTER ERD (attribute level). Generated from the effective repository schema",
-     "%% (database/ppc_mpa_schema.sql + migrations 001-019 + Django identity 0001-0004). 42 application-owned tables.",
+     "%% (database/ppc_mpa_schema.sql + migrations 001-020 + Django identity 0001-0004). 42 application-owned tables.",
      "%% Solid line = physical FOREIGN KEY constraint. Dashed line = logical relationship WITHOUT an FK (label says so).",
      "%% Types: '_' inside parentheses stands for a comma, e.g. numeric(14_4) = numeric(14,4); geometry(MultiPolygon_4326).",
      "%% NN = NOT NULL. UK = single-column unconditional UNIQUE. Composite/partial uniques: see DATABASE_DATA_DICTIONARY.md.",
@@ -425,7 +425,7 @@ D.append("| Type | Values |\n|---|---|")
 for n, v in ENUMS:
     D.append(f"| `{n}` | {v} |")
 D.append("\nOther status columns are `varchar` restricted by CHECK constraints (research, authority, incident operational status, activity icon category); their values are given in each column description.\n")
-D.append(f"_Totals: {len(tables)} tables, {n_cols} physical columns. Derived from the repository schema at commit 58cedb5; update this file if a schema migration is added._\n")
+D.append(f"_Totals: {len(tables)} tables, {n_cols} physical columns. Derived from the repository schema at commit 58cedb5 plus migration 020 (MEAT assessment lifecycle); update this file if a schema migration is added._\n")
 write("DATABASE_DATA_DICTIONARY.md", "\n".join(D))
 
 # ------------------------------------------------------------------ relationship inventory

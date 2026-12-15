@@ -126,7 +126,7 @@ RELEVANT = {
     "ordinance_map_references": ["label", "reference_type"],
     "ordinance_spatial_sources": ["source_type", "raw_coordinate_text", "datum", "epsg_code"],
     "ordinance_spatial_points": ["latitude", "longitude", "geometry", "sequence_number"],
-    "effectiveness_assessments": ["assessment_date", "status", "evaluator_name"],
+    "effectiveness_assessments": ["assessment_date", "status", "lifecycle_status", "evaluator_name"],
     "meat_items": ["item_code", "level_number", "max_points", "is_threshold", "sequence_number"],
     "meat_assessment_responses": ["actual_points"],
     "ecosystem_records": ["ecosystem_type", "area_value", "observation_date", "record_kind", "verification_status"],
@@ -648,7 +648,7 @@ A("")
 A("Manuscript-friendly ERD set for the PPC MPA database (Chapter 4). It is a presentation companion to the technical reference; "
   "it does not replace it. Figure numbers are intentionally not assigned.")
 A("")
-A("- Schema baseline: commit `58cedb5` (SQL schema + migrations 001-019, Django identity migrations 0001-0004), as recorded in `tools/spec.txt`.")
+A("- Schema baseline: commit `58cedb5` plus migration 020, MEAT assessment lifecycle (SQL schema + migrations 001-020, Django identity migrations 0001-0004), as recorded in `tools/spec.txt`.")
 A("- Technical sources of truth: [`../DATABASE_ERD_REFERENCE.md`](../DATABASE_ERD_REFERENCE.md), "
   "[`../DATABASE_DATA_DICTIONARY.md`](../DATABASE_DATA_DICTIONARY.md) (every column), "
   "[`../DATABASE_RELATIONSHIP_INVENTORY.md`](../DATABASE_RELATIONSHIP_INVENTORY.md) (every FK, including actor-attribution FKs).")

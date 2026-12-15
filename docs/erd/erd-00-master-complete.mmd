@@ -1,5 +1,5 @@
 %% PPC MPA - COMPLETE MASTER ERD (attribute level). Generated from the effective repository schema
-%% (database/ppc_mpa_schema.sql + migrations 001-019 + Django identity 0001-0004). 42 application-owned tables.
+%% (database/ppc_mpa_schema.sql + migrations 001-020 + Django identity 0001-0004). 42 application-owned tables.
 %% Solid line = physical FOREIGN KEY constraint. Dashed line = logical relationship WITHOUT an FK (label says so).
 %% Types: '_' inside parentheses stands for a comma, e.g. numeric(14_4) = numeric(14,4); geometry(MultiPolygon_4326).
 %% NN = NOT NULL. UK = single-column unconditional UNIQUE. Composite/partial uniques: see DATABASE_DATA_DICTIONARY.md.
@@ -308,6 +308,10 @@ erDiagram
     timestamptz returned_at
     timestamptz created_at "NN"
     timestamptz updated_at "NN"
+    assessment_lifecycle_status lifecycle_status "NN"
+    timestamptz lifecycle_changed_at
+    uuid lifecycle_changed_by FK
+    text lifecycle_reason
   }
   meat_items {
     uuid meat_item_id PK
@@ -696,6 +700,7 @@ erDiagram
   users ||--o{ effectiveness_assessments : "submitted_by"
   users |o--o{ effectiveness_assessments : "reviewed_by"
   users |o--o{ effectiveness_assessments : "returned_by"
+  users |o--o{ effectiveness_assessments : "lifecycle_changed_by"
   effectiveness_assessments ||--o{ meat_assessment_responses : "assessment_id"
   meat_items ||--o{ meat_assessment_responses : "meat_item_id"
   mpas ||--o{ ecosystem_records : "mpa_id"

@@ -1,6 +1,7 @@
 import { PageHeader } from "../components/ds/PageHeader";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
 import { InlineAlert } from "../components/ds/InlineAlert";
+import { FilterBar } from "../components/ds/FilterBar";
 import { Skeleton } from "../components/ui/skeleton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -18,17 +19,21 @@ import { useMpa } from "../contexts/MpaContext";
 import { getApiErrorMessage } from "../api/errors";
 import {
   createMeatDraft,
+  deactivateMeatAssessment,
   getMeatAssessment,
   listMeatAssessments,
   listMeatItems,
+  reactivateMeatAssessment,
   returnMeatAssessment,
   reviewMeatAssessment,
   saveMeatResponses,
   submitMeatAssessment,
   updateMeatDraft,
   type MeatAssessmentWriteInput,
+  type MeatLifecycleFilter,
 } from "../api/meat";
 import { MeatAssessmentForm } from "../components/MeatAssessmentForm";
+import { MeatLifecycleDialog, type MeatLifecycleAction } from "../components/MeatLifecycleDialog";
 import { MeatAssessmentResults } from "../components/MeatAssessmentResults";
 import { ListPagination } from "../components/ListPagination";
 import { PagedRegion } from "../components/ds/PagedRegion";
@@ -36,6 +41,7 @@ import { pagerProps, usePagedList, usePagedView } from "../lib/usePagedList";
 import {
   countAnsweredMeatItems,
   evaluateMeatAssessment,
+  isMeatAssessmentActive,
   type MeatAssessment,
   type MeatItemDefinition,
 } from "../lib/meatAssessment";
@@ -48,6 +54,38 @@ function statusBadge(status: MeatAssessment["status"]) {
     Returned: "bg-warning-bg text-warning",
   };
   return <Badge className={colors[status]}>{status}</Badge>;
+}
+
+/** Submitted and Reviewed assessments are complete, so their calculated summary is meaningful. */
+function hasResultSummary(assessment: MeatAssessment): boolean {
+  return assessment.status === "Submitted" || assessment.status === "Reviewed";
+}
+
+const LIFECYCLE_FILTERS: Array<[MeatLifecycleFilter, string]> = [["active", "Active"], ["inactive", "Inactive"], ["all", "All"]];
+
+function lifecycleCountLabel(count: number, filter: MeatLifecycleFilter): string {
+  const noun = filter === "all" ? "" : `${filter} `;
+  return `${count} ${noun}MEAT assessment${count === 1 ? "" : "s"}`;
+}
+
+/** Who, when and why for the latest lifecycle action (shown on inactive records, and on reactivated ones for context). */
+function LifecycleNotice({ assessment }: { assessment: MeatAssessment }) {
+  const inactive = !isMeatAssessmentActive(assessment);
+  if (!inactive && !assessment.lifecycleChangedAt) return null;
+  const when = assessment.lifecycleChangedAt ? new Date(assessment.lifecycleChangedAt).toLocaleString() : "";
+  return (
+    <InlineAlert tone={inactive ? "warning" : "info"} role="status" data-testid="meat-lifecycle-notice">
+      <p className="font-medium">
+        {inactive
+          ? "Inactive: kept for history only. Excluded from recognized results, maps, dashboards, reports and the Researcher API."
+          : "Reactivated: this assessment was previously inactive."}
+      </p>
+      <p className="mt-1">
+        {inactive ? "Deactivated" : "Reactivated"}{assessment.lifecycleChangedByName ? ` by ${assessment.lifecycleChangedByName}` : ""}{when ? ` on ${when}` : ""}.
+        {assessment.lifecycleReason ? ` Reason: ${assessment.lifecycleReason}` : ""}
+      </p>
+    </InlineAlert>
+  );
 }
 
 export function ManagementEffectiveness() {
@@ -64,19 +102,21 @@ export function ManagementEffectiveness() {
   const [meatViewTab, setMeatViewTab] = useState<"results" | "details">("results");
   const [meatReturningId, setMeatReturningId] = useState<string | null>(null);
   const [meatReturnReason, setMeatReturnReason] = useState("");
+  const [lifecycleFilter, setLifecycleFilter] = useState<MeatLifecycleFilter>("active");
+  const [lifecycleTarget, setLifecycleTarget] = useState<{ assessment: MeatAssessment; action: MeatLifecycleAction } | null>(null);
   const assessmentPageSize = 25;
 
   // Server pagination stays. Assessments are read-mostly, so pages are cached briefly and the neighbours prefetched. Save / submit / review /
-  // return call `refreshMeatAssessments` (= `list.reload()`, which drops the cache); the list is a new query once the item catalog arrives
-  // (assessment scores are computed from it).
+  // return / deactivate / reactivate call `refreshMeatAssessments` (= `list.reload()`, which drops the cache); the list is a new query once the
+  // item catalog arrives (assessment scores are computed from it) and whenever the lifecycle filter changes (filtered by the backend).
   const list = usePagedList<MeatAssessment>({
-    queryKey: String(meatCatalog.length),
+    queryKey: `${meatCatalog.length}:${lifecycleFilter}`,
     pageSize: assessmentPageSize,
     ttlMs: 45_000,
     prefetch: { next: true, previous: true },
     fetchPage: ({ page, pageSize, signal }) => meatCatalog.length === 0
       ? Promise.resolve({ count: 0, next: null, previous: null, results: [] })
-      : listMeatAssessments(meatCatalog, { page, pageSize, signal }),
+      : listMeatAssessments(meatCatalog, { page, pageSize, signal, lifecycle: lifecycleFilter }),
   });
   const meatAssessments = useMemo(() => list.data?.results ?? [], [list.data]);
   const assessmentCount = list.count;
@@ -193,7 +233,7 @@ export function ManagementEffectiveness() {
   }, [meatAssessments, meatCatalog.length, openMeatAssessment, searchParams, setSearchParams]);
 
   const reviewAssessment = async (assessment: MeatAssessment) => {
-    if (!isAdmin || assessment.status !== "Submitted") return;
+    if (!isAdmin || assessment.status !== "Submitted" || !isMeatAssessmentActive(assessment)) return;
     try {
       await reviewMeatAssessment(assessment.id, meatCatalog);
       await refreshMeatAssessments();
@@ -220,6 +260,30 @@ export function ManagementEffectiveness() {
       setActionError(`Unable to return the MEAT assessment: ${getApiErrorMessage(error)}`);
     }
   };
+
+  const changeLifecycle = async (assessment: MeatAssessment, action: MeatLifecycleAction, reason: string) => {
+    const updated = action === "deactivate"
+      ? await deactivateMeatAssessment(assessment.id, reason, meatCatalog)
+      : await reactivateMeatAssessment(assessment.id, reason, meatCatalog);
+    setLifecycleTarget(null);
+    setActionError(null);
+    if (meatReturningId === assessment.id) {
+      setMeatReturningId(null);
+      setMeatReturnReason("");
+    }
+    // An open detail view shows the new lifecycle at once; the list (and its cached pages) is refetched.
+    setMeatEditing((current) => (current && current.id === updated.id ? updated : current));
+    await refreshMeatAssessments();
+    toast.success(action === "deactivate"
+      ? "MEAT assessment deactivated. It is excluded from recognized results."
+      : `MEAT assessment reactivated with its ${updated.status} status.`);
+  };
+
+  const lifecycleButton = (assessment: MeatAssessment) => isAdmin && (
+    isMeatAssessmentActive(assessment)
+      ? <Button size="sm" variant="secondary" onClick={() => setLifecycleTarget({ assessment, action: "deactivate" })}>Deactivate</Button>
+      : <Button size="sm" variant="secondary" onClick={() => setLifecycleTarget({ assessment, action: "reactivate" })}>Reactivate</Button>
+  );
 
   const reviewerName = meatEditing?.reviewedByName;
   const selectedMpa = activeMpas.find((mpa) => mpa.id === meatEditing?.mpaId);
@@ -250,6 +314,17 @@ export function ManagementEffectiveness() {
       {actionError && !meatReturningId && <InlineAlert tone="danger" role="alert" motion="enter">{actionError}</InlineAlert>}
       {!loadError && !isLoading && activeMpas.length === 0 && <p className="rounded-md border border-warning-line bg-warning-bg p-3 text-sm text-warning">No active backend MPA records are available for a new assessment.</p>}
 
+      <FilterBar resultCount={isLoading || loadError ? undefined : lifecycleCountLabel(assessmentCount, lifecycleFilter)}>
+        <div role="group" aria-label="Filter assessments by lifecycle" className="flex flex-wrap gap-2">
+          {LIFECYCLE_FILTERS.map(([filter, label]) => (
+            <Button key={filter} size="sm" variant={lifecycleFilter === filter ? "default" : "secondary"} aria-pressed={lifecycleFilter === filter} onClick={() => setLifecycleFilter(filter)}>
+              {label}
+            </Button>
+          ))}
+        </div>
+        <p className="text-sm text-fg-muted">Inactive assessments are kept for history and never count as recognized results.</p>
+      </FilterBar>
+
       <Card>
         <CardHeader>
           <CardTitle>MPA MEAT Assessments (2011 Tool)</CardTitle>
@@ -259,8 +334,10 @@ export function ManagementEffectiveness() {
               : loadError
                 ? "Assessment data could not be loaded from the backend."
                 : assessmentCount === 0
-                  ? "No backend MEAT assessments are available yet."
-                  : `${assessmentCount} backend MEAT assessment(s).`}
+                  ? lifecycleFilter === "inactive"
+                    ? "No inactive MEAT assessments."
+                    : lifecycleFilter === "active" ? "No active MEAT assessments are available yet." : "No backend MEAT assessments are available yet."
+                  : `${lifecycleCountLabel(assessmentCount, lifecycleFilter)}.`}
           </CardDescription>
         </CardHeader>
         {isLoading && (
@@ -288,22 +365,26 @@ export function ManagementEffectiveness() {
                 <tbody>
                   {meatAssessments.map((assessment) => {
                     const progress = countAnsweredMeatItems(assessment, meatCatalog);
+                    const active = isMeatAssessmentActive(assessment);
                     return (
-                      <tr key={assessment.id} className="border-b align-top">
+                      <tr key={assessment.id} className="border-b align-top" data-lifecycle={assessment.lifecycleStatus}>
                         <td className="px-3 py-3 font-medium">{assessment.mpaName}</td>
                         <td className="whitespace-nowrap px-3 py-3">{assessment.assessmentDate}</td>
                         <td className="px-3 py-3">{assessment.evaluatorName || assessment.submittedByName}</td>
                         <td className="px-3 py-3">{progress.answered} / {progress.total} items</td>
                         <td className="px-3 py-3">
-                          {statusBadge(assessment.status)}
+                          <div className="flex flex-wrap gap-1">
+                            {statusBadge(assessment.status)}
+                            {!active && <StatusBadge status="inactive" />}
+                          </div>
                           {assessment.adminFeedback && <p className="mt-1 max-w-[220px] text-xs text-warning">{assessment.adminFeedback}</p>}
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex flex-wrap gap-1">
-                            {isStaff && (assessment.status === "Draft" || assessment.status === "Returned") && (
+                            {isStaff && active && (assessment.status === "Draft" || assessment.status === "Returned") && (
                               <Button size="sm" variant="secondary" onClick={() => { void openMeatAssessment(assessment, false); }}>Continue</Button>
                             )}
-                            {isAdmin && assessment.status === "Submitted" && (
+                            {isAdmin && active && assessment.status === "Submitted" && (
                               <>
                                 <Button size="sm" variant="secondary" onClick={() => { void reviewAssessment(assessment); }}>Review</Button>
                                 <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(assessment.id); setMeatReturnReason(""); }}>Return</Button>
@@ -312,6 +393,7 @@ export function ManagementEffectiveness() {
                             <Button size="sm" variant="ghost" onClick={() => { void openMeatAssessment(assessment, true); }}>
                               <Eye className="mr-1 h-3 w-3" />View
                             </Button>
+                            {lifecycleButton(assessment)}
                           </div>
                         </td>
                       </tr>
@@ -346,31 +428,45 @@ export function ManagementEffectiveness() {
       <Dialog open={meatFormOpen} onOpenChange={(open) => { if (!open) closeMeatForm(); }}>
         {/* The assessment is opened from the top-right action of this page: it drops in from above and lifts away upward (layer motion). */}
         <DialogContent size="lg" motion="layer" className="manual-mpa-modal manual-mpa-dark sm:h-[92dvh] sm:!max-w-[1100px]">
-          {meatEditing && (meatEditing.status === "Submitted" || meatEditing.status === "Reviewed") ? (
+          {meatEditing && (meatEditing.status === "Submitted" || meatEditing.status === "Reviewed" || !isMeatAssessmentActive(meatEditing)) ? (
             <>
               <DialogHeader className="text-left">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <DialogTitle className="text-lg font-semibold leading-snug text-fg">MPA MEAT Assessment</DialogTitle>
-                    <DialogDescription className="mt-1 text-sm text-fg-secondary">Calculated result summary and read-only assessment details.</DialogDescription>
+                    <DialogDescription className="mt-1 text-sm text-fg-secondary">{hasResultSummary(meatEditing) ? "Calculated result summary and read-only assessment details." : "Read-only assessment details."}</DialogDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={meatEditing.status} />
+                    {!isMeatAssessmentActive(meatEditing) && <StatusBadge status="inactive" />}
                     <span className="text-sm text-fg-secondary">Read-only</span>
                   </div>
                 </div>
-                {isAdmin && meatEditing.status === "Submitted" && (
+                <LifecycleNotice assessment={meatEditing} />
+                {isAdmin && (
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => { void reviewAssessment(meatEditing); closeMeatForm(); }}>Review</Button>
-                    <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(meatEditing.id); setMeatReturnReason(""); closeMeatForm(); }}>Return</Button>
+                    {isMeatAssessmentActive(meatEditing) && meatEditing.status === "Submitted" && (
+                      <>
+                        <Button size="sm" variant="secondary" onClick={() => { void reviewAssessment(meatEditing); closeMeatForm(); }}>Review</Button>
+                        <Button size="sm" variant="secondary" onClick={() => { setMeatReturningId(meatEditing.id); setMeatReturnReason(""); closeMeatForm(); }}>Return</Button>
+                      </>
+                    )}
+                    {isMeatAssessmentActive(meatEditing)
+                      ? <Button size="sm" variant="secondary" onClick={() => setLifecycleTarget({ assessment: meatEditing, action: "deactivate" })}>Deactivate Assessment</Button>
+                      : <Button size="sm" variant="secondary" onClick={() => setLifecycleTarget({ assessment: meatEditing, action: "reactivate" })}>Reactivate Assessment</Button>}
                   </div>
                 )}
               </DialogHeader>
-              <Tabs value={meatViewTab} onValueChange={(value) => setMeatViewTab(value as "results" | "details")} className="flex min-h-0 flex-1 flex-col gap-0">
+              {/* An inactive Draft/Returned record is shown read-only without a Results tab: its answers may be incomplete, and a
+                  calculated summary would look like a result that never existed. */}
+              <Tabs value={hasResultSummary(meatEditing) ? meatViewTab : "details"} onValueChange={(value) => setMeatViewTab(value as "results" | "details")} className="flex min-h-0 flex-1 flex-col gap-0">
+                {hasResultSummary(meatEditing) && (
                 <TabsList className="mx-4 mt-3 grid w-[calc(100%-2rem)] shrink-0 grid-cols-2 border border-line bg-surface-raised text-fg-secondary sm:mx-6 sm:w-[calc(100%-3rem)]">
                   <TabsTrigger value="results" className="min-h-9 pointer-coarse:min-h-11">Results Summary</TabsTrigger>
                   <TabsTrigger value="details" className="min-h-9 pointer-coarse:min-h-11">Assessment Details</TabsTrigger>
                 </TabsList>
+                )}
+                {hasResultSummary(meatEditing) && (
                 <TabsContent value="results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   <MeatAssessmentResults
                     assessment={meatEditing}
@@ -380,6 +476,7 @@ export function ManagementEffectiveness() {
                     catalog={meatCatalog}
                   />
                 </TabsContent>
+                )}
                 <TabsContent value="details" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
                   <MeatAssessmentForm
                     initial={meatEditing}
@@ -410,6 +507,8 @@ export function ManagementEffectiveness() {
           )}
         </DialogContent>
       </Dialog>
+
+      <MeatLifecycleDialog target={lifecycleTarget} onCancel={() => setLifecycleTarget(null)} onConfirm={changeLifecycle} />
     </div>
   );
 }

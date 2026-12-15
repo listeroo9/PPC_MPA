@@ -4,6 +4,7 @@ import {
   createEmptyMeatAnswers,
   getLatestReviewedMeatAssessment,
   getMeatSubmissionValidation,
+  isMeatAssessmentActive,
   isMeatAssessmentEditable,
   evaluateMeatAssessment,
   MEAT_ITEMS,
@@ -11,6 +12,7 @@ import {
 } from './meatAssessment.ts';
 
 const makeAssessment = (overrides: Partial<MeatAssessment> = {}): MeatAssessment => ({
+  lifecycleStatus: overrides.lifecycleStatus ?? 'active',
   id: overrides.id ?? 'meat-1',
   schema: 'mpa-meat-2011',
   mpaId: overrides.mpaId ?? 'mpa-1',
@@ -111,8 +113,18 @@ test('Latest reviewed helper ignores non-reviewed states and isolates by MPA', (
   assert.equal(getLatestReviewedMeatAssessment([draft, returned], 'mpa-1'), null);
 });
 
-test('Latest reviewed helper uses updatedAt to break evaluation-date ties', () => {
-  const older = makeAssessment({ id: 'older', status: 'Reviewed', assessmentDate: '2026-09-06', updatedAt: '2026-09-06T10:00:00.000Z' });
-  const newer = makeAssessment({ id: 'newer', status: 'Reviewed', assessmentDate: '2026-09-06', updatedAt: '2026-09-06T11:00:00.000Z' });
-  assert.equal(getLatestReviewedMeatAssessment([older, newer], 'mpa-1')?.id, 'newer');
+test('Latest reviewed helper uses the review time (not updatedAt) to break evaluation-date ties', () => {
+  // 'z-older' would win an id tie-break and has the later update (e.g. a lifecycle action): neither may decide.
+  const older = makeAssessment({ id: 'z-older', status: 'Reviewed', assessmentDate: '2026-09-06', reviewedAt: '2026-09-06T10:00:00.000Z', updatedAt: '2026-09-09T00:00:00.000Z' });
+  const newer = makeAssessment({ id: 'a-newer', status: 'Reviewed', assessmentDate: '2026-09-06', reviewedAt: '2026-09-06T11:00:00.000Z', updatedAt: '2026-09-06T11:00:00.000Z' });
+  assert.equal(getLatestReviewedMeatAssessment([older, newer], 'mpa-1')?.id, 'a-newer');
+});
+
+test('Latest reviewed helper never selects an inactive assessment and falls back to the next active one', () => {
+  const inactiveLatest = makeAssessment({ id: 'inactive', status: 'Reviewed', assessmentDate: '2026-09-06', reviewedAt: '2026-09-07T00:00:00.000Z', lifecycleStatus: 'inactive' });
+  const earlier = makeAssessment({ id: 'earlier', status: 'Reviewed', assessmentDate: '2025-09-06', reviewedAt: '2025-09-07T00:00:00.000Z' });
+  assert.equal(getLatestReviewedMeatAssessment([inactiveLatest, earlier], 'mpa-1')?.id, 'earlier');
+  assert.equal(getLatestReviewedMeatAssessment([inactiveLatest], 'mpa-1'), null, 'no eligible assessment: no result');
+  assert.equal(isMeatAssessmentActive(inactiveLatest), false);
+  assert.equal(isMeatAssessmentActive(earlier), true);
 });

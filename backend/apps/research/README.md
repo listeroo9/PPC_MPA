@@ -170,7 +170,7 @@ research credential (`Authorization: Bearer ppcr_…`). Every response (includin
 | `/mpas.geojson` | `spatial:read` | GeoJSON FeatureCollection, all eligible MPAs |
 | `/ordinances/` | `ordinances:read` | Paginated full ordinance records (see R5A) |
 | `/ordinances/{id}/` | `ordinances:read` | One ordinance record (same shape) |
-| `/effectiveness-assessments/` | `effectiveness:read` | Paginated full reviewed MEAT assessments (see R6A) |
+| `/effectiveness-assessments/` | `effectiveness:read` | Paginated full reviewed, active MEAT assessments (see R6A) |
 | `/effectiveness-assessments/{id}/` | `effectiveness:read` | One reviewed assessment (same shape) |
 | `/ecosystems/` | `ecosystems:read` | Paginated verified ecosystem records (see R7B) |
 | `/ecosystems/{id}/` | `ecosystems:read` | One verified ecosystem record (same shape) |
@@ -440,7 +440,9 @@ newest first, then `mpa_id`, `id`. **All** reviewed assessments are listed (hist
 "latest/current" flag - use `assessment_date`.
 
 **Eligibility (all must hold, otherwise omitted from list/count/pagination and a generic 404 on detail).**
-`status = reviewed` (terminal; the domain service allows no edit, reopen or delete afterwards); the linked MPA is
+`status = reviewed` (terminal; the domain service allows no edit, reopen or delete afterwards); `lifecycle_status = active`
+(an assessment an Admin deactivated, migration 020, is never research data and its detail is the same generic 404; the
+lifecycle columns, reason and acting Admin are never serialized, and a reactivated assessment is served again); the linked MPA is
 not genuinely deleted (archived/inactive MPAs stay listed); the MPA has a `date_established` (the review
 service requires it for the age-gated calculation); the MEAT catalog has exactly 48 items; and the assessment
 has exactly one response for every catalog item. The last conditions are a structural publication-integrity

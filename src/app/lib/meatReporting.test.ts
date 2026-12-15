@@ -28,19 +28,27 @@ test("years come from evaluation dates; the year filter is the whole calendar ye
   assert.equal(periodLabel("2026"), "assessment year 2026");
 });
 
-test("latest per MPA: assessment date, then last update, then id (the public map's order)", () => {
+test("latest per MPA: assessment date, then review time, then id (the backend's order)", () => {
   const items = [
     reviewed("old", "m1", "2025-03-01"),
     reviewed("new", "m1", "2026-01-12"),
-    reviewed("same-day-earlier-update", "m2", "2026-02-01", { updatedAt: "2026-02-02T00:00:00Z" }),
-    reviewed("same-day-later-update", "m2", "2026-02-01", { updatedAt: "2026-02-05T00:00:00Z" }),
+    reviewed("same-day-earlier-review", "m2", "2026-02-01", { reviewedAt: "2026-02-02T00:00:00Z", updatedAt: "2026-02-09T00:00:00Z" }),
+    reviewed("same-day-later-review", "m2", "2026-02-01", { reviewedAt: "2026-02-05T00:00:00Z", updatedAt: "2026-02-05T00:00:00Z" }),
     reviewed("a-tie", "m3", "2026-02-01"),
     reviewed("b-tie", "m3", "2026-02-01"),
   ];
   const latest = latestReviewedByMpa(items);
   assert.equal(latest.get("m1")?.id, "new");
-  assert.equal(latest.get("m2")?.id, "same-day-later-update");
+  assert.equal(latest.get("m2")?.id, "same-day-later-review", "a later update (e.g. a lifecycle action) must not change precedence");
   assert.equal(latest.get("m3")?.id, "b-tie");
+});
+
+test("latest per MPA: a missing review time sorts after a recorded one on the same date", () => {
+  const latest = latestReviewedByMpa([
+    reviewed("z-no-review-time", "m1", "2026-02-01", { reviewedAt: null }),
+    reviewed("a-reviewed", "m1", "2026-02-01"),
+  ]);
+  assert.equal(latest.get("m1")?.id, "a-reviewed");
 });
 
 test("distribution counts backend levels and ratings; a missing result is counted apart, never as a level or score", () => {
@@ -78,9 +86,9 @@ test("result wording: the backend values as given; a missing result names a caus
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
-const row = (id: string, status: string, resultValue: unknown = { management_level_achieved: "Established", overall_rating: "Good", total_cumulative_score: 30, level_scores: {} }) => ({
+const row = (id: string, status: string, resultValue: unknown = { management_level_achieved: "Established", overall_rating: "Good", total_cumulative_score: 30, level_scores: {} }, lifecycle = "active") => ({
   assessment_id: id, mpa_id: "mpa-1", mpa_name: "Chicken Island Marine Sanctuary", assessment_date: "2026-01-12", status, evaluator_name: "Ace Barona",
-  reviewed_at: status === "reviewed" ? "2026-01-20T00:00:00Z" : null, updated_at: "2026-01-20T00:00:00Z", result: resultValue, responses: [],
+  reviewed_at: status === "reviewed" ? "2026-01-20T00:00:00Z" : null, updated_at: "2026-01-20T00:00:00Z", lifecycle_status: lifecycle, result: resultValue, responses: [],
 });
 
 function servePages(pages: Array<{ count: number; results: unknown[] }>) {
@@ -105,6 +113,23 @@ test("all pages are read; only reviewed assessments are kept, with the backend r
   assert.deepEqual(results.map((item) => item.id), ["r1", "r2"]);
   assert.deepEqual(results[0].result, { managementLevelAchieved: "Established", overallRating: "Good", totalCumulativeScore: 30 });
   assert.equal(results[1].result, null, "a reviewed assessment without a backend result is kept");
+});
+
+test("only active reviewed assessments are requested and kept; an inactive one never reaches analytics or exports", async () => {
+  const urls = servePages([
+    { count: 2, results: [row("active", "reviewed"), row("inactive", "reviewed", undefined, "inactive")] },
+  ]);
+  const results = await listReviewedMeatResults();
+  const query = new URL(urls[0]).searchParams;
+  assert.equal(query.get("status"), "reviewed");
+  assert.equal(query.get("lifecycle"), "active");
+  assert.deepEqual(results.map((item) => item.id), ["active"], "a mismatched backend row is dropped defensively");
+});
+
+test("a row without a lifecycle status is rejected as invalid", async () => {
+  const { lifecycle_status: _omitted, ...withoutLifecycle } = row("r1", "reviewed");
+  servePages([{ count: 1, results: [withoutLifecycle] }]);
+  await assert.rejects(listReviewedMeatResults(), /invalid MEAT assessment/);
 });
 
 test("an incomplete or changing collection is an error, never a partial dataset", async () => {

@@ -63,6 +63,12 @@ class MeatAssessmentReadSerializer(serializers.Serializer):
     returned_at = serializers.DateTimeField(allow_null=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
+    # Operational only (authenticated Admin/Staff). Never part of the public or Research projections.
+    lifecycle_status = serializers.CharField()
+    lifecycle_changed_at = serializers.DateTimeField(allow_null=True)
+    lifecycle_changed_by_id = serializers.UUIDField(source="lifecycle_changed_by.user_id", allow_null=True)
+    lifecycle_changed_by_name = serializers.CharField(source="lifecycle_changed_by.display_name", allow_null=True)
+    lifecycle_reason = serializers.CharField(allow_null=True)
     responses = serializers.SerializerMethodField()
     result = serializers.SerializerMethodField()
 
@@ -136,6 +142,19 @@ class MeatResponsesWriteSerializer(StrictSerializer):
 
 class MeatReturnSerializer(StrictSerializer):
     reason = serializers.CharField(trim_whitespace=True, allow_blank=False)
+
+
+class MeatLifecycleSerializer(StrictSerializer):
+    """Deactivate / reactivate body. The service re-checks the reason (non-blank, at most 4000 characters)."""
+
+    reason = serializers.CharField(trim_whitespace=True, allow_blank=False, max_length=4000)
+
+
+class MeatAssessmentListQuerySerializer(serializers.Serializer):
+    """Optional list filters; unknown values are a 400, never silently ignored."""
+
+    lifecycle = serializers.ChoiceField(choices=("active", "inactive"), required=False)
+    status = serializers.ChoiceField(choices=("draft", "submitted", "returned", "reviewed"), required=False)
 
 
 class EmptyMeatCommandSerializer(StrictSerializer):

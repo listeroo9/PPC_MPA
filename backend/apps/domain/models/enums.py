@@ -100,6 +100,13 @@ class AssessmentStatus(models.TextChoices):
     RETURNED = "returned", "Returned"
 
 
+class AssessmentLifecycleStatus(models.TextChoices):
+    """Administrative lifecycle of a MEAT assessment (migration 020), independent of AssessmentStatus."""
+
+    ACTIVE = "active", "Active"
+    INACTIVE = "inactive", "Inactive"
+
+
 class IncidentReviewStatus(models.TextChoices):
     DRAFT = "draft", "Draft"
     PENDING_REVIEW = "pending_review", "Pending review"

@@ -33,11 +33,13 @@ const ordinance = (index: number) => ({
 });
 const resolution = (index: number) => ({ state: "current", current_ordinance_id: ordinanceId(index), latest_amendment_context: null, candidate_ordinance_ids: [ordinanceId(index)] });
 const meatResult = (level: string, rating: string, total: number) => ({ management_level_achieved: level, overall_rating: rating, total_cumulative_score: total, level_scores: {}, thresholds_satisfied: {}, age_years: 20, management_focus_scores: {} });
-const assessment = (id: string, mpaIndex: number, date: string, status: string, result: unknown) => ({
+const assessment = (id: string, mpaIndex: number, date: string, status: string, result: unknown, lifecycle = "active") => ({
   assessment_id: id, mpa_id: mpaIds[mpaIndex], mpa_name: NAMES[mpaIndex], assessment_date: date, submitted_by_id: "staff-1", submitted_by_name: "Field Staff",
   status, evaluator_name: mpaIndex === 0 ? "Ace Barona" : "Evaluator", evaluator_organization: null, evaluator_role: null, notes: null, admin_feedback: null,
   reviewed_by_id: status === "reviewed" ? "admin-1" : null, reviewed_by_name: status === "reviewed" ? "Admin" : null, reviewed_at: status === "reviewed" ? `${date}T05:00:00Z` : null,
   returned_by_id: null, returned_by_name: null, returned_at: null, created_at: `${date}T00:00:00Z`, updated_at: `${date}T05:00:00Z`, responses: [], result,
+  lifecycle_status: lifecycle, lifecycle_changed_at: lifecycle === "inactive" ? `${date}T06:00:00Z` : null, lifecycle_changed_by_id: lifecycle === "inactive" ? "admin-1" : null,
+  lifecycle_changed_by_name: lifecycle === "inactive" ? "Admin" : null, lifecycle_reason: lifecycle === "inactive" ? "Created for system testing" : null,
 });
 const ASSESSMENTS = [
   assessment("r-m1", 0, "2026-01-12", "reviewed", null),
@@ -45,6 +47,8 @@ const ASSESSMENTS = [
   assessment("r-m2-2026", 1, "2026-02-01", "reviewed", meatResult("Sustained", "Very Good", 52)),
   assessment("d-m2", 1, "2026-05-01", "draft", meatResult("Institutionalized", "Excellent", 70)),
   assessment("r-m3-2025", 2, "2025-08-20", "reviewed", meatResult("Strengthened", "Good", 35)),
+  // Deactivated by an Admin: the newest reviewed record of MPA 3, and it must never surface anywhere in Analytics & Reports.
+  assessment("x-m3-inactive", 2, "2026-03-01", "reviewed", meatResult("Institutionalized", "Excellent", 99), "inactive"),
 ];
 
 // --- spatial components (loaded through the shared spatial context) ---------------------------------------------------
@@ -115,7 +119,9 @@ async function open(browser: Browser, base: string, options: { width?: number; t
     else if (p === "/api/v1/mpas/") body = list(Array.from({ length: state.mpaCount }, (_, index) => mpa(index)));
     else if (p === "/api/v1/meat-assessments/") {
       state.meatRequests.push(url.search);
-      const snapshot = [...state.assessments];
+      // As the backend: the lifecycle filter is applied server-side (the other filters are left to the client's own checks).
+      const lifecycle = url.searchParams.get("lifecycle");
+      const snapshot = state.assessments.filter((row) => !lifecycle || (row as { lifecycle_status: string }).lifecycle_status === lifecycle);
       if (state.holdFirstMeat && state.meatRequests.length === 1) {
         // the first load is held (and answered with the data of that moment) until the test releases it
         await new Promise<void>((release) => { state.releaseFirstMeat = release; });
@@ -204,6 +210,9 @@ test("reviewed MEAT results from every page: backend levels and ratings, not cal
     await waitForResults(page);
     assert.equal(state.meatRequests.length, 2, "both pages of the assessment list are read");
     assert.match(state.meatRequests[0], /page_size=100/);
+    assert.match(state.meatRequests[0], /status=reviewed/);
+    assert.match(state.meatRequests[0], /lifecycle=active/);
+    assert.doesNotMatch(await page.locator("main").innerText(), /total score 99|2026-03-01/, "an inactive assessment never appears");
     assert.equal(await effectivenessOf(page, NAMES[0]), "Reviewed 2026-01-12 — not calculable: establishment date not recorded");
     assert.equal(await effectivenessOf(page, NAMES[1]), "Sustained Very Good · total score 52 Assessed 2026-02-01", "the latest reviewed (the newer draft is ignored)");
     assert.equal(await effectivenessOf(page, NAMES[2]), "Strengthened Good · total score 35 Assessed 2025-08-20");

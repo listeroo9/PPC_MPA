@@ -2,10 +2,10 @@
 
 Manuscript-friendly ERD set for the PPC MPA database (Chapter 4). It is a presentation companion to the technical reference; it does not replace it. Figure numbers are intentionally not assigned.
 
-- Schema baseline: commit `58cedb5` (SQL schema + migrations 001-019, Django identity migrations 0001-0004), as recorded in `tools/spec.txt`.
+- Schema baseline: commit `58cedb5` plus migration 020, MEAT assessment lifecycle (SQL schema + migrations 001-020, Django identity migrations 0001-0004), as recorded in `tools/spec.txt`.
 - Technical sources of truth: [`../DATABASE_ERD_REFERENCE.md`](../DATABASE_ERD_REFERENCE.md), [`../DATABASE_DATA_DICTIONARY.md`](../DATABASE_DATA_DICTIONARY.md) (every column), [`../DATABASE_RELATIONSHIP_INVENTORY.md`](../DATABASE_RELATIONSHIP_INVENTORY.md) (every FK, including actor-attribution FKs).
 - Coverage: 42 application tables. The overview panels and the modular diagrams each show every table as a principal entity exactly once.
-- Relationships: 80 drawn relationships (FKs plus 3 logical references; composite FKs that share a leading column with a simple FK are folded into one line and footnoted). 35 actor-attribution FKs to `users` (created_by, reviewed_by ...) are not drawn as lines; the modular diagrams mark them as `uuid -> users`.
+- Relationships: 80 drawn relationships (FKs plus 3 logical references; composite FKs that share a leading column with a simple FK are folded into one line and footnoted). 36 actor-attribution FKs to `users` (created_by, reviewed_by ...) are not drawn as lines; the modular diagrams mark them as `uuid -> users`.
 - Regeneration: `python -X utf8 docs/erd/tools/manuscript_erd.py .` then `node docs/erd/tools/manuscript-render.mjs .` (see `tools/README.md`).
 
 ## Notation
@@ -38,7 +38,7 @@ Text area: portrait 6.5 x 9 in, landscape 9 x 6.5 in. Diagram units are points, 
 | `m5a-approval-requests` | landscape | 583.9 x 483.0 | 7.86 x 6.5 | 9.2 | 8.7 |
 | `m5b-notifications-audit-settings` | landscape | 728.5 x 388.2 | 9.0 x 4.8 | 8.5 | 8.0 |
 | `m6-incidents-ecosystems` | landscape | 662.9 x 351.5 | 9.0 x 4.77 | 9.3 | 8.8 |
-| `m7-meat` | landscape | 612.8 x 315.8 | 8.51 x 4.39 | 9.5 | 9.0 |
+| `m7-meat` | landscape | 666.3 x 329.8 | 9.0 x 4.45 | 9.2 | 8.8 |
 | `m8a-research-requests` | landscape | 603.9 x 440.2 | 8.39 x 6.11 | 9.5 | 9.0 |
 | `m8b-research-grants` | landscape | 675.3 x 516.5 | 8.5 x 6.5 | 8.6 | 8.2 |
 | `m8c-research-credentials-logs` | portrait | 459.4 x 474.0 | 6.38 x 6.58 | 9.5 | 9.0 |
@@ -263,13 +263,13 @@ Suggested placement: overview panels where the chapter introduces the database s
 
 - Title in diagram: M7 - MPA MEAT assessment
 - Files: `m7-meat.svg`, `png/m7-meat.png`
-- Mode: module detail (PK, all FKs, selected attributes with types); landscape, 8.51 x 4.39 in, attribute text 9.5 pt
+- Mode: module detail (PK, all FKs, selected attributes with types); landscape, 9.0 x 4.45 in, attribute text 9.2 pt
 - Principal entities (3): `effectiveness_assessments`, `meat_assessment_responses`, `meat_items`
 - Reference entities (repeated; principal in): `mpas` (m2-mpa-spatial)
 - Relationships drawn: 3
 - Cross-panel relationships (child here -> parent principal elsewhere): `effectiveness_assessments.mpa_id -> mpas`
 - Omitted attributes (presentation simplification; complete in the data dictionary):
-  - `effectiveness_assessments`: evaluator_organization, evaluator_role, notes, admin_feedback, reviewed_at, returned_at, created_at, updated_at
+  - `effectiveness_assessments`: evaluator_organization, evaluator_role, notes, admin_feedback, reviewed_at, returned_at, created_at, updated_at, lifecycle_changed_at, lifecycle_reason
   - `meat_assessment_responses`: remarks, created_at, updated_at
   - `meat_items`: section_code, title, guide_question, verification_guidance, created_at
 

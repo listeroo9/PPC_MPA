@@ -85,3 +85,21 @@ The original records above are kept as written. Verified results on the isolated
   rates through `override_settings`.
 - **Not re-verified:** the three `apps.api.tests` failures listed above, and the rest of the 34 originally recorded
   (these groups were not run in these phases).
+
+## Update 2026-12-15 (MEAT assessment lifecycle): measured baseline at `f8c3b64`
+
+Run on the untouched `f8c3b64` working tree before any lifecycle change, on the isolated `test_` database:
+`RUN_DATABASE_TESTS=true python -X utf8 manage.py test apps.api apps.domain apps.research apps.identity.test_migration_verification apps.core --noinput`
+(966 tests; FAILED: failures=2, errors=2, skipped=2). The same command after the lifecycle work (985 tests) showed the same four
+and no other failure.
+
+- The three `apps.api.tests` failures listed above still fail, with the same messages.
+- **Additional pre-existing failure, not recorded before:**
+  `apps.api.test_phase2b_staff_admin_flow.StaffToAdminProposalFlowTests.test_every_ui_built_proposal_round_trips_from_staff_to_admin`.
+  It fails at `_submit("mpa", "create", self.payloads["mpaCreate"])` with `AssertionError: 400 != 201`, issue code
+  `mpa_type_unsupported` ("Choose Locally Managed MPA or NIPAS Protected Seascape. Other classifications are kept only on
+  records that already hold them."). The test's `mpaCreate` payload uses a classification that the POL-01 policy (`9d7e51e`) no longer
+  accepts for new MPAs. The application behaves as POL-01 intends; the test fixture predates it. Neither the test nor the
+  application was changed.
+- Not re-run in this baseline: the rest of `apps.identity` (the full module later passed, 343 tests, after the lifecycle work)
+  and `apps.api.test_throttling` beyond what `apps.api` includes.

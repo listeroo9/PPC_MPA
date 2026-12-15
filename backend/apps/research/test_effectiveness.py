@@ -22,7 +22,7 @@ from apps.domain.models import (
     Role,
     User,
 )
-from apps.domain.services.meat import calculate_meat_result
+from apps.domain.services.meat import calculate_meat_result, set_meat_assessment_lifecycle
 from apps.identity.services import issue_login_tokens
 
 from .services import issue_research_client
@@ -208,6 +208,28 @@ class ResearchEffectivenessApiTests(TestCase):
         self.assertEqual(self.get(LIST_URL + "?access_token=abc").status_code, 400)
 
     # ---------- eligibility ----------
+    def test_inactive_assessments_are_never_research_data_and_lifecycle_details_never_leak(self):
+        mpa = self.mpa()
+        inactive = self.assessment(mpa, when=date(2024, 6, 1))
+        reactivated = self.assessment(mpa, when=date(2023, 6, 1))
+        set_meat_assessment_lifecycle(assessment_id=inactive.pk, actor=self.admin, target="inactive", reason="INTERNAL-LIFECYCLE-REASON")
+        set_meat_assessment_lifecycle(assessment_id=reactivated.pk, actor=self.admin, target="inactive", reason="INTERNAL-LIFECYCLE-REASON")
+        set_meat_assessment_lifecycle(assessment_id=reactivated.pk, actor=self.admin, target="active", reason="INTERNAL-LIFECYCLE-REASON")
+        listing = self.get(LIST_URL + "?page_size=100")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual([row["id"] for row in listing.json()["results"]], [str(reactivated.assessment_id)])
+        self.assertEqual(listing.json()["count"], 1, "an inactive assessment is not counted")
+        missing = self.get(self.detail_url(inactive))
+        unknown = self.get(f"{LIST_URL}{uuid.uuid4()}/")
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.json(), unknown.json(), "an inactive assessment is indistinguishable from an unknown id")
+        detail = self.get(self.detail_url(reactivated))
+        self.assertEqual(detail.status_code, 200)
+        for body in (listing.content.decode(), detail.content.decode()):
+            self.assertNotIn("INTERNAL-LIFECYCLE-REASON", body)
+            self.assertNotIn("INTERNAL-REVIEWER", body, "the Admin who changed the lifecycle is never exposed")
+            self.assertNotIn("lifecycle", body)
+
     def test_only_reviewed_assessments_are_visible(self):
         mpa = self.mpa()
         reviewed = self.assessment(mpa, "reviewed")

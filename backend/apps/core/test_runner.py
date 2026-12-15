@@ -29,8 +29,10 @@ _SQL_SCHEMA_FILES = (
     "migrations/017_protected_authority.sql",
     "migrations/018_user_soft_removal.sql",
     "migrations/019_activity_icons.sql",
+    "migrations/020_meat_assessment_lifecycle.sql",
 )
 _SQL_VALIDATION_FILES = (
+    "migrations/020_meat_assessment_lifecycle_validation.sql",
     "migrations/019_activity_icons_validation.sql",
     "migrations/018_user_soft_removal_validation.sql",
     "migrations/017_protected_authority_validation.sql",

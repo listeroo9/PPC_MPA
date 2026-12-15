@@ -1,4 +1,4 @@
-# Effective PPC MPA schema spec (base schema + SQL migrations 001-019 + Django identity 0001-0004)
+# Effective PPC MPA schema spec (base schema + SQL migrations 001-020 + Django identity 0001-0004)
 # Table header:  ## table | Model | module | class | purpose | sources
 # Column:        name | pg type | null(Y/N) | default | description
 # Notes:         > KIND: text      (KIND = UK, CK, IX, TRG, NOTE)
@@ -356,7 +356,7 @@ sequence_number | integer | Y | | Order within the source (> 0); required for ne
 > IX: idx_spatial_points_source; GiST idx_ordinance_spatial_points_geometry_gist (geometry)
 > TRG: trg_require_sequence_for_new_spatial_points; trg_preserve_boundary_spatial_point (points of a boundary-linked source cannot be deleted or moved)
 
-## effectiveness_assessments | EffectivenessAssessment | M7 | Operational | MPA MEAT (Management Effectiveness Assessment Tool) assessment headers. Workflow draft -> submitted -> reviewed/returned. Scores and management level are NOT stored. | ppc_mpa_schema.sql
+## effectiveness_assessments | EffectivenessAssessment | M7 | Operational | MPA MEAT (Management Effectiveness Assessment Tool) assessment headers. Workflow draft -> submitted -> reviewed/returned, plus a separate Admin lifecycle (active/inactive). Scores and management level are NOT stored. | ppc_mpa_schema.sql; 020
 assessment_id | uuid | N | gen_random_uuid() | Surrogate primary key.
 mpa_id | uuid | N | | Assessed MPA.
 assessment_date | date | N | | Date of the assessment (compared with mpas.date_established for age eligibility).
@@ -373,9 +373,14 @@ returned_by | uuid | Y | | Admin who returned it.
 returned_at | timestamptz | Y | | Return time.
 created_at | timestamptz | N | now() | Row creation time.
 updated_at | timestamptz | N | now() | Last update time (trigger).
-> IX: idx_effectiveness_mpa_status_date (mpa_id, status, assessment_date)
-> TRG: trg_effectiveness_updated_at
-> NOTE: Only status = 'reviewed' assessments are public or researcher-visible (application rule).
+lifecycle_status | assessment_lifecycle_status | N | 'active' | Administrative lifecycle (020): active, inactive. Independent of status; inactive = history only, never a recognized result.
+lifecycle_changed_at | timestamptz | Y | | Time of the latest lifecycle action (NULL: never changed).
+lifecycle_changed_by | uuid | Y | | Admin who performed the latest lifecycle action.
+lifecycle_reason | text | Y | | Reason for the latest lifecycle action (deactivation or reactivation).
+> CK: effectiveness_lifecycle_action_chk (attribution all NULL and active, or all set with a non-blank reason)
+> IX: idx_effectiveness_mpa_status_date (mpa_id, status, assessment_date); partial idx_effectiveness_recognized (mpa_id, assessment_date DESC, reviewed_at DESC) WHERE status = 'reviewed' AND lifecycle_status = 'active'
+> TRG: trg_effectiveness_updated_at; trg_effectiveness_lifecycle_guard (020: a lifecycle transition changes only lifecycle columns with a new action time; an inactive row cannot change content or attribution)
+> NOTE: Only status = 'reviewed' AND lifecycle_status = 'active' assessments are public, researcher-visible or counted in analytics (application rule). The latest lifecycle action is on the row; the full history is in audit_logs.
 
 ## meat_items | MeatItem | M7 | Configuration (reference catalogue) | The official MEAT assessment-item catalogue: 48 items seeded by migration 005 (18 threshold items; max_points sum 84). | ppc_mpa_schema.sql; 005
 meat_item_id | uuid | N | gen_random_uuid() | Surrogate primary key.
@@ -403,7 +408,7 @@ updated_at | timestamptz | N | now() | Last update time (trigger).
 > UK: (assessment_id, meat_item_id) (auto-named)
 > CK: (auto-named) actual_points IS NULL OR actual_points IN (0,1,3)
 > IX: idx_meat_responses_assessment_id; idx_meat_responses_item_id
-> TRG: trg_meat_responses_updated_at
+> TRG: trg_meat_responses_updated_at; trg_meat_responses_inactive_guard (020: no insert, update, delete or move while the old or new parent assessment is inactive)
 > NOTE: actual_points must not exceed the item's max_points; completeness (48 responses) is enforced by the service layer, not SQL.
 
 ## ecosystem_records | EcosystemRecord | M6 | Operational | MPA-level ecosystem inventory: baseline (declared coverage) or monitoring (dated observation) records for mangrove, seagrass and coral reef. | ppc_mpa_schema.sql; 003; 013
@@ -832,6 +837,7 @@ FK effectiveness_assessments.(mpa_id) -> mpas.(mpa_id) | RESTRICT | effectivenes
 FK effectiveness_assessments.(submitted_by) -> users.(user_id) | RESTRICT | effectiveness_assessments_submitted_by_fkey | attr | Submitting Staff user.
 FK effectiveness_assessments.(reviewed_by) -> users.(user_id) | SET NULL | effectiveness_assessments_reviewed_by_fkey | attr | Reviewing Admin.
 FK effectiveness_assessments.(returned_by) -> users.(user_id) | SET NULL | effectiveness_assessments_returned_by_fkey | attr | Returning Admin.
+FK effectiveness_assessments.(lifecycle_changed_by) -> users.(user_id) | RESTRICT | effectiveness_assessments_lifecycle_changed_by_fkey | attr | Admin of the latest lifecycle action (020).
 FK meat_assessment_responses.(assessment_id) -> effectiveness_assessments.(assessment_id) | CASCADE | meat_assessment_responses_assessment_id_fkey | | Responses of an assessment (deleted with it).
 FK meat_assessment_responses.(meat_item_id) -> meat_items.(meat_item_id) | RESTRICT | meat_assessment_responses_meat_item_id_fkey | | Catalogue item answered.
 FK ecosystem_records.(mpa_id) -> mpas.(mpa_id) | RESTRICT | ecosystem_records_mpa_id_fkey | | MPA described.

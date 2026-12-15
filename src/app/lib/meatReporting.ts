@@ -6,6 +6,7 @@ import {
   type PublicMeatAssessmentProjection,
   type ReviewedMeatResult,
 } from "../api/meat.ts";
+import { compareRecognizedFirst } from "./meatAssessment.ts";
 
 /**
  * Analytics & Reports presentation of reviewed MEAT assessments. Pure: the scores and levels are the backend's
@@ -29,11 +30,12 @@ export function inAssessmentYear(results: readonly ReviewedMeatResult[], year: A
   return year === "all" ? [...results] : results.filter((result) => assessmentYear(result) === year);
 }
 
-/** The order the public map uses for "latest reviewed": assessment date, then last update, then id (all descending). */
+/**
+ * The backend's order for "latest reviewed" (public map, Researcher API): assessment date, then review time (missing last), then id,
+ * all descending. The review time never changes after review, so deactivating and reactivating an assessment cannot change precedence.
+ */
 export function compareLatestFirst(a: ReviewedMeatResult, b: ReviewedMeatResult): number {
-  return b.assessmentDate.localeCompare(a.assessmentDate)
-    || b.updatedAt.localeCompare(a.updatedAt)
-    || b.id.localeCompare(a.id);
+  return compareRecognizedFirst(a, b);
 }
 
 /** Each MPA's latest reviewed assessment among the given ones (matched by MPA id). */

@@ -14,6 +14,7 @@ import {
   type MeatAssessment,
   type MeatAssessmentStatus,
   type MeatItemAnswer,
+  type MeatLifecycleStatus,
   type MeatItemDefinition,
   type MeatManagementFocus,
 } from "../lib/meatAssessment.ts";
@@ -58,7 +59,20 @@ interface MeatAssessmentDto {
   returned_at: string | null;
   created_at: string;
   updated_at: string;
+  lifecycle_status: MeatLifecycleStatus;
+  lifecycle_changed_at: string | null;
+  lifecycle_changed_by_id: string | null;
+  lifecycle_changed_by_name: string | null;
+  lifecycle_reason: string | null;
   responses: MeatResponseDto[];
+}
+
+const MEAT_LIFECYCLE_STATUSES: readonly MeatLifecycleStatus[] = ["active", "inactive"];
+/** The operational list's lifecycle filter. "all" sends no filter (the backend default: every record the user may see). */
+export type MeatLifecycleFilter = MeatLifecycleStatus | "all";
+
+function nullableString(value: unknown): boolean {
+  return typeof value === "string" || value === null;
 }
 
 interface PublicMeatFocusScoreDto {
@@ -141,6 +155,11 @@ function assertAssessment(value: unknown): asserts value is MeatAssessmentDto {
     || !(typeof value.returned_at === "string" || value.returned_at === null)
     || typeof value.created_at !== "string"
     || typeof value.updated_at !== "string"
+    || !MEAT_LIFECYCLE_STATUSES.includes(value.lifecycle_status as MeatLifecycleStatus)
+    || !nullableString(value.lifecycle_changed_at)
+    || !nullableString(value.lifecycle_changed_by_id)
+    || !nullableString(value.lifecycle_changed_by_name)
+    || !nullableString(value.lifecycle_reason)
     || !Array.isArray(value.responses)
   ) {
     throw invalidResponse("The server returned an invalid MEAT assessment.", "INVALID_MEAT_ASSESSMENT");
@@ -222,6 +241,10 @@ function mapAssessment(dto: MeatAssessmentDto, catalog: MeatItemDefinition[]): M
     reviewedAt: dto.reviewed_at || undefined,
     returnedBy: dto.returned_by_id || undefined,
     returnedAt: dto.returned_at || undefined,
+    lifecycleStatus: dto.lifecycle_status,
+    lifecycleChangedAt: dto.lifecycle_changed_at || undefined,
+    lifecycleChangedByName: dto.lifecycle_changed_by_name || undefined,
+    lifecycleReason: dto.lifecycle_reason || undefined,
   };
 }
 
@@ -236,9 +259,13 @@ export async function listMeatItems(signal?: AbortSignal): Promise<MeatItemDefin
 
 export async function listMeatAssessments(
   catalog: MeatItemDefinition[],
-  options: PaginationOptions & { signal?: AbortSignal } = {},
+  options: PaginationOptions & { signal?: AbortSignal; lifecycle?: MeatLifecycleFilter } = {},
 ): Promise<PaginatedResult<MeatAssessment>> {
-  const query = buildListQuery({ page: options.page, page_size: options.pageSize });
+  const query = buildListQuery({
+    page: options.page,
+    page_size: options.pageSize,
+    lifecycle: options.lifecycle === "all" ? undefined : options.lifecycle,
+  });
   return api.get<unknown>(`/meat-assessments/${query}`, { signal: options.signal })
     .then((response) => parsePaginatedResult(
       response,
@@ -251,11 +278,13 @@ export async function listMeatAssessments(
 export async function listAllMeatAssessments(
   catalog: MeatItemDefinition[],
   signal?: AbortSignal,
+  lifecycle: MeatLifecycleFilter = "all",
 ): Promise<MeatAssessment[]> {
   return collectAllPages((page) => listMeatAssessments(catalog, {
     page,
     pageSize: 100,
     signal,
+    lifecycle,
   }));
 }
 
@@ -358,6 +387,30 @@ export async function reviewMeatAssessment(
   return mapAssessment(response, catalog);
 }
 
+async function changeMeatLifecycle(
+  assessmentId: string,
+  action: "deactivate" | "reactivate",
+  reason: string,
+  catalog: MeatItemDefinition[],
+): Promise<MeatAssessment> {
+  const response = await api.post<unknown>(
+    `/meat-assessments/${encodeURIComponent(assessmentId)}/${action}/`,
+    { reason },
+  );
+  assertAssessment(response);
+  return mapAssessment(response, catalog);
+}
+
+/** Admin only. The workflow status is unchanged; the assessment leaves every recognized result. A reason is required. */
+export function deactivateMeatAssessment(assessmentId: string, reason: string, catalog: MeatItemDefinition[]): Promise<MeatAssessment> {
+  return changeMeatLifecycle(assessmentId, "deactivate", reason, catalog);
+}
+
+/** Admin only. Restores the assessment with its original workflow status (no re-review). A reason is required. */
+export function reactivateMeatAssessment(assessmentId: string, reason: string, catalog: MeatItemDefinition[]): Promise<MeatAssessment> {
+  return changeMeatLifecycle(assessmentId, "reactivate", reason, catalog);
+}
+
 export async function listPublicLatestMeatAssessments(
   signal?: AbortSignal,
 ): Promise<PublicMeatAssessmentProjection[]> {
@@ -456,6 +509,7 @@ function parseBackendResult(value: unknown): MeatBackendResult | null {
 interface AssessmentListRow {
   id: string;
   status: string;
+  lifecycleStatus: string;
   row: ReviewedMeatResult;
 }
 
@@ -470,6 +524,7 @@ function parseResultRow(value: unknown): AssessmentListRow {
     || typeof value.status !== "string"
     || typeof value.evaluator_name !== "string"
     || !(typeof value.reviewed_at === "string" || value.reviewed_at === null)
+    || typeof value.lifecycle_status !== "string"
     || !("result" in value)
   ) {
     throw invalidResponse("The server returned an invalid MEAT assessment.", "INVALID_MEAT_ASSESSMENT");
@@ -477,6 +532,7 @@ function parseResultRow(value: unknown): AssessmentListRow {
   return {
     id: value.assessment_id,
     status: value.status,
+    lifecycleStatus: value.lifecycle_status,
     row: {
       id: value.assessment_id,
       mpaId: value.mpa_id,
@@ -485,8 +541,8 @@ function parseResultRow(value: unknown): AssessmentListRow {
       updatedAt: value.updated_at,
       reviewedAt: value.reviewed_at,
       evaluatorName: value.evaluator_name,
-      // Only a reviewed assessment's result is ever read, so another status's result is not validated.
-      result: value.status === "reviewed" ? parseBackendResult(value.result) : null,
+      // Only an active reviewed assessment's result is ever read, so another record's result is not validated.
+      result: value.status === "reviewed" && value.lifecycle_status === "active" ? parseBackendResult(value.result) : null,
     },
   };
 }
@@ -494,16 +550,18 @@ function parseResultRow(value: unknown): AssessmentListRow {
 const RESULTS_PAGE_SIZE = 100;
 
 /**
- * Every REVIEWED assessment with its backend-calculated result (Admin: all assessments). All pages are read, and the
- * collection is accepted only when it is complete: the number of distinct assessments received must equal the server's
- * `count` on every page. Anything else (a page missing or added while reading) is an error, never a partial dataset.
+ * Every ACTIVE REVIEWED assessment with its backend-calculated result (Admin: all assessments; Staff: their own). The backend
+ * filters (`status=reviewed&lifecycle=active`); inactive (deactivated) assessments are never part of analytics or exports, and rows
+ * are filtered again here in case of a mismatched backend. All pages are read, and the collection is accepted only when it is
+ * complete: the number of distinct assessments received must equal the server's `count` on every page. Anything else (a page
+ * missing or added while reading) is an error, never a partial dataset.
  */
 export async function listReviewedMeatResults(signal?: AbortSignal): Promise<ReviewedMeatResult[]> {
   const rows = new Map<string, AssessmentListRow>();
   let expected: number | null = null;
   let page = 1;
   for (;;) {
-    const query = buildListQuery({ page, page_size: RESULTS_PAGE_SIZE });
+    const query = buildListQuery({ page, page_size: RESULTS_PAGE_SIZE, status: "reviewed", lifecycle: "active" });
     const response = parsePaginatedResult(
       await api.get<unknown>(`/meat-assessments/${query}`, { signal }),
       parseResultRow,
@@ -524,5 +582,7 @@ export async function listReviewedMeatResults(signal?: AbortSignal): Promise<Rev
   if (rows.size !== expected) {
     throw invalidResponse("The MEAT assessment list was incomplete. Retry to load a complete set.", "INCOMPLETE_MEAT_ASSESSMENTS");
   }
-  return [...rows.values()].filter((item) => item.status === "reviewed").map((item) => item.row);
+  return [...rows.values()]
+    .filter((item) => item.status === "reviewed" && item.lifecycleStatus === "active")
+    .map((item) => item.row);
 }

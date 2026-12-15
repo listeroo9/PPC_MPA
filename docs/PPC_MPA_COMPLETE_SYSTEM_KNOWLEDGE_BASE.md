@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
-| Prepared / revised | Prepared 2026-11-28. Revised 2026-12-01 (Icon Management production release), 2026-12-04 (releases `54bc756` to `297d88f`; flowchart revisions finalized, Section 21). **Revised 2026-12-13:** system polishing POL-01 to POL-06 (`49b08cc` to `71957b5`, Section 22.5), the Chapter 4 ERD documentation (Section 5.9) and participant terminology |
+| Prepared / revised | Prepared 2026-11-28. Revised 2026-12-01 (Icon Management production release), 2026-12-04 (releases `54bc756` to `297d88f`; flowchart revisions finalized, Section 21). **Revised 2026-12-13:** system polishing POL-01 to POL-06 (`49b08cc` to `71957b5`, Section 22.5), the Chapter 4 ERD documentation (Section 5.9) and participant terminology. **Revised 2026-12-15:** MEAT assessment lifecycle (Active/Inactive, migration 020; Sections 5, 11.7, 22.6), implemented and verified locally, **not committed** |
 | Referenced source code | Repository branch `backup/before-rollback`, **HEAD `71957b5155599943428d1a3bf6cede91926cf389`** (confirmed 2026-12-13; equal to the local tracking ref `origin/backup/before-rollback`, so pushed to GitHub). Working tree: application code clean; `docs/erd/` and `screenshot/` are untracked. Modules unchanged since the 2026-11-28 reconstruction were not re-derived line by line; every module changed after it was reviewed again |
 | Last deployment documented in repository or evidence records | Frontend and API at `56f2b31`, database migrations 001–019 (developer-confirmed, 2026-12-01). `https://ppc-mpa-frontend.onrender.com` and `https://ppc-mpa-api.onrender.com/api/v1` |
 | Last developer-reported production acceptance | Releases up to `1aae6b3` (Analytics & Reports): `0f64386` (which contains `54bc756`), `1b30cdb`, `cc71d75`, `6010d63` and `1aae6b3`. Reported by the developer in conversations outside the Claude records; not independently verified; deployment dates and per-service commits not recorded (Section 20) |
@@ -68,6 +68,8 @@ Secrets, passwords, tokens, connection strings and personal account information 
 - **POL-03:** Administrator and Staff edit an existing MPA in the same record form; for Staff the edit becomes proposals (6.3, 8.1).
 - **POL-04:** date-input calendar icons follow the theme (15).
 - **POL-05:** an MPA establishment date cannot be in the future; "today" is the Asia/Manila calendar date (6.3).
+
+**MEAT assessment lifecycle (2026-12-15; Sections 11.7 and 22.6). Implemented and verified locally; not committed, migration 020 not applied to any shared database, not deployed:** an Administrator can deactivate or reactivate a MEAT assessment with a required reason. The workflow status never changes; an Inactive assessment is read-only history and is excluded from public results, maps, dashboards, Analytics & Reports and the Researcher API.
 - **POL-06:** component retire/reactivate are only the dedicated workspace lifecycle actions; the record form no longer offers controls that were never saved (6.2).
 
 **Not in the system:** public sign-up, public incident submission, document upload, offline use, sensors or real-time monitoring, machine learning, a researcher dashboard (Section 1.3). Limitations: Section 24.
@@ -366,10 +368,10 @@ Action buttons are labelled by role. The same action is a direct action for Admi
 ## 5. Database Architecture and ERD
 
 ### 5.1 Schema authority
-- **SQL owns the schema:** `database/ppc_mpa_schema.sql` plus migrations `001`–`019`, most of them paired with a `*_validation.sql` script. Django models are `managed = False`.
+- **SQL owns the schema:** `database/ppc_mpa_schema.sql` plus migrations `001`–`020`, most of them paired with a `*_validation.sql` script. Django models are `managed = False`.
 - **Django owns three tables only:** the identity tables in Section 5.6.
 - **Table counts:** **42 application-owned tables** (the principal database entities): 39 SQL-owned domain tables plus 3 Django-created `identity_*` tables. A fresh database has **44 public tables**: the 42 plus `django_migrations` and PostGIS `spatial_ref_sys`. If the manuscript counts only SQL-owned tables, the figure is 39 (`docs/erd/DATABASE_ERD_REFERENCE.md` §1). It starts with only the `admin`/`staff` roles and the 48 MEAT catalog items (`database/FRESH_DATABASE_INITIALIZATION.md`).
-- **No schema change after migration 019.** None of the releases from `54bc756` to `71957b5` (including POL-01 to POL-06) added a migration or changed a schema file. POL-01 and POL-05 are **application-enforced** rules in backend services, not database constraints.
+- **No schema change between migration 019 and the MEAT lifecycle work.** None of the releases from `54bc756` to `71957b5` (including POL-01 to POL-06) added a migration or changed a schema file. **Migration 020** (MEAT assessment lifecycle, 2026-12-15) is the next schema change; it is not committed or applied to any shared database yet (11.7). POL-01 and POL-05 are **application-enforced** rules in backend services, not database constraints.
 - **Spatial types:** `geometry(MULTIPOLYGON, 4326)` for boundaries, `geometry(POINT, 4326)` for incident locations and legacy points; WGS84 (EPSG:4326). Geodesic area uses the `geography` cast. Entered UTM coordinates (EPSG:32651) are converted before storage.
 
 **Status labels used below:**
@@ -414,7 +416,7 @@ These runtime-status labels are a different axis from the ERD reference's record
 | `audit_logs` | Event history (actor, action, entity, status, severity, metadata, IP, device) | **Active** |
 | `system_settings` | One JSON document, key `mpa_system_settings` | **Active** |
 | `ecosystem_records` | Habitat records; `record_kind` `baseline/monitoring/NULL`; `verification_status` (only `unreviewed/verified` used) | **Active** |
-| `effectiveness_assessments` | **The MEAT assessment** header (status, evaluator, feedback, reviewer) | **Active.** No score columns: scores are calculated when read |
+| `effectiveness_assessments` | **The MEAT assessment** header (status, evaluator, feedback, reviewer) and, from migration 020, the Admin lifecycle (`lifecycle_status` `active/inactive`, `lifecycle_changed_at`, `lifecycle_changed_by`, `lifecycle_reason`) | **Active.** No score columns: scores are calculated when read |
 | `meat_items` | The fixed 48-item MEAT 2011 catalog (seeded by migration 005) | **Active** (reference data) |
 | `meat_assessment_responses` | One answer per item per assessment (`actual_points`, remarks) | **Active** |
 | `field_incidents` | Incident reports: `review_status` (`draft/pending_review/approved/returned`) and operational `status` (`Open/Investigating/Resolved/Archived`) | **Active** |
@@ -457,6 +459,7 @@ All active.
 - **Incidents:** operational-status and coordinate-range checks (006).
 - **Accounts:** case-insensitive email uniqueness (007); a removed account can never change again (018).
 - **Research access (016 triggers):** grants are a subset of the request and can't be widened; grants freeze once a claim exists; a credential can't use a pending, declined or revoked grant.
+- **MEAT lifecycle (020):** lifecycle attribution is all-or-nothing with a non-blank reason, and Inactive requires it; a lifecycle transition may change only the lifecycle columns and must carry a new action time; an Inactive assessment cannot change content or attribution; responses cannot be inserted, changed, deleted or moved while the old or new parent assessment is Inactive.
 - **Activity icons (019):** immutable image and identifier; unique name and image per category; at most 200 icons; a rule's custom icon must exist and can't be deleted while referenced; the category of a referenced icon can't change.
 - **Protected Authority (017):** append-only assignments, the holder must remain an active Admin, and a commit with zero active holders is refused.
 
@@ -481,8 +484,9 @@ All active.
 | 017 | Protected Authority |
 | 018 | Soft account removal |
 | 019 | Custom activity icons (7.4). Applied to production on 2026-12-01 |
+| 020 | MEAT assessment lifecycle: Active/Inactive, attribution, guards and a recognized-result index (11.7). **Not committed; not applied to production** |
 
-**Note:** the base schema file has been partly updated over time. It already contains a few columns that later migrations also add with `IF NOT EXISTS`. A fresh installation runs base → 001 → … → 019. Production is at 019.
+**Note:** the base schema file has been partly updated over time. It already contains a few columns that later migrations also add with `IF NOT EXISTS`. A fresh installation runs base → 001 → … → 020 once 020 is accepted. Production is at 019.
 
 ### 5.9 ERD documentation (Chapter 4) and guidance
 
@@ -875,7 +879,7 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 
 ## 11. MPA MEAT Assessment
 
-**Sources:** `domain/services/meat.py` (the scoring authority), `src/app/lib/meatAssessment.ts` (browser preview), `pages/ManagementEffectiveness.tsx`, migration 005.
+**Sources:** `domain/services/meat.py` (the scoring authority and lifecycle service), `src/app/lib/meatAssessment.ts` (browser preview), `pages/ManagementEffectiveness.tsx`, `components/MeatLifecycleDialog.tsx`, migrations 005 and 020.
 
 ### 11.1 Instrument and catalog
 - **Instrument:** the **MPA MEAT 2011** tool ("MPA MEAT Assessments (2011 Tool)").
@@ -927,17 +931,17 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 5. Admin "Review":
    - **Return** (reason required): status **Returned**, Staff notified; Staff revise and resubmit.
    - **Mark Reviewed** (checked again on the server): status **Reviewed**, reviewer recorded.
-6. All assessments are kept as history.
+6. All assessments are kept as history. There is no deletion; an Administrator can make an assessment Inactive instead (11.7).
 
 ### 11.5 Where results appear
-- **Public map:** the **latest Reviewed assessment per MPA** (by assessment date, then last update), shown as an effectiveness summary and used for "Effectiveness" map colouring.
+- **Public map:** the **latest active Reviewed assessment per MPA** (by assessment date, then review time, then identifier; 11.7), shown as an effectiveness summary and used for "Effectiveness" map colouring.
   - **Eligibility (`aa41997`; committed; production acceptance not confirmed):** the public endpoints return a result only for MPAs that are active, not archived, not deleted **and** publicly listed by the public MPA projection. Before this change the endpoints did not check publication, although the map itself showed only published MPAs.
   - **Assessment-date disclosure (`5721f92`; committed; production acceptance not confirmed):** System Settings "Show date metadata in public effectiveness views" (`effectiveness.showAssessmentDates`, on by default) is read on every request. When it is off, the evaluation date **and** the result's age in years are withheld (the age, together with the public establishment date, would reveal the evaluation date). Everything else is unchanged.
   - **States shown:** a result; "A reviewed assessment exists, but its result is currently unavailable" (Reviewed but not calculable); "No reviewed effectiveness assessment available"; and a separate message when the results cannot be loaded.
 - **View Map and Map Editor (Admin and Staff):** the same public projection, so the same eligibility and date rules, both for View Map's selected-MPA item and for the Management Effectiveness colour mode of both maps (Section 6.9).
-- **Researcher API:** **all** Reviewed assessments that pass integrity checks (48 responses and an establishment date), without evaluator or reviewer identities. Unchanged by the public eligibility and date setting.
-- **Analytics & Reports (Admin; `1aae6b3`; deployed; developer-confirmed):** every Reviewed assessment from the authenticated list, with the backend-calculated result and its dates (Section 16).
-- **Management Effectiveness pages:** the authenticated records, with dates.
+- **Researcher API:** **all active** Reviewed assessments that pass integrity checks (48 responses and an establishment date), without evaluator or reviewer identities. Unchanged by the public eligibility and date setting.
+- **Analytics & Reports (Admin; `1aae6b3`; deployed; developer-confirmed):** every active Reviewed assessment from the authenticated list (the active filter is part of the uncommitted lifecycle work, 11.7), with the backend-calculated result and its dates (Section 16).
+- **Management Effectiveness pages:** the authenticated records, with dates; an Active / Inactive / All filter (default Active) once the lifecycle work is accepted (11.7).
 - **Score presentation:** the total cumulative score has a maximum of **84** (48 items; Section 11.1). The public summary and the assessment results page show it as "N / 84"; Analytics & Reports shows "total score N" without a denominator. **63** is the minimum total score for Level 4 (Institutionalized), not the maximum score; reaching it does not by itself give Level 4, which also needs Level 3, all Level 4 threshold items at full points and an MPA age of at least 7 years (Section 11.3).
 
 ### 11.6 Differences from the paper instrument (implementation notes)
@@ -945,6 +949,21 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 - The 24-point boundary case is shown as "Unresolved (24)".
 - The legacy 0–100 colour bands in `lib/effectivenessStorage.ts` (Good/Moderate/Needs Attention/Critical) come from an earlier version and are **not** the MEAT rating.
 - Whether this digital mapping exactly matches the official MEAT 2011 guidebook has not been checked against the guidebook. **The research group should confirm it.**
+
+### 11.7 Assessment lifecycle: Active and Inactive (migration 020; implemented and verified locally, not committed or deployed)
+**Purpose:** a data-integrity correction. An Administrator can withdraw an assessment that was submitted or reviewed by mistake, duplicated or created for testing, without deleting it.
+
+- **Two separate attributes:** the workflow status (`draft/submitted/returned/reviewed`) and the lifecycle (`active/inactive`). A lifecycle action never changes the workflow status. All existing assessments start Active; none is deactivated automatically.
+- **Who:** Administrators only (`IsAdmin`; Staff receive 403). The server re-checks that the Administrator is active inside the transaction.
+- **Actions:** **Deactivate Assessment** and **Reactivate Assessment**, allowed in all four workflow statuses. Each needs a reason (trimmed, at most 4,000 characters). The row records the latest action (Administrator, time, reason); every action is written to the audit log with the reason, the previous and new lifecycle and the unchanged workflow status. The submitting Staff member receives an in-app notification.
+- **Inactive means read-only history:** editing, saving answers, submission, return and review are refused (409 `meat_assessment_inactive`). Inactive records stay visible to Administrators, and to their Staff owner, with an Inactive badge and a notice showing who changed it, when and why.
+- **Reactivation** restores the assessment exactly as it was: same workflow status, no new review. A reactivated Submitted assessment returns to the review queue. The MPA is not re-checked; public visibility still depends on the existing eligibility rules (11.5).
+- **Recognized result:** `status = reviewed` **and** `lifecycle_status = active`, plus the existing MPA and integrity rules. This applies to the public endpoints (and so the public map, View Map and Map Editor), the Researcher API, Analytics & Reports and its exports, and the Dashboard figures. If the latest assessment of an MPA is deactivated, the next active Reviewed assessment becomes its result; if none remains, the existing "no reviewed assessment" states appear. A zero score is never shown in its place.
+- **Ordering of "latest":** assessment date, then **review time** (`reviewed_at`, an assessment without one sorts last), then identifier. It used to be the last update time, which a deactivate-and-reactivate would have changed. For assessments reviewed through the application the review time equals the old last-update time, so earlier selections do not change (checked on the development database: no reviewed assessment there at the time). The backend and the browser order identically.
+- **Database guards (020):** see 5.7. Concurrent actions are serialized by row locks; deactivation and a workflow command on the same assessment cannot both take effect against an Inactive record.
+- **Management Effectiveness page:** an Active / Inactive / All filter (server-side, default Active); Deactivate and Reactivate buttons for Administrators in the list and in the assessment view; a confirmation dialog that explains the effects and requires the reason.
+- **Caching:** no server cache holds MEAT or research results, so nothing needs to be cleared. Pages already open, and reports already downloaded, keep the older data until they are refreshed or revisited.
+- **Deployment:** migration 020, then the backend, then the frontend. An older backend reverted after Inactive assessments exist would count them again as recognized results (`database/migrations/020_meat_assessment_lifecycle_PROCEDURE.md`).
 
 ---
 
@@ -1196,7 +1215,7 @@ Each logged row records client, method, path (no query string), status, scope, r
 | `mpas:read` | `/research/mpas/`, `/mpas/{id}/` | Active, non-archived MPAs | Creator and archive metadata |
 | `spatial:read` | `/mpas/{id}/boundary/`, `.geojson`, `/mpas.geojson` | **Current + Verified** versions only; extent = union of top-level components, `null` if incomplete | Verification notes, `coordinate_source` |
 | `ordinances:read` | `/ordinances/`, `/ordinances/{id}/` | Every ordinance as recorded (all legal and lifecycle states); rejected nested rows omitted; **no sections** | Reasons, actors, provenance, file names |
-| `effectiveness:read` | `/effectiveness-assessments/…` | **Reviewed** assessments with 48 responses and an establishment date; result calculated when read | Evaluator, reviewer, notes, feedback |
+| `effectiveness:read` | `/effectiveness-assessments/…` | **Reviewed and active** assessments (lifecycle, 11.7) with 48 responses and an establishment date; result calculated when read | Evaluator, reviewer, notes, feedback |
 | `ecosystems:read` | `/ecosystems/…` | **Verified** records only | Recorder, verifier, notes, status, provenance |
 | `incident-stats:read` | `/incident-statistics/` | Approved incidents, **aggregated per MPA per reporting year** (Asia/Manila); breakdowns suppressed below 5 | IDs, coordinates, text, people |
 | — | `/research/access/` | The caller's own effective access | — |
@@ -1644,7 +1663,7 @@ A successful migration proves the database change, **not** every application fea
 | FC-03 | MPA Record and Spatial Boundary Management | Admin, Staff | New record with legal basis, components and optional establishment date → coordinates provided? (no → continue without geometry; no boundary version only if geometry, source text and declared area are all absent); coordinate format (DD/DMS/DDM; UTM 51N or source text only); at least 3 points → single-ring polygon; GeoJSON text for revisions; server checks; Admin applies or Staff goes through FC-2; Current + Verified, previous becomes Historical | `MapEditor.tsx`, `boundary_versions.py` |
 | FC-04 | Ordinance Management | Admin, Staff | Register, correct, amend/replace/repeal with optional activity icons; server checks including the effective-date floor and legal-date correction integrity; one confirmation decision for confirmable ordinance-number and legal-impact warnings (confirm or decline; non-confirmable failures cannot be overridden); delete (password, dependencies, merge, force delete) | `BackendOrdinances.tsx`, `ordinance_commands.py` |
 | FC-05 | Field Incident Reporting and Review | Staff, Admin | Draft → required details → Pending Review → return or approve → operational status changes → Archived (Admin only); public summary | `incidents.py` |
-| FC-06 | MEAT Management-Effectiveness Assessment | Staff, Admin | 48 items → server check → Submitted → return or Mark Reviewed (checked again) → result calculated when read → latest reviewed shown publicly | `meat.py` |
+| FC-06 | MEAT Management-Effectiveness Assessment | Staff, Admin | 48 items → server check → Submitted → return or Mark Reviewed (checked again) → result calculated when read → latest active reviewed shown publicly; separate Admin deactivate/reactivate branch with a required reason (2026-12-15, 11.7) | `meat.py` |
 | FC-07 | Researcher Access Request and Credential Issuance | Researcher, Admin | Datasets and records requested → reject or approve (no wider than requested) → claim email delivered? (re-issue) → claim valid? → matched records awaiting confirmation? → accept, or decline (grant revoked, live claims invalidated) → explicit claim → credential shown once → FC-8 | `access_requests.py` |
 | FC-08 | Researcher API Request Authorization | Research client | One sheet. Before authentication (unlogged): credential not in the URL → network-address limit → credential and grant valid. After authentication (logged): credential ∩ grant datasets → credential limit → read-only → list filter valid, if applicable → eligible records within the grant → list (possibly empty) or single record (generic not found); temporary limit-service unavailability; dataset table in the manuscript | `research/views.py` |
 | FC-09 | Public Information Access | Public User | Welcome once per tab → server publication rules: MPA information setting → active and not archived → per component, eligible Current or newest eligible Historical boundary; legacy geometry only if no boundary versions exist → every main component? → map coloured by the selected mode (Component Type by default, MPA Classification, or Management Effectiveness) → details (ecosystems if enabled) → Reviewed MEAT result, absent or not calculable (date only if enabled) → generalized incidents → legal section if enabled (or why withheld) → reporting contacts | `PublicMapViewer.tsx`, `publication.py` |
@@ -1666,7 +1685,7 @@ A successful migration proves the database change, **not** every application fea
 | 3.6 | FC-03 | Diagram revised (legal basis, optional establishment date, "Coordinates provided?", "Continue without geometry"); manuscript revisions prepared |
 | 3.7 | FC-04 | Diagram revised (inputs and icons, effective-date floor, legal-date integrity, one generalized confirmation decision); manuscript revisions prepared |
 | 3.8 | FC-05 | Diagram retained; manuscript clarification (browser check before submission, authoritative server check) |
-| 3.9 | FC-06 | Diagram retained; manuscript clarification (84 maximum; 63 is the Level 4 minimum, not the maximum or denominator; result display rules) |
+| 3.9 | FC-06 | Diagram retained in the 2026-12 review; manuscript clarification (84 maximum; 63 is the Level 4 minimum, not the maximum or denominator; result display rules). **Revised 2026-12-15 for the MEAT lifecycle (11.7): Admin deactivate/reactivate branch, Active conditions in the server checks, latest active Reviewed result; uncommitted; matching manuscript text not prepared** |
 | 3.10 | FC-07 | Diagram revised (datasets and records; claim validated before accept or decline; decline only for matched records); manuscript revisions prepared |
 | 3.11 | FC-08 | Major structural revision (one sheet; unlogged before authentication, logged after); manuscript explanation and six-dataset eligibility table prepared (13.4, 13.5) |
 | 3.12 | FC-09 | Partial structural revision (publication setting, per-component boundary order, legacy only without versions, disclosure settings, MEAT states); manuscript revisions prepared |
@@ -1807,6 +1826,25 @@ A polishing cycle after the IT expert releases. Each item was implemented, verif
 
 **Developer decisions recorded with the cycle:** Component Type as the default colouring; the component palette, including the low-contrast Buffer Zone colour; a reduced fill for parent components; earlier classes kept as recorded; grandfathering of proposals pending before POL-01; a held future establishment date kept on unrelated edits; future-dated pending proposals refused at approval (no grandfathering for POL-05).
 
+### 22.6 MEAT assessment lifecycle (2026-12-15)
+
+A corrective data-integrity enhancement, not part of the polishing cycle. Planned from an investigation of the repository at `f8c3b64`, approved by the developer, then implemented. **Not committed, not migrated on any shared database, not deployed.** Behaviour: Section 11.7.
+
+| Layer | Change |
+|---|---|
+| Database | Migration 020 with validation script and procedure (`database/migrations/020_meat_assessment_lifecycle*`) |
+| Backend | `set_meat_assessment_lifecycle` service; inactive checks in edit, save, submit, return and review; `deactivate/` and `reactivate/` endpoints (Admin); list filters `lifecycle` and `status`; active-only public and research selectors; review-time ordering |
+| Frontend | Lifecycle filter, badges, notice and actions in Management Effectiveness; `MeatLifecycleDialog`; active-only Analytics & Reports and Dashboard figures |
+| Documentation | Backend READMEs, CLAUDE.md, this knowledge base, ERD set (M7, master, counts), FC-06 |
+
+**Developer decisions:** lifecycle actions in all four workflow statuses; no MPA re-check on reactivation; in-app notification to the submitting Staff member; Active / Inactive / All filter with Active as the default; tie-break on review time; no server cache invalidation (none exists for MEAT); no application deletion.
+
+**Verification (local only; isolated `test_` database built from the SQL files including 020):**
+- New backend tests: `apps.api.test_meat_lifecycle` (authorization, reasons, every workflow status, frozen inactive records, filters, public fallback, same-date ordering, no lifecycle data in public or research output, SQL guards, re-application of 020) and `apps.api.test_meat_lifecycle_concurrency` (real concurrent transactions: deactivation against review, return, submission, edit, answer saving and direct response writes, in both orders; duplicate lifecycle actions). Research: inactive assessments omitted and lifecycle details never exposed. `apps.api.test_meat_lifecycle_migration` (disposable databases): 020's first application leaves existing assessments and responses unchanged and Active; validation and repeat runs keep an Inactive decision; fresh and upgraded schemas are identical.
+- Backend regression `apps.api apps.domain apps.research apps.identity.test_migration_verification apps.core`: 985 tests; the same four failures as the unchanged `f8c3b64` baseline (966 tests), no new failure after adjusting the migration 019 test to the presence of 020. Full `apps.identity`: 343 tests, OK (the new RESTRICT link to `users` breaks no account test).
+- Frontend: production build succeeds (local, with the LAN API override); typecheck clean; MEAT scoring 12/12 (unchanged); unit tests for workflow, public effectiveness, reporting and pagination pass; browser tests for the lifecycle page (dark, light, phone), MEAT interaction, complex forms, Reports and both map effectiveness views pass (two timing failures under load passed on an isolated re-run).
+- **Not verified:** the migration on the development or production database, the deployed application, and a manual end-to-end check with real data.
+
 ---
 
 ## 23. Manuscript Accuracy Guidelines
@@ -1847,7 +1885,7 @@ A polishing cycle after the IT expert releases. Each item was implemented, verif
 11. **Deployment claims:** only claim behaviour that is confirmed (Section 20). Don't claim 7-day, multi-tab or device PWA persistence has been verified, or claim production performance figures.
 12. **Public interface:** the public map shows ordinance information, rules and pictograms, within the disclosure rules. Don't claim that it shows ecosystem values, unpublished MPAs or a consolidated legal text.
 13. **Activity Icon Management:** describe it as implemented and deployed. Don't claim image replacement, Staff management, file storage on a server disk, or production confirmation of the items marked "Not checked" in 7.4.
-14. **Database:** **42 application-owned tables** (39 SQL-owned domain tables + 3 Django `identity_*` tables; 44 public tables in a fresh database), migrations 001–019, no schema change since. Use the 13 modular manuscript ERD figures (M1, M2, M3a, M3b, M4a, M4b, M5a, M5b, M6, M7, M8a, M8b, M8c) and the 7 overview panels from `docs/erd/manuscript/`, and state the runtime status of legacy, partial, dormant and reserved structures beside them (5.9). A successful migration is not evidence that every feature was tested in production.
+14. **Database:** **42 application-owned tables** (39 SQL-owned domain tables + 3 Django `identity_*` tables; 44 public tables in a fresh database), migrations 001–019 in production; migration 020 (MEAT lifecycle) is implemented locally but not committed or applied, so describe it only once it is accepted (11.7). Use the 13 modular manuscript ERD figures (M1, M2, M3a, M3b, M4a, M4b, M5a, M5b, M6, M7, M8a, M8b, M8c) and the 7 overview panels from `docs/erd/manuscript/`, and state the runtime status of legacy, partial, dormant and reserved structures beside them (5.9). A successful migration is not evidence that every feature was tested in production.
 15. **Sections of the manuscript to review:** ERD, schema and data dictionary (`activity_icons`, `custom_icon_id`); architecture and technology stack (Pillow, DRF 3.18.3, icon image endpoint, and the API and email distinctions in 3.1); authentication and login; MPA registration and establishment dates; ordinance registration, correction and legal integrity; Staff proposals and Admin approvals; field incident validation and submission; MEAT integrity and result display; public information and disclosure controls; Analytics & Reports; Activity Icon Management; guided validation and duplicate-submission protection; MPA classification and component-type map colouring (POL-01, POL-02); the shared record form and Staff proposals (POL-03); establishment-date rules (POL-05); user roles and participant names table; user-interface documentation; security; deployment; limitations; and the flowcharts listed in Section 21.
 16. **Confirm from the research group's own records:**
    - the four research objectives;
@@ -1868,6 +1906,10 @@ A polishing cycle after the IT expert releases. Each item was implemented, verif
 |---|---|
 | `aa41997`, `5721f92`, `471537d`, `297d88f` (Section 22.4) | Implemented and verified (local); **production acceptance not confirmed**. The releases up to `1aae6b3` are developer-confirmed in production, not independently verified |
 | Polishing commits `49b08cc` to `71957b5` (POL-01 to POL-06, Section 22.5) | Implemented, verified (local), developer-accepted after local review, pushed; **production deployment not confirmed**. Deploy the API with or before the frontend |
+| MEAT assessment lifecycle (migration 020, Section 11.7) | Implemented and verified (local, isolated test database); **not committed, not applied to the development or production database, not deployed**. Order: migration → backend → frontend |
+| After a lifecycle action, pages already open elsewhere (maps, Dashboard, Analytics & Reports) and reports already downloaded keep the older result until refreshed or revisited; the public MEAT endpoints send no cache headers (unchanged) | Accepted architecture limitation (11.7) |
+| Reverting to a backend older than the lifecycle work after Inactive assessments exist would count them again in public, research and report results | Deployment risk; documented in the migration 020 procedure |
+| A database superuser, or direct SQL `DELETE`, can bypass the lifecycle guards; there is no application deletion | Out of scope by decision (11.7) |
 | Map Management Effectiveness colouring in View Map and the Map Editor uses the public projection, so it covers publicly listed MPAs only (legend note explains it) | Current implementation limitation (accepted, POL-02) |
 | Buffer Zone component colour has weak contrast on the Street basemap | Accepted presentation limitation (POL-02) |
 | POL-02b Draft/Pending chip safeguard verified by a source test only | Unverified in a real draft-loading scenario |

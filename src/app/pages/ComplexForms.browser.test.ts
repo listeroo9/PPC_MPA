@@ -37,6 +37,7 @@ const assessmentDto = (status: "submitted" | "reviewed") => ({
   status, evaluator_name: "Test Staff", evaluator_organization: "City Office", evaluator_role: "Staff", notes: "Annual assessment.", admin_feedback: null,
   reviewed_by_id: status === "reviewed" ? "admin-1" : null, reviewed_by_name: status === "reviewed" ? "Test Admin" : null, reviewed_at: status === "reviewed" ? "2026-10-05T00:00:00Z" : null,
   returned_by_id: null, returned_by_name: null, returned_at: null, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
+  lifecycle_status: "active", lifecycle_changed_at: null, lifecycle_changed_by_id: null, lifecycle_changed_by_name: null, lifecycle_reason: null,
   responses: MEAT_ITEMS.map((item) => ({ item_code: item.id, actual_points: item.allowablePoints, remarks: null })),
 });
 

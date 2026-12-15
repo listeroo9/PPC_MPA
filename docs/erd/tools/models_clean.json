@@ -412,6 +412,42 @@
 "unique": false
 },
 {
+"name": "lifecycle_status",
+"column": "lifecycle_status",
+"type": "CharField",
+"null": false,
+"pk": false,
+"unique": false
+},
+{
+"name": "lifecycle_changed_at",
+"column": "lifecycle_changed_at",
+"type": "DateTimeField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
+"name": "lifecycle_changed_by",
+"column": "lifecycle_changed_by",
+"type": "ForeignKey",
+"null": true,
+"pk": false,
+"unique": false,
+"fk": "users",
+"to_col": "user_id",
+"on_delete": "RESTRICT",
+"one_to_one": false
+},
+{
+"name": "lifecycle_reason",
+"column": "lifecycle_reason",
+"type": "TextField",
+"null": true,
+"pk": false,
+"unique": false
+},
+{
 "name": "created_at",
 "column": "created_at",
 "type": "DateTimeField",

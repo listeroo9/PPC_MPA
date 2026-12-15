@@ -16,7 +16,8 @@ from apps.core.test_runner import _SQL_SCHEMA_FILES
 
 DATABASE_DIR = Path(settings.BASE_DIR).parent / "database"
 MIGRATION, VALIDATION = "migrations/019_activity_icons.sql", "migrations/019_activity_icons_validation.sql"
-BASELINE = tuple(name for name in _SQL_SCHEMA_FILES if name != MIGRATION)
+# The schema as it stood before 019: later migrations (020 onwards) are not part of the upgrade under test.
+BASELINE = tuple(_SQL_SCHEMA_FILES[: _SQL_SCHEMA_FILES.index(MIGRATION)])
 KEYS = ("no_fishing.png", "bundled:no_fishing.png", "legacy key", "", None, "not custom: text", "customs.png")
 FINGERPRINT = """
 SELECT md5(string_agg(x, '|' ORDER BY x)) FROM (
@@ -108,7 +109,9 @@ class ActivityIconMigrationTests(SimpleTestCase):
         self.populate(upgraded)
         self.apply(upgraded, MIGRATION)
         self.assertEqual(self.one(fresh, FINGERPRINT), self.one(upgraded, FINGERPRINT))
-        self.assertEqual([name for name in _SQL_SCHEMA_FILES if "/019" in name], [_SQL_SCHEMA_FILES[-1]], "019 is applied last")
+        self.assertEqual([name for name in _SQL_SCHEMA_FILES if "/019" in name], [MIGRATION], "019 is applied once")
+        later = _SQL_SCHEMA_FILES[_SQL_SCHEMA_FILES.index(MIGRATION) + 1:]
+        self.assertTrue(all(name.startswith("migrations/") and name.split("/")[1][:3] > "019" for name in later), "only later migrations follow 019")
 
     def test_it_refuses_a_reserved_prefix_and_changes_nothing(self):
         for key in ("custom:abc", "Custom:1", "  custom:x", f"custom:{uuid.uuid4()}"):

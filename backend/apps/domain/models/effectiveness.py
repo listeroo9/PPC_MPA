@@ -1,6 +1,6 @@
 from django.db import models
 
-from .enums import AssessmentStatus
+from .enums import AssessmentLifecycleStatus, AssessmentStatus
 
 
 class EffectivenessAssessment(models.Model):
@@ -42,6 +42,21 @@ class EffectivenessAssessment(models.Model):
         blank=True,
     )
     returned_at = models.DateTimeField(null=True, blank=True)
+    # Migration 020: administrative lifecycle, separate from ``status``. The four columns hold the LATEST lifecycle action;
+    # the full history is in audit_logs. SQL guards keep a transition lifecycle-only and freeze an inactive assessment.
+    lifecycle_status = models.CharField(
+        max_length=16, choices=AssessmentLifecycleStatus.choices, default=AssessmentLifecycleStatus.ACTIVE
+    )
+    lifecycle_changed_at = models.DateTimeField(null=True, blank=True)
+    lifecycle_changed_by = models.ForeignKey(
+        "domain.User",
+        db_column="lifecycle_changed_by",
+        on_delete=models.RESTRICT,
+        related_name="lifecycle_changed_assessments",
+        null=True,
+        blank=True,
+    )
+    lifecycle_reason = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField()
     updated_at = models.DateTimeField()
 

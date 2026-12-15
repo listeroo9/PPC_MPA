@@ -4,16 +4,19 @@
 %% Only the 48 item answers are stored. No final score is stored: the score and Management
 %% Level are recalculated by the server from the saved answers each time they are retrieved,
 %% using the MPA's current establishment date. The browser preview is advisory only.
+%% Lifecycle (migration 020): an Admin may deactivate or reactivate an assessment in any status, with
+%% a required reason. The workflow status never changes. An Inactive assessment is read-only history and
+%% is never shown publicly, in reports or to researchers.
 %%{init: {"theme": "neutral"}}%%
 flowchart TD
     S(["Start: Staff opens Management Effectiveness"]) --> CR[/"Select active MPA and assessment date"/]
     CR --> D[("Create Draft assessment (Staff only)")]
     D --> ANS[/"Answer the 48 MEAT items"/]
     ANS --> PREV["Browser previews score and Management Level"]
-    PREV --> SAVE[("Save answers; owner only, while Draft or Returned")]
+    PREV --> SAVE[("Save answers; owner only, while Draft or Returned and Active")]
     SAVE --> RDY{"Submit now?"}
     RDY -->|"Not yet"| ANS
-    RDY -->|"Yes"| SV{"Server check: all 48 items answered, MPA establishment date recorded, result calculable?"}
+    RDY -->|"Yes"| SV{"Server check: assessment Active, all 48 items answered, MPA establishment date recorded, result calculable?"}
     SV -->|"No"| ERR["Show missing items or data"]
     ERR --> ANS
     SV -->|"Yes"| SUBM[("Status: Submitted; editing locked; Admins notified")]
@@ -23,25 +26,36 @@ flowchart TD
     DEC -->|"Return"| RSN[/"Enter return reason"/]
     RSN --> RET[("Status: Returned; Staff notified to revise and resubmit")]
     RET --> ANS
-    DEC -->|"Mark Reviewed"| RV{"Server re-check: still complete and calculable?"}
+    DEC -->|"Mark Reviewed"| RV{"Server re-check: still Active, complete and calculable?"}
     RV -->|"No"| RVERR["Review refused; assessment stays Submitted"]
     RVERR --> AR
     RV -->|"Yes"| REV[("Status: Reviewed; reviewer and date recorded; Staff notified")]
 
     REV --> RES["Score and Management Level calculated from saved answers whenever retrieved"]
-    RES --> LAT{"Latest Reviewed assessment for this MPA, by assessment date?"}
+    RES --> LAT{"Active, and the latest active Reviewed assessment for this MPA (by assessment date, then review time)?"}
     LAT -->|"Yes"| PUB["Shown on public map and effectiveness summary"]
-    LAT -->|"No"| OLD["Kept as earlier reviewed record"]
-    RES --> RS[["FC-8 Research API: all Reviewed assessments"]]
+    LAT -->|"No"| OLD["Kept as history: earlier or Inactive record"]
+    RES --> RS[["FC-8 Research API: active Reviewed assessments only"]]
     PUB --> E1(["End"])
     OLD --> E1
     RS --> E1
+
+    AD(["Start: Admin opens an assessment (any status)"]) --> LRS[/"Choose Deactivate or Reactivate; enter reason (required)"/]
+    LRS --> LSV{"Server check: active Admin, reason given, assessment not already in the requested state?"}
+    LSV -->|"No"| LERR["Action refused; assessment unchanged"]
+    LSV -->|"Yes, deactivate"| INA[("Lifecycle: Inactive; workflow status unchanged; Admin, time and reason recorded and audited; Staff notified")]
+    LSV -->|"Yes, reactivate"| ACT[("Lifecycle: Active; original workflow status kept, no re-review; Admin, time and reason recorded and audited; Staff notified")]
+    INA --> HIST["Read-only history: editing, submission, return and review blocked; the next active Reviewed assessment becomes the shown result"]
+    ACT --> BACK["Assessment continues from its workflow status"]
+    LERR --> E2(["End"])
+    HIST --> E2
+    BACK --> E2
 
     classDef terminal fill:#e0e0e0,stroke:#222,stroke-width:1.5px,color:#000
     classDef decision fill:#f5f5f5,stroke:#222,color:#000
     classDef error fill:#ffffff,stroke:#555,stroke-dasharray:4 3,color:#000
     classDef subprocess fill:#ffffff,stroke:#000,stroke-width:2px,color:#000
-    class S,E1 terminal
-    class RDY,SV,DEC,RV,LAT decision
-    class ERR,RVERR error
+    class S,E1,AD,E2 terminal
+    class RDY,SV,DEC,RV,LAT,LSV decision
+    class ERR,RVERR,LERR error
     class RS subprocess

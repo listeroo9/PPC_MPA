@@ -121,6 +121,8 @@ export interface MeatItemAnswer {
 }
 
 export type MeatAssessmentStatus = 'Draft' | 'Submitted' | 'Reviewed' | 'Returned';
+/** Administrative lifecycle, separate from the workflow status. Inactive assessments are history only, never a recognized result. */
+export type MeatLifecycleStatus = 'active' | 'inactive';
 
 export interface MeatAssessment {
   id: string;
@@ -144,23 +146,55 @@ export interface MeatAssessment {
   reviewedAt?: string;
   returnedBy?: string;
   returnedAt?: string;
+  lifecycleStatus: MeatLifecycleStatus;
+  /** The latest lifecycle action (deactivation or reactivation); absent when the lifecycle never changed. */
+  lifecycleChangedAt?: string;
+  lifecycleChangedByName?: string;
+  lifecycleReason?: string;
 }
 
 export function isMeatAssessmentEditable(status: MeatAssessmentStatus | undefined): boolean {
   return status === 'Draft' || status === 'Returned';
 }
 
+/** True only for an active assessment (the lifecycle defaults to active when absent, as for records created before the lifecycle). */
+export function isMeatAssessmentActive(assessment: { lifecycleStatus?: MeatLifecycleStatus }): boolean {
+  return assessment.lifecycleStatus !== 'inactive';
+}
+
+/**
+ * Each MPA's recognized result: the latest ACTIVE reviewed assessment. Same order as the backend
+ * (`latest_reviewed_meat_assessments`): assessment date, then review time (missing last), then id, all descending.
+ * The review time never changes after review, so a lifecycle action cannot change the precedence.
+ */
 export function getLatestReviewedMeatAssessment(
-  assessments: Array<Pick<MeatAssessment, 'mpaId' | 'status' | 'assessmentDate' | 'updatedAt' | 'createdAt'>>,
+  assessments: Array<Pick<MeatAssessment, 'id' | 'mpaId' | 'status' | 'assessmentDate' | 'reviewedAt'> & { lifecycleStatus?: MeatLifecycleStatus }>,
   mpaId: string,
 ): MeatAssessment | null {
-  const reviewed = assessments.filter((assessment) => assessment.mpaId === mpaId && assessment.status === 'Reviewed');
+  const reviewed = assessments.filter((assessment) => assessment.mpaId === mpaId && assessment.status === 'Reviewed' && isMeatAssessmentActive(assessment));
   if (!reviewed.length) return null;
-  return reviewed.reduce((latest, current) => {
-    const latestKey = `${latest.assessmentDate || latest.createdAt || '0000-00-00'}|${latest.updatedAt || latest.createdAt || '1970-01-01T00:00:00.000Z'}`;
-    const currentKey = `${current.assessmentDate || current.createdAt || '0000-00-00'}|${current.updatedAt || current.createdAt || '1970-01-01T00:00:00.000Z'}`;
-    return currentKey > latestKey ? (current as MeatAssessment) : (latest as MeatAssessment);
-  }, reviewed[0] as MeatAssessment) as MeatAssessment;
+  return [...reviewed].sort(compareRecognizedFirst)[0] as MeatAssessment;
+}
+
+/** Latest first: assessment date, then review time (a missing review time sorts last), then id; all descending. */
+export function compareRecognizedFirst(
+  a: { id: string; assessmentDate: string; reviewedAt?: string | null },
+  b: { id: string; assessmentDate: string; reviewedAt?: string | null },
+): number {
+  return b.assessmentDate.localeCompare(a.assessmentDate)
+    || compareReviewedAtDescending(a.reviewedAt, b.reviewedAt)
+    || b.id.localeCompare(a.id);
+}
+
+function compareReviewedAtDescending(a: string | null | undefined, b: string | null | undefined): number {
+  if (a && b) {
+    const difference = Date.parse(b) - Date.parse(a);
+    // Same millisecond (the backend keeps microseconds): the ISO strings share one offset format, so they compare as text.
+    return Number.isNaN(difference) || difference === 0 ? b.localeCompare(a) : Math.sign(difference);
+  }
+  if (a) return -1;
+  if (b) return 1;
+  return 0;
 }
 
 export interface MeatSubmissionValidation {

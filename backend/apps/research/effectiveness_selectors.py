@@ -4,6 +4,7 @@ Eligibility (ALL must hold, otherwise the assessment is omitted from the list/co
 the detail view returns the same generic 404 as an unknown id):
 
     status = 'reviewed'                      (terminal, immutable in the service layer)
+    lifecycle_status = 'active'              (an Admin-deactivated assessment is never research data, migration 020)
     linked MPA not genuinely deleted         (archived / inactive MPAs stay listed)
     linked MPA date_established IS NOT NULL  (the review service requires it: the authoritative
                                               age-gated calculation needs it)
@@ -57,6 +58,7 @@ def eligible_effectiveness_assessments():
         .annotate(integrity_total=Coalesce(total, 0), integrity_distinct=Coalesce(distinct, 0))
         .filter(
             status="reviewed",
+            lifecycle_status="active",
             mpa__deleted_at__isnull=True,
             mpa__date_established__isnull=False,
             integrity_total=MEAT_ITEM_COUNT,

@@ -12,6 +12,11 @@ from apps.domain.models import (
 )
 from apps.domain.services.notifications import create_notification, notify_active_admins
 from apps.domain.services.errors import DomainValidationError, ValidationResult
+from apps.domain.services.lifecycle_commands import (
+    LifecyclePermissionDenied,
+    _normalized_reason,
+    _require_active_admin,
+)
 
 MEAT_ITEM_COUNT = 48
 MEAT_LEVEL_REQUIREMENTS = {
@@ -34,7 +39,18 @@ MEAT_FOCUS_ITEM_CODES = {
 
 
 class MeatAssessmentConflict(Exception):
-    pass
+    def __init__(self, message, *, code="meat_assessment_conflict"):
+        super().__init__(message)
+        self.code = code
+
+
+INACTIVE_MESSAGE = "This MEAT assessment is inactive. An Admin must reactivate it before it can be edited, submitted, reviewed or returned."
+
+
+def _require_active_lifecycle(assessment):
+    """Called on a row already locked with select_for_update, so a concurrent lifecycle change is serialized before or after."""
+    if assessment.lifecycle_status != "active":
+        raise MeatAssessmentConflict(INACTIVE_MESSAGE, code="meat_assessment_inactive")
 
 
 class MeatAssessmentPermissionError(Exception):
@@ -61,7 +77,7 @@ def _validate_mpa(mpa_id, *, assessment_date=None, require_establishment=False):
     return mpa
 
 
-def _audit(*, actor, assessment, action, changed_fields=None):
+def _audit(*, actor, assessment, action, changed_fields=None, extra_metadata=None):
     AuditLog.objects.create(
         audit_log_id=uuid.uuid4(),
         actor_user=actor,
@@ -77,6 +93,7 @@ def _audit(*, actor, assessment, action, changed_fields=None):
             "assessment_id": str(assessment.assessment_id),
             "mpa_id": str(assessment.mpa_id),
             "changed_fields": sorted(changed_fields or []),
+            **(extra_metadata or {}),
         },
         created_at=timezone.now(),
     )
@@ -96,6 +113,7 @@ def _editable_assessment(*, assessment_id, actor):
     )
     if assessment is None:
         return None
+    _require_active_lifecycle(assessment)
     if assessment.status not in {"draft", "returned"}:
         raise MeatAssessmentConflict(
             f"Assessments in {assessment.status} status cannot be edited."
@@ -464,6 +482,7 @@ def return_meat_assessment(*, assessment_id, actor, reason):
     )
     if assessment is None:
         return None
+    _require_active_lifecycle(assessment)
     if assessment.status != "submitted":
         raise MeatAssessmentConflict("Only submitted assessments can be returned.")
     assessment.status = "returned"
@@ -509,6 +528,7 @@ def review_meat_assessment(*, assessment_id, actor):
     )
     if assessment is None:
         return None
+    _require_active_lifecycle(assessment)
     if assessment.status != "submitted":
         raise MeatAssessmentConflict("Only submitted assessments can be reviewed.")
     _validate_submission(assessment=assessment)
@@ -530,6 +550,100 @@ def review_meat_assessment(*, assessment_id, actor):
         deduplication_key=(
             f"meat_assessment_reviewed:{assessment.assessment_id}:"
             f"{assessment.submitted_by_id}:{now.isoformat()}"
+        ),
+        created_at=now,
+    )
+    return assessment
+
+
+LIFECYCLE_TARGETS = {
+    # target: (required current state, audit action, notification type, verb for messages)
+    "inactive": ("active", "meat_assessment_deactivated", "meat_assessment_deactivated", "deactivate"),
+    "active": ("inactive", "meat_assessment_reactivated", "meat_assessment_reactivated", "reactivate"),
+}
+
+
+@transaction.atomic
+def set_meat_assessment_lifecycle(*, assessment_id, actor, target, reason):
+    """Deactivate (``target="inactive"``) or reactivate (``target="active"``) a MEAT assessment. Admin only.
+
+    * Works in every workflow status and never changes it (an SQL trigger enforces this too: a transition may change
+      only the lifecycle columns).
+    * Reactivation restores the record exactly; it does not re-review or re-check the MPA. Whether a reactivated
+      Reviewed assessment is recognized again is decided by the existing selectors (MPA eligibility, integrity).
+    * The row is locked like every workflow command (select_for_update), so a concurrent edit, submission, review or
+      return is serialized: whichever commits first wins and the other sees the new state.
+    * No cache is invalidated: public MEAT and Research responses are built per request and are not server-cached
+      (see system_settings.public_assessment_dates_shown and the Research README).
+    """
+    if target not in LIFECYCLE_TARGETS:
+        raise ValueError("Unsupported MEAT lifecycle target.")
+    required_state, action, notification_type, verb = LIFECYCLE_TARGETS[target]
+    if getattr(actor, "role_code", None) != "admin":
+        raise MeatAssessmentPermissionError(f"Only Admin can {verb} MEAT assessments.")
+    text = _normalized_reason(reason, required=True, noun=f"{verb} a MEAT assessment")
+    try:
+        admin = _require_active_admin(actor)
+    except LifecyclePermissionDenied as exc:
+        raise MeatAssessmentPermissionError(f"Only an active Admin can {verb} MEAT assessments.") from exc
+    assessment = (
+        EffectivenessAssessment.objects.select_for_update(of=("self",))
+        .select_related("mpa")
+        .filter(assessment_id=assessment_id)
+        .first()
+    )
+    if assessment is None:
+        return None
+    if assessment.lifecycle_status != required_state:
+        raise MeatAssessmentConflict(
+            f"This MEAT assessment is already {assessment.lifecycle_status}.",
+            code="meat_assessment_lifecycle_stale",
+        )
+    previous = assessment.lifecycle_status
+    now = timezone.now()
+    assessment.lifecycle_status = target
+    assessment.lifecycle_changed_at = now
+    assessment.lifecycle_changed_by = admin
+    assessment.lifecycle_reason = text
+    assessment.updated_at = now
+    assessment.save(
+        update_fields=[
+            "lifecycle_status",
+            "lifecycle_changed_at",
+            "lifecycle_changed_by",
+            "lifecycle_reason",
+            "updated_at",
+        ]
+    )
+    _audit(
+        actor=admin,
+        assessment=assessment,
+        action=action,
+        changed_fields={"lifecycle_status"},
+        extra_metadata={
+            "reason": text,
+            "previous_lifecycle_status": previous,
+            "new_lifecycle_status": target,
+            # Unchanged by design; recorded so the audit trail shows which workflow state was (de)activated.
+            "workflow_status": assessment.status,
+        },
+    )
+    deactivated = target == "inactive"
+    create_notification(
+        recipient_user_id=assessment.submitted_by_id,
+        notification_type=notification_type,
+        title="MEAT assessment deactivated" if deactivated else "MEAT assessment reactivated",
+        message=(
+            f"Your MEAT assessment for {assessment.mpa.name} ({assessment.assessment_date}) was deactivated by an Admin "
+            f"and is no longer part of recognized results. Reason: {text}"
+            if deactivated
+            else f"Your MEAT assessment for {assessment.mpa.name} ({assessment.assessment_date}) was reactivated by an Admin "
+            f"with its {assessment.status} status unchanged. Reason: {text}"
+        ),
+        rejection_reason=text if deactivated else None,
+        mpa_id=assessment.mpa_id,
+        deduplication_key=(
+            f"{notification_type}:{assessment.assessment_id}:{assessment.submitted_by_id}:{now.isoformat()}"
         ),
         created_at=now,
     )

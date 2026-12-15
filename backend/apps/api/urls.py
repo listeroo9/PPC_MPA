@@ -54,7 +54,9 @@ from .approval_views import (
     BoundaryDraftSubmissionView,
 )
 from .meat_views import (
+    MeatAssessmentDeactivateView,
     MeatAssessmentDetailView,
+    MeatAssessmentReactivateView,
     MeatAssessmentListCreateView,
     MeatAssessmentResponsesView,
     MeatAssessmentReturnView,
@@ -145,6 +147,16 @@ urlpatterns = [
         "meat-assessments/<uuid:assessment_id>/review/",
         MeatAssessmentReviewView.as_view(),
         name="meat-assessment-review",
+    ),
+    path(
+        "meat-assessments/<uuid:assessment_id>/deactivate/",
+        MeatAssessmentDeactivateView.as_view(),
+        name="meat-assessment-deactivate",
+    ),
+    path(
+        "meat-assessments/<uuid:assessment_id>/reactivate/",
+        MeatAssessmentReactivateView.as_view(),
+        name="meat-assessment-reactivate",
     ),
     path(
         "public/meat-effectiveness/",

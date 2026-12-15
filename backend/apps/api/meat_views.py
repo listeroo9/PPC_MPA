@@ -14,6 +14,7 @@ from apps.domain.services.meat import (
     return_meat_assessment,
     review_meat_assessment,
     save_meat_responses,
+    set_meat_assessment_lifecycle,
     submit_meat_assessment,
     update_meat_assessment,
 )
@@ -25,6 +26,8 @@ from .pagination import OperationalPageNumberPagination
 from .meat_serializers import (
     EmptyMeatCommandSerializer,
     MeatAssessmentCreateSerializer,
+    MeatAssessmentListQuerySerializer,
+    MeatLifecycleSerializer,
     MeatAssessmentReadSerializer,
     MeatAssessmentUpdateSerializer,
     MeatItemReadSerializer,
@@ -38,7 +41,7 @@ def _command_error(exc):
     if isinstance(exc, MeatAssessmentPermissionError):
         raise PermissionDenied({"code": "meat_permission_denied", "detail": str(exc)}) from exc
     if isinstance(exc, MeatAssessmentConflict):
-        error = APIException({"code": "meat_assessment_conflict", "detail": str(exc)})
+        error = APIException({"code": getattr(exc, "code", "meat_assessment_conflict"), "detail": str(exc)})
         error.status_code = 409
         raise error from exc
     if isinstance(exc, DomainValidationError):
@@ -72,7 +75,13 @@ class MeatAssessmentListCreateView(GenericAPIView):
         return super().get_permissions()
 
     def get(self, request):
-        assessments = meat_selectors.list_meat_assessments(actor=request.user)
+        filters = MeatAssessmentListQuerySerializer(data=request.query_params)
+        filters.is_valid(raise_exception=True)
+        assessments = meat_selectors.list_meat_assessments(
+            actor=request.user,
+            lifecycle=filters.validated_data.get("lifecycle"),
+            status=filters.validated_data.get("status"),
+        )
         page = self.paginate_queryset(assessments)
         data = MeatAssessmentReadSerializer(page, many=True).data
         return self.get_paginated_response(data)
@@ -201,6 +210,38 @@ class MeatAssessmentReviewView(APIView):
             raise Http404
         instance = meat_selectors.get_meat_assessment(updated.assessment_id).get()
         return Response(MeatAssessmentReadSerializer(instance).data)
+
+
+class MeatAssessmentLifecycleView(APIView):
+    """POST deactivate/ or reactivate/ (Admin only). The workflow status is never changed."""
+
+    permission_classes = [IsAdmin]
+    target = None
+
+    def post(self, request, assessment_id):
+        serializer = MeatLifecycleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            updated = set_meat_assessment_lifecycle(
+                assessment_id=assessment_id,
+                actor=request.user,
+                target=self.target,
+                reason=serializer.validated_data["reason"],
+            )
+        except (DomainValidationError, MeatAssessmentConflict, MeatAssessmentPermissionError) as exc:
+            _command_error(exc)
+        if updated is None:
+            raise Http404
+        instance = meat_selectors.get_meat_assessment(updated.assessment_id).get()
+        return Response(MeatAssessmentReadSerializer(instance).data)
+
+
+class MeatAssessmentDeactivateView(MeatAssessmentLifecycleView):
+    target = "inactive"
+
+
+class MeatAssessmentReactivateView(MeatAssessmentLifecycleView):
+    target = "active"
 
 
 def _public_mpa_ids():

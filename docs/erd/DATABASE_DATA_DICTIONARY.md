@@ -847,8 +847,8 @@ Sensitive columns (`password_hash`, `token_hash`, `claim_hash`, `status_hash`, `
 
 ### effectiveness_assessments
 
-- **Model:** `EffectivenessAssessment` · **Class:** Operational · **Defined in:** ppc_mpa_schema.sql
-- **Purpose:** MPA MEAT (Management Effectiveness Assessment Tool) assessment headers. Workflow draft -> submitted -> reviewed/returned. Scores and management level are NOT stored.
+- **Model:** `EffectivenessAssessment` · **Class:** Operational · **Defined in:** ppc_mpa_schema.sql; 020
+- **Purpose:** MPA MEAT (Management Effectiveness Assessment Tool) assessment headers. Workflow draft -> submitted -> reviewed/returned, plus a separate Admin lifecycle (active/inactive). Scores and management level are NOT stored.
 - **Primary key:** `assessment_id`
 
 | Column | PostgreSQL Data Type | Nullable | Key / Constraint | Default | Description |
@@ -869,10 +869,15 @@ Sensitive columns (`password_hash`, `token_hash`, `claim_hash`, `status_hash`, `
 | `returned_at` | `timestamptz` | YES | — | — | Return time. |
 | `created_at` | `timestamptz` | NO | — | now() | Row creation time. |
 | `updated_at` | `timestamptz` | NO | — | now() | Last update time (trigger). |
+| `lifecycle_status` | `assessment_lifecycle_status` | NO | — | 'active' | Administrative lifecycle (020): active, inactive. Independent of status; inactive = history only, never a recognized result. |
+| `lifecycle_changed_at` | `timestamptz` | YES | — | — | Time of the latest lifecycle action (NULL: never changed). |
+| `lifecycle_changed_by` | `uuid` | YES | FK → `users.user_id` (RESTRICT) | — | Admin who performed the latest lifecycle action. |
+| `lifecycle_reason` | `text` | YES | — | — | Reason for the latest lifecycle action (deactivation or reactivation). |
 
-- **Indexes:** idx_effectiveness_mpa_status_date (mpa_id, status, assessment_date)
-- **Triggers:** trg_effectiveness_updated_at
-- **Note:** Only status = 'reviewed' assessments are public or researcher-visible (application rule).
+- **Check:** effectiveness_lifecycle_action_chk (attribution all NULL and active, or all set with a non-blank reason)
+- **Indexes:** idx_effectiveness_mpa_status_date (mpa_id, status, assessment_date); partial idx_effectiveness_recognized (mpa_id, assessment_date DESC, reviewed_at DESC) WHERE status = 'reviewed' AND lifecycle_status = 'active'
+- **Triggers:** trg_effectiveness_updated_at; trg_effectiveness_lifecycle_guard (020: a lifecycle transition changes only lifecycle columns with a new action time; an inactive row cannot change content or attribution)
+- **Note:** Only status = 'reviewed' AND lifecycle_status = 'active' assessments are public, researcher-visible or counted in analytics (application rule). The latest lifecycle action is on the row; the full history is in audit_logs.
 
 ### meat_items
 
@@ -916,7 +921,7 @@ Sensitive columns (`password_hash`, `token_hash`, `claim_hash`, `status_hash`, `
 - **Unique:** (assessment_id, meat_item_id) (auto-named)
 - **Check:** (auto-named) actual_points IS NULL OR actual_points IN (0,1,3)
 - **Indexes:** idx_meat_responses_assessment_id; idx_meat_responses_item_id
-- **Triggers:** trg_meat_responses_updated_at
+- **Triggers:** trg_meat_responses_updated_at; trg_meat_responses_inactive_guard (020: no insert, update, delete or move while the old or new parent assessment is inactive)
 - **Note:** actual_points must not exceed the item's max_points; completeness (48 responses) is enforced by the service layer, not SQL.
 
 ## M8 — Research access requests, grants, credentials and access logs
@@ -1172,4 +1177,4 @@ Sensitive columns (`password_hash`, `token_hash`, `claim_hash`, `status_hash`, `
 
 Other status columns are `varchar` restricted by CHECK constraints (research, authority, incident operational status, activity icon category); their values are given in each column description.
 
-_Totals: 42 tables, 557 physical columns. Derived from the repository schema at commit 58cedb5; update this file if a schema migration is added._
+_Totals: 42 tables, 561 physical columns. Derived from the repository schema at commit 58cedb5 plus migration 020 (MEAT assessment lifecycle); update this file if a schema migration is added._

@@ -298,6 +298,7 @@ export function MeatAssessmentForm({ initial, mpas, readOnly = false, embedded =
       createdAt: initial?.createdAt || now,
       updatedAt: now,
       adminFeedback: initial?.adminFeedback,
+      lifecycleStatus: initial?.lifecycleStatus ?? 'active',
       reviewedBy: initial?.reviewedBy,
       reviewedAt: initial?.reviewedAt,
       returnedBy: initial?.returnedBy,

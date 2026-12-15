@@ -124,6 +124,28 @@ global request-body limit is unchanged. Rules and locking: `apps/domain/README.m
 (for example <https://osv.dev/list?ecosystem=PyPI&q=pillow>) and update promptly. Only its PNG decoder is reachable from an upload; keep
 `formats=("PNG",)` in `apps/domain/services/icon_images.py`.
 
+## MEAT assessment lifecycle (Active / Inactive)
+
+| Endpoint | Access |
+|---|---|
+| `GET /api/v1/meat-assessments/?lifecycle=active\|inactive&status=<workflow>` | Admin (all), Staff (own). No `lifecycle`: every record, including inactive history. Unknown values: 400. |
+| `POST /api/v1/meat-assessments/<id>/deactivate/` (`reason`) | Admin (Staff 403) |
+| `POST /api/v1/meat-assessments/<id>/reactivate/` (`reason`) | Admin (Staff 403) |
+
+An Admin can deactivate an assessment that was submitted or reviewed by mistake, duplicated, or created for testing, in any workflow
+status (draft / submitted / returned / reviewed), and reactivate it later. Both actions need a non-blank reason (at most 4000
+characters); the workflow status never changes and nothing is deleted. Inactive assessments stay readable in the operational list and
+detail (read-only) and refuse edit, response save, submit, review and return with **409 `meat_assessment_inactive`**; a repeated action
+is **409 `meat_assessment_lifecycle_stale`**. Reactivation does not re-review or re-check the MPA.
+
+Inactive assessments are never part of recognized results: public MEAT (`latest_reviewed_meat_assessments`, which then falls back to
+the next active reviewed assessment, or to no result), the Researcher API (`eligible_effectiveness_assessments`), and the frontend's
+Analytics & Reports, exports and Dashboard (which request `status=reviewed&lifecycle=active`). The "latest" order is assessment date,
+then `reviewed_at` (missing last), then id; `updated_at` is no longer used because every UPDATE refreshes it. No server cache holds
+MEAT data, so nothing is invalidated. The latest action (who, when, why) is on the row; every action is in `audit_logs`
+(`meat_assessment_deactivated` / `meat_assessment_reactivated`) and notifies the submitting Staff member. Schema, guards and the
+required deployment order: `database/migrations/020_meat_assessment_lifecycle_PROCEDURE.md`; service rules: `apps/domain/README.md`.
+
 ## Admin password reset and Emergency Admin recovery
 
 Admin-to-Admin password resets through
@@ -254,8 +276,8 @@ characters by default (`API_MAX_SEARCH_QUERY_LENGTH`). Notifications retain
 their unread total independently of the selected page. Public incident
 summaries preserve their existing envelope and exact aggregate counts while
 including at most 100 recent approved incidents per MPA by default
-(`MAX_PUBLIC_INCIDENTS_PER_MPA`). Public MEAT remains one latest reviewed
-assessment per MPA, and the cached Public MPA map payload remains unpaginated
+(`MAX_PUBLIC_INCIDENTS_PER_MPA`). Public MEAT remains one latest active reviewed
+assessment per MPA (inactive assessments are excluded, migration 020), and the cached Public MPA map payload remains unpaginated
 to preserve its GeoJSON map contract.
 
 Client identity currently ignores `X-Forwarded-For` (`NUM_PROXIES=0`) rather

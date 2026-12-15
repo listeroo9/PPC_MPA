@@ -14,6 +14,7 @@ import {
 import { MPA_CLASSIFICATION_STYLES, UNCLASSIFIED_MPA_STYLE } from './mpaClassificationStyle.ts';
 
 const makeAssessment = (overrides: Partial<MeatAssessment> = {}): MeatAssessment => ({
+  lifecycleStatus: overrides.lifecycleStatus ?? 'active',
   id: overrides.id ?? 'meat-1',
   schema: 'mpa-meat-2011',
   mpaId: overrides.mpaId ?? 'mpa-1',

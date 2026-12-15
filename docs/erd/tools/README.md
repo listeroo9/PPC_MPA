@@ -9,10 +9,10 @@ The tools only read repository files and write documentation. They never connect
 
 ## Schema baseline
 
-`spec.txt` describes the effective schema at commit **`58cedb5`**:
+`spec.txt` describes the effective schema at commit **`58cedb5`** plus migration 020 (MEAT assessment lifecycle, 2026-12-15):
 
 - `database/ppc_mpa_schema.sql`
-- `database/migrations/001`–`019`
+- `database/migrations/001`–`020`
 - Django `identity` migrations `0001`–`0004`
 - the unmanaged Django models
 

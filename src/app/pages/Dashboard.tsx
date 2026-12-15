@@ -21,7 +21,7 @@ import { listAllFieldIncidents, type FieldIncident } from "../api/incidents";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { listAuditLogs, type AuditLogEntry } from "../api/audit.ts";
 import { listAllMeatAssessments, listMeatItems } from "../api/meat.ts";
-import type { MeatAssessment } from "../lib/meatAssessment.ts";
+import { isMeatAssessmentActive, type MeatAssessment } from "../lib/meatAssessment.ts";
 import type { EcosystemType } from "../api/ecosystems.ts";
 import { formatArea } from "../lib/formatArea";
 import { getDashboardAggregates, selectActiveMpas } from "../lib/dashboardReportSelectors";
@@ -223,8 +223,10 @@ export function Dashboard() {
   // ROLE-BASED RENDERING (the application only has Admin and Staff users)
 
   if (user?.role === "admin") {
-    const reviewedAssessments = assessments.filter((assessment) => assessment.status === "Reviewed");
-    const submittedAssessments = assessments.filter((assessment) => assessment.status === "Submitted");
+    // Inactive (Admin-deactivated) assessments are history only: never counted, never awaiting action.
+    const activeAssessments = assessments.filter(isMeatAssessmentActive);
+    const reviewedAssessments = activeAssessments.filter((assessment) => assessment.status === "Reviewed");
+    const submittedAssessments = activeAssessments.filter((assessment) => assessment.status === "Submitted");
     const approvedIncidents = incidents.filter((incident) => incident.reviewStatus === "approved");
     const aggregates = getDashboardAggregates(allMpas, [], approvedIncidents);
     const pendingApprovalRequests = getPendingApprovalRequests(approvalRequests);
@@ -370,7 +372,7 @@ export function Dashboard() {
   }
 
   if (user?.role === "staff") {
-    const myAssessments = assessments.filter((assessment) => assessment.submittedBy === user.id);
+    const myAssessments = assessments.filter((assessment) => assessment.submittedBy === user.id && isMeatAssessmentActive(assessment));
     const myPendingRequests = getPendingApprovalRequests(approvalRequests);
     const incidentsForStaff = incidents.filter((incident) => incident.reportedById === user.id);
     const operationalIncidents = incidentsForStaff.filter((incident) => incident.reviewStatus === "approved");

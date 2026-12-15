@@ -49,7 +49,7 @@ const mpaDto = {
 const draftDto = (body: Record<string, unknown> = {}) => ({
   assessment_id: "as-draft", mpa_id: "mpa-1", mpa_name: "Reef Sanctuary MPA", assessment_date: String(body.assessment_date ?? "2026-11-01"), submitted_by_id: "user-1", submitted_by_name: "Test Staff", status: "draft",
   evaluator_name: String(body.evaluator_name ?? ""), evaluator_organization: String(body.evaluator_organization ?? ""), evaluator_role: String(body.evaluator_role ?? ""), notes: String(body.notes ?? ""), admin_feedback: null,
-  reviewed_by_id: null, reviewed_by_name: null, reviewed_at: null, returned_by_id: null, returned_by_name: null, returned_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", responses: [],
+  reviewed_by_id: null, reviewed_by_name: null, reviewed_at: null, returned_by_id: null, returned_by_name: null, returned_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", lifecycle_status: "active", lifecycle_changed_at: null, lifecycle_changed_by_id: null, lifecycle_changed_by_name: null, lifecycle_reason: null, responses: [],
 });
 
 interface Writes { method: string; path: string; body: Record<string, unknown> }
