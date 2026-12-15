@@ -1,7 +1,7 @@
 # Migration 020 — MEAT assessment lifecycle (Active / Inactive) (NOT applied to `ppc_mpa` or production)
 
 Migration: `020_meat_assessment_lifecycle.sql` (validation: `020_meat_assessment_lifecycle_validation.sql`; read-only checks for a live database: `020_meat_assessment_lifecycle_precheck.sql`, `020_meat_assessment_lifecycle_postcheck.sql`).
-Application release: `ce136c2` (branch head `94e7c90` adds documentation only). Production before this release: both services at `71957b5`, migrations 001–019, Auto-Deploy off (developer-confirmed 2026-12-15).
+Application release: `ce136c2` (later commits on `backup/before-rollback` are documentation only). Production before this release: both services at `71957b5`, migrations 001–019, Auto-Deploy off (developer-confirmed 2026-12-15).
 
 **Purpose.** An Admin can deactivate a MEAT assessment that was submitted or reviewed by mistake, duplicated, or created for testing, and reactivate it later, each with a required reason. Nothing is deleted and the workflow status (draft / submitted / returned / reviewed) never changes. Inactive assessments stay readable in the operational record views and are excluded from recognized results: public MEAT (Public Map, View Map, Map Editor colouring), Analytics & Reports and their exports, the Dashboard figures, and the Researcher API.
 
@@ -51,8 +51,8 @@ Owner-run. Nothing below has been run against production.
 1. **Auto-Deploy stays off** on `ppc-mpa-frontend` and `ppc-mpa-api` (confirmed 2026-12-15). Pushing does not deploy; every deploy below is a Manual Deploy.
 2. **Backup readiness (database Recovery page) — mandatory · Checkpoint 0.** Create a fresh **logical export** and wait until Render shows it as completed. Confirm that **Point-in-Time Recovery** is available and covers the release window. **Step 3 must not start until both are confirmed;** without them the migration is not run. Never use Render's logical-export restore command against production (it drops and recreates objects); a recovery is a **new** instance.
 3. **Connection from your computer.** Use the database's *External* connection details. Keep them in a password manager or `%APPDATA%\postgresql\pgpass.conf`, never in the repository, a script or a command line. If the database restricts inbound IPs, allow your current IP for the session and remove the rule afterwards.
-4. **Client:** `C:\Program Files\PostgreSQL\18\bin\psql.exe` (18.6, verified locally). Run from the repository at `94e7c90` with a clean `database/` folder (`git status --short database` prints nothing), so the committed SQL is what runs.
-5. **No environment-variable changes** are needed on either service (none were added between `71957b5` and `ce136c2`).
+4. **Client:** `C:\Program Files\PostgreSQL\18\bin\psql.exe` (18.6, verified locally). Run from the latest `backup/before-rollback` commit (documentation-only after `ce136c2`) with a clean `database/` folder (`git status --short database` prints nothing), so the committed SQL is what runs.
+5. **No environment-variable changes** are needed on either service (none were added between `71957b5` and `ce136c2`). If `DATABASE_URL` must change for another reason (for example a credential rotation), apply it on `ppc-mpa-api` with **Save and deploy** (reuses the existing build) and verify it took effect before continuing; on 2026-12-15 **Save only** followed by **Restart service** did not apply the new value (see *Credential rotation before 020*). Never use *Save, rebuild, and deploy* or *Deploy latest commit* before Step 4 passes.
 6. Pick a quiet period. Adding the FK briefly locks `users` against writes (sign-ins write to it); `lock_timeout` makes the migration stop after 10 s instead of queuing.
 
 ### PowerShell session (once)
@@ -106,7 +106,7 @@ Do not run the behavioural validation script on production, and there is no need
 Health 200; `public/meat-effectiveness/` downloaded again has the same hash as in Step 1; Management Effectiveness, Dashboard and Reports show the Step 1 figures.
 
 ### Step 6 — Deploy the backend (`ppc-mpa-api`) · **Checkpoint E**
-Render → `ppc-mpa-api` → Manual Deploy → **Deploy latest commit** (`94e7c90`; same application code as `ce136c2`). If the build fails, the old version keeps running on the migrated database (Step 5).
+Render → `ppc-mpa-api` → Manual Deploy → **Deploy latest commit** (documentation-only after `ce136c2`; same application code). If the build fails, the old version keeps running on the migrated database (Step 5).
 ```powershell
 curl.exe -s -o NUL -w "%{http_code}`n" https://ppc-mpa-api.onrender.com/api/v1/health/                                                            # 200
 curl.exe -s -o NUL -w "%{http_code}`n" -X POST https://ppc-mpa-api.onrender.com/api/v1/meat-assessments/00000000-0000-0000-0000-000000000000/deactivate/   # 401 (404 = old version still running)
@@ -135,6 +135,18 @@ Keep the evidence folder until the release is accepted; never commit it.
 | Application problem after Step 6/7, **no** assessment deactivated yet (`SELECT count(*) FROM effectiveness_assessments WHERE lifecycle_status = 'inactive'` = 0) | Redeploy `71957b5` on both services (frontend and backend). **Keep 020.** |
 | Application problem after an assessment **was deactivated** | Prefer fixing forward. An older backend has no lifecycle eligibility: Inactive assessments would re-enter the public map, Researcher API, Dashboard and Reports. Revert only as an explicit data-exposure decision, after listing them (`SELECT assessment_id, mpa_id, status FROM effectiveness_assessments WHERE lifecycle_status = 'inactive'`). |
 | Schema rollback | Not planned. Never drop the 020 objects once any assessment has been deactivated. |
+
+### Credential rotation before 020 (production, 2026-12-15)
+A production database credential was exposed during connection troubleshooting, so it was rotated after Checkpoint A and before Step 3. Values, host names and user names are kept out of this record.
+1. Render → `ppc-mpa-db` → Info → Credential Rotation → **+ New default credential**.
+2. Read-only rights check with the new credential, before any service used it: owner rights on `effectiveness_assessments` and `meat_assessment_responses`, `REFERENCES` on `users`, `CREATE` on schema `public`: all `t`; no public table without SELECT/INSERT/UPDATE/DELETE. Exit codes 0.
+3. `ppc-mpa-api` `DATABASE_URL` set to the new Internal URL with **Save only**, then **Restart service**. The service stayed at `71957b5` and the checked endpoints answered.
+4. `pg_stat_activity` showed 0 connections for the old user; the old (original) credential was then deleted in Render, which revokes its login.
+5. **Incident:** afterwards `/health/` still returned 200 (it does not query the database) but `public/meat-effectiveness/` returned **500**, and the database log showed `FATAL` for the original role, which is no longer permitted to log in. The running backend was still using the old `DATABASE_URL`: the restart had not applied the saved value. The empty `pg_stat_activity` snapshot did not prove the switch either, because the backend holds connections only while serving requests (`DB_CONN_MAX_AGE`, default 60 s).
+6. **Correction:** the environment was saved again with **Save and deploy**. `public/meat-effectiveness/` returned 200 and its SHA-256 matched the Step 1 baseline exactly. Duration of the 500 responses: not recorded.
+7. Read-only rights check repeated with the new credential after the revocation: unchanged, all `t`. Pre-check repeated (Checkpoint A′): all `t`, counts and both md5 values identical to Checkpoint A. No data changed.
+
+**Lesson for future rotations:** apply `DATABASE_URL` with **Save and deploy**; prove the switch with an endpoint that queries the database (not `/health/`) and a sign-in, while the old credential still works; only then delete the old credential.
 
 ### Local dress rehearsal (2026-12-15, disposable database, PostgreSQL 18.6, synthetic data)
 Same commands and scripts as above: pre-check read-only and all `t`; 020 refused in a read-only session; behind a conflicting lock it stopped after 10.1 s and the pre-check was unchanged; applied in 0.1 s; post-check all `t` with identical counts and md5 values; behavioural validation passed; after a deactivation, re-applying 020 kept the assessment Inactive with its attribution and left the responses unchanged. Not rehearsed: a Render recovered copy, the logical export restore, the Render builds.
