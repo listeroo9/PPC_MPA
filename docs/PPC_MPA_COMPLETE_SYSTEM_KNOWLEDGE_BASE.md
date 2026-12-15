@@ -5,11 +5,11 @@
 | Item | Value |
 |---|---|
 | Document purpose | The technical reference for research-group members and their AI assistants during manuscript preparation |
-| Prepared / revised | Prepared 2026-11-28. Revised 2026-12-01 (Icon Management production release), 2026-12-04 (releases `54bc756` to `297d88f`; flowchart revisions finalized, Section 21). **Revised 2026-12-13:** system polishing POL-01 to POL-06 (`49b08cc` to `71957b5`, Section 22.5), the Chapter 4 ERD documentation (Section 5.9) and participant terminology. **Revised 2026-12-15:** MEAT assessment lifecycle (Active/Inactive, migration 020; Sections 5, 11.7, 22.6), implemented and verified locally, **not committed** |
+| Prepared / revised | Prepared 2026-11-28. Revised 2026-12-01 (Icon Management production release), 2026-12-04 (releases `54bc756` to `297d88f`; flowchart revisions finalized, Section 21). **Revised 2026-12-13:** system polishing POL-01 to POL-06 (`49b08cc` to `71957b5`, Section 22.5), the Chapter 4 ERD documentation (Section 5.9) and participant terminology. **Revised 2026-12-15:** MEAT assessment lifecycle (Active/Inactive, migration 020; Sections 5, 11.7, 22.6), committed `ce136c2`, not deployed; production confirmed at `71957b5` |
 | Referenced source code | Repository branch `backup/before-rollback`, **HEAD `71957b5155599943428d1a3bf6cede91926cf389`** (confirmed 2026-12-13; equal to the local tracking ref `origin/backup/before-rollback`, so pushed to GitHub). Working tree: application code clean; `docs/erd/` and `screenshot/` are untracked. Modules unchanged since the 2026-11-28 reconstruction were not re-derived line by line; every module changed after it was reviewed again |
-| Last deployment documented in repository or evidence records | Frontend and API at `56f2b31`, database migrations 001–019 (developer-confirmed, 2026-12-01). `https://ppc-mpa-frontend.onrender.com` and `https://ppc-mpa-api.onrender.com/api/v1` |
+| Last deployment documented in repository or evidence records | Frontend and API (`ppc-mpa-frontend`, `ppc-mpa-api`) at `71957b5`, database migrations 001–019 (developer-confirmed, 2026-12-15; previously `56f2b31`, 2026-12-01). `https://ppc-mpa-frontend.onrender.com` and `https://ppc-mpa-api.onrender.com/api/v1` |
 | Last developer-reported production acceptance | Releases up to `1aae6b3` (Analytics & Reports): `0f64386` (which contains `54bc756`), `1b30cdb`, `cc71d75`, `6010d63` and `1aae6b3`. Reported by the developer in conversations outside the Claude records; not independently verified; deployment dates and per-service commits not recorded (Section 20) |
-| Production deployment not confirmed | `aa41997`, `5721f92`, `471537d`, `297d88f` (2026-12-02 to 2026-12-03) and the polishing commits `49b08cc`, `9d7e51e`, `f9e43b8`, `7f4b1b4`, `71957b5` (2026-12-08): committed, pushed and verified (local) only. The polishing commits were **developer-accepted after local review**; no deployment of them is recorded. A GitHub push does not deploy (Auto-Deploy is off, Section 20) |
+| Production deployment not confirmed | The MEAT assessment lifecycle (`ce136c2`, 2026-12-15, Section 22.6): committed and pushed only; migration 020 not applied to production. `aa41997` to `71957b5` (including POL-01 to POL-06) are now deployed (developer-confirmed 2026-12-15: both services live at `71957b5`). A GitHub push does not deploy (Auto-Deploy is off for both services, developer-confirmed 2026-12-15; Section 20) |
 | Method | Consolidated from the System Knowledge Reconstruction reports (Parts 1A, 1B, 2–7), the flowchart reports (FC-00 to FC-14), the authentication reports (Phases A–D and the final verification), the POL polishing records and commit messages, the ERD reference set (`docs/erd/`), repository documentation, and a re-check of the current source code. Where an older report and the current code disagree, the code is followed and the change is noted |
 
 ### How to read this document
@@ -60,16 +60,16 @@ Secrets, passwords, tokens, connection strings and personal account information 
 
 **Latest additions (2026-12-02 to 2026-12-03; Section 22.4):**
 - **Deployed; developer-confirmed in production (`54bc756` to `1aae6b3`):** IT expert interface feedback (login notice, page headers, pagination, notification preview, settings actions); MPA establishment dates in registration and ordinance workflows; ordinance enactment and effectivity dates with legal-date correction integrity; MEAT results in Analytics & Reports.
-- **Committed; production acceptance not confirmed (`aa41997` to `297d88f`):** MEAT results on View Map; public MEAT eligibility and assessment-date disclosure enforced on the server; guided form validation; duplicate-submission protection for manual MPA entry.
+- **Deployed (`aa41997` to `297d88f`; both services at `71957b5`, developer-confirmed 2026-12-15):** MEAT results on View Map; public MEAT eligibility and assessment-date disclosure enforced on the server; guided form validation; duplicate-submission protection for manual MPA entry.
 
-**System polishing (2026-12-08; Section 22.5). Developer-accepted (local review); committed and pushed; production deployment not confirmed:**
+**System polishing (2026-12-08; Section 22.5). Developer-accepted (local review); committed, pushed and deployed (both services at `71957b5`, developer-confirmed 2026-12-15):**
 - **POL-01:** whole-MPA classification policy. Only "Locally Managed MPA" and "NIPAS Protected Seascape" can be newly assigned; earlier and legacy classifications stay on the records that hold them (6.1).
 - **POL-02, POL-02a, POL-02b:** one shared map interface for the public map, View Map and Map Editor, with three colour modes (Component Type by default, MPA Classification, Management Effectiveness), a responsive header, and the same name labels in the Map Editor as in View Map (6.9, 14, 15).
 - **POL-03:** Administrator and Staff edit an existing MPA in the same record form; for Staff the edit becomes proposals (6.3, 8.1).
 - **POL-04:** date-input calendar icons follow the theme (15).
 - **POL-05:** an MPA establishment date cannot be in the future; "today" is the Asia/Manila calendar date (6.3).
 
-**MEAT assessment lifecycle (2026-12-15; Sections 11.7 and 22.6). Implemented and verified locally; not committed, migration 020 not applied to any shared database, not deployed:** an Administrator can deactivate or reactivate a MEAT assessment with a required reason. The workflow status never changes; an Inactive assessment is read-only history and is excluded from public results, maps, dashboards, Analytics & Reports and the Researcher API.
+**MEAT assessment lifecycle (2026-12-15; Sections 11.7 and 22.6). Implemented and verified locally; committed (`ce136c2`) and pushed; migration 020 not applied to any shared database; not deployed:** an Administrator can deactivate or reactivate a MEAT assessment with a required reason. The workflow status never changes; an Inactive assessment is read-only history and is excluded from public results, maps, dashboards, Analytics & Reports and the Researcher API.
 - **POL-06:** component retire/reactivate are only the dedicated workspace lifecycle actions; the record form no longer offers controls that were never saved (6.2).
 
 **Not in the system:** public sign-up, public incident submission, document upload, offline use, sensors or real-time monitoring, machine learning, a researcher dashboard (Section 1.3). Limitations: Section 24.
@@ -144,10 +144,11 @@ Not part of the system, and verified absent from the code:
 - no raw-incident access for researchers;
 - no researcher dashboard role.
 
-### 1.4 Current status (2026-12-13)
+### 1.4 Current status (2026-12-15)
 - **Implementation:** all modules above are implemented at `71957b5`. Known partial implementations are listed in Section 24.
 - **Deployment:** live on Render since 2026-11-24, with migration 019 in the production database; deployments are started manually. The last deployment documented in repository or evidence records is `56f2b31` on both services (developer-confirmed, 2026-12-01). The developer has since reported deploying and accepting the releases up to `1aae6b3` (Section 20).
-- **Production deployment not confirmed:** `aa41997`, `5721f92`, `471537d`, `297d88f` (Section 22.4) and the polishing commits `49b08cc`, `9d7e51e`, `f9e43b8`, `7f4b1b4`, `71957b5` (Section 22.5). None needs a database migration. `aa41997`, `5721f92`, `9d7e51e` (POL-01) and `71957b5` (POL-05) change backend validation or responses, so the API must be deployed together with or before the frontend.
+- **Deployed (developer-confirmed 2026-12-15):** both Render services run `71957b5`, so `aa41997`, `5721f92`, `471537d`, `297d88f` (Section 22.4) and the polishing commits `49b08cc`, `9d7e51e`, `f9e43b8`, `7f4b1b4`, `71957b5` (Section 22.5) are in production. None needed a database migration.
+- **Production deployment not confirmed:** the MEAT assessment lifecycle (`ce136c2`, Section 22.6). It needs migration 020 first: migration → API → frontend.
 - **Production confirmation is partial.** Section 19.3 lists what was not checked in production.
 - **Documentation:**
   - 15 Mermaid flowcharts (FC-00 to FC-14) with SVG and PNG exports are committed in `docs/flowcharts/`. FC-01 is superseded by FC-01a, FC-01b and FC-01c. Nine diagrams were revised and accepted on 2026-12-04. On 2026-12-13, FC-00 and FC-09 were corrected for the Public User term and FC-09 for the three POL-02 map colour modes, and re-rendered (Section 21).
@@ -484,7 +485,7 @@ All active.
 | 017 | Protected Authority |
 | 018 | Soft account removal |
 | 019 | Custom activity icons (7.4). Applied to production on 2026-12-01 |
-| 020 | MEAT assessment lifecycle: Active/Inactive, attribution, guards and a recognized-result index (11.7). **Not committed; not applied to production** |
+| 020 | MEAT assessment lifecycle: Active/Inactive, attribution, guards and a recognized-result index (11.7). Committed in `ce136c2`; **not applied to development or production** |
 
 **Note:** the base schema file has been partly updated over time. It already contains a few columns that later migrations also add with `IF NOT EXISTS`. A fresh installation runs base → 001 → … → 020 once 020 is accepted. Production is at 019.
 
@@ -594,15 +595,15 @@ Archiving or retiring something that would remove an MPA from the public map req
 - **Saving (Staff):** the same payload is submitted for approval. If approved, the boundaries become **unpublished Drafts**.
 - **Required and optional parts:** an MPA name, a legal basis (ordinance number, title and issuing body) and at least one component with a name and role are required. Coordinates are optional: a component without them is saved without a boundary and is not published. Activity rules and icons are optional.
 - **Date established (`cc71d75`; deployed; developer-confirmed):** optional in create, edit and view modes; view shows "Not recorded" when blank. It is sent as the MPA's `date_established` for both Admin registration and Staff `mpa:create` proposals, and Admin review shows it. It belongs to the MPA record, not to an ordinance. MEAT submission still requires it (Section 11.4).
-- **No future establishment date (POL-05, `71957b5`; committed; production deployment not confirmed):**
+- **No future establishment date (POL-05, `71957b5`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):**
   - Valid: a past date, today, or blank. A **future** date is refused by the server (`mpa_date_established_future`) for Admin direct edits, the API and Staff proposals.
   - **"Today" is the Asia/Manila calendar date:** the backend uses `timezone.localdate()` with `TIME_ZONE = "Asia/Manila"`; the form uses the same calendar date (`manilaTodayIso()`, `lib/establishmentDate.ts`) whatever the browser's time zone, limits the date picker to it and shows the error beside the field.
   - Only a new or changed value is checked: a record that already holds a later date keeps it on unrelated edits.
   - A pending Staff proposal is **checked again at approval**, with no exception for proposals submitted before the rule (unlike POL-01). Both decisions were developer-accepted.
   - A partly typed date is treated as invalid, not as blank.
 - **Legal-basis dates (`6010d63`; deployed; developer-confirmed):** Enacted and Effectivity dates are optional inputs and are stored with a new ordinance. If the entry reuses an existing ordinance, its recorded dates are kept: a different or newly supplied date is refused, never overwritten or filled in.
-- **Guided validation (`471537d`; committed; production acceptance not confirmed):** "Save MPA Record" and "Send to Admin" stay clickable. A blocked save marks every invalid field, shows its message beside it, scrolls to and focuses the first one, keeps all entries and sends nothing (Section 15). The general required-field warning appears only after a save attempt.
-- **Duplicate-submission protection (`297d88f`; committed; production acceptance not confirmed):** while a save or proposal is pending, the action shows "Saving…" or "Sending…" and is disabled, and repeated clicks in the same instant send only one request. After success or failure the action is available again; entries are kept and a failed request can be retried.
+- **Guided validation (`471537d`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** "Save MPA Record" and "Send to Admin" stay clickable. A blocked save marks every invalid field, shows its message beside it, scrolls to and focuses the first one, keeps all entries and sends nothing (Section 15). The general required-field warning appears only after a save attempt.
+- **Duplicate-submission protection (`297d88f`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** while a save or proposal is pending, the action shows "Saving…" or "Sending…" and is disabled, and repeated clicks in the same instant send only one request. After success or failure the action is available again; entries are kept and a failed request can be retried.
 
 ### 6.4 Revising existing boundaries (`BackendBoundaryDraftDialog`)
 - **Input:** the revised boundary is **pasted as GeoJSON text** (Polygon or MultiPolygon; holes are kept). Typed coordinates are available when creating a new MPA record and, as a data-entry correction of the current entry, in the record form's edit mode (6.3); a legal boundary revision uses this dialog.
@@ -648,7 +649,7 @@ Archiving or retiring something that would remove an MPA from the public map req
 - **List and search:** active, non-archived MPAs, including those not eligible for the public map. The count can therefore be higher than the public one.
 - **Details:** MPA information, components and boundary versions, ordinance rules with titles, descriptions, scope and pictograms, and legal relationships.
 - **Map tools:** the shared colour-mode selector (below), approved-incident layer, basemap (Street / Satellite), Fit all, name labels, and "Edit map" (opens the Map Editor).
-- **Shared map interface (POL-02, `9d7e51e`; committed; production deployment not confirmed).** The public map, View Map and the Map Editor (Administrator and Staff) share one MPA list, search field, selected-MPA header, legend, colour-mode selector and colour state (`components/spatial/`). Specialized maps (ordinance preview, incident maps) are unchanged. **Colour modes** ("Map colours"):
+- **Shared map interface (POL-02, `9d7e51e`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15).** The public map, View Map and the Map Editor (Administrator and Staff) share one MPA list, search field, selected-MPA header, legend, colour-mode selector and colour state (`components/spatial/`). Specialized maps (ordinance preview, incident maps) are unchanged. **Colour modes** ("Map colours"):
 
   | Mode | Colours by | Notes |
   |---|---|---|
@@ -657,7 +658,7 @@ Archiving or retiring something that would remove an MPA from the public map req
   | **Management Effectiveness** | The latest Reviewed MEAT result (unchanged logic, Section 11.5) | Shown only after its data has loaded; otherwise the map stays on the previous mode |
 
   Accepted presentation limitation: the Buffer Zone colour (`#facc15`) has weak contrast on the Street basemap (developer-accepted).
-- **Management Effectiveness of a selected MPA (`aa41997`, `5721f92`; committed; production acceptance not confirmed):** shows the backend's latest Reviewed MEAT result (level, rating, total score and, if public date display is on, the evaluation date), the same for Admin and Staff. The data comes from the **public** latest-reviewed projection, read once for every selection. A Reviewed assessment without a calculable result reads "not calculable". Loading, a failed load and absence are worded differently.
+- **Management Effectiveness of a selected MPA (`aa41997`, `5721f92`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** shows the backend's latest Reviewed MEAT result (level, rating, total score and, if public date display is on, the evaluation date), the same for Admin and Staff. The data comes from the **public** latest-reviewed projection, read once for every selection. A Reviewed assessment without a calculable result reads "not calculable". Loading, a failed load and absence are worded differently.
 - **Limitations:**
   - the ordinance section follows `publicMap.showOrdinanceInformation`, so turning that setting off hides it here too;
   - because the effectiveness item uses the public projection, an active MPA that is **not publicly listed** shows no result here ("No published reviewed assessment…"), and the evaluation date is hidden when public date display is off. Admins see such results in Management Effectiveness and in Analytics & Reports.
@@ -832,7 +833,7 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 ## 9. Field Incident Reporting
 
 - **New Field Incident header:** the back button sits inside the page-header band, aligned with the form, with a clear gap above it. Verified (local); developer-confirmed visually 2026-11-29.
-- **Calendar icon (corrected by POL-04, `71957b5`; committed; production deployment not confirmed):** the native calendar icon of "Occurred at (if known)" used to be black on the dark input. All native date and time inputs now follow the theme, so the icon is visible in Dark and Light (Section 15).
+- **Calendar icon (corrected by POL-04, `71957b5`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** the native calendar icon of "Occurred at (if known)" used to be black on the dark input. All native date and time inputs now follow the theme, so the icon is visible in Dark and Light (Section 15).
 
 **Sources:** `pages/FieldIncidentLog.tsx` (Staff), `pages/FieldIncidentManagement.tsx` (Admin and Staff), `domain/services/incidents.py`.
 
@@ -846,7 +847,7 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
   - internal evidence and notes.
 - **Drafts:** "Save draft" can be done repeatedly. Only the reporter can edit, and only while the report is Draft or Returned.
 - **Submit:** requires complete details and an active MPA. Exact location needs both coordinates; approximate location needs a description. The report becomes **Pending Review** and Admins are notified.
-  - **Order of checks (`471537d`; committed; production acceptance not confirmed):** "Submit for review" first checks the submission requirements in the browser (`lib/incidentFormValidation.ts`, which mirrors the server's rules). If any is missing, nothing is saved or sent; each missing field is marked and the first is focused. Otherwise the draft is saved and then submitted, and the server checks everything again, including whether the MPA is still active (the browser cannot check that).
+  - **Order of checks (`471537d`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** "Submit for review" first checks the submission requirements in the browser (`lib/incidentFormValidation.ts`, which mirrors the server's rules). If any is missing, nothing is saved or sent; each missing field is marked and the first is focused. Otherwise the draft is saved and then submitted, and the server checks everything again, including whether the MPA is still active (the browser cannot check that).
   - "Save draft" still accepts an incomplete report; only a half-entered latitude/longitude pair blocks it.
 - **Admin review:**
   - "Approve report": review status Approved, operational status **Open**.
@@ -935,8 +936,8 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 
 ### 11.5 Where results appear
 - **Public map:** the **latest active Reviewed assessment per MPA** (by assessment date, then review time, then identifier; 11.7), shown as an effectiveness summary and used for "Effectiveness" map colouring.
-  - **Eligibility (`aa41997`; committed; production acceptance not confirmed):** the public endpoints return a result only for MPAs that are active, not archived, not deleted **and** publicly listed by the public MPA projection. Before this change the endpoints did not check publication, although the map itself showed only published MPAs.
-  - **Assessment-date disclosure (`5721f92`; committed; production acceptance not confirmed):** System Settings "Show date metadata in public effectiveness views" (`effectiveness.showAssessmentDates`, on by default) is read on every request. When it is off, the evaluation date **and** the result's age in years are withheld (the age, together with the public establishment date, would reveal the evaluation date). Everything else is unchanged.
+  - **Eligibility (`aa41997`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** the public endpoints return a result only for MPAs that are active, not archived, not deleted **and** publicly listed by the public MPA projection. Before this change the endpoints did not check publication, although the map itself showed only published MPAs.
+  - **Assessment-date disclosure (`5721f92`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** System Settings "Show date metadata in public effectiveness views" (`effectiveness.showAssessmentDates`, on by default) is read on every request. When it is off, the evaluation date **and** the result's age in years are withheld (the age, together with the public establishment date, would reveal the evaluation date). Everything else is unchanged.
   - **States shown:** a result; "A reviewed assessment exists, but its result is currently unavailable" (Reviewed but not calculable); "No reviewed effectiveness assessment available"; and a separate message when the results cannot be loaded.
 - **View Map and Map Editor (Admin and Staff):** the same public projection, so the same eligibility and date rules, both for View Map's selected-MPA item and for the Management Effectiveness colour mode of both maps (Section 6.9).
 - **Researcher API:** **all active** Reviewed assessments that pass integrity checks (48 responses and an establishment date), without evaluator or reviewer identities. Unchanged by the public eligibility and date setting.
@@ -950,7 +951,7 @@ Anonymous and restricted sessions get 401 from the library. Research tokens give
 - The legacy 0–100 colour bands in `lib/effectivenessStorage.ts` (Good/Moderate/Needs Attention/Critical) come from an earlier version and are **not** the MEAT rating.
 - Whether this digital mapping exactly matches the official MEAT 2011 guidebook has not been checked against the guidebook. **The research group should confirm it.**
 
-### 11.7 Assessment lifecycle: Active and Inactive (migration 020; implemented and verified locally, not committed or deployed)
+### 11.7 Assessment lifecycle: Active and Inactive (migration 020; committed `ce136c2`, not migrated or deployed)
 **Purpose:** a data-integrity correction. An Administrator can withdraw an assessment that was submitted or reviewed by mistake, duplicated or created for testing, without deleting it.
 
 - **Two separate attributes:** the workflow status (`draft/submitted/returned/reviewed`) and the lifecycle (`active/inactive`). A lifecycle action never changes the workflow status. All existing assessments start Active; none is deactivated automatically.
@@ -1297,7 +1298,7 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
   - Nested dialogs close only the top layer.
   - "Discard unsaved changes?" guards; required-field markers; inline validation messages.
   - Disabled actions explain why they're unavailable; toast feedback.
-  - **Guided validation and error recovery (`471537d`; committed; production acceptance not confirmed):** after a blocked save or submission, every invalid field gets a red border (`aria-invalid`) and its own message beside it (linked with `aria-describedby`). The first invalid field is revealed, scrolled into view inside its own scroll container and focused. Errors appear only after an attempt, clear one by one as values become valid, and never move focus while the user types. Entered values are kept and nothing is sent. Shared pieces: `lib/guidedValidation.ts`, `components/ds/useGuidedValidation.ts`, `FieldErrorText` in `ds/Field.tsx`. Applied to the MPA record form (new entry, edit and metadata scope, including the POL-05 date error), ordinance registration and correction, and the field incident form; Ecosystem record entry and User Management are not yet covered (Section 24). It changes how errors are presented, not the validation rules; the server still checks every write.
+  - **Guided validation and error recovery (`471537d`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15):** after a blocked save or submission, every invalid field gets a red border (`aria-invalid`) and its own message beside it (linked with `aria-describedby`). The first invalid field is revealed, scrolled into view inside its own scroll container and focused. Errors appear only after an attempt, clear one by one as values become valid, and never move focus while the user types. Entered values are kept and nothing is sent. Shared pieces: `lib/guidedValidation.ts`, `components/ds/useGuidedValidation.ts`, `FieldErrorText` in `ds/Field.tsx`. Applied to the MPA record form (new entry, edit and metadata scope, including the POL-05 date error), ordinance registration and correction, and the field incident form; Ecosystem record entry and User Management are not yet covered (Section 24). It changes how errors are presented, not the validation rules; the server still checks every write.
   - **In-flight protection:** save and submit actions are disabled while their request is pending (`297d88f` added a synchronous guard to manual MPA entry, which lacked one).
 - **Interface consistency (`54bc756`, `0f64386`, `1b30cdb`; deployed; developer-confirmed):** page headers no longer overlap the next block; figure strips are part of their page header; the login button sits in the public header; pointer cursors on every enabled control; Ordinances shows five cards per page (counts cover every matching ordinance; no refetch on page change); a header bell opens a preview of the five most recent notifications; System Settings puts its status, Cancel and Save Changes at the end of the page.
 - **Accessibility:** skip link, visible focus, labelled controls, AA contrast checked by tests, axe tests in the browser, keyboard tests.
@@ -1340,7 +1341,7 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
 | Map Configuration | Basemap, coordinate display, centre, zoom | Defaults of the maps |
 | Public Map | Ecosystem coverage, MPA information, ordinance information, basemap | What the public map may show. Turning ordinance information off hides all public legal content at once, **but not icon images opened by their direct address** |
 | Research data catalog | Enable, list MPAs, list ordinances (off by default) | What a researcher can choose from when requesting data; never grants access |
-| Management Effectiveness | Reporting frequencies, "Show date metadata in public effectiveness views", notify on returned assessment | The date setting withholds the evaluation date and age from the public MEAT results when off (`5721f92`; committed; production acceptance not confirmed). Reporting frequencies and notify on returned assessment have **no effect** |
+| Management Effectiveness | Reporting frequencies, "Show date metadata in public effectiveness views", notify on returned assessment | The date setting withholds the evaluation date and age from the public MEAT results when off (`5721f92`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15). Reporting frequencies and notify on returned assessment have **no effect** |
 | System Maintenance | Restore default settings | Resets the document |
 
   The "conservation overview" toggle and the stored notification preferences also have **no effect**.
@@ -1575,7 +1576,7 @@ A successful migration proves the database change, **not** every application fea
 - **Limitation:** the POL-02b safeguard that keeps Draft/Pending status chips beside drawn names is verified by a **source test only**; the fixture could not reproduce an Admin draft being loaded.
 
 ### 19.3 Not yet verified
-- **Commits whose production acceptance is not confirmed** (`aa41997`, `5721f92`, `471537d`, `297d88f`; Section 22.4): no deployment report or production check is available. Before claiming them in the manuscript as deployed, confirm the deployment and check at least: View Map and public map effectiveness with the date setting on and off; a public MEAT result absent for an unpublished MPA; guided validation on one form; a single submission after repeated clicks in manual MPA entry.
+- **Commits deployed without a recorded production check** (`aa41997`, `5721f92`, `471537d`, `297d88f`; Section 22.4): the developer confirmed on 2026-12-15 that both services run `71957b5`, which contains them, but no production check of these features is recorded. Before describing them as accepted in production, check at least: View Map and public map effectiveness with the date setting on and off; a public MEAT result absent for an unpublished MPA; guided validation on one form; a single submission after repeated clicks in manual MPA entry.
 - **Polishing commits** (`49b08cc`, `9d7e51e`, `f9e43b8`, `7f4b1b4`, `71957b5`; Section 22.5): pushed; no deployment recorded. Deploy the API with or before the frontend (POL-01 and POL-05 change backend validation; an old frontend on the new API would offer the earlier classes and get a refusal). After deployment check at least: a Staff "Propose change" creating the expected Pending requests; the classification choices offered (two adopted classes) and an earlier class kept on an unrelated edit; a future establishment date refused (and today accepted, by the Manila date); the three colour modes and legends on the public map, View Map and Map Editor; Map Editor name labels with a Draft/Pending chip; the calendar icon in Light and Dark; no retire/reactivate controls in the record form.
 - **Developer-confirmed releases** (`0f64386` including `54bc756`, `1b30cdb`, `cc71d75`, `6010d63`, `1aae6b3`): accepted by the developer in production; the AI assistant has not checked them there, and no list of the scenarios inspected is recorded.
 - A full frontend browser regression and a full backend suite on `297d88f` or on `71957b5`.
@@ -1631,8 +1632,9 @@ A successful migration proves the database change, **not** every application fea
   - 2026-11-30: `e635bca` and `38aa55a` (DRF 3.18.3 and UTF-8 request bodies) were pushed. The API was deployed at `38aa55a`; Render deployed the unchanged frontend automatically (developer-reported). Render log: Docker build and start succeeded, one Gunicorn worker. Developer-confirmed: the seven checks in `backend/README.md` ("Dependency security"). No migration.
   - 2026-12-01: migration 019 was applied to production, then `56f2b31` (Icon Management, documentation and the merged security release) was pushed and deployed: API first, then frontend. Order for future releases that change the schema: migration → push → API → frontend.
   - 2026-12-02 to 2026-12-03: `54bc756` to `297d88f` were committed and pushed to GitHub. **Developer-reported (outside the Claude records):** the releases `0f64386` (containing `54bc756`), `1b30cdb`, `cc71d75`, `6010d63` and `1aae6b3` were deployed and inspected successfully in production. Deployment dates, the order of services and the commit running on each service were not recorded, and the AI assistant did not verify them. No migration was needed. **Not confirmed:** deployment and acceptance of `aa41997`, `5721f92`, `471537d` and `297d88f`. Because `aa41997` and `5721f92` change public MEAT responses, deploy the API before the frontend.
-  - 2026-12-08: the polishing commits `49b08cc` (POL-03, POL-06), `9d7e51e` (POL-01, POL-02), `f9e43b8` (POL-02a), `7f4b1b4` (POL-02b) and `71957b5` (POL-04, POL-05) were committed and pushed to GitHub after developer acceptance. **No deployment of them is recorded** in the repository or the AI assistant's records (as of 2026-12-13); the developer's deployment reports are kept outside these records, so "not recorded" does not prove "not deployed". No migration is needed. `49b08cc`, `f9e43b8` and `7f4b1b4` are frontend-only; `9d7e51e` and `71957b5` include backend rules, so the API must be deployed with or before the frontend.
-- **Production state to confirm with the developer:** which commit each Render service runs. Until then describe the POL changes as implemented, verified locally and pushed, not as deployed.
+  - 2026-12-08: the polishing commits `49b08cc` (POL-03, POL-06), `9d7e51e` (POL-01, POL-02), `f9e43b8` (POL-02a), `7f4b1b4` (POL-02b) and `71957b5` (POL-04, POL-05) were committed and pushed to GitHub after developer acceptance. **Deployed:** on 2026-12-15 the developer confirmed that both services (`ppc-mpa-frontend`, `ppc-mpa-api`) run `71957b5`, which contains every commit from `aa41997` to `71957b5`; deployment dates were not recorded. No migration was needed. `49b08cc`, `f9e43b8` and `7f4b1b4` are frontend-only; `9d7e51e` and `71957b5` include backend rules, so the API must be deployed with or before the frontend.
+  - 2026-12-15: the MEAT assessment lifecycle (`ce136c2`, migration 020) was committed and pushed. **Not deployed; migration 020 not applied.** Required order: back up, apply and validate migration 020, deploy the API, then the frontend (`database/migrations/020_meat_assessment_lifecycle_PROCEDURE.md`). Auto-Deploy is off on both services (developer-confirmed 2026-12-15), so the push did not deploy.
+- **Production state (developer-confirmed 2026-12-15):** both Render services run `71957b5` with migrations 001–019.
 - **Rollback of the current release:** redeploy the previous version of a service and **keep migration 019**; earlier code works with it. The icon structures must not be dropped once icons exist.
 - **Backups:** Point-in-Time Recovery was tested (19.2). Logical exports exist but have not been restore-tested.
 - **Historical document:** `deploy/RENDER_STAGING_RUNBOOK.md` describes the plan before the first deployment.
@@ -1811,7 +1813,7 @@ Feedback identifiers not named above (for example UX-03, UX-05, UX-10, UX-14 to 
 
 ### 22.5 System polishing POL-01 to POL-06 (2026-12-07 to 2026-12-08)
 
-A polishing cycle after the IT expert releases. Each item was implemented, verified locally with targeted tests (19.2), reviewed and **accepted by the developer locally** before commit, then pushed. **Production deployment is not confirmed** for any of them (Section 20). No item needs a database migration.
+A polishing cycle after the IT expert releases. Each item was implemented, verified locally with targeted tests (19.2), reviewed and **accepted by the developer locally** before commit, then pushed. **Deployed:** the developer confirmed on 2026-12-15 that both services run `71957b5`, so every item is in production (Section 20); deployment dates were not recorded. No item needed a database migration.
 
 | Item | What changed | Where described | Commit | Layer |
 |---|---|---|---|---|
@@ -1828,7 +1830,7 @@ A polishing cycle after the IT expert releases. Each item was implemented, verif
 
 ### 22.6 MEAT assessment lifecycle (2026-12-15)
 
-A corrective data-integrity enhancement, not part of the polishing cycle. Planned from an investigation of the repository at `f8c3b64`, approved by the developer, then implemented. **Not committed, not migrated on any shared database, not deployed.** Behaviour: Section 11.7.
+A corrective data-integrity enhancement, not part of the polishing cycle. Planned from an investigation of the repository at `f8c3b64`, approved by the developer, then implemented. **Committed in `ce136c2` and pushed after developer acceptance (local review of tests and 14 screenshots); not migrated on any shared database; not deployed.** Behaviour: Section 11.7.
 
 | Layer | Change |
 |---|---|
@@ -1904,9 +1906,9 @@ A corrective data-integrity enhancement, not part of the polishing cycle. Planne
 
 | Item | Classification |
 |---|---|
-| `aa41997`, `5721f92`, `471537d`, `297d88f` (Section 22.4) | Implemented and verified (local); **production acceptance not confirmed**. The releases up to `1aae6b3` are developer-confirmed in production, not independently verified |
-| Polishing commits `49b08cc` to `71957b5` (POL-01 to POL-06, Section 22.5) | Implemented, verified (local), developer-accepted after local review, pushed; **production deployment not confirmed**. Deploy the API with or before the frontend |
-| MEAT assessment lifecycle (migration 020, Section 11.7) | Implemented and verified (local, isolated test database); **not committed, not applied to the development or production database, not deployed**. Order: migration → backend → frontend |
+| `aa41997`, `5721f92`, `471537d`, `297d88f` (Section 22.4) | Implemented and verified (local); **deployed** (both services at `71957b5`, developer-confirmed 2026-12-15, not independently verified) |
+| Polishing commits `49b08cc` to `71957b5` (POL-01 to POL-06, Section 22.5) | Implemented, verified (local), developer-accepted, pushed; **deployed** (both services at `71957b5`, developer-confirmed 2026-12-15, not independently verified) |
+| MEAT assessment lifecycle (migration 020, Section 11.7) | Implemented and verified (local, isolated test database); developer-accepted after review of screenshots; committed (`ce136c2`) and pushed; **migration 020 not applied to the development or production database; not deployed**. Order: migration → backend → frontend |
 | After a lifecycle action, pages already open elsewhere (maps, Dashboard, Analytics & Reports) and reports already downloaded keep the older result until refreshed or revisited; the public MEAT endpoints send no cache headers (unchanged) | Accepted architecture limitation (11.7) |
 | Reverting to a backend older than the lifecycle work after Inactive assessments exist would count them again in public, research and report results | Deployment risk; documented in the migration 020 procedure |
 | A database superuser, or direct SQL `DELETE`, can bypass the lifecycle guards; there is no application deletion | Out of scope by decision (11.7) |
@@ -1962,12 +1964,12 @@ A corrective data-integrity enhancement, not part of the polishing cycle. Planne
 - Password change impossible after an administrative reset.
 - Custom activity icons unavailable.
 - Analytics & Reports without MEAT results (`1aae6b3`; deployed; developer-confirmed).
-- View Map "Management Effectiveness" always empty (`aa41997`; committed; production acceptance not confirmed).
-- Public MEAT endpoints not checking whether an MPA is published (`aa41997`; committed; production acceptance not confirmed).
-- Assessment-date setting without effect (`5721f92`; committed; production acceptance not confirmed).
-- Manual MPA entry able to send the same record twice on repeated clicks (`297d88f`; committed; production acceptance not confirmed).
+- View Map "Management Effectiveness" always empty (`aa41997`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15).
+- Public MEAT endpoints not checking whether an MPA is published (`aa41997`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15).
+- Assessment-date setting without effect (`5721f92`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15).
+- Manual MPA entry able to send the same record twice on repeated clicks (`297d88f`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15).
 - Repeated "Ordinance No." prefix in Reports and map ordinance details (`1aae6b3`, `aa41997`).
-- Component Retire/Reactivate controls in the MPA record form that were never saved (POL-06, `49b08cc`; committed; production deployment not confirmed).
+- Component Retire/Reactivate controls in the MPA record form that were never saved (POL-06, `49b08cc`; deployed: both services at `71957b5`, developer-confirmed 2026-12-15).
 - A separate, inconsistent MPA metadata dialog for Staff (POL-03, `49b08cc`; replaced by the shared record form).
 - Legacy zone-style classifications drawn in the colours of current classes (POL-01, `9d7e51e`; each recorded value now has its own colour).
 - No name labels in the Map Editor (POL-02b, `7f4b1b4`).
@@ -1975,7 +1977,7 @@ A corrective data-integrity enhancement, not part of the polishing cycle. Planne
 - Black calendar icon on dark date inputs (for example "Occurred at (if known)"), and the MEAT date input forced to a dark scheme in Light mode (POL-04, `71957b5`).
 - Future MPA establishment dates accepted (POL-05, `71957b5`).
 
-(All items above from POL-01 to POL-06: committed and pushed; production deployment not confirmed.)
+(All items above from POL-01 to POL-06: deployed; both services at `71957b5`, developer-confirmed 2026-12-15.)
 
 ---
 
@@ -1990,8 +1992,8 @@ A corrective data-integrity enhancement, not part of the polishing cycle. Planne
 | Deployment | Developer-confirmed (2026-11-24 to 2026-12-01) plus anonymous production checks (2026-11-24, -28, -29); later releases up to `1aae6b3` developer-reported only (Section 20) |
 | Activity Icon Management | Implemented (`0602f62`, `3f252dc`); verified locally; migration and release developer-performed; interface partly developer-confirmed (7.4) |
 | Public ordinance information, mandatory password change, security release | Implemented; verified locally; deployed; partly confirmed in production (19.2, 19.3) |
-| Releases `54bc756` to `297d88f` (22.4) | Implemented (source re-checked 2026-12-04 for the changed modules); verified locally with targeted tests (19.2). Up to `1aae6b3`: deployed, developer-confirmed (not independently verified). `aa41997` to `297d88f`: production acceptance not confirmed |
-| Polishing POL-01 to POL-06 (22.5) | Implemented (source re-checked 2026-12-13 at `71957b5`: `services/mpas.py`, `lib/mpaClassificationStyle.ts`, `lib/spatialComponentTypes.ts`, `components/spatial/`, `ManualMpaEntryForm.tsx`, `lib/mpaMetadataChanges.ts`, `lib/establishmentDate.ts`, `styles/globals.css`, `SimpleMapView.tsx`); verified locally with targeted tests; developer-accepted after local review; pushed; production deployment not confirmed |
+| Releases `54bc756` to `297d88f` (22.4) | Implemented (source re-checked 2026-12-04 for the changed modules); verified locally with targeted tests (19.2). Up to `1aae6b3`: deployed, developer-confirmed (not independently verified). `aa41997` to `297d88f`: deployed at `71957b5` (developer-confirmed 2026-12-15) |
+| Polishing POL-01 to POL-06 (22.5) | Implemented (source re-checked 2026-12-13 at `71957b5`: `services/mpas.py`, `lib/mpaClassificationStyle.ts`, `lib/spatialComponentTypes.ts`, `components/spatial/`, `ManualMpaEntryForm.tsx`, `lib/mpaMetadataChanges.ts`, `lib/establishmentDate.ts`, `styles/globals.css`, `SimpleMapView.tsx`); verified locally with targeted tests; developer-accepted after local review; pushed; deployed at `71957b5` (developer-confirmed 2026-12-15) |
 | ERD documentation (5.9) | `docs/erd/` reference and manuscript index (uncommitted); schema files unchanged between its baseline `58cedb5` and `71957b5` (checked with `git diff`) |
 | Architecture clarification (API groups, OTP generation and delivery, Render services, tile providers) | Implemented (`config/urls.py`, `identity/services.py`, `lib/mapTiles.ts`); hosting per Section 20 |
 | MEAT score maximum (84) | Catalogue seed (`database/migrations/005_meat_catalog_seed.sql`: 48 items, 84 points, 18 threshold items) and backend calculation |
