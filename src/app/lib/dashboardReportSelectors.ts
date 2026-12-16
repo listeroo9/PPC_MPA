@@ -32,12 +32,13 @@ export function currentMpaAreaHa(mpa: MPA): number | undefined {
   return extent?.complete && extent.areaHa !== null && Number.isFinite(extent.areaHa) ? extent.areaHa : undefined;
 }
 
+/**
+ * The MPA's officially recorded declared (legal) area, or undefined ("Not recorded"). Component declared areas are never summed
+ * into a whole-MPA declaration: they remain per-component values, and a sum would read as an official MPA declaration that does not exist.
+ */
 export function declaredMpaAreaHa(mpa: MPA): number | undefined {
-  if (Number.isFinite(mpa.declaredAreaHa)) return mpa.declaredAreaHa;
-  if (!mpa.spatialComponents?.length) return undefined;
-  const topLevel = mpa.spatialComponents.filter((component) => !component.parentComponentId && component.status !== "retired");
-  if (!topLevel.length || topLevel.some((component) => !Number.isFinite(component.declaredAreaHa))) return undefined;
-  return topLevel.reduce((sum, component) => sum + (component.declaredAreaHa ?? 0), 0);
+  const declared = mpa.declaredAreaHa;
+  return typeof declared === "number" && Number.isFinite(declared) && declared >= 0 ? declared : undefined;
 }
 
 export function linkedOrdinancesForMpa(mpaId: string, ordinances: Ordinance[]): Ordinance[] {

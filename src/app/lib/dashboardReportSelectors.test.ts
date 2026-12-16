@@ -176,10 +176,19 @@ test("retired ordinances remain linked history but do not become current candida
 
 test("calculated and declared area remain distinct, with declared coverage not inferred", () => {
   const spatial = component("c1", polygon(0.01), { declaredAreaHa: 5.25 });
-  const record = mpa({ declaredAreaHa: undefined, spatialComponents: [spatial] });
-  assert.notEqual(currentMpaAreaHa(record), declaredMpaAreaHa(record));
-  assert.equal(declaredMpaAreaHa(record), 5.25);
+  const other = component("c2", polygon(0.02), { declaredAreaHa: 2.5 });
+  // Component declared areas are never summed into a whole-MPA declaration: no official MPA value means "Not recorded".
+  const record = mpa({ declaredAreaHa: undefined, spatialComponents: [spatial, other] });
+  assert.equal(declaredMpaAreaHa(record), undefined);
+  assert.equal(record.spatialComponents?.[0].declaredAreaHa, 5.25, "the component's own declared area is preserved");
+  // The officially recorded MPA value is used as recorded, even when components carry their own values.
+  const official = mpa({ declaredAreaHa: 70, spatialComponents: [spatial, other] });
+  assert.equal(declaredMpaAreaHa(official), 70);
+  assert.notEqual(currentMpaAreaHa(official), declaredMpaAreaHa(official));
   assert.equal(declaredMpaAreaHa(mpa()), undefined);
+  for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, -1, null]) {
+    assert.equal(declaredMpaAreaHa(mpa({ declaredAreaHa: invalid as never })), undefined, String(invalid));
+  }
 });
 
 test("archive filtering supports Active, Archived, and All without dropping historical MPAs", () => {

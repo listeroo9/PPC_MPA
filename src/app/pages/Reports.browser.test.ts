@@ -21,7 +21,8 @@ const mpaIds = Array.from({ length: 8 }, (_, index) => `00000000-0000-4000-8000-
 const NAMES = ["Chicken Island Marine Sanctuary", "Reef Two Reserve", "Reef Three Park", "Bay Four Sanctuary", "Cove Five Sanctuary", "Isle Six Reserve", "Point Seven Park", "Shoal Eight Sanctuary"];
 const mpa = (index: number) => ({
   id: mpaIds[index], name: NAMES[index], short_name: null, municipality: "Puerto Princesa City", province: "Palawan", mpa_type: "marine sanctuary",
-  sitio: null, barangay: `Barangay ${index + 1}`, declared_area_ha: "10.2500", status: "active",
+  // Shoal Eight Sanctuary has no officially recorded MPA declared area (only its component's boundary has one).
+  sitio: null, barangay: `Barangay ${index + 1}`, declared_area_ha: index === 7 ? null : "10.2500", status: "active",
   // the first MPA has no recorded date established (its reviewed assessment has no backend result)
   date_established: index === 0 ? null : "2004-06-15", archived: false, archived_at: null, component_count: 0, location_description: null,
   public_description: null, public_history: null, archive_reason: null, primary_ordinance_status: "available", primary_ordinance: null,
@@ -87,7 +88,7 @@ function boundaryFor(componentId: string) {
   const nested = componentId === "c0-reef";
   return {
     boundary_version_id: `bv-${componentId}`, spatial_component_id: componentId, status: "current", verification_status: "verified", effective_date: null,
-    source_ordinance: nested ? null : ordinanceRef(mpaIndex), declared_area_ha: null, reviewer_id: null, reviewer_name: null, reviewed_at: null,
+    source_ordinance: nested ? null : ordinanceRef(mpaIndex), declared_area_ha: componentId === "c7-main" ? "4.0000" : null, reviewer_id: null, reviewer_name: null, reviewed_at: null,
     verification_note: null, source_checked: null, created_by_id: "admin-1", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
     geometry: { type: "MultiPolygon", coordinates: [nested ? square(118.705 + mpaIndex, 9.705, 0.004) : square(118.7 + mpaIndex, 9.7, 0.02)] },
   };
@@ -531,6 +532,10 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     assert.match(csv, /"Bay Four Sanctuary",[^\n]*"Not available"/, "an incomplete server extent is never replaced by an estimate");
     assert.match(isleSix, /Isle Six Reserve Area \(top-level\): established by Ordinance No\. 17 — Ordinance for Isle Six Reserve; current boundary source: Ordinance No\. 17/);
     assert.match(csv, /"Reef Three Park",[^\n]*"Not available \(no active components\)"[^\n]*"No active components recorded"/);
+    // No official whole-MPA declaration: "Not recorded", never the component's 4.0000 presented as the MPA's declared area.
+    const shoalEight = csv.split("\n").find((line) => line.startsWith('"Shoal Eight Sanctuary"')) ?? "";
+    assert.match(shoalEight, /"1007\.123456","Not recorded","1 active \(1 top-level, 0 nested\)"/);
+    assert.doesNotMatch(shoalEight, /"4(\.0+)?"/);
     assert.doesNotMatch(csv, /Ordinance No\. Ordinance No\./);
     await page.getByRole("tab", { name: "Report Builder" }).click();
     await page.getByRole("button", { name: "Generate report" }).click();
@@ -541,6 +546,8 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     assert.match(pdf, /Spatial components and provenance/);
     assert.match(pdf, /\(Isle Six/, "a page-2 MPA's components are in the PDF");
     assert.match(pdf, /\(1,005\.123\)/, "the PDF shows the server's calculated extent");
+    assert.match(pdf, /\(1,007\.123\) Tj[\s\S]{0,120}?\(ha\) Tj[\s\S]{0,120}?\(Not\) Tj[\s\S]{0,120}?\(recorded\) Tj/, "the PDF declared cell for Shoal Eight is Not recorded");
+    assert.doesNotMatch(pdf, /\(4\.000\b/, "no component sum presented as a declared MPA area");
     assert.match(pdf, /\(Chicken Reef Nested/);
     assert.match(pdf, /no establishing source/);
     await page.getByRole("tab", { name: "Analytics" }).click();
