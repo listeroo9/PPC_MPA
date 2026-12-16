@@ -1,11 +1,11 @@
-# Migration 020 — MEAT assessment lifecycle (Active / Inactive) (NOT applied to `ppc_mpa` or production)
+# Migration 020 — MEAT assessment lifecycle (Active / Inactive) (applied to production 2026-12-15; not applied to `ppc_mpa`)
 
 Migration: `020_meat_assessment_lifecycle.sql` (validation: `020_meat_assessment_lifecycle_validation.sql`; read-only checks for a live database: `020_meat_assessment_lifecycle_precheck.sql`, `020_meat_assessment_lifecycle_postcheck.sql`).
 Application release: `ce136c2` (later commits on `backup/before-rollback` are documentation only). Production before this release: both services at `71957b5`, migrations 001–019, Auto-Deploy off (developer-confirmed 2026-12-15).
 
 **Purpose.** An Admin can deactivate a MEAT assessment that was submitted or reviewed by mistake, duplicated, or created for testing, and reactivate it later, each with a required reason. Nothing is deleted and the workflow status (draft / submitted / returned / reviewed) never changes. Inactive assessments stay readable in the operational record views and are excluded from recognized results: public MEAT (Public Map, View Map, Map Editor colouring), Analytics & Reports and their exports, the Dashboard figures, and the Researcher API.
 
-**Status.** Verified on disposable databases only (test runner, `apps.api.test_meat_lifecycle_migration`, and a local dress rehearsal of the production runbook below with `psql` 18.6). **Not** applied to `ppc_mpa` or to production. Django `migrate` is never used.
+**Status.** Verified on disposable databases only (test runner, `apps.api.test_meat_lifecycle_migration`, and a local dress rehearsal of the production runbook below with `psql` 18.6). **Applied to production on 2026-12-15** and the application released (developer-confirmed 2026-12-16; see "Production execution record" at the end). Not applied to the local development database `ppc_mpa` (checked 2026-12-16). Django `migrate` is never used.
 
 ## What it adds
 | Object | Purpose |
@@ -43,7 +43,7 @@ Roll-forward only. Before any assessment has been deactivated, the objects can b
 
 ## Production release runbook
 
-Owner-run. Nothing below has been run against production.
+Owner-run. Executed against production on 2026-12-15; the confirmed results are in "Production execution record" at the end. **Do not run 020 again.**
 
 **Stop rule.** Every `psql` command runs with `ON_ERROR_STOP` (`--set=ON_ERROR_STOP=1` on the command line; the check scripts also set it), so the first SQL error ends the script with a non-zero exit code. After every command, read the printed exit code and the output: **any non-zero exit code, any `ERROR` line, or any `f` in a check means stop**. Do not continue to the next step until the cause is understood. Times are short: 020 adds columns with a constant default (no table rewrite), validates a CHECK and an FK on small tables, and builds one small index. In the local rehearsal it took 0.1 s.
 
@@ -150,3 +150,13 @@ A production database credential was exposed during connection troubleshooting, 
 
 ### Local dress rehearsal (2026-12-15, disposable database, PostgreSQL 18.6, synthetic data)
 Same commands and scripts as above: pre-check read-only and all `t`; 020 refused in a read-only session; behind a conflicting lock it stopped after 10.1 s and the pre-check was unchanged; applied in 0.1 s; post-check all `t` with identical counts and md5 values; behavioural validation passed; after a deactivation, re-applying 020 kept the assessment Inactive with its attribution and left the responses unchanged. Not rehearsed: a Render recovered copy, the logical export restore, the Render builds.
+
+## Production execution record (2026-12-15; developer-confirmed 2026-12-16)
+Only the following results are confirmed:
+1. Migration 020 executed successfully, and its structural verification (the read-only post-check) passed.
+2. Existing assessment records and their responses were preserved.
+3. An assessment was deactivated successfully.
+4. The deactivation reason is shown in the assessment details modal.
+5. After the deactivation, the map's Management Effectiveness result for that MPA changed from "Under Establish" to "No Reviewed Assessment".
+
+Not recorded as confirmed: the remaining Step 8 acceptance checks (1–4), timings, and the exact commit each Render service runs (to be verified in Render; repository HEAD is not assumed to be deployed).
