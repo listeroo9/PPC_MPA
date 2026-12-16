@@ -157,8 +157,19 @@ test("authenticated View Map (Staff): current-version area shown; a component wi
   });
 });
 
+/** An earlier (historical) Site 4 version with its own, different geometry and its own server value. */
+const HISTORICAL = {
+  boundary_version_id: "00000000-0000-4000-8000-0000000000e4", spatial_component_id: SITE_4_ID, status: "historical", verification_status: "verified",
+  effective_date: null, source_ordinance: null, declared_area_ha: "6.4000", reviewer_id: null, reviewer_name: null, reviewed_at: null,
+  verification_note: null, source_checked: true, created_by_id: "admin-1", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z",
+};
+const HISTORICAL_DETAIL = {
+  ...HISTORICAL, calculated_area_ha: 1.2345678,
+  geometry: { type: "MultiPolygon", coordinates: [[[[118.724, 9.652], [118.725, 9.652], [118.725, 9.653], [118.724, 9.653], [118.724, 9.652]]]] },
+};
+
 /** One MPA, one component (Site 4), its current version measured by the server, as the operational API returns them. */
-async function routeOperational(context: import("playwright").BrowserContext, role: "Admin" | "Staff", refresh: string) {
+async function routeOperational(context: import("playwright").BrowserContext, role: "Admin" | "Staff", refresh: string, { serverArea = true, historical = false } = {}) {
   const VERSION_ID = "00000000-0000-4000-8000-0000000000d4";
   const mpa = {
     id: MPA_ID, name: MPA_NAME, short_name: null, municipality: "Puerto Princesa City", province: "Palawan", mpa_type: "marine sanctuary", sitio: null,
@@ -171,7 +182,8 @@ async function routeOperational(context: import("playwright").BrowserContext, ro
     effective_date: null, source_ordinance: null, declared_area_ha: "6.4000", reviewer_id: null, reviewer_name: null, reviewed_at: null,
     verification_note: null, source_checked: true, created_by_id: "admin-1", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
   };
-  const detail = { ...history, geometry: SITE_4, calculated_area_ha: SITE_4_POSTGIS_HA };
+  // serverArea: false = an older backend (no calculated_area_ha): saved geometry then reads "Not available", never an estimate.
+  const detail = serverArea ? { ...history, geometry: SITE_4, calculated_area_ha: SITE_4_POSTGIS_HA } : { ...history, geometry: SITE_4 };
   await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
   await context.route("**/api/v1/**", async (route) => {
     const p = new URL(route.request().url()).pathname;
@@ -188,7 +200,8 @@ async function routeOperational(context: import("playwright").BrowserContext, ro
       status: "active", retired_at: null, retirement_reason: null, establishing_ordinance: null,
     }]);
     else if (p === `/api/v1/components/${SITE_4_ID}/current-boundary/` || p === `/api/v1/boundaries/${VERSION_ID}/`) body = detail;
-    else if (p === `/api/v1/components/${SITE_4_ID}/boundaries/`) body = list([history]);
+    else if (p === `/api/v1/components/${SITE_4_ID}/boundaries/`) body = list(historical ? [history, HISTORICAL] : [history]);
+    else if (historical && p === `/api/v1/boundaries/${HISTORICAL.boundary_version_id}/`) body = HISTORICAL_DETAIL;
     else if (/\/(current-boundary|boundaries)\/$/.test(p)) { status = 404; body = { detail: "Not found." }; }
     else if (p.includes("system-settings")) body = {};
     await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -250,6 +263,84 @@ test("R4 + A7 Admin Map Editor and MPA Record: server areas for saved geometry; 
     const edited = (await dialog.innerText()).replace(/\s+/g, " ");
     assert.doesNotMatch(edited, /Calculated boundary area: 6\.238 ha/, "the stale server value is dropped once the geometry changes");
     assert.match(edited, /Calculated current GIS area \(read-only\) 6\.238 ha/, "the saved current extent is unchanged until the edit is saved");
+    await context.close();
+  });
+});
+
+/** Map Editor "Spatial components & boundary history" panel (BackendSpatialDetails), for both roles. */
+async function openEditorPanel(browser: Browser, base: string, role: "Admin" | "Staff", serverArea: boolean, historical = false) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const refresh = `component-area-panel-${role}-${serverArea}`;
+  await seedAuthenticatedSession(context, refresh);
+  await routeOperational(context, role, refresh, { serverArea, historical });
+  const page = await context.newPage();
+  await page.goto(`${base}/dashboard/map/edit`);
+  await page.locator("main").waitFor();
+  await page.getByRole("button", { name: new RegExp(MPA_NAME) }).first().click({ timeout: 30_000 });
+  const panel = page.locator("section[aria-label='Backend spatial data']").first();
+  await panel.getByText("Spatial components & boundary history", { exact: true }).waitFor({ timeout: 30_000 });
+  return { context, page, panel };
+}
+const textOf = async (locator: import("playwright").Locator) => (await locator.innerText()).replace(/\s+/g, " ");
+
+for (const role of ["Admin", "Staff"] as const) {
+  test(`Map Editor panel (${role}): calculated GIS area beside the declared legal area, both to three decimals`, { timeout: 180_000 }, async () => {
+    await withServer(async (browser, base) => {
+      const { context, panel } = await openEditorPanel(browser, base, role, true);
+      // Component tree row: the current boundary's own server value.
+      const tree = panel.getByRole("list", { name: "Spatial components" });
+      await tree.getByText("Calculated GIS area: 6.238 ha", { exact: true }).waitFor({ timeout: 30_000 });
+      assert.match(await textOf(tree), /Calculated GIS area: 6\.238 ha Declared legal area: 6\.400 ha/);
+      assert.doesNotMatch(await textOf(panel), /Declared legal area: 6\.4 ha|6\.4000 ha|6\.264/);
+
+      // Current authoritative boundary block and the history row for the same (loaded) version.
+      await tree.getByRole("button", { name: /Site 4/ }).first().click();
+      const current = panel.getByText("Current authoritative boundary", { exact: false }).locator("xpath=..");
+      await current.getByText("Calculated GIS area: 6.238 ha", { exact: true }).waitFor({ timeout: 30_000 });
+      assert.match(await textOf(current), /Calculated GIS area: 6\.238 ha Declared legal area: 6\.400 ha/);
+      const row = panel.locator("li[data-version-status='current']").first();
+      await row.waitFor({ timeout: 30_000 });
+      assert.match(await textOf(row), /Calculated GIS area: 6\.238 ha Declared legal area: 6\.400 ha/, "the current version's detail is loaded");
+
+      // Version details: that version's own geometry and server value.
+      await row.getByRole("button", { name: "View version details" }).click();
+      const details = panel.locator("[aria-live='polite']").filter({ hasText: "Boundary version" }).first();
+      await details.getByText("Calculated GIS area: 6.238 ha", { exact: true }).waitFor({ timeout: 30_000 });
+      assert.match(await textOf(details), /Calculated GIS area: 6\.238 ha Declared legal area: 6\.400 ha/);
+      assert.doesNotMatch(await textOf(panel), /Estimated|not saved/, "saved boundaries are never estimated");
+      await context.close();
+    });
+  });
+}
+
+test("Map Editor panel: a saved boundary without a server value reads 'Not available', never an estimate or the declared area", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { context, panel } = await openEditorPanel(browser, base, "Staff", false);
+    const tree = panel.getByRole("list", { name: "Spatial components" });
+    await tree.getByText("Calculated GIS area: Not available", { exact: true }).waitFor({ timeout: 30_000 });
+    assert.match(await textOf(tree), /Calculated GIS area: Not available Declared legal area: 6\.400 ha/);
+    await tree.getByRole("button", { name: /Site 4/ }).first().click();
+    const row = panel.locator("li[data-version-status='current']").first();
+    await row.waitFor({ timeout: 30_000 });
+    assert.match(await textOf(row), /Calculated GIS area: Not available/, "loaded, but genuinely unavailable");
+    assert.doesNotMatch(await textOf(panel), /6\.238|6\.264|Estimated|open version details to load/);
+    await context.close();
+  });
+});
+
+test("Map Editor panel: an unloaded version says so; once its details load it shows its own server value, not the current one", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { context, panel } = await openEditorPanel(browser, base, "Admin", true, true);
+    await panel.getByRole("list", { name: "Spatial components" }).getByRole("button", { name: /Site 4/ }).first().click();
+    const historicalRow = panel.locator("li[data-version-status='historical']").first();
+    await historicalRow.waitFor({ timeout: 30_000 });
+    assert.match(await textOf(historicalRow), /Calculated GIS area: open version details to load Declared legal area: 6\.400 ha/, "not loaded is not 'Not available'");
+    assert.doesNotMatch(await textOf(historicalRow), /6\.238/, "never the current version's value");
+    await historicalRow.getByRole("button", { name: "View version details" }).click();
+    await historicalRow.getByText("Calculated GIS area: 1.235 ha", { exact: true }).waitFor({ timeout: 30_000 });
+    const details = panel.locator("[aria-live='polite']").filter({ hasText: "Boundary version" }).first();
+    assert.match(await textOf(details), /Calculated GIS area: 1\.235 ha Declared legal area: 6\.400 ha/);
+    assert.match(await textOf(panel.locator("li[data-version-status='current']").first()), /Calculated GIS area: 6\.238 ha/);
     await context.close();
   });
 });

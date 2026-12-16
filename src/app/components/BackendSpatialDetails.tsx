@@ -5,7 +5,7 @@ import { InlineAlert } from "./ds/InlineAlert";
 import { StatusBadge } from "./ds/StatusBadge";
 import { cn } from "./ui/utils";
 import { useSpatial } from "../contexts/SpatialContext";
-import type { MPA, MpaSpatialComponent } from "../data/mockData";
+import type { MPA, MpaBoundaryVersion, MpaSpatialComponent } from "../data/mockData";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
@@ -14,6 +14,18 @@ import { formatArea } from "../lib/formatArea";
 import { hasDisplayableSpatialSource, UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
 import { ComponentTypeMarker } from "./spatial/ComponentTypeMarker";
 import type { MapColorMode } from "./spatial/MapColorModeSelector";
+
+/** The server's PostGIS area of exactly this saved version's geometry (never an estimate, never the declared area). */
+function calculatedAreaText(version: Pick<MpaBoundaryVersion, "geometry" | "gisArea">): string {
+  const area = resolveDisplayedArea(version.geometry, version.gisArea, "saved");
+  return area.kind === "calculated" ? `${formatArea(area.areaHa)} ha` : "Not available";
+}
+
+/** The declared legal area in the same 3-decimal hectare format as the calculated area. */
+function declaredAreaText(value: number | string): string {
+  const hectares = Number(value);
+  return Number.isFinite(hectares) ? `${formatArea(hectares)} ha` : "Not available";
+}
 
 interface BackendSpatialDetailsProps {
   mpa: MPA;
@@ -203,7 +215,8 @@ export function BackendSpatialDetails({
               {boundary && (
                 <>
                   <LifecycleAndVerification lifecycle="current" verification={boundary.verificationStatus} />
-                  {boundary.declaredAreaHa !== undefined && <p>Declared legal area: {boundary.declaredAreaHa} ha</p>}
+                  <p>Calculated GIS area: {calculatedAreaText(boundary)}</p>
+                  {boundary.declaredAreaHa !== undefined && <p>Declared legal area: {declaredAreaText(boundary.declaredAreaHa)}</p>}
                   {boundary.sourceOrdinance && <p>Source ordinance: {boundary.sourceOrdinance.number} — {boundary.sourceOrdinance.title}</p>}
                 </>
               )}
@@ -329,7 +342,8 @@ export function BackendSpatialDetails({
               <LifecycleAndVerification lifecycle="current" verification={selectedCurrentBoundary.verificationStatus} />
               {selectedCurrentBoundary.effectiveDate && <p>Effective: {selectedCurrentBoundary.effectiveDate}</p>}
               <p>{sourceCheckLabel(selectedCurrentBoundary.sourceChecked)}</p>
-              {selectedCurrentBoundary.declaredAreaHa !== undefined && <p>Declared legal area: {selectedCurrentBoundary.declaredAreaHa} ha</p>}
+              <p>Calculated GIS area: {calculatedAreaText(selectedCurrentBoundary)}</p>
+              {selectedCurrentBoundary.declaredAreaHa !== undefined && <p>Declared legal area: {declaredAreaText(selectedCurrentBoundary.declaredAreaHa)}</p>}
               {selectedCurrentBoundary.sourceOrdinance && (
                 <p>Source ordinance: {selectedCurrentBoundary.sourceOrdinance.number} — {selectedCurrentBoundary.sourceOrdinance.title}</p>
               )}
@@ -349,6 +363,11 @@ export function BackendSpatialDetails({
               <ol className="space-y-2">
                 {selectedHistory.map((version) => {
                   const secondary = version.status === "historical";
+                  // The history list carries no geometry: a calculated area is shown only from a version detail already loaded here
+                  // (the current boundary, or the version opened below), so a value is never paired with a version it did not measure.
+                  const loadedDetail = selectedCurrentBoundary?.id === version.boundary_version_id
+                    ? selectedCurrentBoundary
+                    : selectedVersion?.id === version.boundary_version_id ? selectedVersion : undefined;
                   return (
                     <li
                       key={version.boundary_version_id}
@@ -358,7 +377,8 @@ export function BackendSpatialDetails({
                       <LifecycleAndVerification lifecycle={version.status} verification={version.verification_status} />
                       {version.status === "current" && <p className="font-medium text-fg">This is the current boundary.</p>}
                       {version.effective_date && <p>Effective: {version.effective_date}</p>}
-                      {version.declared_area_ha !== null && <p>Declared legal area: {version.declared_area_ha} ha</p>}
+                      <p>Calculated GIS area: {loadedDetail ? calculatedAreaText(loadedDetail) : "open version details to load"}</p>
+                      {version.declared_area_ha !== null && <p>Declared legal area: {declaredAreaText(version.declared_area_ha)}</p>}
                       <p>{sourceCheckLabel(version.source_checked)}</p>
                       <UnresolvedSpatialSource source={version.coordinate_source} hasGeometry={version.status === "current"} />
                       {version.source_ordinance && (
@@ -394,7 +414,8 @@ export function BackendSpatialDetails({
                     <p>Geometry: {selectedVersion.geometry.polygons.length ? `MultiPolygon with ${selectedVersion.geometry.polygons.length} polygon(s)` : "No geometry recorded"}</p>
                     <p>Verification: {verificationLabel(selectedVersion.verificationStatus)}</p>
                     {selectedVersion.effectiveDate && <p>Effective: {selectedVersion.effectiveDate}</p>}
-                    {selectedVersion.declaredAreaHa !== undefined && <p>Declared legal area: {selectedVersion.declaredAreaHa} ha</p>}
+                    <p>Calculated GIS area: {calculatedAreaText(selectedVersion)}</p>
+                    {selectedVersion.declaredAreaHa !== undefined && <p>Declared legal area: {declaredAreaText(selectedVersion.declaredAreaHa)}</p>}
                     <p>{sourceCheckLabel(selectedVersion.sourceChecked)}</p>
                     <UnresolvedSpatialSource
                       source={selectedVersion.coordinateSource}

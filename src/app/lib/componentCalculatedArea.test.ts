@@ -416,4 +416,17 @@ test("guards: saved-geometry display paths read server values through the resolv
   for (const path of ["./reportSpatial.ts", "./dashboardReportSelectors.ts", "./boundaryPublication.ts", "../components/BackendSpatialDetails.tsx"]) {
     assert.doesNotMatch(read(path), clientArea, path);
   }
+
+  // The Map Editor / View Map "Spatial components & boundary history" panel: saved-geometry resolver only, every declared and
+  // calculated figure formatted, and a history row shows a value only from a version detail loaded for that same version id.
+  const panel = read("../components/BackendSpatialDetails.tsx");
+  assert.match(panel, /resolveDisplayedArea\(version\.geometry, version\.gisArea, "saved"\)/);
+  assert.doesNotMatch(panel, /"unsaved"|allowEstimate/);
+  for (const target of ["boundary", "selectedCurrentBoundary", "selectedVersion"]) {
+    assert.match(panel, new RegExp(`Calculated GIS area: \\{calculatedAreaText\\(${target}\\)\\}`), target);
+  }
+  assert.doesNotMatch(panel, /Declared legal area: \{[\w.]+\} ha/, "no unformatted declared area");
+  assert.match(panel, /selectedCurrentBoundary\?\.id === version\.boundary_version_id/);
+  assert.match(panel, /selectedVersion\?\.id === version\.boundary_version_id/);
+  assert.match(panel, /loadedDetail \? calculatedAreaText\(loadedDetail\) : "open version details to load"/);
 });
