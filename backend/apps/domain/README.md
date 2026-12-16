@@ -358,7 +358,7 @@ Four facts about an ordinance are kept separate and never merged into one status
 and explicit; `?legal_status=` still filters the recorded value. `?as_of=` is also accepted by the detail endpoint.
 
 **Time.** Derived values depend on the current date and are computed per request, so a future-dated event becomes effective
-with no database write. Operational responses are not cached. The public MPA payload (`public:mpas:v2`; v2 added component `calculated_area_ha`) carries no
+with no database write. Operational responses are not cached. The public MPA payload (`public:mpas:v3`; v2 added component `calculated_area_ha`, v3 the MPA and component `declared_area_ha`) carries no
 ordinance or legal-status data, so its event-based invalidation is unaffected. Clients that hold a response across midnight
 should treat `as_of` as its validity date and may refetch at `next_transition_date`.
 

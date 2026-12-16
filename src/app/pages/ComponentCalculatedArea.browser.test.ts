@@ -344,3 +344,54 @@ test("Map Editor panel: an unloaded version says so; once its details load it sh
     await context.close();
   });
 });
+
+test("Public Map: calculated and declared areas side by side (card, header, Overview); no declared value is never fabricated", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+    const OTHER_ID = "00000000-0000-4000-8000-0000000000b2";
+    const OTHER_COMPONENT = "00000000-0000-4000-8000-0000000000c7";
+    const OTHER_GEOMETRY = { type: "MultiPolygon", coordinates: [[[[118.80, 9.70], [118.81, 9.70], [118.81, 9.71], [118.80, 9.71], [118.80, 9.70]]]] };
+    await context.route("**/api/v1/**", async (route) => {
+      const p = new URL(route.request().url()).pathname;
+      let body: unknown = [];
+      // As the backend sends them: declared values as recorded decimal strings, beside the PostGIS calculated values.
+      if (p.endsWith("/public/mpas/")) body = [
+        {
+          id: MPA_ID, name: MPA_NAME, mpa_type: "marine sanctuary", barangay: "Binduyan", status: "active", date_established: null,
+          public_description: null, public_history: null, area_ha: SITE_4_POSTGIS_HA, declared_area_ha: "91.5000", geometry: SITE_4,
+          spatial_components: [{ id: SITE_4_ID, name: "Site 4", component_type: "sanctuary", parent_component_id: null, display_order: 0, geometry: SITE_4, calculated_area_ha: SITE_4_POSTGIS_HA, declared_area_ha: "6.4000" }],
+        },
+        {
+          id: OTHER_ID, name: "Second Reef Sanctuary", mpa_type: "marine sanctuary", barangay: "Binduyan", status: "active", date_established: null,
+          public_description: null, public_history: null, area_ha: 121.375, declared_area_ha: null, geometry: OTHER_GEOMETRY,
+          spatial_components: [{ id: OTHER_COMPONENT, name: "Reef core", component_type: "sanctuary", parent_component_id: null, display_order: 0, geometry: OTHER_GEOMETRY, calculated_area_ha: 121.375, declared_area_ha: null }],
+        },
+      ];
+      else if (p.endsWith("/system-settings/public/")) body = { publicMap: { showMpaInformation: true, defaultBasemap: "street" } };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/view-map`);
+    await page.locator(".leaflet-overlay-pane path").first().waitFor({ state: "attached", timeout: 30_000 });
+
+    await page.locator("ul[aria-label='Marine protected areas'] button").filter({ hasText: MPA_NAME }).first().click();
+    let cards = await cardTexts(page);
+    assert.match(cards[SITE_4_ID], /Calculated area: 6\.238 ha · Declared: 6\.400 ha/);
+    const header = (await page.locator("[data-selected-mpa-header]").first().innerText()).replace(/\s+/g, " ");
+    assert.match(header, /6\.238 ha/, "the calculated whole-MPA area");
+    assert.match(header, /Declared legal area 91\.500 ha/, "the officially recorded whole-MPA declared area");
+    const body = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+    assert.match(body, /Declared legal area 91\.500 ha Calculated map area: 6\.238 ha/, "Overview keeps both, separately");
+    assert.doesNotMatch(body, /97\.7|6\.400 ha Declared legal area 6\.4/, "no derived or substituted declared value");
+
+    await page.locator("ul[aria-label='Marine protected areas'] button").filter({ hasText: "Second Reef Sanctuary" }).first().click();
+    await page.locator(`[aria-label='Boundary component list'] button[data-component-id='${OTHER_COMPONENT}']`).waitFor({ timeout: 30_000 });
+    cards = await cardTexts(page);
+    assert.match(cards[OTHER_COMPONENT], /Calculated area: 121\.375 ha/);
+    assert.doesNotMatch(cards[OTHER_COMPONENT], /Declared/, "no declared value recorded: only the calculated area");
+    const otherHeader = (await page.locator("[data-selected-mpa-header]").first().innerText()).replace(/\s+/g, " ");
+    assert.doesNotMatch(otherHeader, /Declared|Not recorded|0\.000/, "nothing fabricated and no 'Not recorded' line");
+    await context.close();
+  });
+});

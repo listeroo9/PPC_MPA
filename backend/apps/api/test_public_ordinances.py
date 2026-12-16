@@ -424,7 +424,7 @@ class PublicOrdinanceTests(TestCase):
             set(rows[0]),
             {
                 "id", "name", "mpa_type", "barangay", "status", "date_established", "public_description",
-                "public_history", "area_ha", "geometry", "spatial_components",
+                "public_history", "area_ha", "declared_area_ha", "geometry", "spatial_components",
             },
         )
 

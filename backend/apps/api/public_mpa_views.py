@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.serializers import (
+    DecimalField,
     FloatField,
     IntegerField,
     JSONField,
@@ -35,6 +36,8 @@ class PublicMpaComponentSerializer(Serializer):
     geometry = JSONField()
     # PostGIS area (hectares) of exactly the published `geometry`; null when it cannot be measured.
     calculated_area_ha = FloatField(allow_null=True)
+    # Declared (legal/source) area of the published version, as recorded; null when none is recorded.
+    declared_area_ha = DecimalField(max_digits=14, decimal_places=4, allow_null=True)
 
 
 class PublicMpaSerializer(Serializer):
@@ -47,6 +50,8 @@ class PublicMpaSerializer(Serializer):
     public_description = CharField(allow_null=True)
     public_history = CharField(allow_null=True)
     area_ha = FloatField()
+    # The MPA record's officially recorded declared area; null when none is recorded.
+    declared_area_ha = DecimalField(max_digits=14, decimal_places=4, allow_null=True)
     geometry = JSONField()
     spatial_components = PublicMpaComponentSerializer(many=True)
 

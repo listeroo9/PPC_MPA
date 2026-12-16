@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { afterEach } from "node:test";
-import { listPublicMpas } from "./publicMpas.ts";
+import { declaredAreaFromApi, listPublicMpas, mapPublicMpa } from "./publicMpas.ts";
 
 const originalFetch = globalThis.fetch;
 const polygon = {
@@ -76,4 +76,32 @@ test("the public map page uses the public MPA hook rather than the private conte
   assert.match(viewer, /usePublicMapController/);
   assert.match(viewer, /<SimpleMapView[\s\S]*?mpas=\{publishedMpas\}/);
   assert.match(controller, /publishedMpas\.filter/);
+});
+
+test("declared areas map as recorded and stay separate from the calculated area; missing or invalid values are never shown", () => {
+  const mapped = mapPublicMpa({
+    ...publicMpa,
+    area_ha: 6.238390139769391,
+    declared_area_ha: "91.5000",
+    spatial_components: [{ ...publicMpa.spatial_components[0], calculated_area_ha: 6.238390139769391, declared_area_ha: "6.4000" }],
+  } as never);
+  assert.equal(mapped.declaredAreaHa, 91.5);
+  assert.equal(mapped.area, 6.238390139769391, "the calculated whole-MPA area is untouched");
+  const component = mapped.spatialComponents?.[0];
+  assert.equal(component?.declaredAreaHa, 6.4);
+  assert.equal(component?.gisArea?.areaHa, 6.238390139769391, "the calculated component area is untouched");
+
+  // An older backend (no field) and an unrecorded value (null): nothing to show, never zero, never derived.
+  const older = mapPublicMpa(publicMpa as never);
+  assert.equal(older.declaredAreaHa, undefined);
+  assert.equal(older.spatialComponents?.[0].declaredAreaHa, undefined);
+  const unrecorded = mapPublicMpa({ ...publicMpa, declared_area_ha: null, spatial_components: [{ ...publicMpa.spatial_components[0], declared_area_ha: null }] } as never);
+  assert.equal(unrecorded.declaredAreaHa, undefined);
+  assert.equal(unrecorded.spatialComponents?.[0].declaredAreaHa, undefined);
+
+  for (const invalid of ["", "  ", "abc", "-1", "NaN", "Infinity", Number.NaN, Number.POSITIVE_INFINITY, -0.5, true, {}, []]) {
+    assert.equal(declaredAreaFromApi(invalid), undefined, String(invalid));
+  }
+  assert.equal(declaredAreaFromApi("0.0000"), 0, "an officially recorded zero is a value, not a missing one");
+  assert.equal(declaredAreaFromApi(12.25), 12.25);
 });

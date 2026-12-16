@@ -8,6 +8,7 @@ the operational endpoints, query counts and access rules.
 """
 
 import json
+from decimal import Decimal
 import os
 import time
 import unittest
@@ -58,8 +59,8 @@ def _square(x, y, size):
 class CacheKeyContractTests(unittest.TestCase):
     """C3: the payload shape changed, so it is served under a new key; the legal payload still depends on it."""
 
-    def test_public_mpa_cache_key_is_v2_and_keeps_its_dependants(self):
-        self.assertEqual(PUBLIC_MPA_CACHE_KEY, "public:mpas:v2")
+    def test_public_mpa_cache_key_is_v3_and_keeps_its_dependants(self):
+        self.assertEqual(PUBLIC_MPA_CACHE_KEY, "public:mpas:v3")
         self.assertEqual(_DEPENDENT_NAMESPACES[PUBLIC_MPA_CACHE_KEY], (PUBLIC_MPA_LEGAL_CACHE_KEY,))
 
 
@@ -96,12 +97,12 @@ class AreaStandardizationDatabaseTests(unittest.TestCase):
 
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {_session_access_token(self.staff)}")
 
-    def _mpa(self, name="Area Test MPA"):
+    def _mpa(self, name="Area Test MPA", declared=None):
         mpa_id = uuid.uuid4()
         with connection.cursor() as cursor:
             cursor.execute(
-                "INSERT INTO mpas (mpa_id, name, mpa_type) VALUES (%s, %s, 'marine sanctuary')",
-                [mpa_id, f"{name} {mpa_id.hex[:6]}"],
+                "INSERT INTO mpas (mpa_id, name, mpa_type, declared_area_ha) VALUES (%s, %s, 'marine sanctuary', %s)",
+                [mpa_id, f"{name} {mpa_id.hex[:6]}", declared],
             )
         return mpa_id
 
@@ -122,7 +123,7 @@ class AreaStandardizationDatabaseTests(unittest.TestCase):
             )
         return component_id
 
-    def _version(self, component_id, *, wkt=None, geojson=None, status="current", verification="verified", created_at=None):
+    def _version(self, component_id, *, wkt=None, geojson=None, status="current", verification="verified", created_at=None, declared=None):
         version_id = uuid.uuid4()
         geometry_sql = (
             "ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))" if geojson is not None
@@ -131,10 +132,10 @@ class AreaStandardizationDatabaseTests(unittest.TestCase):
         with connection.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO mpa_component_boundary_versions "
-                "(boundary_version_id, spatial_component_id, geometry, status, verification_status, created_at) "
-                f"VALUES (%s, %s, {geometry_sql}, %s, %s, %s)",
+                "(boundary_version_id, spatial_component_id, geometry, status, verification_status, created_at, declared_area_ha) "
+                f"VALUES (%s, %s, {geometry_sql}, %s, %s, %s, %s)",
                 [version_id, component_id, geojson if geojson is not None else wkt, status, verification,
-                 created_at or timezone.now()],
+                 created_at or timezone.now(), declared],
             )
         return version_id
 
@@ -293,6 +294,48 @@ class AreaStandardizationDatabaseTests(unittest.TestCase):
         # overlap-counted-once case is test_batched_extent_matches_the_single_mpa_calculation.
         self.assertLessEqual(abs(extent.area_ha - sum(by_name.values())), 1e-9 * extent.area_ha)
 
+    # Public declared areas ------------------------------------------------------------
+
+    def test_public_declared_areas_come_only_from_the_published_records(self):
+        """Site 4: calculated 6.238 and declared 6.400 side by side; each declared value from exactly the record published."""
+        site4 = self._mpa("Turtle Bay", declared="91.5000")
+        current = self._component(site4, "Site 4")
+        self._version(current, geojson=_geojson("real: Site 4"), declared="6.4000")
+        # A pending revision with another declared value must never surface.
+        self._version(current, wkt=_square(118.70, 9.70, 0.01), status="pending", verification="unreviewed", declared="9.9000")
+        public = self._public(site4)
+        component = public["spatial_components"][0]
+        self.assertEqual(round(component["calculated_area_ha"], 3), 6.238)
+        self.assertEqual(component["declared_area_ha"], Decimal("6.4000"))
+        self.assertEqual(public["declared_area_ha"], Decimal("91.5000"), "the MPA record's own value")
+
+        # Historical fallback: the historical version's own declared value, not the newer unverified current one's.
+        fallback = self._mpa("Fallback", declared=None)
+        zone = self._component(fallback, "Zone")
+        self._version(zone, wkt=_square(118.71, 9.70, 0.01), status="historical", declared="3.2500",
+                      created_at=timezone.now() - timezone.timedelta(days=30))
+        self._version(zone, wkt=_square(118.71, 9.70, 0.02), verification="unreviewed", declared="7.7500")
+        fallback_public = self._public(fallback)
+        self.assertEqual(fallback_public["spatial_components"][0]["declared_area_ha"], Decimal("3.2500"))
+        self.assertIsNone(fallback_public["declared_area_ha"], "no recorded MPA value: null, never a sum or zero")
+
+        # Legacy geometry has no version and therefore no declared value; components are never summed into the MPA value.
+        legacy = self._mpa("Legacy")
+        self._component(legacy, "Legacy zone", legacy_geojson=_geojson("real: Site 4"), verification="verified")
+        multi = self._mpa("Multi")
+        for x, declared in ((118.72, "1.0000"), (118.74, "2.0000")):
+            self._version(self._component(multi, f"Part {x}"), wkt=_square(x, 9.70, 0.01), declared=declared)
+        self.assertIsNone(self._public(legacy)["spatial_components"][0]["declared_area_ha"])
+        self.assertIsNone(self._public(multi)["declared_area_ha"])
+
+        # Serialized as the public endpoint sends it: recorded precision as decimal strings; no admin metadata.
+        from apps.api.public_mpa_views import PublicMpaSerializer
+
+        serialized = PublicMpaSerializer(public).data
+        self.assertEqual(serialized["declared_area_ha"], "91.5000")
+        self.assertEqual(serialized["spatial_components"][0]["declared_area_ha"], "6.4000")
+        self.assertNotIn("declared_area_source", json.dumps(serialized))
+
     # S1 ---------------------------------------------------------------------------
 
     def test_public_eligibility_and_counts_match_the_pre_change_projection(self):
@@ -350,7 +393,7 @@ class AreaStandardizationDatabaseTests(unittest.TestCase):
             for component in item["spatial_components"]:
                 self.assertEqual(
                     set(component),
-                    {"id", "name", "component_type", "parent_component_id", "display_order", "geometry", "calculated_area_ha"},
+                    {"id", "name", "component_type", "parent_component_id", "display_order", "geometry", "calculated_area_ha", "declared_area_ha"},
                 )
 
     # A9 ---------------------------------------------------------------------------

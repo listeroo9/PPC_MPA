@@ -272,6 +272,13 @@ def project_public_mpa(mpa):
                 "display_order": component.display_order,
                 "geometry": json.loads(resolution.geometry.geojson),
                 "calculated_area_ha": component_area_ha,
+                # The declared (legal/source) area of exactly the version published above (current verified or historical
+                # fallback); legacy geometry has no version and so no declared value. Never derived from GIS or other versions.
+                "declared_area_ha": (
+                    resolution.boundary_version.declared_area_ha
+                    if resolution.boundary_version is not None
+                    else None
+                ),
             }
         )
 
@@ -287,6 +294,8 @@ def project_public_mpa(mpa):
         "public_description": mpa.public_description,
         "public_history": mpa.public_history,
         "area_ha": area_ha,
+        # The MPA record's officially recorded declared area (approved changes only); never a sum of components.
+        "declared_area_ha": mpa.declared_area_ha,
         "geometry": geometry,
         "spatial_components": public_components,
     }

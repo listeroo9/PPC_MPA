@@ -574,7 +574,9 @@ precision, on exactly the geometry they describe, and `null` when the geometry i
 lifecycle responses carry `calculated_extent {area_ha, complete, boundary_version_ids}`: the union of the current boundaries of the
 active top-level components (overlaps counted once), computed once per page. Boundary detail responses (`current-boundary/`,
 `boundaries/{id}/`) and approval `target_boundary` carry `calculated_area_ha`. Each public component (`GET /api/v1/public/mpas/`,
-cache key `public:mpas:v2`) carries `calculated_area_ha` measured on the geometry it publishes. None of these replace `declared_area_ha`.
+cache key `public:mpas:v3`) carries `calculated_area_ha` measured on the geometry it publishes, and its `declared_area_ha` (that
+published version's recorded value; `null` for legacy geometry). The public MPA carries the MPA record's own `declared_area_ha`
+(never a sum of components). Declared values keep their recorded precision (decimal strings) and never replace a calculated area.
 
 Structured enum and UUID filters return HTTP 400 when invalid. Missing
 resources, including a component with no `status=current` boundary version,

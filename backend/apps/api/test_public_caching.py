@@ -94,6 +94,7 @@ class PublicMpaResponseCacheTests(SimpleTestCase):
                 "public_description",
                 "public_history",
                 "area_ha",
+                "declared_area_ha",
                 "geometry",
                 "spatial_components",
             },

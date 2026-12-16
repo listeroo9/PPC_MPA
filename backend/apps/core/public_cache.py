@@ -6,8 +6,9 @@ from redis.exceptions import RedisError
 from rest_framework.exceptions import APIException
 
 
-# v2: components carry `calculated_area_ha`; a v1 payload (without it) is never served by this code.
-PUBLIC_MPA_CACHE_KEY = "public:mpas:v2"
+# v2: components carry `calculated_area_ha`; v3: the MPA and each component carry `declared_area_ha`.
+# An older payload (without these fields) is never served by this code.
+PUBLIC_MPA_CACHE_KEY = "public:mpas:v3"
 PUBLIC_MPA_LEGAL_CACHE_KEY = "public:mpa-legal:v1"
 PUBLIC_SYSTEM_SETTINGS_CACHE_KEY = "public:system-settings:v1"
 _CACHE_LOCK_SECONDS = 60

@@ -315,6 +315,7 @@ class PublicMpaApiTests(SimpleTestCase):
             "public_description": "Public description",
             "public_history": None,
             "area_ha": 12.5,
+            "declared_area_ha": Decimal("70.0000"),
             "geometry": {"type": "MultiPolygon", "coordinates": []},
             "spatial_components": [{
                 "id": uuid.uuid4(),
@@ -324,6 +325,7 @@ class PublicMpaApiTests(SimpleTestCase):
                 "display_order": 0,
                 "geometry": {"type": "MultiPolygon", "coordinates": []},
                 "calculated_area_ha": 6.238390139769391,
+                "declared_area_ha": Decimal("6.4000"),
                 "approval_payload": {"internal": True},
                 "verified_by": "private-user-id",
             }],
@@ -348,6 +350,7 @@ class PublicMpaApiTests(SimpleTestCase):
                 "public_description",
                 "public_history",
                 "area_ha",
+                "declared_area_ha",
                 "geometry",
                 "spatial_components",
             },
@@ -362,10 +365,14 @@ class PublicMpaApiTests(SimpleTestCase):
                 "display_order",
                 "geometry",
                 "calculated_area_ha",
+                "declared_area_ha",
             },
         )
         # Full precision is kept until presentation (the client formats three decimals).
         self.assertEqual(payload["spatial_components"][0]["calculated_area_ha"], 6.238390139769391)
+        # Declared areas keep their recorded precision, as the operational API sends them (decimal strings).
+        self.assertEqual(payload["declared_area_ha"], "70.0000")
+        self.assertEqual(payload["spatial_components"][0]["declared_area_ha"], "6.4000")
 
     @patch("apps.api.public_mpa_views.get_public_system_settings")
     @patch("apps.api.public_mpa_views.list_public_mpa_projections")
@@ -416,6 +423,7 @@ class PublicMpaProjectionTests(SimpleTestCase):
             geometry=geometry or self.geometry,
             created_at="2025-01-01",
             boundary_version_id=uuid.uuid4(),
+            declared_area_ha=None,
         )
         return SimpleNamespace(
             spatial_component_id=uuid.uuid4(),
@@ -439,6 +447,7 @@ class PublicMpaProjectionTests(SimpleTestCase):
             date_established=date(2020, 1, 1),
             public_description="Public description",
             public_history=None,
+            declared_area_ha=None,
             api_spatial_components=[component],
         )
 
@@ -564,6 +573,7 @@ class PublicMpaProjectionTests(SimpleTestCase):
             geometry=historical_geometry,
             created_at="2024-01-01",
             boundary_version_id=uuid.uuid4(),
+            declared_area_ha=Decimal("3.2500"),
         ))
         public_extent.return_value = (
             {"type": "MultiPolygon", "coordinates": []},
@@ -581,6 +591,8 @@ class PublicMpaProjectionTests(SimpleTestCase):
         # The historical fallback geometry is the one measured for the component, not the ineligible current one.
         self.assertEqual(public_extent.call_args.args[1][0].geometry, historical_geometry)
         self.assertEqual(projection["spatial_components"][0]["calculated_area_ha"], 9.5)
+        # The declared value travels with the published (historical) version, never the unverified current one.
+        self.assertEqual(projection["spatial_components"][0]["declared_area_ha"], Decimal("3.2500"))
 
 
 class LegalResolverTests(SimpleTestCase):

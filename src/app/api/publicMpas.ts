@@ -17,6 +17,8 @@ interface PublicMpaComponentDto {
   geometry: GeoJsonGeometryDto;
   /** PostGIS area of exactly `geometry` (hectares); null when it cannot be measured; absent from older backends. */
   calculated_area_ha?: number | null;
+  /** Declared (legal/source) area of the published version, as a decimal string; null when none is recorded; absent from older backends. */
+  declared_area_ha?: string | number | null;
 }
 
 interface PublicMpaDto {
@@ -29,6 +31,8 @@ interface PublicMpaDto {
   public_description: string | null;
   public_history: string | null;
   area_ha: number;
+  /** The MPA record's officially recorded declared area (decimal string); null when none is recorded; absent from older backends. */
+  declared_area_ha?: string | number | null;
   geometry: GeoJsonGeometryDto;
   spatial_components: PublicMpaComponentDto[];
 }
@@ -114,6 +118,17 @@ function assertPublicMpa(value: unknown): asserts value is PublicMpaDto {
   value.spatial_components.forEach(assertComponent);
 }
 
+/**
+ * A declared (legal) area as recorded, or undefined: missing, null, non-numeric, non-finite and negative values are rejected (never
+ * shown, never read as zero). It is never derived from the calculated area or from other records.
+ */
+export function declaredAreaFromApi(value: unknown): number | undefined {
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  if (typeof value === "string" && value.trim() === "") return undefined;
+  const hectares = Number(value);
+  return Number.isFinite(hectares) && hectares >= 0 ? hectares : undefined;
+}
+
 function mapComponent(dto: PublicMpaComponentDto, mpaId: string): MpaSpatialComponent {
   const geometry = parseGeometry(dto.geometry);
   if (!geometry) {
@@ -132,6 +147,8 @@ function mapComponent(dto: PublicMpaComponentDto, mpaId: string): MpaSpatialComp
     geometry,
     // Measured by the server on this exact published geometry; an invalid value is treated as unavailable, never repaired.
     gisArea: gisAreaFromApi(dto.calculated_area_ha, geometry),
+    // Kept separate from the calculated area: shown beside it, never instead of it.
+    declaredAreaHa: declaredAreaFromApi(dto.declared_area_ha),
   };
 }
 
@@ -150,6 +167,7 @@ export function mapPublicMpa(dto: PublicMpaDto): MPA {
     ordinanceNumber: "",
     dateEstablished: dto.date_established ?? "",
     area: dto.area_ha,
+    declaredAreaHa: declaredAreaFromApi(dto.declared_area_ha),
     coordinates: [],
     barangay: dto.barangay ?? "",
     status: "active",
