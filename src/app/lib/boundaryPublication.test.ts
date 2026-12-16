@@ -5,8 +5,9 @@ import {
   projectMpaToPublishedBoundary,
   resolvePublishedBoundaryVersion,
 } from "./boundaryPublication.ts";
+import { resolveDisplayedArea } from "./displayedArea.ts";
+import { gisGeometryKey } from "./gisArea.ts";
 import {
-  calculateMpaSpatialComponentAreaHa,
   getMpaSpatialComponents,
   validateMpaSpatialGeometry,
 } from "./mpaSpatialComponents.ts";
@@ -133,26 +134,35 @@ test("rejected revision keeps the prior verified publication and no-candidate re
   assert.equal(noCandidate.geometry, undefined);
 });
 
+/** A version carrying its own server-measured area (keyed to its geometry). */
+const measured = (item: MpaBoundaryVersion, areaHa: number): MpaBoundaryVersion => ({
+  ...item,
+  gisArea: { areaHa, geometryKey: gisGeometryKey(item.geometry) },
+});
+const shownArea = (component: MpaSpatialComponent) => resolveDisplayedArea(component.geometry, component.gisArea, "saved");
+
 test("public projection uses the same published geometry for component rendering and area", () => {
   const source = mpa([component([
-    version("v2", firstGeometry, "historical", "verified", "2024"),
-    version("v3", secondGeometry, "current", "unreviewed", "2025"),
+    measured(version("v2", firstGeometry, "historical", "verified", "2024"), 12.5),
+    measured(version("v3", secondGeometry, "current", "unreviewed", "2025"), 48.25),
   ])]);
   const published = projectMpaToPublishedBoundary(source)!;
   const publishedComponent = published.spatialComponents![0];
   assert.deepEqual(publishedComponent.geometry, firstGeometry);
-  assert.equal(published.area, calculateMpaSpatialComponentAreaHa(publishedComponent));
-  assert.notEqual(published.area, calculateMpaSpatialComponentAreaHa({ ...publishedComponent, geometry: secondGeometry }));
+  // The component shows the server value of the geometry it draws (the historical fallback), never the current version's.
+  assert.deepEqual(shownArea(publishedComponent), { kind: "calculated", areaHa: 12.5 });
+  // The incoming whole-MPA area described other geometry, so it is not reused (and not re-estimated).
+  assert.ok(Number.isNaN(published.area));
   assert.equal(source.spatialComponents![0].boundaryVersions![1].status, "current");
 });
 
 test("public area updates when a new current version is verified", () => {
   const published = projectMpaToPublishedBoundary(mpa([component([
-    version("v2", firstGeometry, "historical", "verified", "2024"),
-    version("v3", secondGeometry, "current", "verified", "2025"),
+    measured(version("v2", firstGeometry, "historical", "verified", "2024"), 12.5),
+    measured(version("v3", secondGeometry, "current", "verified", "2025"), 48.25),
   ])]))!;
   assert.deepEqual(published.spatialComponents![0].geometry, secondGeometry);
-  assert.equal(published.area, calculateMpaSpatialComponentAreaHa(published.spatialComponents![0]));
+  assert.deepEqual(shownArea(published.spatialComponents![0]), { kind: "calculated", areaHa: 48.25 });
 });
 
 test("archived MPA and retired components remain excluded", () => {

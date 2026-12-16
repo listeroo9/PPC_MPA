@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { MPA, MpaSpatialComponent, Ordinance } from "../data/mockData";
 import { formatArea } from "../lib/formatArea";
 import { componentLabelFromDisplayOrder, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
+import { resolveDisplayedArea } from "../lib/displayedArea";
 import { resolvePublishedBoundaryVersion } from "../lib/boundaryPublication";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
@@ -81,7 +82,9 @@ export function MpaBoundaryComponentsSection({
               ? explicitComponents.find((item) => item.id === component.parentComponentId)
               : undefined;
             const isSelected = selectedComponentId === component.id;
-            const areaHa = component.calculatedAreaHa;
+            // The server value measured on exactly the geometry the map draws (keyed to it); never an estimate or a declared value.
+            const displayedArea = resolveDisplayedArea(component.geometry, component.gisArea, "saved");
+            const areaHa = displayedArea.kind === "calculated" ? displayedArea.areaHa : undefined;
             const declaredAreaHa = component.declaredAreaHa;
             const establishedBy = ordinanceLabel(ordinances, component.sourceOrdinanceId);
             const currentBoundarySource = ordinanceLabel(ordinances, currentVersion?.sourceOrdinanceId);

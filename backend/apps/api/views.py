@@ -33,6 +33,7 @@ from apps.domain.models.enums import (
     SpatialComponentStatus,
 )
 from apps.domain.selectors import legal
+from apps.domain.services.spatial import calculate_current_extents
 from apps.domain.selectors import ecosystems as ecosystem_selectors
 from apps.domain.selectors import mpas as mpa_selectors
 from apps.domain.selectors import ordinances as ordinance_selectors
@@ -338,6 +339,10 @@ class MpaListView(PaginatedOperationalListView):
                 [mpa.mpa_id for mpa in page_items]
             )
         )
+        # One batched statement for the whole page (no per-MPA queries).
+        context["calculated_extent_by_mpa"] = calculate_current_extents(
+            [mpa.mpa_id for mpa in page_items]
+        )
         serializer = MpaListSerializer(page_items, many=True, context=context)
         return self.get_paginated_response(serializer.data)
 
@@ -353,6 +358,7 @@ class MpaListView(PaginatedOperationalListView):
         context["primary_ordinance_status_by_mpa"] = (
             legal.primary_ordinance_status_for_mpas([instance.mpa_id])
         )
+        context["calculated_extent_by_mpa"] = calculate_current_extents([instance.mpa_id])
         return Response(MpaDetailSerializer(instance, context=context).data, status=201)
 
 
@@ -415,6 +421,7 @@ class MpaDetailView(APIView):
         context["primary_ordinance_status_by_mpa"] = (
             legal.primary_ordinance_status_for_mpas([instance.mpa_id])
         )
+        context["calculated_extent_by_mpa"] = calculate_current_extents([instance.mpa_id])
         return Response(MpaDetailSerializer(instance, context=context).data)
 
     def patch(self, request, mpa_id):
@@ -458,6 +465,7 @@ class MpaDetailView(APIView):
         context["primary_ordinance_status_by_mpa"] = (
             legal.primary_ordinance_status_for_mpas([instance.mpa_id])
         )
+        context["calculated_extent_by_mpa"] = calculate_current_extents([instance.mpa_id])
         return Response(MpaDetailSerializer(instance, context=context).data)
 
 
@@ -1283,6 +1291,7 @@ class _MpaLifecycleView(APIView):
         context = {
             "request": request,
             "primary_ordinance_status_by_mpa": legal.primary_ordinance_status_for_mpas([instance.mpa_id]),
+            "calculated_extent_by_mpa": calculate_current_extents([instance.mpa_id]),
         }
         return Response(MpaDetailSerializer(instance, context=context).data)
 

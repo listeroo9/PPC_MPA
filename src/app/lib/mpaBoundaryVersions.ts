@@ -5,8 +5,6 @@ import type {
   MpaSpatialGeometry,
 } from "../data/mockData";
 import {
-  calculateMpaSpatialExtentAreaHa,
-  calculateMpaSpatialComponentAreaHa,
   projectSpatialComponentsToLegacyGeometry,
   validateMpaSpatialContainment,
   validateMpaSpatialGeometry,
@@ -16,7 +14,6 @@ import { createClientKey } from "./clientKey.ts";
 export interface BoundaryRevisionInput {
   geometry: MpaSpatialGeometry;
   coordinateSource?: MpaSpatialComponent["coordinateSource"];
-  calculatedAreaHa?: number;
   declaredAreaHa?: number;
   sourceOrdinanceId: string;
   effectiveDate: string;
@@ -56,7 +53,8 @@ function versionFromComponent(
     spatialComponentId: component.id,
     geometry: cloneGeometry(component.geometry),
     coordinateSource: component.coordinateSource ? structuredClone(component.coordinateSource) : undefined,
-    calculatedAreaHa: component.calculatedAreaHa,
+    // Same geometry content as the component, so its server value (keyed to that content) still applies.
+    gisArea: component.gisArea,
     declaredAreaHa: component.declaredAreaHa,
     sourceOrdinanceId: component.sourceOrdinanceId,
     status,
@@ -77,7 +75,7 @@ function projectCurrentVersion(component: MpaSpatialComponent): MpaSpatialCompon
     ...component,
     geometry: cloneGeometry(version.geometry),
     coordinateSource: version.coordinateSource,
-    calculatedAreaHa: version.calculatedAreaHa,
+    gisArea: version.gisArea,
     declaredAreaHa: version.declaredAreaHa,
     verificationStatus: version.verificationStatus,
   };
@@ -97,12 +95,12 @@ export function ensureInitialBoundaryVersions(mpa: MPA): MPA {
 
 export function withCurrentGeometryProjection(mpa: MPA, components: MpaSpatialComponent[]): MPA {
   const spatialComponents = components.map(projectCurrentVersion);
-  const extent = calculateMpaSpatialExtentAreaHa(spatialComponents);
   const legacy = projectSpatialComponentsToLegacyGeometry(spatialComponents);
   return {
     ...mpa,
     spatialComponents,
-    area: extent ?? Number.NaN,
+    // A local projection has no server-measured total; whole-MPA areas are resolved by `resolveDisplayedExtent`.
+    area: Number.NaN,
     coordinates: legacy?.coordinates || [],
     multiPolygonRings: legacy?.multiPolygonRings,
   };
@@ -146,12 +144,7 @@ export function createBoundaryRevision(
       spatialComponentId: componentId,
       geometry: cloneGeometry(input.geometry),
       coordinateSource: input.coordinateSource ? structuredClone(input.coordinateSource) : undefined,
-      calculatedAreaHa: calculateMpaSpatialComponentAreaHa({
-        id: componentId,
-        mpaId: mpa.id,
-        displayOrder: component.displayOrder,
-        geometry: input.geometry,
-      }) ?? input.calculatedAreaHa,
+      // A local (unsaved) revision carries no server area: it is estimated until the saved version is read back.
       verificationStatus: "unreviewed",
       status,
       createdAt: now,
@@ -335,11 +328,3 @@ export function validateBoundaryVersions(components: MpaSpatialComponent[]): str
   return errors;
 }
 
-export function calculateVersionAreaHa(version: MpaBoundaryVersion): number | undefined {
-  return calculateMpaSpatialComponentAreaHa({
-    id: version.spatialComponentId,
-    mpaId: "",
-    displayOrder: 0,
-    geometry: version.geometry,
-  });
-}

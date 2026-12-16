@@ -14,6 +14,7 @@ from apps.domain.models.enums import (
 )
 from apps.domain.services.ecosystems import SUPPORTED_ECOSYSTEM_TYPES
 from apps.core.request_limits import validate_boundary_geojson
+from apps.domain.services.spatial import geometry_area_hectares_or_none
 
 
 class MpaListSerializer(serializers.Serializer):
@@ -36,6 +37,13 @@ class MpaListSerializer(serializers.Serializer):
     component_count = serializers.IntegerField()
     primary_ordinance_status = serializers.SerializerMethodField()
     primary_ordinance = serializers.SerializerMethodField()
+    # Server-calculated current-only extent ({area_ha, complete, boundary_version_ids}),
+    # computed once per response for all MPAs on the page; null when not computed.
+    calculated_extent = serializers.SerializerMethodField()
+
+    def get_calculated_extent(self, instance):
+        extent = self.context.get("calculated_extent_by_mpa", {}).get(str(instance.mpa_id))
+        return extent.as_dict() if extent is not None else None
 
     def get_archived(self, instance):
         return instance.status == "archived" or instance.archived_at is not None
@@ -318,6 +326,11 @@ class BoundaryHistorySerializer(serializers.Serializer):
 
 class BoundaryDetailSerializer(BoundaryHistorySerializer):
     geometry = serializers.SerializerMethodField()
+    # PostGIS area (hectares) of exactly the geometry in this response; null when it cannot be measured.
+    calculated_area_ha = serializers.SerializerMethodField()
+
+    def get_calculated_area_ha(self, instance):
+        return geometry_area_hectares_or_none(instance.geometry)
 
     def get_geometry(self, instance):
         geometry = instance.geometry

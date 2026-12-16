@@ -18,6 +18,7 @@ from rest_framework import serializers
 from rest_framework.test import APIClient
 
 from apps.api.serializers import StrictMetadataSerializer
+from apps.core.public_cache import PUBLIC_MPA_CACHE_KEY
 from apps.domain.models import (
     ApprovalRequest,
     AuditLog,
@@ -121,7 +122,7 @@ LOCATION_PROPOSAL = ProposalOperation(
     resolve_target=_resolve_mpa,
     base_snapshot=_mpa_base,
     apply=_apply_location,
-    public_cache_keys=("public:mpas:v1",),
+    public_cache_keys=(PUBLIC_MPA_CACHE_KEY,),
 )
 
 

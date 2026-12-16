@@ -34,15 +34,22 @@ test("zero components is stated only when the load established it", () => {
   assert.equal(empty.areaHa, undefined, "no zero area is invented");
 });
 
-test("loaded components: actual counts and hierarchy, the existing area calculation, and each recorded source (prefix not doubled)", () => {
+test("loaded components: actual counts and hierarchy, the server extent, and each recorded source (prefix not doubled)", () => {
   const core = component("Core Zone", { establishingOrdinance: ORD, sourceOrdinanceId: ORD.id });
   const reef = component("Reef Zone", { parentComponentId: "Core Zone", displayOrder: 1, boundaryVersions: [{ id: "r-bv", componentId: "Reef Zone", status: "current", verificationStatus: "verified", geometry: { type: "MultiPolygon", polygons: [] } } as never] });
   const retired = component("Old Zone", { status: "retired", displayOrder: 2 });
-  const result = reportSpatialFor(mpa([core, reef, retired]), { kind: "loaded", count: 3 }, loaded());
+  // The server measured the current-only union of the active top-level component's current version ("Core Zone-bv").
+  const record = { ...mpa([core, reef, retired]), gisExtent: { areaHa: 125.61502686304152, complete: true, boundaryVersionIds: ["Core Zone-bv"] } };
+  const result = reportSpatialFor(record, { kind: "loaded", count: 3 }, loaded());
   assert.equal(result.componentLabel, "2 active (1 top-level, 1 nested)");
   assert.equal(result.areaState, "value");
-  assert.ok(result.areaHa && result.areaHa > 0, "the calculated area of the top-level component");
-  assert.match(calculatedAreaText(result, (value) => value.toFixed(3)), /^\d+\.\d{3} ha$/);
+  assert.equal(result.areaHa, 125.61502686304152, "the server-calculated extent, never a client calculation");
+  assert.equal(calculatedAreaText(result, (value) => value.toFixed(3)), "125.615 ha");
+  // R1: a server extent of other versions (stale) or no server extent is "not available", never an estimate.
+  const stale = reportSpatialFor({ ...record, gisExtent: { ...record.gisExtent, boundaryVersionIds: ["older-bv"] } }, { kind: "loaded", count: 3 }, loaded());
+  assert.deepEqual([stale.areaState, stale.areaHa], ["notAvailable", undefined]);
+  const missing = reportSpatialFor(mpa([core, reef, retired]), { kind: "loaded", count: 3 }, loaded());
+  assert.deepEqual([missing.areaState, missing.areaHa], ["notAvailable", undefined]);
   assert.deepEqual(result.components.map((item) => [item.name, item.hierarchy]), [["Core Zone", "top-level"], ["Reef Zone", "nested in Core Zone"]]);
   assert.equal(result.components[0].established, "Ordinance No. 340 — Chicken Island Marine Sanctuary Ordinance");
   assert.equal(result.components[1].established, "no establishing source recorded", "a retrieved component without a source");

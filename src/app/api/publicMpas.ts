@@ -1,6 +1,7 @@
 import { api } from "./client.ts";
 import { ApiError } from "./errors.ts";
 import type { MPA, MpaSpatialComponent, MpaSpatialGeometry, MpaSpatialPolygon, MpaSpatialPosition } from "../data/mockData.ts";
+import { gisAreaFromApi } from "../lib/gisArea.ts";
 
 type GeoJsonGeometryDto = {
   type: "Polygon" | "MultiPolygon";
@@ -14,6 +15,8 @@ interface PublicMpaComponentDto {
   parent_component_id: string | null;
   display_order: number;
   geometry: GeoJsonGeometryDto;
+  /** PostGIS area of exactly `geometry` (hectares); null when it cannot be measured; absent from older backends. */
+  calculated_area_ha?: number | null;
 }
 
 interface PublicMpaDto {
@@ -127,6 +130,8 @@ function mapComponent(dto: PublicMpaComponentDto, mpaId: string): MpaSpatialComp
     parentComponentId: dto.parent_component_id ?? undefined,
     displayOrder: dto.display_order,
     geometry,
+    // Measured by the server on this exact published geometry; an invalid value is treated as unavailable, never repaired.
+    gisArea: gisAreaFromApi(dto.calculated_area_ha, geometry),
   };
 }
 

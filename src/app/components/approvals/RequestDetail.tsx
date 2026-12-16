@@ -4,6 +4,7 @@ import { Badge } from "../ui/badge";
 import { InlineAlert } from "../ds/InlineAlert";
 import { StatusBadge } from "../ds/StatusBadge";
 import { boundaryStatusLabel, verificationStatusLabel } from "../../lib/boundaryStatusLabels.ts";
+import { formatArea } from "../../lib/formatArea.ts";
 import { actionLabel, operationLabel, requestReasonFor, requestTitle } from "../../lib/approvalReview.ts";
 import { ProposalReview } from "./ProposalReview";
 
@@ -87,7 +88,7 @@ export function RequestDetail({ request, audience = "admin" }: { request: Approv
           <DetailItem label="Boundary lifecycle">{boundaryStatusLabel(request.targetBoundary.status)}</DetailItem>
           <DetailItem label="Verification">{verificationStatusLabel(request.targetBoundary.verificationStatus)}</DetailItem>
           <DetailItem label="Declared area">{request.targetBoundary.declaredAreaHa ? `${request.targetBoundary.declaredAreaHa} ha` : "Not recorded"}</DetailItem>
-          <DetailItem label="Calculated recorded boundary area">{request.targetBoundary.calculatedAreaHa == null ? "Not available" : `${request.targetBoundary.calculatedAreaHa.toLocaleString(undefined, { maximumFractionDigits: 3 })} ha`}</DetailItem>
+          <DetailItem label="Calculated recorded boundary area">{request.targetBoundary.calculatedAreaHa == null || !Number.isFinite(request.targetBoundary.calculatedAreaHa) ? "Not available" : `${formatArea(request.targetBoundary.calculatedAreaHa)} ha`}</DetailItem>
           <DetailItem label="Coordinate source">{coordinateSourceLabel(request.targetBoundary.coordinateSource)}</DetailItem>
           {request.targetBoundary.effectiveDate && <DetailItem label="Effective date">{request.targetBoundary.effectiveDate}</DetailItem>}
         </>}

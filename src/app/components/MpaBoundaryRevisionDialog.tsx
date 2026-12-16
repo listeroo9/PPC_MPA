@@ -20,7 +20,6 @@ interface MpaBoundaryRevisionDialogProps {
   isStaff: boolean;
   actorId?: string;
   role: UserRole;
-  calculateArea: (coordinates: [number, number][]) => number;
   onCancel: () => void;
   onSave: (revision: BoundaryRevisionInput) => void;
 }
@@ -32,7 +31,6 @@ export function MpaBoundaryRevisionDialog({
   isStaff,
   actorId,
   role,
-  calculateArea,
   onCancel,
   onSave,
 }: MpaBoundaryRevisionDialogProps) {
@@ -68,8 +66,8 @@ export function MpaBoundaryRevisionDialog({
   }, [open, mpa, component, refreshMpaLegalData]);
 
   const evaluation = useMemo(
-    () => evaluateManualBoundaryComponent(draft, calculateArea, { allowGeometryChanges: true }),
-    [draft, calculateArea],
+    () => evaluateManualBoundaryComponent(draft, { allowGeometryChanges: true }),
+    [draft],
   );
   const updateDraft = (componentId: string, patch: Partial<ManualBoundaryComponentDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -102,7 +100,6 @@ export function MpaBoundaryRevisionDialog({
     onSave({
       geometry: revisedComponent.geometry,
       coordinateSource: revisedComponent.coordinateSource,
-      calculatedAreaHa: revisedComponent.calculatedAreaHa,
       sourceOrdinanceId,
       effectiveDate,
       verificationStatus: "unreviewed",

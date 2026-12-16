@@ -33,6 +33,8 @@ class PublicMpaComponentSerializer(Serializer):
     parent_component_id = UUIDField(allow_null=True)
     display_order = IntegerField()
     geometry = JSONField()
+    # PostGIS area (hectares) of exactly the published `geometry`; null when it cannot be measured.
+    calculated_area_ha = FloatField(allow_null=True)
 
 
 class PublicMpaSerializer(Serializer):

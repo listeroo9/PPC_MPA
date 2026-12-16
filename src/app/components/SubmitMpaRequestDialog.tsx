@@ -1,5 +1,7 @@
 import { MPA } from "../data/mockData";
 import { formatArea } from "../lib/formatArea";
+import { resolveDisplayedArea } from "../lib/displayedArea";
+import { estimateAccuracySuffix } from "../lib/gisArea";
 import { MpaPolygonPreview } from "./MpaPolygonPreview";
 import {
   Dialog,
@@ -175,7 +177,15 @@ export function SubmitMpaRequestDialog({
             <div className="rounded-lg border border-info-line bg-info-bg p-3 text-sm text-info">
               <p className="font-semibold">Proposed boundary revision</p>
               <p>{pendingRevisionComponent?.name || "Spatial component"} · {pendingRevision?.effectiveDate || "Effective date not recorded"}</p>
-              {pendingRevision && <p>{pendingRevision.calculatedAreaHa === undefined ? "Area not available" : `${formatArea(pendingRevision.calculatedAreaHa)} ha`} · Supporting ordinance ID: {pendingRevision.sourceOrdinanceId}</p>}
+              {pendingRevision && <p>{(() => {
+                // A revision not yet saved to the server is estimated (labelled); a saved one shows only its own server value.
+                const revisionArea = resolveDisplayedArea(pendingRevision.geometry, pendingRevision.gisArea, "unsaved");
+                return revisionArea.kind === "calculated"
+                  ? `Calculated area: ${formatArea(revisionArea.areaHa)} ha`
+                  : revisionArea.kind === "estimate"
+                    ? `Estimated area (not yet submitted): ${formatArea(revisionArea.areaHa)} ha${estimateAccuracySuffix(revisionArea.accuracy)}`
+                    : "Area not available";
+              })()} · Supporting ordinance ID: {pendingRevision.sourceOrdinanceId}</p>}
               <p className="mt-1">The current approved geometry will remain on public maps until approval.</p>
             </div>
           )}

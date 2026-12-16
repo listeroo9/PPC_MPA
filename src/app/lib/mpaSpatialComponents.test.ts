@@ -3,8 +3,8 @@ import test from "node:test";
 import type { MPA, MpaSpatialComponent } from "../data/mockData.ts";
 import {
   analyzeMpaSpatialExtent,
-  calculateMpaSpatialExtentAreaHa,
-  calculateMpaSpatialComponentAreaHa,
+  estimateMpaSpatialExtentAreaHa,
+  estimateMpaSpatialComponentAreaHa,
   componentLabelFromDisplayOrder,
   createMpaSpatialComponentId,
   getMpaCompatiblePolygonArrays,
@@ -87,7 +87,7 @@ test("nested components remain stored but do not expand the MPA extent projectio
   }], { parentComponentId: "reserve" });
 
   assert.deepEqual(validateMpaSpatialComponents("mpa-1", [reserve, sanctuary]), []);
-  assert.equal(calculateMpaSpatialExtentAreaHa([reserve, sanctuary]), calculateMpaSpatialComponentAreaHa(reserve));
+  assert.equal(estimateMpaSpatialExtentAreaHa([reserve, sanctuary]), estimateMpaSpatialComponentAreaHa(reserve));
   assert.equal(projectSpatialComponentsToLegacyGeometry([reserve, sanctuary])?.multiPolygonRings?.length, 1);
   assert.equal(getMpaCompatiblePolygonArrays(makeMpa({ spatialComponents: [reserve, sanctuary] })).length, 1);
 });
@@ -99,10 +99,10 @@ test("retired components remain historical but are excluded from extent and comp
     parentComponentId: "active",
     status: "retired",
   });
-  const onlyActiveArea = calculateMpaSpatialComponentAreaHa(active);
+  const onlyActiveArea = estimateMpaSpatialComponentAreaHa(active);
 
-  assert.equal(calculateMpaSpatialExtentAreaHa([active, retiredTopLevel, retiredChild]), onlyActiveArea);
-  assert.equal(calculateMpaSpatialExtentAreaHa([retiredTopLevel]), 0);
+  assert.equal(estimateMpaSpatialExtentAreaHa([active, retiredTopLevel, retiredChild]), onlyActiveArea);
+  assert.equal(estimateMpaSpatialExtentAreaHa([retiredTopLevel]), 0);
   assert.deepEqual(projectSpatialComponentsToLegacyGeometry([active, retiredTopLevel])?.multiPolygonRings?.length, 1);
   assert.deepEqual(getMpaCompatiblePolygonArrays(makeMpa({ spatialComponents: [active, retiredTopLevel] })).length, 1);
   assert.equal(getMpaComponentMapFeatures(makeMpa({ spatialComponents: [active, retiredTopLevel, retiredChild] }))
@@ -163,28 +163,29 @@ test("components retain independent coordinate-source metadata", () => {
   assert.equal(components[1].coordinateSource?.coordinateSourceType, "geographic-dms");
 });
 
-test("component area is calculated independently in hectares", () => {
-  const first = calculateMpaSpatialComponentAreaHa(component("a", 0));
-  const second = calculateMpaSpatialComponentAreaHa(component("b", 1, [{ exterior: [[118, 9], [118.5, 9], [118, 9.5]] }]));
+// Estimates are offered for polygons up to ~110 km across (real MPAs are far smaller), so these fixtures use ~11 km triangles.
+test("component area is estimated independently in hectares", () => {
+  const first = estimateMpaSpatialComponentAreaHa(component("a", 0, [{ exterior: [[118, 9], [118.1, 9], [118, 9.1], [118, 9]] }]));
+  const second = estimateMpaSpatialComponentAreaHa(component("b", 1, [{ exterior: [[118, 9], [118.05, 9], [118, 9.05]] }]));
   assert.ok(first !== undefined && first > 0);
   assert.ok(second !== undefined && second > 0);
   assert.notEqual(first, second);
   const withHole = component("hole", 0, [{
-    exterior: [[118, 9], [119, 9], [118, 10], [118, 9]],
-    holes: [[[118.2, 9.2], [118.3, 9.2], [118.2, 9.3], [118.2, 9.2]]],
+    exterior: [[118, 9], [118.1, 9], [118, 9.1], [118, 9]],
+    holes: [[[118.02, 9.02], [118.03, 9.02], [118.02, 9.03], [118.02, 9.02]]],
   }]);
-  const holeArea = calculateMpaSpatialComponentAreaHa(withHole);
+  const holeArea = estimateMpaSpatialComponentAreaHa(withHole);
   assert.ok(holeArea !== undefined && holeArea < first!);
 });
 
 test("MPA extent is the geometric union of overlapping top-level components", () => {
-  const first = component("first", 0);
+  const first = component("first", 0, [{ exterior: [[118, 9], [118.1, 9], [118, 9.1], [118, 9]] }]);
   const overlapping = component("overlapping", 1, [{
-    exterior: [[118.5, 9], [119.5, 9], [118.5, 10], [118.5, 9]],
+    exterior: [[118.05, 9], [118.15, 9], [118.05, 9.1], [118.05, 9]],
   }]);
-  const componentSum = calculateMpaSpatialComponentAreaHa(first)! + calculateMpaSpatialComponentAreaHa(overlapping)!;
+  const componentSum = estimateMpaSpatialComponentAreaHa(first)! + estimateMpaSpatialComponentAreaHa(overlapping)!;
   const result = analyzeMpaSpatialExtent([first, overlapping]);
-  assert.ok(result.areaHa !== undefined && result.areaHa < componentSum);
+  assert.ok(result.estimateAreaHa !== undefined && result.estimateAreaHa < componentSum);
   assert.match(result.warnings[0], /overlaps/);
   assert.deepEqual(result.errors, []);
 });
@@ -193,17 +194,17 @@ test("identical top-level components are diagnosed as duplicates and not double-
   const first = component("first", 0);
   const duplicate = component("duplicate", 1);
   const result = analyzeMpaSpatialExtent([first, duplicate]);
-  assert.equal(result.areaHa, calculateMpaSpatialComponentAreaHa(first));
+  assert.equal(result.estimateAreaHa, estimateMpaSpatialComponentAreaHa(first));
   assert.match(result.warnings[0], /duplicates/);
 });
 
 test("geometry validation accepts unclosed valid rings without mutating stored coordinates", () => {
   const unclosed = component("unclosed", 0, [{
-    exterior: [[118, 9], [119, 9], [118, 10]],
+    exterior: [[118, 9], [118.1, 9], [118, 9.1]],
   }]);
   const before = structuredClone(unclosed.geometry);
   assert.deepEqual(validateMpaSpatialGeometry(unclosed.geometry), []);
-  assert.ok(calculateMpaSpatialComponentAreaHa(unclosed) !== undefined);
+  assert.ok(estimateMpaSpatialComponentAreaHa(unclosed) !== undefined);
   assert.deepEqual(unclosed.geometry, before);
 });
 
@@ -216,8 +217,8 @@ test("geometry validation rejects self-intersections and invalid coordinate rang
   }]);
   assert.ok(validateMpaSpatialGeometry(bowtie.geometry).length > 0);
   assert.ok(validateMpaSpatialGeometry(outOfRange.geometry).length > 0);
-  assert.equal(calculateMpaSpatialComponentAreaHa(bowtie), undefined);
-  assert.equal(calculateMpaSpatialExtentAreaHa([outOfRange]), undefined);
+  assert.equal(estimateMpaSpatialComponentAreaHa(bowtie), undefined);
+  assert.equal(estimateMpaSpatialExtentAreaHa([outOfRange]), undefined);
 });
 
 test("child containment allows boundary contact and rejects area outside parent", () => {

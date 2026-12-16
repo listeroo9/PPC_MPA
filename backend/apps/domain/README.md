@@ -63,6 +63,22 @@ authority.
   duplicate-geometry diagnostics are non-blocking warnings between peers.
 - Calculated area remains separate from `declared_area_ha`; calculation does
   not update declared values.
+- **Calculated-area authority.** Every calculated area of a saved geometry is
+  PostGIS `ST_Area(geometry::geography) / 10000` (WGS84 ellipsoid, hectares,
+  full precision), NULL-guarded for missing, empty or invalid geometry
+  (`area_hectares_sql` / `geometry_area_hectares_or_none`). It is always
+  computed on exactly the geometry in the same response: boundary detail
+  `calculated_area_ha`, approval `target_boundary.calculated_area_ha`, each
+  public component's `calculated_area_ha` (on the geometry it publishes:
+  current verified, historical fallback or legacy) and the MPA
+  `calculated_extent` (`area_ha`, `complete`, `boundary_version_ids`: the
+  current top-level union, batched per page by `calculate_current_extents`).
+  Clients show a server value only beside the geometry or version set it
+  measured; unsaved or hypothetical geometry is a labeled client estimate
+  (proj4 LAEA on WGS84; validated within max(1e-5 relative, 1e-6 ha) of PostGIS
+  for polygons up to 51 km across between 4°N and 14°N, flagged as approximate
+  outside that range). Areas are computed on read: no migration, no stored area
+  column and no change to any geometry or declared value.
 - Component/boundary lifecycle transitions, verification requirements,
   hierarchy cycles, parent/child MPA consistency, ordinance context, exact
   component rule scope, and relevant ordinance relationships are validated
@@ -342,7 +358,7 @@ Four facts about an ordinance are kept separate and never merged into one status
 and explicit; `?legal_status=` still filters the recorded value. `?as_of=` is also accepted by the detail endpoint.
 
 **Time.** Derived values depend on the current date and are computed per request, so a future-dated event becomes effective
-with no database write. Operational responses are not cached. The public MPA payload (`public:mpas:v1`) carries no
+with no database write. Operational responses are not cached. The public MPA payload (`public:mpas:v2`; v2 added component `calculated_area_ha`) carries no
 ordinance or legal-status data, so its event-based invalidation is unaffected. Clients that hold a response across midnight
 should treat `as_of` as its validity date and may refetch at `next_transition_date`.
 

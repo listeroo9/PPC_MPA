@@ -19,7 +19,7 @@ import {
   reorderManualBoundaryComponent,
 } from "./manualMpaSpatial.ts";
 import {
-  calculateMpaSpatialExtentAreaHa,
+  estimateMpaSpatialExtentAreaHa,
   validateMpaSpatialComponents,
 } from "./mpaSpatialComponents.ts";
 
@@ -112,7 +112,7 @@ function makeStoredComponent(id: string, order: number, offset = 0, parentCompon
       }],
     },
     declaredAreaHa: order + 2,
-    calculatedAreaHa: order + 3,
+    gisArea: { areaHa: order + 3, geometryKey: "stored-geometry" },
     sourceOrdinanceId: "ord-325",
     geometryStatus: "verified" as const,
     verificationStatus: "verified" as const,
@@ -161,7 +161,7 @@ test("an empty coordinate editor remains a valid metadata-only component without
   };
   assert.equal(hasManualBoundaryInput(draft), false);
 
-  const evaluation = evaluateManualBoundaryComponent(draft, calculateArea);
+  const evaluation = evaluateManualBoundaryComponent(draft);
   assert.equal(evaluation.error, undefined);
   const [component] = buildManualMpaSpatialFields([evaluation], "mpa-test").spatialComponents;
   assert.deepEqual(component.geometry.polygons, []);
@@ -178,7 +178,7 @@ test("edit hydration preserves all explicit component identities and metadata wi
   assert.equal(drafts[1].parentComponentId, "A");
   assert.equal(drafts[1].declaredAreaHa, "3");
   assert.equal(drafts[1].sourceOrdinanceId, "ord-325");
-  assert.equal(drafts[1].originalComponent?.calculatedAreaHa, 4);
+  assert.deepEqual(drafts[1].originalComponent?.gisArea, { areaHa: 4, geometryKey: "stored-geometry" });
   assert.deepEqual(mpa, before);
 });
 
@@ -208,7 +208,7 @@ test("removing a persisted component retires it and preserves identity, boundary
   const retiredDraft = removed.find((draft) => draft.id === "A")!;
   assert.equal(retiredDraft.status, "retired");
   const saved = buildManualMpaSpatialFields(
-    removed.map((draft) => evaluateManualBoundaryComponent(draft, calculateArea)),
+    removed.map((draft) => evaluateManualBoundaryComponent(draft)),
     "mpa-edit",
   ).spatialComponents.find((component) => component.id === "A")!;
   assert.equal(saved.id, "A");
@@ -234,7 +234,7 @@ test("a proposed Staff retirement changes only the submitted snapshot", () => {
   const drafts = hydrateManualBoundaryComponentDrafts(persistedMpa);
   const proposedDrafts = removeManualBoundaryComponent(drafts, "A");
   const proposedMpa = buildManualMpaSpatialFields(
-    proposedDrafts.map((draft) => evaluateManualBoundaryComponent(draft, calculateArea)),
+    proposedDrafts.map((draft) => evaluateManualBoundaryComponent(draft)),
     persistedMpa.id,
   );
 
@@ -270,13 +270,14 @@ test("metadata-only edit keeps component geometry and ID unchanged", () => {
   const original = makeStoredComponent("A", 0);
   const mpa = makeEditableMpa({ spatialComponents: [original] });
   const draft = { ...hydrateManualBoundaryComponentDrafts(mpa)[0], name: "Renamed reserve" };
-  const evaluation = evaluateManualBoundaryComponent(draft, calculateArea);
+  const evaluation = evaluateManualBoundaryComponent(draft);
   const saved = buildManualMpaSpatialFields([evaluation], mpa.id).spatialComponents[0];
 
   assert.equal(saved.id, "A");
   assert.equal(saved.name, "Renamed reserve");
   assert.deepEqual(saved.geometry, original.geometry);
-  assert.equal(saved.calculatedAreaHa, original.calculatedAreaHa);
+  // Unchanged geometry keeps the server value that was measured on it.
+  assert.deepEqual(saved.gisArea, original.gisArea);
   assert.equal(saved.geometryStatus, "verified");
   assert.equal(saved.verificationStatus, "verified");
 });
@@ -305,7 +306,7 @@ test("editing coordinates of a component with multiple polygons or holes is bloc
   };
   const mpa = makeEditableMpa({ spatialComponents: [original] });
   const hydrated = hydrateManualBoundaryComponentDrafts(mpa)[0];
-  const metadataEdit = evaluateManualBoundaryComponent({ ...hydrated, name: "Renamed" }, calculateArea);
+  const metadataEdit = evaluateManualBoundaryComponent({ ...hydrated, name: "Renamed" });
   const saved = buildManualMpaSpatialFields([metadataEdit], mpa.id).spatialComponents[0];
   assert.equal(metadataEdit.error, undefined);
   assert.deepEqual(saved.geometry, original.geometry);
@@ -316,7 +317,7 @@ test("editing coordinates of a component with multiple polygons or holes is bloc
       ? { ...row, longitude: "118.15" }
       : row),
   };
-  const blocked = evaluateManualBoundaryComponent(coordinateEdit, calculateArea);
+  const blocked = evaluateManualBoundaryComponent(coordinateEdit);
   assert.match(blocked.error || "", /multiple polygons or holes/i);
   assert.deepEqual(
     buildManualMpaSpatialFields([blocked], mpa.id).spatialComponents[0].geometry,
@@ -333,7 +334,7 @@ test("editing only component B leaves component A and C identities and geometry 
       ? { ...row, longitude: "118.35" }
       : row),
   };
-  const evaluations = [drafts[0], editedB, drafts[2]].map((draft) => evaluateManualBoundaryComponent(draft, calculateArea));
+  const evaluations = [drafts[0], editedB, drafts[2]].map((draft) => evaluateManualBoundaryComponent(draft));
   const saved = buildManualMpaSpatialFields(evaluations, "mpa-edit").spatialComponents;
 
   assert.equal(saved[1].id, "B");
@@ -352,7 +353,7 @@ test("renaming and reordering components preserve their stable IDs", () => {
   assert.deepEqual(reordered.map((draft) => draft.id), ["B", "A"]);
   assert.equal(reordered[1].name, "New name");
   assert.deepEqual(validateMpaSpatialComponents("mpa-edit", reordered.map((draft) =>
-    buildManualMpaSpatialFields([evaluateManualBoundaryComponent(draft, calculateArea)], "mpa-edit").spatialComponents[0],
+    buildManualMpaSpatialFields([evaluateManualBoundaryComponent(draft)], "mpa-edit").spatialComponents[0],
   )), []);
 });
 
@@ -365,7 +366,7 @@ test("legacy single and multi-ring records hydrate as unresolved projections wit
   });
   const before = structuredClone(legacy);
   const [draft] = hydrateManualBoundaryComponentDrafts(legacy);
-  const evaluation = evaluateManualBoundaryComponent(draft, calculateArea);
+  const evaluation = evaluateManualBoundaryComponent(draft);
   const preview = getManualBoundaryPreviewCoordinates([evaluation]);
   const saved = buildManualMpaSpatialFields([evaluation], legacy.id).spatialComponents[0];
 
@@ -452,7 +453,7 @@ test("each component saves separate polygon geometry, CRS metadata, and source o
     sourceOrdinanceId: "ordinance-source-2",
     name: "Outer reef",
   };
-  const evaluations = [first, second].map((draft) => evaluateManualBoundaryComponent(draft, calculateArea));
+  const evaluations = [first, second].map((draft) => evaluateManualBoundaryComponent(draft));
   assert.ok(evaluations.every((evaluation) => !evaluation.error));
   const fields = buildManualMpaSpatialFields(evaluations, "mpa-test");
 
@@ -467,8 +468,9 @@ test("each component saves separate polygon geometry, CRS metadata, and source o
   assert.equal(fields.spatialComponents[1].name, "Outer reef");
   assert.equal(fields.coordinateSource, undefined);
   assert.equal(fields.multiPolygonRings?.length, 2);
-  assert.ok(fields.area > 0);
-  assert.equal(fields.area, calculateMpaSpatialExtentAreaHa(fields.spatialComponents));
+  // A pre-save extent is never stored as the record's area (only the server measures saved geometry).
+  assert.ok(Number.isNaN(fields.area));
+  assert.ok((estimateMpaSpatialExtentAreaHa(fields.spatialComponents) || 0) > 0);
 });
 
 test("one reserve with five ordinance-linked sanctuaries keeps only the reserve in MPA extent area", () => {
@@ -511,14 +513,16 @@ test("one reserve with five ordinance-linked sanctuaries keeps only the reserve 
       declaredAreaHa: String(offset),
     };
   });
-  const evaluations = [reserve, ...sanctuaries].map((draft) => evaluateManualBoundaryComponent(draft, calculateArea));
+  const evaluations = [reserve, ...sanctuaries].map((draft) => evaluateManualBoundaryComponent(draft));
   const fields = buildManualMpaSpatialFields(evaluations, "mpa-test");
 
   assert.equal(fields.spatialComponents.length, 6);
   assert.deepEqual(fields.spatialComponents.slice(1).map((component) => component.parentComponentId), Array(5).fill(reserve.id));
   assert.deepEqual(fields.spatialComponents.map((component) => component.sourceOrdinanceId), Array(6).fill("ordinance-325"));
-  assert.ok(fields.spatialComponents.slice(1).every((component) => (component.calculatedAreaHa || 0) > 0));
-  assert.equal(fields.area, fields.spatialComponents[0].calculatedAreaHa);
+  // New, unsaved geometry: no server value; each component is shown as a labelled estimate.
+  assert.ok(fields.spatialComponents.every((component) => component.gisArea === undefined));
+  assert.ok(evaluations.every((evaluation) => evaluation.boundaryArea?.kind === "estimate" && evaluation.boundaryArea.areaHa > 0));
+  assert.ok(Number.isNaN(fields.area));
   assert.equal(fields.multiPolygonRings?.length, 1);
 });
 
@@ -531,7 +535,7 @@ test("valid component exteriors are previewed together without promoting unresol
     coordinateFormat: "textual-boundary" as const,
     rawCoordinateText: "From the northern point, follow the reef edge.",
   };
-  const evaluations = [first, second, unresolved].map((draft) => evaluateManualBoundaryComponent(draft, calculateArea));
+  const evaluations = [first, second, unresolved].map((draft) => evaluateManualBoundaryComponent(draft));
   const preview = getManualBoundaryPreviewCoordinates(evaluations);
 
   assert.equal(preview?.length, 2);
@@ -566,7 +570,7 @@ test("projected source with unresolved CRS can be retained without inventing map
       unitsType: "meters" as const,
     },
   };
-  const evaluation = evaluateManualBoundaryComponent(draft, calculateArea);
+  const evaluation = evaluateManualBoundaryComponent(draft);
   assert.equal(evaluation.parsed.status, "unresolved");
   assert.equal(evaluation.isSourceOnly, true);
   assert.equal(evaluation.parsed.sourcePoints.length, 3);
@@ -584,20 +588,21 @@ test("declared area remains separate from calculated coverage and invalid values
     ...withDecimalCoordinates(createManualBoundaryComponentDraft(0)),
     declaredAreaHa: "4.25",
   };
-  const evaluation = evaluateManualBoundaryComponent(draft, calculateArea);
+  const evaluation = evaluateManualBoundaryComponent(draft);
   const [component] = buildManualMpaSpatialFields([evaluation], "mpa-test").spatialComponents;
   assert.equal(component.declaredAreaHa, 4.25);
-  assert.ok(component.calculatedAreaHa !== undefined);
-  assert.notEqual(component.declaredAreaHa, component.calculatedAreaHa);
+  assert.equal(component.gisArea, undefined);
+  assert.equal(evaluation.boundaryArea?.kind, "estimate");
+  assert.notEqual(component.declaredAreaHa, evaluation.boundaryArea?.kind === "estimate" ? evaluation.boundaryArea.areaHa : undefined);
 
-  const invalid = evaluateManualBoundaryComponent({ ...draft, declaredAreaHa: "-2" }, calculateArea);
+  const invalid = evaluateManualBoundaryComponent({ ...draft, declaredAreaHa: "-2" });
   assert.match(invalid.error || "", /zero or greater/);
 });
 
 test("spatial components survive JSON persistence and retain stable identities", () => {
   const evaluations = [
-    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(0)), calculateArea),
-    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(1), 2), calculateArea),
+    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(0))),
+    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(1), 2)),
   ];
   const fields = buildManualMpaSpatialFields(evaluations, "mpa-test");
   const savedAndLoaded = JSON.parse(JSON.stringify(fields)) as typeof fields;
@@ -609,8 +614,8 @@ test("spatial components survive JSON persistence and retain stable identities",
 
 test("ordinance publication, staff snapshots, and approval-style status copies retain component identity", () => {
   const evaluations = [
-    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(0)), calculateArea),
-    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(1), 2), calculateArea),
+    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(0))),
+    evaluateManualBoundaryComponent(withDecimalCoordinates(createManualBoundaryComponentDraft(1), 2)),
   ];
   const spatialFields = buildManualMpaSpatialFields(evaluations, "mpa-flow-test");
   const mpa: MPA = {
@@ -667,7 +672,7 @@ test("a persisted source-only draft (no polygon) hydrates as 'As Written in Sour
   assert.deepEqual([draft.projectedSettings.datum, draft.projectedSettings.projection, draft.projectedSettings.gridZone], ["Not specified.", "Quadrant bearings in meters.", "CAD-800-D."]);
   assert.equal(draft.coordinatesReconstructed, false, "no decimal-degree reconstruction warning");
 
-  const evaluation = evaluateManualBoundaryComponent(draft, () => 0);
+  const evaluation = evaluateManualBoundaryComponent(draft);
   assert.equal(evaluation.error, undefined, "opening the form produces no validation error");
   assert.equal(evaluation.isSourceOnly, true);
   const rebuilt = buildMpaSpatialComponent(evaluation, "mpa-1");

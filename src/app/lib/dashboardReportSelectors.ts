@@ -1,9 +1,9 @@
 import type { MPA, Ordinance, OrdinanceRelationship } from "../data/mockData";
 import type { EffectivenessAssessment } from "./effectivenessStorage";
 import {
-  calculateMpaSpatialExtentAreaHa,
   getMpaSpatialComponents,
 } from "./mpaSpatialComponents.ts";
+import { resolveDisplayedExtent } from "./displayedArea.ts";
 import {
   currentOrdinanceStatusForMpa,
   resolveCurrentOrdinanceForMpa,
@@ -26,8 +26,10 @@ export function filterMpasByLifecycle(mpas: MPA[], filter: MpaStatusFilter): MPA
   return mpas;
 }
 
+/** The server-calculated current-only extent of an operational MPA (complete measurements only); never a client calculation. */
 export function currentMpaAreaHa(mpa: MPA): number | undefined {
-  return calculateMpaSpatialExtentAreaHa(getMpaSpatialComponents(mpa));
+  const extent = mpa.gisExtent;
+  return extent?.complete && extent.areaHa !== null && Number.isFinite(extent.areaHa) ? extent.areaHa : undefined;
 }
 
 export function declaredMpaAreaHa(mpa: MPA): number | undefined {
@@ -78,8 +80,10 @@ export function summarizeMpaSpatialStructure(mpa: MPA): {
 } {
   const components = getMpaSpatialComponents(mpa);
   const active = components.filter((component) => component.status !== "retired");
+  // Server extent only, and only when it measured exactly the current versions listed here (never an estimate).
+  const extent = resolveDisplayedExtent(mpa, { allowEstimate: false });
   return {
-    currentAreaHa: calculateMpaSpatialExtentAreaHa(components),
+    currentAreaHa: extent.kind === "calculated" ? extent.areaHa : undefined,
     activeComponents: active.length,
     topLevelComponents: active.filter((component) => !component.parentComponentId).length,
     nestedComponents: active.filter((component) => Boolean(component.parentComponentId)).length,

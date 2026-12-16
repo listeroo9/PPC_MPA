@@ -25,7 +25,16 @@ const mpa = (index: number) => ({
   // the first MPA has no recorded date established (its reviewed assessment has no backend result)
   date_established: index === 0 ? null : "2004-06-15", archived: false, archived_at: null, component_count: 0, location_description: null,
   public_description: null, public_history: null, archive_reason: null, primary_ordinance_status: "available", primary_ordinance: null,
+  calculated_extent: calculatedExtent(index),
 });
+/** As the backend: the PostGIS union of the current boundaries of active top-level components, with the versions it measured
+ *  (Reef Three Park: no components, complete at 0; Bay Four Sanctuary: a component without a current boundary, incomplete). */
+function calculatedExtent(index: number) {
+  if (index === 2) return { area_ha: 0, complete: true, boundary_version_ids: [] };
+  if (index === 3) return { area_ha: null, complete: false, boundary_version_ids: [] };
+  // Distinctive server values (never what a client calculation of these squares would give), so every output can be traced to them.
+  return { area_ha: Number((1000 + index + 0.123456).toFixed(6)), complete: true, boundary_version_ids: [index === 0 ? "bv-c0-core" : `bv-c${index}-main`] };
+}
 const ordinanceId = (index: number) => `10000000-0000-4000-8000-00000000000${index + 1}`;
 const ordinance = (index: number) => ({
   ordinance_id: ordinanceId(index), ordinance_number: index === 0 ? "Ordinance No. 340" : `${12 + index}`, title: index === 0 ? LONG_TITLE : `Ordinance for ${NAMES[index]}`,
@@ -478,7 +487,7 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     const { page, context, state } = await open(browser, base);
     await waitForResults(page);
     // Chicken Island: a measured area from its current boundaries, its declared area unchanged, the real hierarchy
-    assert.match(await cellText(page, NAMES[0], 2), /^Calculated \d[\d,]*\.\d{3} ha Declared 10\.250 ha$/);
+    assert.match(await cellText(page, NAMES[0], 2), /^Calculated 1,000\.123 ha Declared 10\.250 ha$/, "the server's calculated extent");
     assert.equal(await cellText(page, NAMES[0], 3), "2 active (1 top-level, 1 nested)");
     // an MPA whose components were retrieved and are none; an MPA whose component has no current boundary
     assert.equal(await cellText(page, NAMES[2], 3), "No active components recorded");
@@ -487,7 +496,7 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     assert.match(await cellText(page, NAMES[3], 2), /^Calculated Not available Declared/);
     // header total from every MPA in scope (6 measured), not the visible page
     const figures = await page.locator("[aria-label='Report figures']").innerText();
-    assert.match(figures, /Calculated area\s*\d[\d,]*\.\d{3} ha/);
+    assert.match(figures, /Calculated area\s*6,023\.741 ha/, "the sum of the six known server extents");
     assert.match(figures, /Known for 6 of 8 MPAs/);
 
     // Details: each component, its hierarchy and its recorded sources, kept apart from the legal basis
@@ -518,7 +527,8 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     await page.getByRole("button", { name: "Export CSV" }).click();
     const csv = (await saved(await download)).toString("utf8");
     const isleSix = csv.split("\n").find((line) => line.startsWith('"Isle Six Reserve"')) ?? "";
-    assert.match(isleSix, /"\d+(\.\d+)?","10\.25","1 active \(1 top-level, 0 nested\)"/, "a measured area and the actual count");
+    assert.match(isleSix, /"1005\.123456","10\.25","1 active \(1 top-level, 0 nested\)"/, "the server's calculated extent (full precision) and the actual count");
+    assert.match(csv, /"Bay Four Sanctuary",[^\n]*"Not available"/, "an incomplete server extent is never replaced by an estimate");
     assert.match(isleSix, /Isle Six Reserve Area \(top-level\): established by Ordinance No\. 17 — Ordinance for Isle Six Reserve; current boundary source: Ordinance No\. 17/);
     assert.match(csv, /"Reef Three Park",[^\n]*"Not available \(no active components\)"[^\n]*"No active components recorded"/);
     assert.doesNotMatch(csv, /Ordinance No\. Ordinance No\./);
@@ -530,6 +540,7 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     const pdf = (await saved(await download)).toString("latin1");
     assert.match(pdf, /Spatial components and provenance/);
     assert.match(pdf, /\(Isle Six/, "a page-2 MPA's components are in the PDF");
+    assert.match(pdf, /\(1,005\.123\)/, "the PDF shows the server's calculated extent");
     assert.match(pdf, /\(Chicken Reef Nested/);
     assert.match(pdf, /no establishing source/);
     await page.getByRole("tab", { name: "Analytics" }).click();
@@ -538,6 +549,7 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     await page.emulateMedia({ media: "print" });
     const printed = await rowFor(page, NAMES[5]).getByTestId("monitoring-row").or(rowFor(page, NAMES[5])).first().innerText();
     assert.match(printed, /Isle Six Reserve Area \(top-level\): established by Ordinance No\. 17/);
+    assert.match(await rowFor(page, NAMES[5]).innerText(), /Calculated\s*1,005\.123 ha/, "print shows the server's calculated extent");
     assert.match(await rowFor(page, NAMES[0]).innerText(), /Chicken Reef Nested Zone \(nested in Chicken Island Core Zone\): established by no establishing source recorded/);
     await page.emulateMedia({ media: "screen" });
 

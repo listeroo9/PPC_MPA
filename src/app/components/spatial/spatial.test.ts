@@ -20,9 +20,10 @@ test("the boundary summary separates lifecycle flags and never invents an area",
   assert.equal(summarizeMpaBoundaries(mpa([component("a", ["current"])])).hasCurrent, true);
   const pending = summarizeMpaBoundaries(mpa([component("a", ["current"]), component("b", ["pending", "draft"])]));
   assert.deepEqual([pending.hasCurrent, pending.hasPending, pending.hasDraft, pending.state], [true, true, true, "pending"]);
-  assert.equal(pending.calculatedAreaLabel, "Calculated displayed boundary area");
+  assert.equal(pending.calculatedAreaLabel, "Displayed boundary area", "a mixed display is never labeled as the current GIS area");
+  assert.equal(pending.calculatedAreaHa, undefined, "no geometry means no area, calculated or estimated");
   const draftOnly = summarizeMpaBoundaries(mpa([component("a", ["draft"])]));
-  assert.equal(draftOnly.calculatedAreaLabel, "Calculated recorded boundary area");
+  assert.equal(draftOnly.calculatedAreaLabel, "Recorded boundary area");
   assert.equal(draftOnly.calculatedAreaHa, undefined, "no geometry means no calculated area");
   assert.equal(summarizeMpaBoundaries(mpa([])).state, "none");
 });

@@ -6,7 +6,7 @@ import { ordinanceNumberLabel } from "./ordinanceNumber.ts";
 /**
  * Analytics & Reports presentation of an MPA's spatial components, loaded through the shared spatial context. Never reports the
  * legacy single-component fallback as data: nothing is counted or measured until the MPA's components are loaded, and a failed load
- * reads as unavailable (not as "no components"). Areas use the existing calculation (`summarizeMpaSpatialStructure`).
+ * reads as unavailable (not as "no components"). Areas are the server-calculated current extent (`summarizeMpaSpatialStructure`), never a client calculation.
  */
 
 /** The shared spatial context's state for one MPA's component list. */

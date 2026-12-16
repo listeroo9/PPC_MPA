@@ -23,6 +23,8 @@ export function projectMpaWithSpatialData(
     return {
       ...component,
       geometry: boundary?.geometry ?? { type: "MultiPolygon" as const, polygons: [] },
+      // The server area travels with the geometry it measured (the displayed boundary's own value).
+      gisArea: boundary?.gisArea,
       boundaryVersions: boundary ? [boundary] : [],
       declaredAreaHa: boundary?.declaredAreaHa,
       verificationStatus: boundary?.verificationStatus,

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 
 from apps.domain.models import MpaComponentBoundaryVersion, MpaSpatialComponent
 
@@ -17,6 +17,42 @@ class MpaExtentResult:
     missing_component_ids: tuple[UUID, ...] = ()
     invalid_component_ids: tuple[UUID, ...] = ()
     warnings: tuple[dict, ...] = ()
+
+
+def area_hectares_sql(expression: str) -> str:
+    """The canonical GIS area expression (WGS84 ellipsoid, hectares) with a NULL guard.
+
+    Every calculated area exposed by the API uses this expression, so equal
+    geometries give bit-identical values everywhere. Missing, empty or invalid
+    geometry gives NULL (never 0 and never an error). GeoDjango ``Area()`` and
+    GEOS ``.area`` are never used: without the ``::geography`` cast they
+    return square degrees.
+    """
+    return (
+        f"CASE WHEN {expression} IS NULL OR ST_IsEmpty({expression}) "
+        f"OR NOT ST_IsValid({expression}) THEN NULL "
+        f"ELSE ST_Area(({expression})::geography) / 10000.0 END"
+    )
+
+
+@dataclass(frozen=True)
+class CurrentExtent:
+    """Current-only extent of one MPA, as ``calculate_mpa_extent`` defines it.
+
+    ``boundary_version_ids`` are the current versions that were measured, so a
+    client can show the value only beside exactly those boundaries.
+    """
+
+    complete: bool
+    area_ha: float | None
+    boundary_version_ids: tuple[UUID, ...]
+
+    def as_dict(self):
+        return {
+            "area_ha": self.area_ha,
+            "complete": self.complete,
+            "boundary_version_ids": [str(value) for value in self.boundary_version_ids],
+        }
 
 
 def _ewkb_hex(geometry):
@@ -359,6 +395,113 @@ def calculate_geometry_area_hectares(geometry) -> float:
             "PostGIS could not calculate boundary area.",
         )
         raise SpatialValidationError(result) from exc
+
+
+def geometry_area_hectares_or_none(geometry) -> float | None:
+    """PostGIS area of exactly this geometry, or None when it cannot be measured.
+
+    Unlike ``calculate_geometry_area_hectares`` this never raises, so it is safe
+    to call while serializing a response. It runs inside a savepoint so a
+    database error cannot break an enclosing transaction.
+    """
+    if geometry is None:
+        return None
+    sql = f"""
+        WITH supplied AS (SELECT ST_GeomFromEWKB(decode(%s, 'hex')) AS geom)
+        SELECT {area_hectares_sql("geom")} FROM supplied
+    """
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(sql, [_ewkb_hex(geometry)])
+            row = cursor.fetchone()
+    except (DatabaseError, ValueError, TypeError):
+        return None
+    if row is None or row[0] is None:
+        return None
+    return float(row[0])
+
+
+def calculate_current_extents(mpa_ids) -> dict:
+    """Batched ``calculate_mpa_extent`` for many MPAs in one statement.
+
+    Same semantics: the union of the current versions of active top-level
+    components; ``area_ha`` is None (and ``complete`` False) when any of them
+    has no current version or an unusable geometry; an MPA with no active
+    top-level component is complete with 0.0. Returns ``{mpa_id: CurrentExtent}``
+    for every requested id. On a database error the extents are omitted
+    (never guessed), so clients show the area as unavailable.
+    """
+    ids = list(dict.fromkeys(str(value) for value in mpa_ids))
+    if not ids:
+        return {}
+    sql = """
+        WITH top_level AS (
+            SELECT component.mpa_id, boundary.boundary_version_id, boundary.geometry
+            FROM mpa_spatial_components AS component
+            LEFT JOIN mpa_component_boundary_versions AS boundary
+              ON boundary.spatial_component_id = component.spatial_component_id
+             AND boundary.status = 'current'
+            WHERE component.mpa_id = ANY(%s::uuid[])
+              AND component.parent_component_id IS NULL
+              AND component.status = 'active'
+        ),
+        inspected AS (
+            SELECT
+                mpa_id,
+                boundary_version_id,
+                geometry,
+                COALESCE(
+                    geometry IS NOT NULL
+                      AND NOT ST_IsEmpty(geometry)
+                      AND ST_SRID(geometry) = 4326
+                      AND ST_GeometryType(geometry) = 'ST_MultiPolygon'
+                      AND ST_IsValid(geometry),
+                    false
+                ) AS usable
+            FROM top_level
+        ),
+        grouped AS (
+            SELECT
+                mpa_id,
+                bool_and(usable) AS all_usable,
+                COALESCE(
+                    array_agg(boundary_version_id ORDER BY boundary_version_id)
+                        FILTER (WHERE boundary_version_id IS NOT NULL),
+                    ARRAY[]::uuid[]
+                ) AS version_ids,
+                ST_Union(geometry) FILTER (WHERE usable) AS merged
+            FROM inspected
+            GROUP BY mpa_id
+        )
+        SELECT
+            mpa_id,
+            all_usable,
+            version_ids,
+            CASE
+                WHEN NOT all_usable THEN NULL
+                WHEN merged IS NULL OR ST_IsEmpty(merged) THEN 0.0
+                ELSE ST_Area(merged::geography) / 10000.0
+            END AS area_ha
+        FROM grouped
+    """
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(sql, [ids])
+            rows = cursor.fetchall()
+    except DatabaseError:
+        return {}
+    extents = {
+        value: CurrentExtent(complete=True, area_ha=0.0, boundary_version_ids=())
+        for value in ids
+    }
+    for mpa_id, all_usable, version_ids, area_ha in rows:
+        complete = bool(all_usable)
+        extents[str(mpa_id)] = CurrentExtent(
+            complete=complete,
+            area_ha=float(area_ha) if complete and area_ha is not None else None,
+            boundary_version_ids=tuple(version_ids or ()),
+        )
+    return extents
 
 
 def calculate_mpa_extent(mpa_id) -> MpaExtentResult:

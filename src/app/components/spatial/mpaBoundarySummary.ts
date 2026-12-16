@@ -1,5 +1,7 @@
 import type { MPA } from "../../data/mockData";
-import { analyzeMpaSpatialExtent, getMpaSpatialComponents } from "../../lib/mpaSpatialComponents.ts";
+import { getMpaSpatialComponents } from "../../lib/mpaSpatialComponents.ts";
+import { resolveDisplayedExtent } from "../../lib/displayedArea.ts";
+import { estimateAccuracySuffix } from "../../lib/gisArea.ts";
 
 export type MpaBoundaryState = "current" | "pending" | "draft" | "none";
 
@@ -8,10 +10,14 @@ export interface MpaBoundarySummary {
   hasCurrent: boolean;
   hasDraft: boolean;
   hasPending: boolean;
-  /** Calculated GIS area (hectares) from the geometry that is drawn; never the declared legal area. */
+  /**
+   * Whole-MPA area of the geometry that is drawn (hectares); never the declared legal area. The server's current-only extent when every
+   * drawn component is its current version, otherwise (pending/draft display) a client estimate; undefined when neither is available.
+   */
   calculatedAreaHa: number | undefined;
-  /** Says which geometry the calculated area was computed from (current vs. recorded draft/pending). */
+  /** Says what the value is: the server-calculated current extent, or an estimate of the displayed (recorded) boundaries. */
   calculatedAreaLabel: string;
+  calculatedAreaKind: "calculated" | "estimate" | "unavailable";
   componentCount: number;
 }
 
@@ -26,16 +32,21 @@ export function summarizeMpaBoundaries(mpa: MPA): MpaBoundarySummary {
   const hasPending = versions.some((version) => version.status === "pending");
   const hasDraft = versions.some((version) => version.status === "draft");
   const hasRecorded = hasPending || hasDraft;
-  const extent = analyzeMpaSpatialExtent(components);
+  const extent = resolveDisplayedExtent(mpa, { allowEstimate: true });
+  // A pending or draft display is never labeled as the current GIS area; with no value it is named neutrally.
+  const boundaryKind = hasRecorded && !hasCurrent ? "recorded" : "displayed";
   return {
-    state: hasPending ? "pending" : hasDraft ? "draft" : hasCurrent || extent.areaHa !== undefined ? "current" : "none",
+    state: hasPending ? "pending" : hasDraft ? "draft" : hasCurrent || extent.kind !== "unavailable" ? "current" : "none",
     hasCurrent,
     hasDraft,
     hasPending,
-    calculatedAreaHa: extent.areaHa,
-    calculatedAreaLabel: hasRecorded
-      ? hasCurrent ? "Calculated displayed boundary area" : "Calculated recorded boundary area"
-      : "Calculated current GIS area",
+    calculatedAreaHa: extent.kind === "unavailable" ? undefined : extent.areaHa,
+    calculatedAreaKind: extent.kind,
+    calculatedAreaLabel: extent.kind === "estimate"
+      ? `Estimated ${boundaryKind} boundary area${estimateAccuracySuffix(extent.accuracy)}`
+      : extent.kind === "unavailable" && hasRecorded
+        ? `${boundaryKind === "recorded" ? "Recorded" : "Displayed"} boundary area`
+        : "Calculated current GIS area",
     componentCount: components.length,
   };
 }

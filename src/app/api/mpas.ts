@@ -1,6 +1,7 @@
 import { api, apiBaseUrl } from "./client.ts";
 import { ApiError } from "./errors.ts";
 import type { MPA } from "../data/mockData.ts";
+import type { GisExtent } from "../lib/gisArea.ts";
 
 export interface BackendMpaDto {
   id: string;
@@ -28,6 +29,12 @@ export interface BackendMpaDto {
     id: string;
     number: string;
     title: string;
+  } | null;
+  /** Server-calculated current-only extent; absent from older backends. */
+  calculated_extent?: {
+    area_ha: number | null;
+    complete: boolean;
+    boundary_version_ids: string[];
   } | null;
 }
 
@@ -181,6 +188,18 @@ function assertBackendMpaDto(dto: unknown): asserts dto is BackendMpaDto {
   }
 }
 
+/** Accepts only a well-formed extent; anything else is treated as not calculated (never repaired or estimated). */
+export function mapCalculatedExtent(value: unknown): GisExtent | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const extent = value as Record<string, unknown>;
+  const areaHa = extent.area_ha;
+  if (!(areaHa === null || (typeof areaHa === "number" && Number.isFinite(areaHa) && areaHa >= 0))) return undefined;
+  if (typeof extent.complete !== "boolean") return undefined;
+  const ids = extent.boundary_version_ids;
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) return undefined;
+  return { areaHa: areaHa as number | null, complete: extent.complete, boundaryVersionIds: [...ids] as string[] };
+}
+
 export function mapBackendMpa(dto: BackendMpaDto): MPA {
   assertBackendMpaDto(dto);
 
@@ -212,6 +231,7 @@ export function mapBackendMpa(dto: BackendMpaDto): MPA {
     primaryOrdinance: dto.primary_ordinance ?? undefined,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
+    gisExtent: mapCalculatedExtent(dto.calculated_extent),
     ecosystems: {
       mangrove: Number.NaN,
       seagrass: Number.NaN,

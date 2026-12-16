@@ -4,7 +4,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
 from apps.domain.models.enums import ApprovalAction, ApprovalRequestType
-from apps.domain.services.spatial import calculate_geometry_area_hectares
+from apps.domain.services.spatial import geometry_area_hectares_or_none
 
 
 class ApprovalSubmissionSerializer(serializers.Serializer):
@@ -209,11 +209,8 @@ class ApprovalRequestSerializer(serializers.Serializer):
             result["geometry"] = json.loads(boundary.geometry.geojson)
         if self.context.get("include_geometry"):
             result["coordinate_source"] = boundary.coordinate_source
-            result["calculated_area_ha"] = (
-                calculate_geometry_area_hectares(boundary.geometry)
-                if boundary.geometry is not None and boundary.geometry.valid
-                else None
-            )
+            # The same canonical, NULL-guarded expression as every other calculated area.
+            result["calculated_area_ha"] = geometry_area_hectares_or_none(boundary.geometry)
         return result
 
     def to_representation(self, instance):

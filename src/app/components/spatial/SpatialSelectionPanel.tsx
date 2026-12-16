@@ -37,6 +37,7 @@ export function SpatialSelectionPanel({ mpa, isAdmin, onOpenRecord, actions, chi
           </>
         )}
         calculatedAreaHa={summary.calculatedAreaHa}
+        calculatedAreaLabel={summary.calculatedAreaKind === "estimate" ? "Estimated GIS area" : "Calculated GIS area"}
         calculatedAreaNote={summary.calculatedAreaLabel}
         declaredArea="always"
       >

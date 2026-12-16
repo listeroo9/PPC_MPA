@@ -1,10 +1,10 @@
 import { UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
 import { memo, useState } from "react";
 import { Plus, X } from "lucide-react";
-import { preferredBoundaryVersionForDisplay, type ManualBoundaryComponentDraft, type ManualBoundaryComponentEvaluation } from "../lib/manualMpaSpatial";
+import { recordedBoundaryArea, recordedBoundaryVersionForDisplay, type ManualBoundaryComponentDraft, type ManualBoundaryComponentEvaluation } from "../lib/manualMpaSpatial";
 import { decimalToDdm, decimalToDms, formatDdm, formatDms, hasManualCoordinateInput, type CoordinateDisplayFormat, type ManualCoordinateFormat, type ProjectedCoordinateSettings } from "../lib/manualCoordinates";
 import { formatArea } from "../lib/formatArea";
-import { calculateMpaSpatialComponentAreaHa } from "../lib/mpaSpatialComponents";
+import { estimateAccuracySuffix } from "../lib/gisArea";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { spatialComponentTypeLabel, SUPPORTED_SPATIAL_COMPONENT_TYPES } from "../lib/spatialComponentTypes.ts";
 import { getParentApplyDependency, type ParentBoundaryOption } from "../lib/parentApplyDependency.ts";
@@ -116,13 +116,9 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
   };
 
   if (readOnly) {
-    const preferredBoundary = component.originalComponent
-      ? preferredBoundaryVersionForDisplay(component.originalComponent)
+    const recordedBoundary = component.originalComponent
+      ? recordedBoundaryVersionForDisplay(component.originalComponent)
       : undefined;
-    const recordedBoundary = component.originalComponent?.boundaryVersions
-      ?.filter((version) => version.status === "draft")
-      .sort((left, right) => (right.createdAt || "").localeCompare(left.createdAt || ""))[0]
-      ?? preferredBoundary;
     const source = recordedBoundary?.coordinateSource
       || component.originalComponent?.coordinateSource
       || component.originalComponent?.compatibility?.inheritedCoordinateSource;
@@ -141,12 +137,8 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
       }));
     }) ?? [];
     const pointCount = source?.points.length || coordinates.length;
-    const recordedAreaHa = recordedBoundary && component.originalComponent
-      ? calculateMpaSpatialComponentAreaHa({
-        ...component.originalComponent,
-        geometry: recordedBoundary.geometry,
-      })
-      : undefined;
+    // The recorded boundary's own geometry: passing the component (with its versions) would let the current version's geometry replace it.
+    const recordedArea = recordedBoundaryArea(recordedBoundary);
     const verificationLabel = verificationStatusLabel(recordedBoundary?.verificationStatus);
     const statusLabel = recordedBoundary
       ? `${boundaryStatusLabel(recordedBoundary.status)} / ${verificationLabel}`
@@ -226,7 +218,7 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
           </div>
         )}
         <p className="text-xs text-fg-secondary">
-          Calculated Recorded Boundary Area: {recordedAreaHa === undefined ? "Not available" : `${formatArea(recordedAreaHa)} ha`}
+          Calculated Recorded Boundary Area: {recordedArea.kind === "calculated" ? `${formatArea(recordedArea.areaHa)} ha` : "Not available"}
         </p>
         {(recordedBoundary?.declaredAreaHa !== undefined || component.declaredAreaHa !== "") && (
           <p className="text-xs text-fg-secondary">Declared Component Area: {recordedBoundary?.declaredAreaHa !== undefined
@@ -471,7 +463,13 @@ export const ManualBoundaryComponentCard = memo(function ManualBoundaryComponent
         </div>
       )}
       <p className="rounded-md border border-line bg-surface-raised px-3 py-2 text-sm text-fg-secondary">
-        Calculated boundary area: {evaluation.calculatedAreaHa === undefined ? "Not available until three valid points are entered" : `${formatArea(evaluation.calculatedAreaHa)} ha`}
+        {!evaluation.boundaryArea
+          ? "Calculated boundary area: Not available until three valid points are entered"
+          : evaluation.boundaryArea.kind === "calculated"
+            ? `Calculated boundary area: ${formatArea(evaluation.boundaryArea.areaHa)} ha`
+            : evaluation.boundaryArea.kind === "estimate"
+              ? `Estimated boundary area (not saved): ${formatArea(evaluation.boundaryArea.areaHa)} ha${estimateAccuracySuffix(evaluation.boundaryArea.accuracy)}`
+              : "Calculated boundary area: Not available"}
       </p>
     </article>
   );

@@ -11,8 +11,8 @@ import {
   withCurrentGeometryProjection,
 } from "./mpaBoundaryVersions.ts";
 import {
-  calculateMpaSpatialComponentAreaHa,
-  calculateMpaSpatialExtentAreaHa,
+  estimateMpaSpatialComponentAreaHa,
+  estimateMpaSpatialExtentAreaHa,
   getMpaCompatiblePolygonArrays,
 } from "./mpaSpatialComponents.ts";
 import {
@@ -36,7 +36,7 @@ function component(id: string, order: number, offset = 0, parentComponentId?: st
         ],
       }],
     },
-    calculatedAreaHa: order + 2,
+    gisArea: { areaHa: order + 2, geometryKey: "stored-geometry" },
     declaredAreaHa: order + 3,
     sourceOrdinanceId: "ordinance-establishing",
     coordinateSource: {
@@ -74,7 +74,6 @@ function revisionInput(sourceOrdinanceId = "ordinance-revising", offset = 0.02) 
       coordinateSourceType: "projected-xy" as const,
       epsgCode: "32651",
     },
-    calculatedAreaHa: 5.5,
     declaredAreaHa: 5,
     sourceOrdinanceId,
     effectiveDate: "2026-01-01",
@@ -128,11 +127,11 @@ test("revising a child component does not change the MPA top-level extent", () =
 test("revising a top-level component recalculates the extent and compatibility projection", () => {
   const initialized = ensureInitialBoundaryVersions(mpa([component("A", 0)]));
   const result = createBoundaryRevision(initialized, "A", revisionInput(), "current");
-  assert.equal(
-    result.mpa.area,
-    calculateMpaSpatialExtentAreaHa(result.mpa.spatialComponents || []),
-  );
-  assert.notEqual(result.mpa.area, initialized.area);
+  // A local projection never carries a stored total: whole-MPA areas come from the server or a labelled estimate at display time.
+  assert.ok(Number.isNaN(result.mpa.area));
+  const before = estimateMpaSpatialExtentAreaHa(initialized.spatialComponents || []);
+  const after = estimateMpaSpatialExtentAreaHa(result.mpa.spatialComponents || []);
+  assert.ok(before !== undefined && after !== undefined && before !== after);
   assert.equal(result.mpa.coordinates[0][0], 9);
   assert.equal(result.mpa.coordinates[0][1], 118.02);
 });
@@ -162,10 +161,7 @@ test("Edit Record requires an explicit correction marker to update current geome
     { ...hydrated.coordinateRows[2], longitude: "118", latitude: "9.01" },
   ];
   const edited = { ...hydrated, coordinateRows };
-  const evaluate = (draft: typeof edited) => evaluateManualBoundaryComponent(
-    draft,
-    (coordinates) => coordinates.length,
-  );
+  const evaluate = (draft: typeof edited) => evaluateManualBoundaryComponent(draft);
   assert.match(evaluate(edited).error || "", /boundary revision/i);
 
   const corrected = buildMpaSpatialComponent(
@@ -227,7 +223,7 @@ test("initial history uses the saved geometry and metadata as migration-on-save"
   const version = saved.spatialComponents?.[0].boundaryVersions?.[0];
   assert.deepEqual(version?.geometry, original.geometry);
   assert.deepEqual(version?.coordinateSource, original.coordinateSource);
-  assert.equal(version?.calculatedAreaHa, original.calculatedAreaHa);
+  assert.deepEqual(version?.gisArea, original.gisArea);
   assert.equal(version?.declaredAreaHa, original.declaredAreaHa);
   assert.equal(version?.sourceOrdinanceId, original.sourceOrdinanceId);
 });
@@ -301,20 +297,22 @@ test("an unavailable union does not reuse a stale MPA area", () => {
   assert.equal(Number.isNaN(projected.area), true);
 });
 
-test("explicit components without boundary history project the union area without creating history", () => {
+test("explicit components without boundary history project the union extent without creating history", () => {
   const first = component("first", 0);
   first.geometry.polygons[0].exterior = [
-    [118, 9], [119, 9], [119, 10], [118, 10], [118, 9],
+    [118, 9], [118.1, 9], [118.1, 9.1], [118, 9.1], [118, 9],
   ];
   const second = component("second", 1);
   second.geometry.polygons[0].exterior = [
-    [118.5, 9], [119.5, 9], [119.5, 10], [118.5, 10], [118.5, 9],
+    [118.05, 9], [118.15, 9], [118.15, 9.1], [118.05, 9.1], [118.05, 9],
   ];
   const original = mpa([first, second]);
   const projected = withCurrentGeometryProjection(original, original.spatialComponents || []);
-  const summedAreas = (calculateMpaSpatialComponentAreaHa(first) || 0)
-    + (calculateMpaSpatialComponentAreaHa(second) || 0);
-  assert.ok(projected.area < summedAreas);
+  const summedAreas = (estimateMpaSpatialComponentAreaHa(first) || 0)
+    + (estimateMpaSpatialComponentAreaHa(second) || 0);
+  // Overlap is counted once (union), and the projection itself stores no total.
+  assert.ok(Number.isNaN(projected.area));
+  assert.ok(estimateMpaSpatialExtentAreaHa(projected.spatialComponents || [])! < summedAreas);
   assert.ok(projected.spatialComponents?.every((item) => item.boundaryVersions === undefined));
   assert.ok(original.spatialComponents?.every((item) => item.boundaryVersions === undefined));
 });

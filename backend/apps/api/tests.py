@@ -323,6 +323,7 @@ class PublicMpaApiTests(SimpleTestCase):
                 "parent_component_id": None,
                 "display_order": 0,
                 "geometry": {"type": "MultiPolygon", "coordinates": []},
+                "calculated_area_ha": 6.238390139769391,
                 "approval_payload": {"internal": True},
                 "verified_by": "private-user-id",
             }],
@@ -360,8 +361,11 @@ class PublicMpaApiTests(SimpleTestCase):
                 "parent_component_id",
                 "display_order",
                 "geometry",
+                "calculated_area_ha",
             },
         )
+        # Full precision is kept until presentation (the client formats three decimals).
+        self.assertEqual(payload["spatial_components"][0]["calculated_area_ha"], 6.238390139769391)
 
     @patch("apps.api.public_mpa_views.get_public_system_settings")
     @patch("apps.api.public_mpa_views.list_public_mpa_projections")
@@ -447,11 +451,15 @@ class PublicMpaProjectionTests(SimpleTestCase):
         public_extent.return_value = (
             {"type": "MultiPolygon", "coordinates": []},
             12.5,
+            [12.25],
         )
 
         projection = project_public_mpa(self.mpa(self.component()))
 
         self.assertEqual(projection["area_ha"], 12.5)
+        # The component's own area is measured on exactly its published geometry, in the same statement.
+        self.assertEqual(public_extent.call_args.args[1][0].geometry, self.geometry)
+        self.assertEqual(projection["spatial_components"][0]["calculated_area_ha"], 12.25)
         self.assertEqual(
             projection["spatial_components"][0]["geometry"],
             {"type": "MultiPolygon", "coordinates": []},
@@ -486,6 +494,7 @@ class PublicMpaProjectionTests(SimpleTestCase):
         public_extent.return_value = (
             {"type": "MultiPolygon", "coordinates": []},
             12.5,
+            [12.5, 0.75],
         )
         parent = self.component()
         child = self.component()
@@ -505,6 +514,15 @@ class PublicMpaProjectionTests(SimpleTestCase):
         public_extent.assert_called_once()
         self.assertEqual(len(public_extent.call_args.args[0]), 1)
         self.assertEqual(len(projection["spatial_components"]), 2)
+        # Both eligible components are measured (child included), each on its own geometry; the extent excludes the child.
+        self.assertEqual(
+            [item.geometry.ewkb for item in public_extent.call_args.args[1]],
+            [b"public-geometry", b"child-geometry"],
+        )
+        self.assertEqual(
+            [item["calculated_area_ha"] for item in projection["spatial_components"]],
+            [12.5, 0.75],
+        )
 
     @patch("apps.domain.services.publication._public_extent")
     @patch("apps.domain.services.publication.validate_boundary_geometry")
@@ -515,6 +533,7 @@ class PublicMpaProjectionTests(SimpleTestCase):
         public_extent.return_value = (
             {"type": "MultiPolygon", "coordinates": []},
             12.5,
+            [12.5],
         )
 
         projection = project_public_mpa(
@@ -549,6 +568,7 @@ class PublicMpaProjectionTests(SimpleTestCase):
         public_extent.return_value = (
             {"type": "MultiPolygon", "coordinates": []},
             10.0,
+            [9.5],
         )
 
         projection = project_public_mpa(self.mpa(component))
@@ -558,6 +578,9 @@ class PublicMpaProjectionTests(SimpleTestCase):
             public_extent.call_args.args[0][0].geometry,
             historical_geometry,
         )
+        # The historical fallback geometry is the one measured for the component, not the ineligible current one.
+        self.assertEqual(public_extent.call_args.args[1][0].geometry, historical_geometry)
+        self.assertEqual(projection["spatial_components"][0]["calculated_area_ha"], 9.5)
 
 
 class LegalResolverTests(SimpleTestCase):
@@ -1008,7 +1031,7 @@ class ApprovalRequestSerializerTests(SimpleTestCase):
         self.assertEqual(data["previous_snapshot"], {"status": "active"})
         self.assertIsNone(data["approved_snapshot"])
 
-    @patch("apps.api.approval_serializers.calculate_geometry_area_hectares")
+    @patch("apps.api.approval_serializers.geometry_area_hectares_or_none")
     def test_boundary_review_detail_includes_geometry_source_and_calculated_area(
         self, calculate_area
     ):

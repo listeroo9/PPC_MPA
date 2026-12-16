@@ -9,6 +9,7 @@ import type {
   MpaSpatialPolygon,
 } from "../data/mockData.ts";
 import type { VerificationStatus } from "../lib/ordinanceImport.ts";
+import { gisAreaFromApi } from "../lib/gisArea.ts";
 
 export type SpatialComponentStatus = "active" | "retired";
 export type BoundaryVersionStatus = "draft" | "pending" | "current" | "historical" | "rejected";
@@ -79,6 +80,8 @@ export type GeoJsonGeometryDto =
 
 export interface BoundaryDetailDto extends BoundaryHistoryDto {
   geometry: GeoJsonGeometryDto | null;
+  /** PostGIS area of exactly this version's geometry (hectares); null when it cannot be measured; absent from older backends. */
+  calculated_area_ha?: number | null;
 }
 
 export interface BoundaryDraftInput {
@@ -392,10 +395,13 @@ export function mapBoundaryDetail(dto: BoundaryDetailDto): MpaBoundaryVersion {
       title: dto.source_ordinance.title,
     }
     : undefined;
+  const geometry = mapGeometry(dto.geometry ?? null);
   return {
     id: dto.boundary_version_id,
     spatialComponentId: dto.spatial_component_id,
-    geometry: mapGeometry(dto.geometry ?? null),
+    geometry,
+    // Measured by the server on this version's own geometry; invalid values are treated as unavailable.
+    gisArea: gisAreaFromApi(dto.calculated_area_ha, geometry),
     coordinateSource: dto.coordinate_source ?? undefined,
     declaredAreaHa: dto.declared_area_ha === null ? undefined : Number(dto.declared_area_ha),
     sourceOrdinanceId: dto.source_ordinance?.ordinance_id,

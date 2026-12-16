@@ -146,7 +146,6 @@ function legalScopeLinks(detail: OrdinanceDetail): LegalScopeMpa[] {
 }
 
 /** The metadata-scope record form shows no boundaries, so it never calculates an area, previews a boundary or proposes a new MPA. */
-const noArea = () => 0;
 const ignoreMetadataCallback = () => {};
 
 export function BackendOrdinances() {
@@ -955,7 +954,6 @@ export function BackendOrdinances() {
             isStaff={isStaffOnly}
             role={user?.role || "staff"}
             actorId={user?.id}
-            calculateArea={noArea}
             onPreviewChange={ignoreMetadataCallback}
             onSaveDraft={ignoreMetadataCallback}
             onSaveMpa={(mpa) => saveOrdinanceSideMetadata(mpa, { reason: "" })}

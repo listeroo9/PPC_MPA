@@ -1,14 +1,14 @@
 import { sourceOnlyCoordinateSource } from "./spatialSourceDisplay.ts";
-import type { MPA, MpaSpatialComponent } from "../data/mockData";
+import type { MPA, MpaBoundaryVersion, MpaSpatialComponent } from "../data/mockData";
 import {
-  calculateMpaSpatialExtentAreaHa,
-  calculateMpaSpatialComponentAreaHa,
   createMpaSpatialComponentId,
   getMpaSpatialComponents,
   projectSpatialComponentsToLegacyGeometry,
 } from "./mpaSpatialComponents.ts";
 import type { MpaSpatialComponentStatus } from "../data/mockData";
 import { boundaryStatusLabel, verificationStatusLabel } from "./boundaryStatusLabels.ts";
+import { resolveDisplayedArea } from "./displayedArea.ts";
+import type { DisplayedArea } from "./gisArea.ts";
 import {
   hasManualCoordinateInput,
   parseManualCoordinateRows,
@@ -45,7 +45,8 @@ export interface ManualBoundaryComponentEvaluation {
   parsed: ParsedManualCoordinates;
   isSourceOnly: boolean;
   error?: string;
-  calculatedAreaHa?: number;
+  /** Unchanged saved geometry: its server value (or unavailable). Entered/edited geometry: a labelled client estimate. */
+  boundaryArea?: DisplayedArea;
 }
 
 export interface ManualMpaSpatialFields {
@@ -63,6 +64,26 @@ export function preferredBoundaryVersionForDisplay(
     (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
   );
   return versions.find((version) => version.status === "current") ?? versions[0];
+}
+
+/** The boundary the read-only record card shows as "Recorded Boundary": the newest draft, otherwise the preferred display version. */
+export function recordedBoundaryVersionForDisplay(
+  component: Pick<MpaSpatialComponent, "boundaryVersions">,
+) {
+  return component.boundaryVersions
+    ?.filter((version) => version.status === "draft")
+    .sort((left, right) => (right.createdAt || "").localeCompare(left.createdAt || ""))[0]
+    ?? preferredBoundaryVersionForDisplay(component);
+}
+
+/**
+ * Area of the recorded boundary's OWN geometry (not the current version's): the server value measured on exactly that version, or
+ * unavailable. A recorded version is saved geometry, so it is never estimated.
+ */
+export function recordedBoundaryArea(
+  recordedBoundary: Pick<MpaBoundaryVersion, "geometry" | "gisArea"> | undefined,
+): DisplayedArea {
+  return resolveDisplayedArea(recordedBoundary?.geometry, recordedBoundary?.gisArea, "saved");
 }
 
 export function getParentBoundaryAvailability(
@@ -311,7 +332,6 @@ export function reactivateManualBoundaryComponent(
 
 export function evaluateManualBoundaryComponent(
   draft: ManualBoundaryComponentDraft,
-  calculateArea: (coordinates: [number, number][]) => number,
   options: { allowGeometryChanges?: boolean } = {},
 ): ManualBoundaryComponentEvaluation {
   const parsed = parseManualCoordinateRows(
@@ -374,16 +394,21 @@ export function evaluateManualBoundaryComponent(
       error: "Coordinate edits to an existing component must use Revise Boundary. Use this form for metadata and source corrections.",
     };
   }
-  const calculatedAreaHa = parsed.status === "valid" && parsed.coordinates.length >= 3
+  const boundaryArea: DisplayedArea | undefined = parsed.status === "valid" && parsed.coordinates.length >= 3
     ? draft.originalComponent && matchesOriginalExterior
-      ? calculateMpaSpatialComponentAreaHa(draft.originalComponent)
-      : calculateArea(parsed.coordinates)
+      // Unchanged saved geometry: only its own server value.
+      ? resolveDisplayedArea(draft.originalComponent.geometry, draft.originalComponent.gisArea, "saved")
+      // Entered or edited geometry is not saved yet: a labelled estimate (invalid topology is never estimated).
+      : resolveDisplayedArea({
+        type: "MultiPolygon",
+        polygons: [{ exterior: parsed.coordinates.map(([latitude, longitude]) => [longitude, latitude] as [number, number]) }],
+      }, undefined, "unsaved")
     : undefined;
   const declaredAreaText = draft.declaredAreaHa.trim();
   if (declaredAreaText && (!Number.isFinite(Number(declaredAreaText)) || Number(declaredAreaText) < 0)) {
-    return { draft, parsed, isSourceOnly, calculatedAreaHa, error: "Declared component area must be zero or greater, or left blank." };
+    return { draft, parsed, isSourceOnly, boundaryArea, error: "Declared component area must be zero or greater, or left blank." };
   }
-  return { draft, parsed, isSourceOnly, calculatedAreaHa };
+  return { draft, parsed, isSourceOnly, boundaryArea };
 }
 
 export function getManualBoundaryPreviewCoordinates(
@@ -452,14 +477,8 @@ export function buildMpaSpatialComponent(
         coordinateSource: sourceInputUnchanged
           ? version.coordinateSource
           : parsed.sourceMetadata,
-        calculatedAreaHa: hasGeometry
-          ? calculateMpaSpatialComponentAreaHa({
-            id: draft.id,
-            mpaId,
-            displayOrder: draft.displayOrder,
-            geometry,
-          })
-          : version.calculatedAreaHa,
+        // The corrected geometry is not saved yet: its old server value is dropped (the save response brings the new one).
+        gisArea: hasGeometry && !(coordinatesUnchanged || preserveComplexGeometry) ? undefined : version.gisArea,
         declaredAreaHa: declaredAreaText ? Number(declaredAreaText) : undefined,
         verificationStatus: hasGeometry ? "unreviewed" : version.verificationStatus,
       }
@@ -475,17 +494,8 @@ export function buildMpaSpatialComponent(
     parentComponentId: draft.parentComponentId || undefined,
     displayOrder: draft.displayOrder,
     geometry,
-    calculatedAreaHa: hasGeometry
-      ? (coordinatesUnchanged || preserveComplexGeometry)
-        && draft.originalComponent?.calculatedAreaHa !== undefined
-        ? draft.originalComponent.calculatedAreaHa
-        : calculateMpaSpatialComponentAreaHa({
-          id: draft.id,
-          mpaId,
-          displayOrder: draft.displayOrder,
-          geometry,
-        })
-      : draft.originalComponent?.calculatedAreaHa,
+    // Kept only while the geometry is the original one; replaced geometry has no server value until it is saved and read back.
+    gisArea: hasGeometry && !(coordinatesUnchanged || preserveComplexGeometry) ? undefined : draft.originalComponent?.gisArea,
     declaredAreaHa: declaredAreaText ? Number(declaredAreaText) : undefined,
     coordinateSource: sourceInputUnchanged && draft.originalComponent
       ? draft.originalComponent.coordinateSource || draft.originalComponent.compatibility?.inheritedCoordinateSource
@@ -510,7 +520,8 @@ export function buildManualMpaSpatialFields(
     mpaId,
   ));
   const projection = projectSpatialComponentsToLegacyGeometry(spatialComponents);
-  const area = calculateMpaSpatialExtentAreaHa(spatialComponents) ?? Number.NaN;
+  // A pre-save extent is only an estimate; the saved record's area comes from the server.
+  const area = Number.NaN;
   const activeComponents = spatialComponents.filter((component) => component.status !== "retired");
   return {
     spatialComponents,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { MPA, MpaBoundaryVersion, MpaSpatialComponent, Ordinance } from "../data/mockData.ts";
+import { gisGeometryKey } from "./gisArea.ts";
 import {
   analyzeBoundaryVerificationReadiness,
 } from "./boundaryVerification.ts";
@@ -177,7 +178,11 @@ test("child outside its parent and a parent revision excluding an active child a
 });
 
 test("overlap and area discrepancy are warnings rather than blockers", () => {
-  const firstVersion = version("first-version", "first", square(0), "current", { declaredAreaHa: 5 });
+  // The calculated side of the comparison is the server value measured on this version's own geometry.
+  const firstVersion = version("first-version", "first", square(0), "current", {
+    declaredAreaHa: 5,
+    gisArea: { areaHa: 1.234, geometryKey: gisGeometryKey(square(0)) },
+  });
   const first = component("first", 0, square(0), undefined, [firstVersion]);
   const second = component("second", 1, square(0.005));
   const record = mpa([first, second]);
@@ -185,7 +190,16 @@ test("overlap and area discrepancy are warnings rather than blockers", () => {
   assert.equal(readiness.eligible, true);
   assert.ok(readiness.warnings.some((warning) => warning.includes("overlaps")));
   assert.ok(readiness.warnings.some((warning) => warning.includes("areas differ")));
-  assert.notEqual(readiness.areaDifferenceHa, 0);
+  assert.equal(readiness.calculatedAreaHa, 1.234);
+  assert.ok(Math.abs(readiness.areaDifferenceHa! - (1.234 - 5)) < 1e-12);
+
+  // Without a server value there is no calculated area and no comparison (never a client estimate, never the declared value).
+  const unmeasured = mpa([component("first", 0, square(0), undefined, [{ ...firstVersion, gisArea: undefined }]), second]);
+  const unmeasuredReadiness = analyzeBoundaryVerificationReadiness(unmeasured, "first", "first-version", [sourceOrdinance]);
+  assert.equal(unmeasuredReadiness.calculatedAreaHa, undefined);
+  assert.equal(unmeasuredReadiness.areaDifferenceHa, undefined);
+  assert.ok(!unmeasuredReadiness.warnings.some((warning) => warning.includes("areas differ")));
+  assert.equal(unmeasuredReadiness.eligible, true);
 });
 
 test("missing and retired source ordinance provenance remains visible without inventing metadata", () => {

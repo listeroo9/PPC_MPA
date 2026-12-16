@@ -10,6 +10,7 @@ import {
 } from "@turf/turf";
 import type { MPA, MpaSpatialComponent, MpaSpatialGeometry, MpaSpatialPolygon, MpaSpatialPosition } from "../data/mockData";
 import { createClientKey } from "./clientKey.ts";
+import { type EstimateAccuracy, estimateGeometryAreaHa, estimateMultiPolygonCoordinatesAreaHa } from "./gisArea.ts";
 
 type LegacyLatLng = [number, number];
 
@@ -68,7 +69,8 @@ function currentVersionProjection(component: MpaSpatialComponent): MpaSpatialCom
     ...component,
     geometry: version.geometry,
     coordinateSource: version.coordinateSource,
-    calculatedAreaHa: version.calculatedAreaHa,
+    // The server value travels only with the geometry it measured.
+    gisArea: version.gisArea,
     declaredAreaHa: version.declaredAreaHa,
     verificationStatus: version.verificationStatus,
   };
@@ -212,7 +214,7 @@ function geometryFeature(geometry: MpaSpatialGeometry) {
   ));
 }
 
-export function validateMpaSpatialGeometry(geometry: MpaSpatialGeometry): string[] {
+export function validateMpaSpatialGeometry(geometry: MpaSpatialGeometry | null | undefined): string[] {
   if (!geometry || geometry.type !== "MultiPolygon" || !Array.isArray(geometry.polygons)
     || geometry.polygons.length === 0) {
     return ["Geometry must contain at least one polygon."];
@@ -243,7 +245,9 @@ export function validateMpaSpatialGeometry(geometry: MpaSpatialGeometry): string
 }
 
 export interface MpaSpatialExtentResult {
-  areaHa?: number;
+  /** Client ESTIMATE (proj4 ellipsoidal area of the Turf union); saved extents are measured by the server instead. */
+  estimateAreaHa?: number;
+  estimateAccuracy?: EstimateAccuracy;
   warnings: string[];
   errors: string[];
 }
@@ -253,18 +257,29 @@ function componentGeometryErrors(component: MpaSpatialComponent): string[] {
   return validateMpaSpatialGeometry(component.geometry).map((error) => `${label}: ${error}`);
 }
 
-function componentAreaHa(component: MpaSpatialComponent): number | undefined {
+/** Turf (spherical) area for INTERNAL topology comparisons only (overlap/duplicate checks); never displayed. */
+function topologyAreaHa(component: MpaSpatialComponent): number | undefined {
   if (validateMpaSpatialGeometry(component.geometry).length) return undefined;
   try {
-    return area(geometryFeature(component.geometry)) / 10_000;
+    const areaHa = area(geometryFeature(component.geometry)) / 10_000;
+    return Number.isFinite(areaHa) && areaHa >= 0 ? areaHa : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Calculates the valid area of one component, including holes and all polygon parts. */
-export function calculateMpaSpatialComponentAreaHa(component: MpaSpatialComponent): number | undefined {
-  return componentAreaHa(currentVersionProjection(component));
+/**
+ * Client ESTIMATE (proj4 ellipsoidal) of one valid geometry, holes subtracted. Undefined for missing, invalid or unsupported geometry;
+ * never a declared area and never a placeholder 0. Saved geometry is measured by the server (`gisArea`), not by this function.
+ */
+export function estimateMpaSpatialGeometryAreaHa(geometry: MpaSpatialGeometry | null | undefined): number | undefined {
+  if (!geometry || validateMpaSpatialGeometry(geometry).length) return undefined;
+  return estimateGeometryAreaHa(geometry)?.areaHa;
+}
+
+/** Client ESTIMATE of one component's current-version geometry (see `estimateMpaSpatialGeometryAreaHa`). */
+export function estimateMpaSpatialComponentAreaHa(component: MpaSpatialComponent): number | undefined {
+  return estimateMpaSpatialGeometryAreaHa(currentVersionProjection(component).geometry);
 }
 
 function intersectionAreaHa(left: MpaSpatialComponent, right: MpaSpatialComponent): number {
@@ -319,7 +334,7 @@ export function analyzeMpaSpatialExtent(components: MpaSpatialComponent[]): MpaS
   const allTopLevel = topLevelComponents(components.map(currentVersionProjection));
   const topLevel = allTopLevel.filter(isActiveComponent);
   if (topLevel.length === 0) return {
-    areaHa: allTopLevel.length > 0 ? 0 : undefined,
+    ...(allTopLevel.length > 0 ? { estimateAreaHa: 0, estimateAccuracy: "within-tolerance" as const } : {}),
     warnings: [],
     errors: [],
   };
@@ -341,8 +356,8 @@ export function analyzeMpaSpatialExtent(components: MpaSpatialComponent[]): MpaS
         try {
           const overlapHa = intersectionAreaHa(left, right);
           if (overlapHa > AREA_EPSILON_HA) {
-            const leftArea = componentAreaHa(left) || 0;
-            const rightArea = componentAreaHa(right) || 0;
+            const leftArea = topologyAreaHa(left) || 0;
+            const rightArea = topologyAreaHa(right) || 0;
             const duplicate = Math.abs(overlapHa - leftArea) <= AREA_EPSILON_HA
               && Math.abs(overlapHa - rightArea) <= AREA_EPSILON_HA;
             warnings.push(duplicate
@@ -359,13 +374,18 @@ export function analyzeMpaSpatialExtent(components: MpaSpatialComponent[]): MpaS
   try {
     const features = topLevel.map((component) => geometryFeature(component.geometry));
     const merged = features.length === 1 ? features[0] : union(featureCollection(features));
-    return { areaHa: merged ? area(merged) / 10_000 : 0, warnings, errors: [] };
+    if (!merged) return { estimateAreaHa: 0, estimateAccuracy: "within-tolerance", warnings, errors: [] };
+    const polygons = merged.geometry.type === "Polygon" ? [merged.geometry.coordinates] : merged.geometry.coordinates;
+    const estimate = estimateMultiPolygonCoordinatesAreaHa(polygons);
+    return estimate
+      ? { estimateAreaHa: estimate.areaHa, estimateAccuracy: estimate.accuracy, warnings, errors: [] }
+      : { warnings, errors: [] };
   } catch {
     return { warnings, errors: ["The MPA extent could not be calculated from the component boundaries."] };
   }
 }
 
-/** Returns the union-based area, or undefined when active top-level geometry is invalid. */
-export function calculateMpaSpatialExtentAreaHa(components: MpaSpatialComponent[]): number | undefined {
-  return analyzeMpaSpatialExtent(components).areaHa;
+/** Client ESTIMATE of the union-based extent, or undefined when active top-level geometry is invalid. */
+export function estimateMpaSpatialExtentAreaHa(components: MpaSpatialComponent[]): number | undefined {
+  return analyzeMpaSpatialExtent(components).estimateAreaHa;
 }

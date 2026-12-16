@@ -25,6 +25,7 @@ import { PublicMpaDetails } from "./PublicMapViewer";
 import { presentMeatResult, reviewedResultFromPublic } from "../lib/meatReporting";
 import { getApiErrorMessage } from "../api/errors.ts";
 import { toast } from "sonner";
+import { resolveDisplayedExtent } from "../lib/displayedArea";
 
 export function AuthenticatedMap() {
   const { searchMpas, getMpaById } = useMpa();
@@ -204,10 +205,15 @@ export function AuthenticatedMap() {
 
   const toggleClass = (on: boolean) => `${on ? "border-brand bg-selected text-fg hover:bg-selected" : ""}`;
 
+  // Current-only server extent, shown only when it measured exactly the current versions drawn here; never an estimate.
+  const selectedExtent = selectedMpa ? resolveDisplayedExtent(selectedMpa, { allowEstimate: false }) : undefined;
+  const selectedExtentHa = selectedExtent?.kind === "calculated" ? selectedExtent.areaHa : undefined;
   const detailContent = selectedMpa ? (
     <div className="divide-y divide-line">
       <SelectedMpaHeader
         mpa={selectedMpa}
+        calculatedAreaHa={selectedExtentHa}
+        calculatedAreaNote="Calculated current GIS area"
         actions={(
           <>
             <Button type="button" variant="secondary" size="icon" onClick={() => { if (selectedComponentId) selectComponent(selectedMpa, selectedComponentId); else setFocusMpaId(selectedMpa.id); }} aria-label={selectedComponentId ? "Zoom to selected boundary component" : "Zoom to selected MPA"}><LocateFixed aria-hidden="true" /></Button>

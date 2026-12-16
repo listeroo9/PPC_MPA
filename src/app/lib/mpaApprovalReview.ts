@@ -7,14 +7,15 @@ import type {
 import type { MpaBoundaryRequest } from "../contexts/MpaContext.tsx";
 import {
   analyzeMpaSpatialExtent,
-  calculateMpaSpatialComponentAreaHa,
-  calculateMpaSpatialExtentAreaHa,
+  estimateMpaSpatialExtentAreaHa,
   getMpaSpatialComponents,
   validateMpaSpatialComponents,
   validateMpaSpatialContainment,
   validateMpaSpatialGeometry,
 } from "./mpaSpatialComponents.ts";
 import { getBoundaryRevisionPreviewMpa } from "./mpaBoundaryVersions.ts";
+import { resolveDisplayedArea } from "./displayedArea.ts";
+import type { GisArea } from "./gisArea.ts";
 
 export type MpaSpatialChangeKind =
   | "boundary-revision"
@@ -35,7 +36,8 @@ export interface BoundarySnapshot {
   status?: MpaBoundaryVersion["status"];
   geometry: MpaSpatialGeometry;
   coordinateSource?: MpaSpatialComponent["coordinateSource"];
-  calculatedAreaHa?: number;
+  /** Server value of exactly `geometry` (carried with it); absent for unsaved proposals. */
+  gisArea?: GisArea;
   declaredAreaHa?: number;
   sourceOrdinanceId?: string;
   effectiveDate?: string;
@@ -56,8 +58,12 @@ export interface MpaSpatialChangeReview {
   proposedComponent?: MpaSpatialComponent;
   currentBoundary?: BoundarySnapshot;
   proposedBoundary?: BoundarySnapshot;
+  /** Current boundary: its server-measured value only. */
   currentAreaHa?: number;
+  /** Proposed boundary: its own server value when saved and measured, otherwise a client estimate (see `proposedAreaKind`). */
   proposedAreaHa?: number;
+  proposedAreaKind?: "calculated" | "estimate";
+  /** Only when both sides are server values (an estimate is never subtracted from a calculated value). */
   areaDifferenceHa?: number;
   currentExtentHa?: number;
   proposedExtentHa?: number;
@@ -89,7 +95,7 @@ function snapshotFromComponent(
     status: version?.status,
     geometry: version?.geometry ?? component.geometry,
     coordinateSource: version ? version.coordinateSource : component.coordinateSource,
-    calculatedAreaHa: version ? version.calculatedAreaHa : component.calculatedAreaHa,
+    gisArea: version ? version.gisArea : component.gisArea,
     declaredAreaHa: version ? version.declaredAreaHa : component.declaredAreaHa,
     sourceOrdinanceId: version ? version.sourceOrdinanceId : component.sourceOrdinanceId,
     effectiveDate: version?.effectiveDate,
@@ -106,12 +112,9 @@ function uniqueCurrentVersion(component: MpaSpatialComponent): MpaBoundaryVersio
   return currentVersions.length === 1 ? currentVersions[0] : undefined;
 }
 
-function boundaryArea(component: MpaSpatialComponent, boundary: BoundarySnapshot): number | undefined {
-  return calculateMpaSpatialComponentAreaHa({
-    ...component,
-    geometry: boundary.geometry,
-    boundaryVersions: undefined,
-  });
+/** The current (approved) boundary is saved geometry: its server value or nothing. A proposal may be estimated (labelled). */
+function boundaryArea(boundary: BoundarySnapshot, context: "saved" | "unsaved") {
+  return resolveDisplayedArea(boundary.geometry, boundary.gisArea, context);
 }
 
 function geometryCounts(geometry: MpaSpatialGeometry): BoundaryGeometryCounts {
@@ -144,7 +147,8 @@ function componentExtent(
   if (replacement && !replaced.some((component) => component.id === componentId)) {
     replaced.push(replacement);
   }
-  return calculateMpaSpatialExtentAreaHa(replaced);
+  // A hypothetical extent (current set with one component replaced): always a client estimate.
+  return estimateMpaSpatialExtentAreaHa(replaced);
 }
 
 function reviewForChange(
@@ -169,18 +173,17 @@ function reviewForChange(
     : options.proposedBoundary
       ?? (proposedComponent ? snapshotFromComponent(proposedComponent, uniqueCurrentVersion(proposedComponent)) : undefined);
   const isTopLevel = Boolean(proposedComponent ? !proposedComponent.parentComponentId : currentComponent && !currentComponent.parentComponentId);
-  const currentAreaHa = currentComponent && currentBoundary
-    ? boundaryArea(currentComponent, currentBoundary)
-    : undefined;
-  const proposedAreaHa = proposedComponent && proposedBoundary
-    ? boundaryArea(proposedComponent, proposedBoundary)
-    : undefined;
+  const currentArea = currentComponent && currentBoundary ? boundaryArea(currentBoundary, "saved") : undefined;
+  const proposedArea = proposedComponent && proposedBoundary ? boundaryArea(proposedBoundary, "unsaved") : undefined;
+  const currentAreaHa = currentArea?.kind === "calculated" ? currentArea.areaHa : undefined;
+  const proposedAreaHa = proposedArea && proposedArea.kind !== "unavailable" ? proposedArea.areaHa : undefined;
+  const proposedAreaKind = proposedArea && proposedArea.kind !== "unavailable" ? proposedArea.kind : undefined;
   const replacedComponent = proposedComponent && proposedBoundary
     ? {
       ...proposedComponent,
       geometry: proposedBoundary.geometry,
       coordinateSource: proposedBoundary.coordinateSource,
-      calculatedAreaHa: proposedAreaHa,
+      gisArea: proposedBoundary.gisArea,
       boundaryVersions: undefined,
     }
     : undefined;
@@ -224,7 +227,8 @@ function reviewForChange(
     proposedBoundary,
     currentAreaHa,
     proposedAreaHa,
-    areaDifferenceHa: currentAreaHa !== undefined && proposedAreaHa !== undefined
+    proposedAreaKind,
+    areaDifferenceHa: currentAreaHa !== undefined && proposedAreaHa !== undefined && proposedAreaKind === "calculated"
       ? proposedAreaHa - currentAreaHa
       : undefined,
     currentExtentHa,

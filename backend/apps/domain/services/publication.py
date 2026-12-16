@@ -5,7 +5,7 @@ from django.db import connection
 
 from apps.domain.models import MpaComponentBoundaryVersion
 from apps.domain.selectors import mpas as mpa_selectors
-from apps.domain.services.spatial import validate_boundary_geometry
+from apps.domain.services.spatial import area_hectares_sql, validate_boundary_geometry
 
 
 @dataclass(frozen=True)
@@ -167,11 +167,16 @@ def resolve_public_boundary(component) -> PublicBoundaryResolution:
     )
 
 
-def _public_extent(components):
+def _public_extent(components, measured=()):
+    """One statement per MPA: the union of ``components`` (GeoJSON + area) and,
+    in the same round trip, the canonical area of each ``measured`` geometry
+    (in order; None where it cannot be measured).
+    """
     geometry_hex = [bytes(component.geometry.ewkb).hex() for component in components]
+    measured_hex = [bytes(item.geometry.ewkb).hex() for item in measured]
     with connection.cursor() as cursor:
         cursor.execute(
-            """
+            f"""
             WITH supplied AS (
                 SELECT ST_GeomFromEWKB(decode(value, 'hex')) AS geometry
                 FROM unnest(%s::text[]) AS value
@@ -179,20 +184,33 @@ def _public_extent(components):
             merged AS (
                 SELECT ST_Union(geometry) AS geometry
                 FROM supplied
+            ),
+            measured AS (
+                SELECT position, ST_GeomFromEWKB(decode(value, 'hex')) AS geometry
+                FROM unnest(%s::text[]) WITH ORDINALITY AS item(value, position)
             )
             SELECT
-                ST_AsGeoJSON(geometry),
-                ST_Area(geometry::geography) / 10000.0
+                ST_AsGeoJSON(merged.geometry),
+                ST_Area(merged.geometry::geography) / 10000.0,
+                ARRAY(
+                    SELECT {area_hectares_sql("measured.geometry")}
+                    FROM measured
+                    ORDER BY measured.position
+                )::double precision[]
             FROM merged
-            WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+            WHERE merged.geometry IS NOT NULL AND NOT ST_IsEmpty(merged.geometry)
             """,
-            [geometry_hex],
+            [geometry_hex, measured_hex],
         )
         result = cursor.fetchone()
     if result is None:
-        return None, None
-    geometry_json, area_ha = result
-    return json.loads(geometry_json), float(area_ha)
+        return None, None, []
+    geometry_json, area_ha, measured_areas = result
+    return (
+        json.loads(geometry_json),
+        float(area_ha),
+        [None if value is None else float(value) for value in measured_areas],
+    )
 
 
 def project_public_mpa(mpa):
@@ -218,20 +236,29 @@ def project_public_mpa(mpa):
     ):
         return None
 
-    geometry, area_ha = _public_extent(
+    eligible_components = [
+        component
+        for component in active_components
+        if resolutions[component.spatial_component_id].eligible
+    ]
+    # Each component's area is measured on exactly the geometry it publishes
+    # (current verified, historical fallback or legacy), in the same statement.
+    geometry, area_ha, component_areas = _public_extent(
         [
             resolutions[component.spatial_component_id]
             for component in top_level_components
-        ]
+        ],
+        [
+            resolutions[component.spatial_component_id]
+            for component in eligible_components
+        ],
     )
     if geometry is None:
         return None
 
     public_components = []
-    for component in active_components:
+    for component, component_area_ha in zip(eligible_components, component_areas, strict=True):
         resolution = resolutions[component.spatial_component_id]
-        if not resolution.eligible:
-            continue
         public_components.append(
             {
                 "id": str(component.spatial_component_id),
@@ -244,6 +271,7 @@ def project_public_mpa(mpa):
                 ),
                 "display_order": component.display_order,
                 "geometry": json.loads(resolution.geometry.geojson),
+                "calculated_area_ha": component_area_ha,
             }
         )
 

@@ -12,7 +12,6 @@ import {
   resolveMpaLegalBasis,
   summarizeMpaSpatialStructure,
 } from "./dashboardReportSelectors.ts";
-import { calculateMpaSpatialExtentAreaHa } from "./mpaSpatialComponents.ts";
 
 const mpa = (changes: Partial<MPA> = {}): MPA => ({
   id: "mpa-1",
@@ -103,10 +102,17 @@ test("current MPA area uses current top-level component versions and excludes re
   });
   const nested = component("child", polygon(0.2), { parentComponentId: parent.id });
   const retiredTop = component("retired", polygon(0.3), { status: "retired" });
-  const record = mpa({ spatialComponents: [parent, nested, retiredTop] });
-  const expected = calculateMpaSpatialExtentAreaHa([parent]);
-  assert.equal(currentMpaAreaHa(record), expected);
+  // The server measured the current-only union of active top-level components (here: the parent's current version).
+  const record = mpa({
+    spatialComponents: [parent, nested, retiredTop],
+    gisExtent: { areaHa: 0.4321, complete: true, boundaryVersionIds: ["current"] },
+  });
+  assert.equal(currentMpaAreaHa(record), 0.4321);
   const summary = summarizeMpaSpatialStructure(record);
+  assert.equal(summary.currentAreaHa, 0.4321);
+  // A server extent of another version set, or an incomplete one, is never reported.
+  assert.equal(summarizeMpaSpatialStructure({ ...record, gisExtent: { areaHa: 0.4321, complete: true, boundaryVersionIds: ["old"] } }).currentAreaHa, undefined);
+  assert.equal(currentMpaAreaHa({ ...record, gisExtent: { areaHa: null, complete: false, boundaryVersionIds: [] } }), undefined);
   assert.equal(summary.activeComponents, 2);
   assert.equal(summary.topLevelComponents, 1);
   assert.equal(summary.nestedComponents, 1);
@@ -183,11 +189,10 @@ test("archive filtering supports Active, Archived, and All without dropping hist
   assert.equal(filterMpasByLifecycle(records, "all").length, 3);
 });
 
-test("legacy MPA without explicit components still has a safe calculated area", () => {
+test("legacy MPA without explicit components: no client calculation, only a server extent when one exists", () => {
   const record = mpa({ spatialComponents: undefined, area: 9876 });
-  const areaHa = currentMpaAreaHa(record);
-  assert.ok(areaHa !== undefined && areaHa > 0);
-  assert.notEqual(areaHa, record.area);
+  assert.equal(currentMpaAreaHa(record), undefined);
+  assert.equal(currentMpaAreaHa({ ...record, gisExtent: { areaHa: 12.5, complete: true, boundaryVersionIds: [] } }), 12.5);
   const summary = summarizeMpaSpatialStructure(record);
   assert.equal(summary.activeComponents, 1);
   assert.equal(summary.topLevelComponents, 1);

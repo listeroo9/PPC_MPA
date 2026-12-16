@@ -1,7 +1,5 @@
 import type { MPA, MpaBoundaryVersion, MpaSpatialComponent } from "../data/mockData";
 import {
-  calculateMpaSpatialComponentAreaHa,
-  calculateMpaSpatialExtentAreaHa,
   projectSpatialComponentsToLegacyGeometry,
   validateMpaSpatialGeometry,
 } from "./mpaSpatialComponents.ts";
@@ -136,19 +134,22 @@ export function projectMpaToPublishedBoundary(mpa: MPA): MPA | undefined {
     return [{
       ...component,
       geometry: resolution.geometry,
-      calculatedAreaHa: selectedVersion
-        ? calculateMpaSpatialComponentAreaHa({ ...component, geometry: resolution.geometry, boundaryVersions: undefined })
-        : component.calculatedAreaHa,
+      // The server value of the selected geometry only (keyed to it); a component's own value describes only its own geometry.
+      gisArea: selectedVersion ? selectedVersion.gisArea : component.gisArea,
       ...(selectedVersion ? { declaredAreaHa: selectedVersion.declaredAreaHa } : {}),
       verificationStatus: resolution.verificationState === "verified" ? "verified" as const : undefined,
       boundaryVersions: undefined,
     }];
   });
   const legacyGeometry = projectSpatialComponentsToLegacyGeometry(components);
+  // The incoming server area describes the incoming geometry only: it is kept when nothing was substituted or dropped, otherwise the
+  // whole-MPA area is unavailable (never re-estimated for published output).
+  const unchanged = components.length === mpa.spatialComponents.length
+    && components.every((component, index) => component.geometry === mpa.spatialComponents![index].geometry);
   return {
     ...mpa,
     spatialComponents: components,
-    area: calculateMpaSpatialExtentAreaHa(components) ?? Number.NaN,
+    area: unchanged ? mpa.area : Number.NaN,
     coordinates: legacyGeometry?.coordinates || [],
     multiPolygonRings: legacyGeometry?.multiPolygonRings || [],
   };

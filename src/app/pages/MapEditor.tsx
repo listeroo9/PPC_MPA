@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router";
-import { area } from "@turf/turf";
 import { MapView } from "../components/MapView";
 import { SimpleMapView } from "../components/SimpleMapView";
 import { BackendSpatialDetails } from "../components/BackendSpatialDetails";
@@ -73,7 +72,8 @@ import { decimalToDdm, decimalToDms, formatDdm, formatDms, type CoordinateDispla
 import { ManualMpaEntryForm } from "../components/ManualMpaEntryForm";
 import { MpaBoundaryRevisionDialog } from "../components/MpaBoundaryRevisionDialog";
 import { createBoundaryRevision } from "../lib/mpaBoundaryVersions";
-import { analyzeMpaSpatialExtent, calculateMpaSpatialComponentAreaHa, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
+import { analyzeMpaSpatialExtent, estimateMpaSpatialGeometryAreaHa, getMpaSpatialComponents } from "../lib/mpaSpatialComponents";
+import { resolveDisplayedArea } from "../lib/displayedArea";
 import { formatDeletionDependencyCounts } from "../lib/deletionDependencyChecks";
 import { analyzeBoundaryVerificationReadiness } from "../lib/boundaryVerification";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
@@ -648,27 +648,11 @@ export function MapEditor() {
     }));
   };
 
+  // Unsaved drawing only: a client ESTIMATE (proj4 ellipsoidal); saved geometry is measured by the server. 0 = not estimable.
   const calculatePolygonArea = useCallback((coords: [number, number][]): number => {
     if (coords.length < 3) return 0;
-
-    const first = coords[0];
-    const last = coords[coords.length - 1];
-    const closedCoordinates = first[0] === last[0] && first[1] === last[1]
-      ? coords
-      : [...coords, first];
-    const closed = closedCoordinates.map(
-      ([lat, lng]) => [lng, lat] as [number, number],
-    );
-    const polygonGeoJson = {
-      type: "Feature",
-      geometry: {
-        type: "Polygon",
-        coordinates: [closed],
-      },
-      properties: {},
-    } as const;
-
-    return area(polygonGeoJson) / 10000;
+    const exterior = coords.map(([lat, lng]) => [lng, lat] as [number, number]);
+    return estimateMpaSpatialGeometryAreaHa({ type: "MultiPolygon", polygons: [{ exterior }] }) ?? 0;
   }, []);
 
   const calculateAreaFromCoordinates = (
@@ -878,9 +862,9 @@ export function MapEditor() {
     });
     resetNewMpaForm();
     void refreshMpas();
-    toast.success(`MPA "${newMpa.name}" published to map`, {
-      description: `Area: ${formatArea(newMpa.area)} hectares`,
-    });
+    toast.success(`MPA "${newMpa.name}" published to map`, Number.isFinite(newMpa.area)
+      ? { description: `Area: ${formatArea(newMpa.area)} hectares` }
+      : undefined);
   };
 
   const openSubmitDialog = (
@@ -1146,7 +1130,8 @@ export function MapEditor() {
         ...editData,
         coordinates: nextCoords,
         multiPolygonRings: nextRings,
-        area: calculateMpaArea(nextCoords, nextRings),
+        // Locally edited geometry has no server-measured area.
+        area: Number.NaN,
       };
     });
 
@@ -1818,7 +1803,6 @@ export function MapEditor() {
           isStaff={isStaffOnly}
           role={user?.role || "staff"}
           actorId={user?.id}
-          calculateArea={calculatePolygonArea}
           onPreviewChange={ignorePreview}
           onSaveDraft={ignoreSubmission}
           onSaveMpa={(mpa) => saveMpaMetadata(mpa, { reason: "" })}
@@ -2096,7 +2080,6 @@ export function MapEditor() {
             isStaff={isStaffOnly}
             role={user?.role || "staff"}
             actorId={user?.id}
-            calculateArea={calculatePolygonArea}
             onPreviewChange={setNewMpaPreviewCoordinates}
             onSaveDraft={handleSaveNewMpa}
             onSaveMpa={handleSaveManualMpaRecord}
@@ -2204,7 +2187,7 @@ export function MapEditor() {
                         ...m,
                         coordinates: coords,
                         multiPolygonRings: nextRings,
-                        area: calculateMpaArea(coords, nextRings),
+                        area: Number.NaN,
                       };
                     }),
                   );
@@ -2226,7 +2209,6 @@ export function MapEditor() {
               role={user?.role || "staff"}
               actorId={user?.id}
               draftId={pendingDraftMpa?.id}
-              calculateArea={calculatePolygonArea}
               onPreviewChange={setNewMpaPreviewCoordinates}
               onSaveDraft={handleSaveNewMpa}
               onSaveMpa={handleSaveNewMpa}
@@ -2379,7 +2361,7 @@ export function MapEditor() {
                   <p className="font-medium">
                     {editMode || geometryEditMode
                       ? editMpaArea > 0
-                        ? `${formatArea(editMpaArea)} hectares`
+                        ? `Estimated (not saved): ${formatArea(editMpaArea)} hectares`
                         : "Incomplete polygon"
                       : Number.isFinite(selectedMpaData.area)
                         ? `${formatArea(selectedMpaData.area)} hectares`
@@ -2567,7 +2549,10 @@ export function MapEditor() {
                             {isStaffOnly && <p className="text-xs text-warning">Boundary approval submission is unavailable until boundary versions can be persisted through the backend.</p>}
                             {versions.length === 0 ? (
                               <div className="space-y-1">
-                                <p className="text-xs text-fg-secondary">Current · Verification status unavailable for legacy geometry · {formatArea(calculateMpaSpatialComponentAreaHa(component) || 0)} ha · history will be initialized when this record is revised.</p>
+                                <p className="text-xs text-fg-secondary">Current · Verification status unavailable for legacy geometry · {(() => {
+                                  const legacyArea = resolveDisplayedArea(component.geometry, component.gisArea, "saved");
+                                  return legacyArea.kind === "calculated" ? `${formatArea(legacyArea.areaHa)} ha` : "Calculated area not available";
+                                })()} · history will be initialized when this record is revised.</p>
                                 {isAdmin && <p className="text-xs text-fg-muted">A legacy boundary must first be saved as an explicit version before it can enter verification review.</p>}
                               </div>
                             ) : (
@@ -2592,7 +2577,11 @@ export function MapEditor() {
                                       </p>
                                       {version.sourceOrdinanceId && <p>Source: {sourceOrdinance ? `${sourceOrdinance.number} — ${sourceOrdinance.title}${sourceOrdinance.isRetired ? " (Retired)" : ""}` : `Unresolved ordinance ID ${version.sourceOrdinanceId}`}</p>}
                                       {version.effectiveDate && <p>Effective: {version.effectiveDate}</p>}
-                                      {version.calculatedAreaHa !== undefined && <p>Calculated area: {formatArea(version.calculatedAreaHa)} ha</p>}
+                                      {/* Each version's OWN geometry and the server value measured on exactly that geometry; never an estimate. */}
+                                      {(() => {
+                                        const versionArea = resolveDisplayedArea(version.geometry, version.gisArea, "saved");
+                                        return <p>{versionArea.kind === "calculated" ? `Calculated area: ${formatArea(versionArea.areaHa)} ha` : "Calculated area not available"}</p>;
+                                      })()}
                                       {version.sourceChecked !== undefined && (
                                         <p>
                                           Authoritative source checked: {version.sourceChecked === null ? "Unknown" : version.sourceChecked ? "Yes" : "No"}
@@ -2861,7 +2850,6 @@ export function MapEditor() {
             isStaff={isStaffOnly}
             actorId={user?.id}
             role={user?.role || "staff"}
-            calculateArea={calculatePolygonArea}
             onCancel={() => setRevisionComponent(null)}
             onSave={handleSaveBoundaryRevision}
           />

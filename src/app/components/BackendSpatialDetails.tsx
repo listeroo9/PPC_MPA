@@ -9,6 +9,8 @@ import type { MPA, MpaSpatialComponent } from "../data/mockData";
 import { boundaryStatusLabel, verificationStatusLabel } from "../lib/boundaryStatusLabels";
 import { parentApplyBlockedReason } from "../lib/parentApplyDependency";
 import { spatialComponentTypeLabel } from "../lib/spatialComponentTypes";
+import { resolveDisplayedArea } from "../lib/displayedArea";
+import { formatArea } from "../lib/formatArea";
 import { hasDisplayableSpatialSource, UnresolvedSpatialSource } from "./UnresolvedSpatialSource";
 import { ComponentTypeMarker } from "./spatial/ComponentTypeMarker";
 import type { MapColorMode } from "./spatial/MapColorModeSelector";
@@ -208,7 +210,12 @@ export function BackendSpatialDetails({
               {showAdminMapBoundaryStatus && adminMapBoundary && adminMapBoundary.status !== "current" && (
                 <div className="space-y-1 rounded-md border border-line bg-surface-raised p-2">
                   <p>Shown on the Admin map: <StatusBadge status={adminMapBoundary.status} label={boundaryStatusLabel(adminMapBoundary.status)} /> (not current)</p>
-                  {adminMapBoundary.calculatedAreaHa !== undefined && <p>Calculated GIS area (recorded boundary): {adminMapBoundary.calculatedAreaHa} ha</p>}
+                  {(() => {
+                    const recordedArea = resolveDisplayedArea(adminMapBoundary.geometry, adminMapBoundary.gisArea, "saved");
+                    return recordedArea.kind === "calculated"
+                      ? <p>Calculated GIS area (recorded boundary): {formatArea(recordedArea.areaHa)} ha</p>
+                      : null;
+                  })()}
                 </div>
               )}
             </div>

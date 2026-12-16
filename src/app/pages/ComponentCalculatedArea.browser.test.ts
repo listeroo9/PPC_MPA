@@ -1,0 +1,255 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import test from "node:test";
+import { chromium, type Browser, type Page } from "playwright";
+import "../test-utils/publicWelcomeOff.ts";
+import { createServer, type ViteDevServer } from "vite";
+import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
+
+/**
+ * The Boundary Components cards on the Public Map and the authenticated View Map show the calculated GIS area of the boundary each map
+ * draws: the server's PostGIS value for exactly that geometry (hectares, three decimals), matching the MPA Record modal. Reproduction case
+ * "Site 4": 6.238 ha calculated vs 6.400 ha declared. A component with no drawable boundary, or a payload without a server value (an older
+ * backend), keeps "Calculated area not available": no client estimate and never the declared area instead.
+ *
+ * Run: node --test --experimental-strip-types src/app/pages/ComponentCalculatedArea.browser.test.ts
+ */
+
+const SITE_4 = { type: "MultiPolygon", coordinates: [[[
+  [118.726639, 9.652833], [118.726361, 9.653417], [118.725778, 9.654083], [118.723917, 9.654444],
+  [118.723639, 9.654222], [118.72375, 9.653556], [118.724083, 9.653222], [118.723778, 9.652611],
+  [118.724056, 9.652278], [118.724389, 9.652139], [118.72475, 9.651528], [118.725667, 9.652361],
+  [118.726639, 9.652833],
+]]] };
+const MPA_ID = "00000000-0000-4000-8000-0000000000b1";
+const SITE_4_ID = "00000000-0000-4000-8000-0000000000c4";
+const MISSING_ID = "00000000-0000-4000-8000-0000000000c9";
+const MPA_NAME = "Turtle Bay and Binunsalian Bay Marine Sanctuary";
+/** PostGIS ST_Area(geography)/10000 of SITE_4 (src/app/test-fixtures/areaReference.json, "real: Site 4"). */
+const SITE_4_POSTGIS_HA = 6.238390139769391;
+
+async function withServer(fn: (browser: Browser, base: string) => Promise<void>) {
+  const vite: ViteDevServer = await createServer({ configFile: resolve(process.cwd(), "vite.config.ts"), logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  await vite.listen();
+  const address = vite.httpServer?.address();
+  assert.ok(address && typeof address !== "string");
+  const browser = await chromium.launch({ headless: true });
+  try { await fn(browser, `http://127.0.0.1:${address.port}`); } finally { await browser.close(); await vite.close(); }
+}
+
+const cardTexts = async (page: Page) => {
+  const cards = page.locator("[aria-label='Boundary component list'] button[data-component-id]");
+  await cards.first().waitFor({ timeout: 30_000 });
+  return Object.fromEntries(await cards.evaluateAll((elements) => elements.map((element) => [
+    (element as HTMLElement).dataset.componentId ?? "",
+    (element.textContent ?? "").replace(/\s+/g, " ").trim(),
+  ])));
+};
+
+const tilesOff = (url: URL) => url.hostname !== "127.0.0.1";
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+test("Public Map: a published component shows its server-calculated area (Site 4: 6.238 ha); a payload without one stays 'not available'", { timeout: 120_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+    await context.route("**/api/v1/**", async (route) => {
+      const p = new URL(route.request().url()).pathname;
+      let body: unknown = [];
+      if (p.endsWith("/public/mpas/")) body = [{
+        id: MPA_ID, name: MPA_NAME, mpa_type: "marine sanctuary", barangay: "Binduyan", status: "active", date_established: null,
+        public_description: null, public_history: null, area_ha: 6.25, geometry: SITE_4,
+        spatial_components: [
+          { id: SITE_4_ID, name: "Site 4", component_type: "sanctuary", parent_component_id: null, display_order: 0, geometry: SITE_4, calculated_area_ha: SITE_4_POSTGIS_HA },
+          { id: MISSING_ID, name: "Older payload", component_type: "sanctuary", parent_component_id: null, display_order: 1, geometry: SITE_4 },
+        ],
+      }];
+      else if (p.endsWith("/system-settings/public/")) body = { publicMap: { showMpaInformation: true, defaultBasemap: "street" } };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/view-map`);
+    await page.locator(".leaflet-overlay-pane path").first().waitFor({ state: "attached", timeout: 30_000 });
+    await page.locator("ul[aria-label='Marine protected areas'] button").first().click();
+    const cards = await cardTexts(page);
+    assert.match(cards[SITE_4_ID], /Calculated area: 6\.238 ha/);
+    assert.doesNotMatch(cards[SITE_4_ID], /not available/);
+    assert.match(cards[MISSING_ID], /Calculated area not available/, "no silent client estimate when the server value is missing");
+    assert.doesNotMatch(cards[MISSING_ID], /6\.2(38|64)/);
+    await context.close();
+  });
+});
+
+test("A3 Public Map: a single-component MPA shows the same calculated area on its card and in its header", { timeout: 120_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+    await context.route("**/api/v1/**", async (route) => {
+      const p = new URL(route.request().url()).pathname;
+      let body: unknown = [];
+      // As the backend: area_ha is the PostGIS extent of the one published geometry, and the component carries the same measurement.
+      if (p.endsWith("/public/mpas/")) body = [{
+        id: MPA_ID, name: MPA_NAME, mpa_type: "marine sanctuary", barangay: "Binduyan", status: "active", date_established: null,
+        public_description: null, public_history: null, area_ha: SITE_4_POSTGIS_HA, geometry: SITE_4,
+        spatial_components: [{ id: SITE_4_ID, name: "Site 4", component_type: "sanctuary", parent_component_id: null, display_order: 0, geometry: SITE_4, calculated_area_ha: SITE_4_POSTGIS_HA }],
+      }];
+      else if (p.endsWith("/system-settings/public/")) body = { publicMap: { showMpaInformation: true, defaultBasemap: "street" } };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/view-map`);
+    await page.locator(".leaflet-overlay-pane path").first().waitFor({ state: "attached", timeout: 30_000 });
+    await page.locator("ul[aria-label='Marine protected areas'] button").first().click();
+    const cards = await cardTexts(page);
+    const header = (await page.locator("[data-selected-mpa-header]").first().innerText()).replace(/\s+/g, " ");
+    assert.match(cards[SITE_4_ID], /Calculated area: 6\.238 ha/);
+    assert.match(header, /6\.238 ha/, "the header shows the same calculated whole-MPA area as the card");
+    assert.doesNotMatch(header, /6\.264/);
+    await context.close();
+  });
+});
+
+test("authenticated View Map (Staff): current-version area shown; a component without a drawable boundary stays 'not available'", { timeout: 120_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await seedAuthenticatedSession(context, "component-area-refresh");
+    await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+    const mpa = {
+      id: MPA_ID, name: MPA_NAME, short_name: null, municipality: "Puerto Princesa City", province: "Palawan", mpa_type: "marine sanctuary", sitio: null,
+      barangay: "Binduyan", declared_area_ha: null, status: "active", date_established: null, archived: false, archived_at: null,
+      component_count: 2, location_description: null, public_description: null, public_history: null, archive_reason: null, primary_ordinance_status: "available", primary_ordinance: null,
+    };
+    const component = (id: string, name: string, order: number) => ({
+      component_id: id, mpa_id: MPA_ID, name, component_type: "sanctuary", parent_component_id: null, display_order: order,
+      status: "active", retired_at: null, retirement_reason: null, establishing_ordinance: null,
+    });
+    await context.route("**/api/v1/**", async (route) => {
+      const p = new URL(route.request().url()).pathname;
+      const list = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results });
+      let status = 200;
+      let body: unknown = list([]);
+      if (p.endsWith("/auth/refresh/")) body = { access: "a", refresh: "component-area-refresh" };
+      else if (p.endsWith("/auth/me/")) body = { id: "user-1", email: "user@example.test", name: "Test Staff", role: "Staff", status: "active", mustChangePassword: false };
+      else if (p.endsWith("/notifications/")) body = { ...list([]), unread_count: 0, unreadCount: 0 };
+      else if (p === "/api/v1/mpas/") body = list([mpa]);
+      else if (p === `/api/v1/mpas/${MPA_ID}/`) body = mpa;
+      else if (p === `/api/v1/mpas/${MPA_ID}/components/`) body = list([component(SITE_4_ID, "Site 4", 0), component(MISSING_ID, "Unmapped Zone", 1)]);
+      else if (p === `/api/v1/components/${SITE_4_ID}/current-boundary/`) body = {
+        boundary_version_id: "00000000-0000-4000-8000-0000000000d4", spatial_component_id: SITE_4_ID, status: "current", verification_status: "verified",
+        effective_date: null, source_ordinance: null, declared_area_ha: "6.4000", reviewer_id: null, reviewer_name: null, reviewed_at: null,
+        verification_note: null, source_checked: true, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", geometry: SITE_4,
+        calculated_area_ha: SITE_4_POSTGIS_HA,
+      };
+      else if (/\/(current-boundary|boundaries)\/$/.test(p)) { status = 404; body = { detail: "Not found." }; }
+      else if (p.includes("system-settings")) body = {};
+      await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/dashboard/map`);
+    await page.locator("main").waitFor();
+    await page.getByRole("button", { name: new RegExp(MPA_NAME) }).first().click({ timeout: 30_000 });
+    const cards = await cardTexts(page);
+    assert.match(cards[SITE_4_ID], /Calculated area: 6\.238 ha · Declared: 6\.400 ha/);
+    assert.match(cards[MISSING_ID], /Calculated area not available/);
+    assert.doesNotMatch(cards[MISSING_ID], /Calculated area: /);
+    assert.doesNotMatch(cards[MISSING_ID], /6\.400|0\.000/, "no declared or fabricated zero area in place of the calculated one");
+    await context.close();
+  });
+});
+
+/** One MPA, one component (Site 4), its current version measured by the server, as the operational API returns them. */
+async function routeOperational(context: import("playwright").BrowserContext, role: "Admin" | "Staff", refresh: string) {
+  const VERSION_ID = "00000000-0000-4000-8000-0000000000d4";
+  const mpa = {
+    id: MPA_ID, name: MPA_NAME, short_name: null, municipality: "Puerto Princesa City", province: "Palawan", mpa_type: "marine sanctuary", sitio: null,
+    barangay: "Binduyan", declared_area_ha: "6.4000", status: "active", date_established: null, archived: false, archived_at: null,
+    component_count: 1, location_description: null, public_description: null, public_history: null, archive_reason: null, primary_ordinance_status: "available", primary_ordinance: null,
+    calculated_extent: { area_ha: SITE_4_POSTGIS_HA, complete: true, boundary_version_ids: [VERSION_ID] },
+  };
+  const history = {
+    boundary_version_id: VERSION_ID, spatial_component_id: SITE_4_ID, status: "current", verification_status: "verified",
+    effective_date: null, source_ordinance: null, declared_area_ha: "6.4000", reviewer_id: null, reviewer_name: null, reviewed_at: null,
+    verification_note: null, source_checked: true, created_by_id: "admin-1", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+  };
+  const detail = { ...history, geometry: SITE_4, calculated_area_ha: SITE_4_POSTGIS_HA };
+  await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+  await context.route("**/api/v1/**", async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const list = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results });
+    let status = 200;
+    let body: unknown = list([]);
+    if (p.endsWith("/auth/refresh/")) body = { access: "a", refresh };
+    else if (p.endsWith("/auth/me/")) body = { id: role === "Admin" ? "admin-1" : "staff-1", email: "user@example.test", name: `Test ${role}`, role, status: "active", mustChangePassword: false };
+    else if (p.endsWith("/notifications/")) body = { ...list([]), unread_count: 0, unreadCount: 0 };
+    else if (p === "/api/v1/mpas/") body = list([mpa]);
+    else if (p === `/api/v1/mpas/${MPA_ID}/`) body = mpa;
+    else if (p === `/api/v1/mpas/${MPA_ID}/components/`) body = list([{
+      component_id: SITE_4_ID, mpa_id: MPA_ID, name: "Site 4", component_type: "sanctuary", parent_component_id: null, display_order: 0,
+      status: "active", retired_at: null, retirement_reason: null, establishing_ordinance: null,
+    }]);
+    else if (p === `/api/v1/components/${SITE_4_ID}/current-boundary/` || p === `/api/v1/boundaries/${VERSION_ID}/`) body = detail;
+    else if (p === `/api/v1/components/${SITE_4_ID}/boundaries/`) body = list([history]);
+    else if (/\/(current-boundary|boundaries)\/$/.test(p)) { status = 404; body = { detail: "Not found." }; }
+    else if (p.includes("system-settings")) body = {};
+    await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  });
+}
+
+test("R4 authenticated View Map header: the server's current extent, labelled as the calculated current GIS area", { timeout: 120_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await seedAuthenticatedSession(context, "component-area-header");
+    await routeOperational(context, "Staff", "component-area-header");
+    const page = await context.newPage();
+    await page.goto(`${base}/dashboard/map`);
+    await page.locator("main").waitFor();
+    await page.getByRole("button", { name: new RegExp(MPA_NAME) }).first().click({ timeout: 30_000 });
+    const header = page.locator("[data-selected-mpa-header]").first();
+    await header.getByText("6.238 ha", { exact: false }).waitFor({ timeout: 30_000 });
+    const text = (await header.innerText()).replace(/\s+/g, " ");
+    assert.match(text, /6\.238 ha Calculated current GIS area/);
+    assert.match(text, /Declared legal area 6\.400 ha/, "declared area stays separate");
+    const cards = await cardTexts(page);
+    assert.match(cards[SITE_4_ID], /Calculated area: 6\.238 ha · Declared: 6\.400 ha/, "card and header agree for a single-component MPA");
+    await context.close();
+  });
+});
+
+test("R4 + A7 Admin Map Editor and MPA Record: server areas for saved geometry; an unsaved edit is a labelled estimate", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await seedAuthenticatedSession(context, "component-area-editor");
+    await routeOperational(context, "Admin", "component-area-editor");
+    const page = await context.newPage();
+    await page.goto(`${base}/dashboard/map/edit`);
+    await page.locator("main").waitFor();
+    await page.getByRole("button", { name: new RegExp(MPA_NAME) }).first().click({ timeout: 30_000 });
+    // The Map Editor selection panel: the server's current extent, never a Turf or client figure.
+    const header = page.locator("[data-selected-mpa-header]").first();
+    await header.getByText("6.238 ha", { exact: false }).waitFor({ timeout: 30_000 });
+    assert.match((await header.innerText()).replace(/\s+/g, " "), /6\.238 ha Calculated current GIS area/);
+    // The legacy "Spatial Components & Boundary History" card is not rendered for backend records (its list carries no versions);
+    // each version's own area is shown in the MPA Record (below) and covered per version by componentCalculatedArea.test.ts.
+    assert.equal(await page.getByText("Spatial Components & Boundary History", { exact: true }).count(), 0);
+
+    await page.getByRole("button", { name: "Open MPA record" }).click();
+    const dialog = page.getByTestId("mpa-record-dialog");
+    await dialog.getByText(/Calculated Recorded Boundary Area: 6\.238 ha/).waitFor({ timeout: 30_000 });
+    const viewText = (await dialog.innerText()).replace(/\s+/g, " ");
+    assert.match(viewText, /Calculated Recorded Boundary Area: 6\.238 ha Declared Component Area: 6\.400 ha/);
+    assert.match(viewText, /Calculated current GIS area 6\.238 ha Declared Total MPA Area \(hectares\) 6\.400 ha/);
+    assert.doesNotMatch(viewText, /6\.264|Estimated/, "saved geometry is never estimated");
+
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("heading", { name: /Marine Protected Area Record — Edit/ }).waitFor();
+    assert.match((await dialog.innerText()).replace(/\s+/g, " "), /Calculated boundary area: 6\.238 ha/, "an unchanged saved boundary keeps its server value");
+    const core = dialog.getByRole("article", { name: /^Boundary component/ }).first();
+    await core.getByRole("checkbox", { name: /spatial edits as a correction/ }).click();
+    await core.getByLabel("Point 3 longitude").fill("118.7262");
+    await dialog.getByText(/Estimated boundary area \(not saved\): \d+\.\d{3} ha/).waitFor({ timeout: 30_000 });
+    const edited = (await dialog.innerText()).replace(/\s+/g, " ");
+    assert.doesNotMatch(edited, /Calculated boundary area: 6\.238 ha/, "the stale server value is dropped once the geometry changes");
+    assert.match(edited, /Calculated current GIS area \(read-only\) 6\.238 ha/, "the saved current extent is unchanged until the edit is saved");
+    await context.close();
+  });
+});

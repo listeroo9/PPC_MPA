@@ -1,5 +1,6 @@
 // Mock data for Puerto Princesa MPA System
 import type { RecordedLegalDate } from "../lib/ordinanceLegalDates";
+import type { GisArea, GisExtent } from "../lib/gisArea";
 import { normalizeImportedOrdinanceData, type GeometryStatus, type ImportedCoordinatePoint, type ImportedOrdinanceData, type ProjectedCrsVerification, type ProjectedUnits, type SpatialSourceType, type VerificationStatus } from "../lib/ordinanceImport";
 
 export interface MpaCoordinateSource {
@@ -43,7 +44,8 @@ export interface MpaBoundaryVersion {
   spatialComponentId: string;
   geometry: MpaSpatialGeometry;
   coordinateSource?: MpaCoordinateSource;
-  calculatedAreaHa?: number;
+  /** Server (PostGIS) area of this version's own geometry, keyed to it. Set only by API mappers. */
+  gisArea?: GisArea;
   declaredAreaHa?: number;
   sourceOrdinanceId?: string;
   sourceOrdinance?: MpaOrdinanceReference;
@@ -73,7 +75,8 @@ export interface MpaSpatialComponent {
   establishingOrdinance?: MpaOrdinanceReference;
   displayOrder: number;
   geometry: MpaSpatialGeometry;
-  calculatedAreaHa?: number;
+  /** Server (PostGIS) area of exactly `geometry`, keyed to it; carried only together with the geometry it measured. */
+  gisArea?: GisArea;
   declaredAreaHa?: number;
   coordinateSource?: MpaCoordinateSource;
   geometryStatus?: GeometryStatus;
@@ -108,6 +111,8 @@ export interface MPA {
   updatedAt?: string;
   /** Legal area stated by the source ordinance; `area` remains the calculated GIS value. */
   declaredAreaHa?: number;
+  /** Operational records only: server-calculated current-only extent and the version ids it measured. */
+  gisExtent?: GisExtent;
   coordinates: [number, number][];
   coordinateSource?: MpaCoordinateSource;
   /** When set, map draws multiple disjoint rings as one MPA (e.g. West + East reef tables). First ring mirrors `coordinates`. */

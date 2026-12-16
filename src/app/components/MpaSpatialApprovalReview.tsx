@@ -106,7 +106,7 @@ function AreaComparison({ change }: { change: MpaSpatialChangeReview }) {
         <p>Current component area: <b>{change.currentAreaHa === undefined ? "Not available" : `${formatArea(change.currentAreaHa)} ha`}</b></p>
         <p>Component versions retained: <b>{change.versionCount}</b></p>
         <p className="sm:col-span-2">{change.isTopLevel
-          ? `Current MPA extent: ${change.currentExtentHa === undefined ? "Not available" : `${formatArea(change.currentExtentHa)} ha`} · Proposed MPA extent: ${change.proposedExtentHa === undefined ? "Not available" : `${formatArea(change.proposedExtentHa)} ha`}`
+          ? `Estimated current MPA extent: ${change.currentExtentHa === undefined ? "Not available" : `${formatArea(change.currentExtentHa)} ha`} · Estimated proposed MPA extent: ${change.proposedExtentHa === undefined ? "Not available" : `${formatArea(change.proposedExtentHa)} ha`}`
           : "No change to MPA outer extent — this is a nested component."}</p>
       </div>
     );
@@ -114,10 +114,10 @@ function AreaComparison({ change }: { change: MpaSpatialChangeReview }) {
   return (
     <div className="grid gap-3 rounded-md border border-line bg-surface p-3 text-sm sm:grid-cols-2">
       <p>Current calculated area: <b>{change.currentAreaHa === undefined ? "Not available" : `${formatArea(change.currentAreaHa)} ha`}</b></p>
-      <p>Proposed calculated area: <b>{change.proposedAreaHa === undefined ? "Not available" : `${formatArea(change.proposedAreaHa)} ha`}</b></p>
+      <p>{change.proposedAreaKind === "estimate" ? "Proposed area (estimated, not yet approved)" : "Proposed calculated area"}: <b>{change.proposedAreaHa === undefined ? "Not available" : `${formatArea(change.proposedAreaHa)} ha`}</b></p>
       <p>Component area change: <b>{change.areaDifferenceHa === undefined ? "Not available" : `${change.areaDifferenceHa > 0 ? "+" : ""}${formatArea(change.areaDifferenceHa)} ha`}</b></p>
       <p>{change.isTopLevel
-        ? `MPA extent: ${change.currentExtentHa === undefined ? "Not available" : `${formatArea(change.currentExtentHa)} ha`} current → ${change.proposedExtentHa === undefined ? "Not available" : `${formatArea(change.proposedExtentHa)} ha`} proposed`
+        ? `Estimated MPA extent: ${change.currentExtentHa === undefined ? "Not available" : `${formatArea(change.currentExtentHa)} ha`} current → ${change.proposedExtentHa === undefined ? "Not available" : `${formatArea(change.proposedExtentHa)} ha`} proposed`
         : "MPA extent unchanged — this is a nested component."}</p>
     </div>
   );

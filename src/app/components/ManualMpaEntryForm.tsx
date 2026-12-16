@@ -35,9 +35,9 @@ import {
   reorderManualBoundaryComponent,
   type ManualBoundaryComponentDraft,
 } from "../lib/manualMpaSpatial";
+import { resolveDisplayedExtent } from "../lib/displayedArea";
 import {
   analyzeMpaSpatialExtent,
-  getMpaSpatialComponents,
   validateMpaSpatialComponents,
   validateMpaSpatialContainment,
   validateMpaSpatialGeometry,
@@ -130,7 +130,6 @@ interface ManualMpaEntryFormProps {
   role: UserRole;
   actorId?: string;
   draftId?: string;
-  calculateArea: (coordinates: [number, number][]) => number;
   onPreviewChange: (components: [number, number][][] | null) => void;
   /** A returned promise keeps the submission guard (and the actions' loading state) on until the request settles. */
   onSaveDraft: (mpa: MPA) => void | Promise<unknown>;
@@ -303,7 +302,6 @@ export function ManualMpaEntryForm({
   role,
   actorId,
   draftId,
-  calculateArea,
   onPreviewChange,
   onSaveDraft,
   onSaveMpa,
@@ -442,13 +440,13 @@ export function ManualMpaEntryForm({
     () => boundaryComponents.map((component) => {
       const cached = evaluationCache.current.get(component.id);
       if (cached?.draft === component) return cached.evaluation;
-      const evaluation = evaluateManualBoundaryComponent(component, calculateArea, {
+      const evaluation = evaluateManualBoundaryComponent(component, {
         allowGeometryChanges: mode === "create" || Boolean(component.isCurrentVersionCorrection),
       });
       evaluationCache.current.set(component.id, { draft: component, evaluation });
       return evaluation;
     }),
-    [boundaryComponents, calculateArea],
+    [boundaryComponents],
   );
   const previewCoordinates = useMemo(() => getManualBoundaryPreviewCoordinates(boundaryEvaluations), [boundaryEvaluations]);
   const hierarchyErrors = useMemo(() => {
@@ -1096,9 +1094,9 @@ export function ManualMpaEntryForm({
         ? "Propose changes to the complete MPA record. They are sent to an Admin for review; the official record does not change until they are approved."
         : "Edit the complete MPA record and its spatial components."
       : mode === "view" ? "Manual encoded entry · Read-only" : "Manual encoded entry";
-  const currentAreaHa = existingMpa
-    ? analyzeMpaSpatialExtent(getMpaSpatialComponents(existingMpa)).areaHa
-    : undefined;
+  // The saved record's current-only extent as measured by the server (version-matched); never a client estimate.
+  const currentExtent = existingMpa ? resolveDisplayedExtent(existingMpa, { allowEstimate: false }) : undefined;
+  const currentAreaHa = currentExtent?.kind === "calculated" ? currentExtent.areaHa : undefined;
   return (
     <>
     <Dialog open={open} modal onOpenChange={(next) => { if (!next) requestMainModalClose(); }}>

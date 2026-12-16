@@ -6,10 +6,10 @@ import type {
 } from "../data/mockData";
 import {
   analyzeMpaSpatialExtent,
-  calculateMpaSpatialComponentAreaHa,
   validateMpaSpatialContainment,
   validateMpaSpatialGeometry,
 } from "./mpaSpatialComponents.ts";
+import { resolveDisplayedArea } from "./displayedArea.ts";
 
 export interface BoundaryVerificationReadiness {
   component?: MpaSpatialComponent;
@@ -115,7 +115,7 @@ export function analyzeBoundaryVerificationReadiness(
       ...item,
       geometry: version.geometry,
       coordinateSource: version.coordinateSource,
-      calculatedAreaHa: version.calculatedAreaHa,
+      gisArea: version.gisArea,
       declaredAreaHa: version.declaredAreaHa,
       sourceOrdinanceId: version.sourceOrdinanceId,
       boundaryVersions: (item.boundaryVersions || []).map((candidate) =>
@@ -158,11 +158,9 @@ export function analyzeBoundaryVerificationReadiness(
   }
   warnings.push(...coordinateSourceWarnings(component, version));
 
-  const calculatedAreaHa = calculateMpaSpatialComponentAreaHa({
-    ...component,
-    geometry: version.geometry,
-    boundaryVersions: undefined,
-  });
+  // A recorded version is saved geometry: only the server value measured on it is used (no client estimate, no declared substitute).
+  const displayedArea = resolveDisplayedArea(version.geometry, version.gisArea, "saved");
+  const calculatedAreaHa = displayedArea.kind === "calculated" ? displayedArea.areaHa : undefined;
   const areaDifferenceHa = version.declaredAreaHa !== undefined && calculatedAreaHa !== undefined
     ? calculatedAreaHa - version.declaredAreaHa
     : undefined;

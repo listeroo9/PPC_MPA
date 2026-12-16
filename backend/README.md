@@ -569,6 +569,13 @@ capped at 100.
 | `GET /api/v1/ordinances/{id}/relationships/` | Incoming and outgoing relationships with explicit direction | — |
 | `GET /api/v1/ordinances/{id}/rules/` | This ordinance's rules and their exact scope | `spatial_component_id` returns MPA-wide plus exact-component rules |
 
+**Calculated GIS area (additive fields).** All calculated areas are PostGIS `ST_Area(geometry::geography) / 10000` in hectares, at full
+precision, on exactly the geometry they describe, and `null` when the geometry is missing, empty or invalid. MPA list, detail and
+lifecycle responses carry `calculated_extent {area_ha, complete, boundary_version_ids}`: the union of the current boundaries of the
+active top-level components (overlaps counted once), computed once per page. Boundary detail responses (`current-boundary/`,
+`boundaries/{id}/`) and approval `target_boundary` carry `calculated_area_ha`. Each public component (`GET /api/v1/public/mpas/`,
+cache key `public:mpas:v2`) carries `calculated_area_ha` measured on the geometry it publishes. None of these replace `declared_area_ha`.
+
 Structured enum and UUID filters return HTTP 400 when invalid. Missing
 resources, including a component with no `status=current` boundary version,
 return HTTP 404. Operational-current is a database lifecycle state, not public

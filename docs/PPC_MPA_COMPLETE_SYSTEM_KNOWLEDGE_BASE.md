@@ -169,8 +169,8 @@ Not part of the system, and verified absent from the code:
 | Radix UI primitives (shadcn-style) | 1.x–2.x per package | Accessible dialogs, selects, tabs, menus and other controls (`src/app/components/ui`) |
 | React Router | 7.13.0 | Routing with lazy route chunks |
 | Leaflet | ^1.9.4 | Interactive maps. Basemaps: OpenStreetMap tiles (Street) and Esri World Imagery tiles (Satellite), both public third-party tile services with visible attribution (`lib/mapTiles.ts`) |
-| Turf | ^7.3.5 | Client-side geometry helpers (area preview, geometry checks) |
-| proj4 | ^2.20.8 | UTM Zone 51N (EPSG:32651) to WGS84 conversion of entered coordinates |
+| Turf | ^7.3.5 | Client-side geometry checks (overlap, duplicate and containment diagnostics); not used for any displayed area |
+| proj4 | ^2.20.8 | UTM Zone 51N (EPSG:32651) to WGS84 conversion of entered coordinates; ellipsoidal (LAEA on WGS84) area **estimates** for unsaved or hypothetical geometry (`lib/gisArea.ts`) |
 | Recharts | 2.15.2 | Charts (Ecosystem, Reports) |
 | jsPDF | ^4.2.1 | PDF report generation in the browser |
 | fflate | 0.8.3 | In-browser `.xlsx` and ZIP creation for researcher downloads |
@@ -634,7 +634,12 @@ Archiving or retiring something that would remove an MPA from the public map req
 
 ### 6.7 Areas
 - **Declared area** (`declared_area_ha` on the MPA, the boundary version or the ordinance): the legal value, entered by hand from the ordinance.
-- **Calculated area:** `ST_Area(geometry::geography)/10000` hectares. It **never overwrites** declared values.
+- **Calculated area:** `ST_Area(geometry::geography)/10000` hectares (PostGIS, WGS84 ellipsoid). It **never overwrites** declared values.
+  - **One authority for saved geometry.** Every area of a saved boundary, on every surface (public map, View Map, Map Editor, MPA Record, approvals, Reports and exports, Research API), is this PostGIS value, computed on read by the backend on exactly the geometry it returns. Responses carry it as `calculated_area_ha` (boundary details, approval target boundary, each public component) and `calculated_extent {area_ha, complete, boundary_version_ids}` (operational MPA responses). Nothing is stored: no migration, no area column, no change to any geometry.
+  - **Bound to its geometry.** The client shows a server value only beside the geometry (or, for an extent, the exact set of current versions) it measured. Once a geometry is edited, or the displayed selection differs (pending/draft display, a stale extent), the value is dropped; saved geometry without a matching server value shows "not available", never an estimate.
+  - **Estimated area.** Only unsaved or hypothetical geometry (drawing, an unsaved edit, a proposal preview, a mixed Admin display) gets a client estimate, always labelled "Estimated … (not saved)". It uses proj4 (Lambert azimuthal equal-area on WGS84, centred per polygon). Validated against PostGIS on 37 reference shapes: worst relative error 7.7e-6; accepted tolerance max(1e-5 relative, 1e-6 ha) for polygons up to 51 km across between 4°N and 14°N. Outside that range the estimate carries an "approximate" note; above 110 km or across the antimeridian no estimate is shown.
+  - **Three distinct figures:** declared (legal, entered), calculated (PostGIS, saved geometry) and estimated (proj4, unsaved geometry). Display precision is 3 decimals; full precision is kept internally.
+  - **Accepted limitations (2026-12-16 release):** per-version areas in the Map Editor's legacy history list are covered by unit tests only (that card is not rendered for backend records; version areas are browser-verified through the MPA Record). `MapEditor.historical.test.ts` still times out at line 675 (pre-existing), which also masks a later step (line 801) whose mocks do not yet supply `calculated_area_ha`. Pre-existing failures, unchanged by this work: backend 4 (ecosystem command validation, field-incident lifecycle, Phase 2B proposal round trip, MEAT staff lifecycle projection); frontend unit 13 (`authority` 4, `identity` 2, `researchClients` 2, `researchRequests` 2, `welcomeSession` 1, `LogoutConfirmDialog` 1, `ManualMpaEntryForm` 1).
 - **MPA extent:** the union of **top-level** components only, so children don't inflate it. If any active top-level component lacks usable geometry, the extent area is `None`; a partial total is never shown.
 
 ### 6.8 Publication rules
@@ -1257,7 +1262,7 @@ Each logged row records client, method, path (no query string), status, scope, r
   - There is **no public reporting form**.
 - **Limitations:**
   - **Ordinances:** the public map shows the governing ordinance, its rules' pictograms (bundled or custom) and its permitted, prohibited, conditional, exception and penalty rules (rejected rules are hidden). What is withheld depends on the state (table at the end of this section). Only the latest amendment is shown, separately and never merged. Implemented in `6796639`; deployed (verified (production, anonymous), 2026-11-29).
-  - **Area figures:** the Admin map calculates area on a sphere (Turf) and the public map on the WGS84 ellipsoid (PostGIS), so Admin figures are about 0.41% higher for the same geometry.
+  - **Area figures:** with the spatial area standardization (implemented 2026-12-16; **not yet deployed**, so production still behaves as before), every surface shows the PostGIS value for saved geometry (see 6.7). Before it, the Admin map calculated area on a sphere (Turf), about 0.41% higher than the public map's PostGIS figure for the same geometry.
   - **Ecosystems:** the public projection has no ecosystem values, so that section shows "Ecosystem coverage is not published on this map." (deployed 2026-11-29; text confirmed in the production bundle).
   - **Ordinance eligibility:** only MPAs in the public MPA projection; any other id returns 404. States: `current`, `amended`, `none`, `repealed`, `replaced`, `not_yet_effective`, `undetermined`, `not_disclosed`. `publicMap.showOrdinanceInformation` hides all legal content at once. An unrecorded effectivity date is shown as unconfirmed. Responses are `private, no-store` and are never kept by the service worker.
   - **Declared area:** probably shows "Not recorded", because the public projection doesn't include `declared_area_ha` (inferred from the code).

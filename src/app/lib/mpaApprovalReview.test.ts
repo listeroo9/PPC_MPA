@@ -3,6 +3,13 @@ import test from "node:test";
 import type { MPA, MpaSpatialComponent } from "../data/mockData.ts";
 import { getMpaSpatialApprovalReview } from "./mpaApprovalReview.ts";
 import { ensureInitialBoundaryVersions, createBoundaryRevision, rejectPendingBoundaryVersion } from "./mpaBoundaryVersions.ts";
+import { gisGeometryKey } from "./gisArea.ts";
+
+/** Attaches a server-measured area to the component's present geometry (as the API mappers do). */
+const measured = (item: MpaSpatialComponent, areaHa: number): MpaSpatialComponent => ({
+  ...item,
+  gisArea: { areaHa, geometryKey: gisGeometryKey(item.geometry) },
+});
 
 function component(
   id: string,
@@ -112,14 +119,18 @@ test("child revision compares actual current and proposed component areas and ke
     [118, 9], [119, 9], [119, 10], [118, 10], [118, 9],
   ];
   const original = ensureInitialBoundaryVersions(mpa([
-    reserve,
-    component("child", 0.1, "reserve"),
+    measured(reserve, 12_000),
+    measured(component("child", 0.1, "reserve"), 61.5),
   ]));
   const submitted = revision(original, "child", 0.2, "reserve");
   const review = getMpaSpatialApprovalReview(submitted.request, original);
   const change = review.changes[0];
-  assert.notEqual(change.currentAreaHa, change.proposedAreaHa);
-  assert.notEqual(change.areaDifferenceHa, 0);
+  // Current: the server value of the approved version. Proposed (not yet saved by a server): a labelled estimate.
+  assert.equal(change.currentAreaHa, 61.5);
+  assert.equal(change.proposedAreaKind, "estimate");
+  assert.ok(change.proposedAreaHa !== undefined && change.proposedAreaHa > 0);
+  // An estimate is never subtracted from a server value.
+  assert.equal(change.areaDifferenceHa, undefined);
   assert.equal(change.currentExtentHa, change.proposedExtentHa);
   assert.equal(change.parentComponentName, "Overall Reserve");
   assert.equal(review.canApprove, true);
