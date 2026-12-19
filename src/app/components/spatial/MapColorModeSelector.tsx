@@ -5,7 +5,7 @@ export type MapColorMode = "component-type" | "classification" | "effectiveness"
 /** The general-purpose maps (public map, View Map, Map Editor) open on the spatial component colours (POL-02). */
 export const DEFAULT_MAP_COLOR_MODE: MapColorMode = "component-type";
 
-const OPTIONS: Array<{ value: MapColorMode; label: string; short: string }> = [
+export const MAP_COLOR_MODE_OPTIONS: Array<{ value: MapColorMode; label: string; short: string }> = [
   { value: "component-type", label: "Component Type", short: "Components" },
   { value: "classification", label: "MPA Classification", short: "Classification" },
   { value: "effectiveness", label: "Management Effectiveness", short: "Effectiveness" },
@@ -19,7 +19,7 @@ const OPTIONS: Array<{ value: MapColorMode; label: string; short: string }> = [
 export function MapColorModeSelector({ value, onChange, className, compact = false }: { value: MapColorMode; onChange: (mode: MapColorMode) => void; className?: string; /** Phone presentation: one-line short words on screen, the full names for assistive technology (the visible words are part of them). */ compact?: boolean }) {
   return (
     <div role="group" aria-label="Map colours" className={cn("inline-flex max-w-full overflow-hidden rounded-lg border border-line bg-surface", className)}>
-      {OPTIONS.map((option) => (
+      {MAP_COLOR_MODE_OPTIONS.map((option) => (
         <button
           key={option.value}
           type="button"

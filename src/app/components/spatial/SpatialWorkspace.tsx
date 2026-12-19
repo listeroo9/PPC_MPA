@@ -59,6 +59,9 @@ export interface SpatialWorkspaceProps {
    * and attribution keep clear of it, and it carries `data-map-bottom-obstruction` so the map's camera requests leave room for it.
    */
   phoneSheet?: ReactNode;
+  /** MOBILE-01 (D): keep the phone map's one-row controls while the page holds the sheet folded for an open Legend (the folded sheet would
+   *  otherwise give just enough room to restack them, squeezing the open Legend between Fit all and the map credit). */
+  holdTightMapControls?: boolean;
 }
 
 /**
@@ -70,7 +73,7 @@ export interface SpatialWorkspaceProps {
  * toggle, then the compass. Bottom-left: legend. Bottom-right: the attribution, untouched.
  */
 export function SpatialWorkspace(props: SpatialWorkspaceProps) {
-  const { title, description, pageActions, mapAction, alerts, map, basemap, onBasemapChange, legend, mapStatus, listTitle, listCount, list, detail, detailTitle, detailOpenRequest, selectedLabel, className, compact = false, phoneSheet } = props;
+  const { title, description, pageActions, mapAction, alerts, map, basemap, onBasemapChange, legend, mapStatus, listTitle, listCount, list, detail, detailTitle, detailOpenRequest, selectedLabel, className, compact = false, phoneSheet, holdTightMapControls = false } = props;
   const renderList = (placement: "panel" | "aside") => (typeof list === "function" ? list(placement) : list);
   const sheetMode = compact && phoneSheet !== undefined;
   const frameRef = useRef<HTMLDivElement>(null);
@@ -119,6 +122,65 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
     return () => observer.disconnect();
   }, [sheetMode]);
 
+  // MOBILE-01: on a very short phone map (large text on a small screen) the Legend cannot sit under "Fit all" above the half sheet. Then the
+  // two share one top row as icon buttons (names kept for assistive technology, 44px targets), and the half sheet leaves that row uncovered.
+  const [frameHeight, setFrameHeight] = useState(0);
+  const [remPx, setRemPx] = useState(16);
+  // MOBILE-01 (D): the map credit (OpenStreetMap / Esri) is measured, so the layout keeps every control and the half sheet clear of it. The OSM
+  // tile policy forbids hiding the attribution beneath UI; large text wraps it onto two or three lines, which fixed offsets cannot allow for.
+  const [attributionHeight, setAttributionHeight] = useState(0);
+  useEffect(() => {
+    const element = frameRef.current;
+    if (!element || !sheetMode) return;
+    const update = () => { setFrameHeight(Math.round(element.getBoundingClientRect().height)); setRemPx(parseFloat(getComputedStyle(document.documentElement).fontSize) || 16); };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    const credit = element.querySelector<HTMLElement>(".leaflet-control-attribution");
+    const measureCredit = () => setAttributionHeight(credit ? Math.ceil(credit.getBoundingClientRect().height) : 0);
+    measureCredit();
+    const creditObserver = new ResizeObserver(measureCredit);
+    if (credit) creditObserver.observe(credit);
+    return () => { observer.disconnect(); creditObserver.disconnect(); };
+  }, [sheetMode]);
+  // the gap a bottom-left control keeps above the sheet: 1.25rem, or more when the credit is taller than that (it then reaches across the map)
+  const bottomClearance = Math.max(1.25 * remPx, attributionHeight + 0.25 * remPx);
+  // stacked layout needs: Fit all (0.75 + 2.75rem) + gap (0.75rem) + Legend (2.75rem) + the clearance above the sheet
+  // how far the map reaches below the screen on the page as laid out (independent of where it is scrolled, so the layout never flips mid-scroll)
+  const [foldOverrun, setFoldOverrun] = useState(0);
+  // the stacked layout is also given up when lifting the credit to the screen's bottom would push it into the stacked Fit all / Legend room
+  const tightMapControls = sheetMode && frameHeight > 0 && (holdTightMapControls || frameHeight - peekHeight < 7 * remPx + bottomClearance || foldOverrun > frameHeight - 7 * remPx - bottomClearance);
+  // MOBILE-01 (D): when the map runs past the bottom of the screen (large text on a short phone, where the page scrolls), the credit and every
+  // control anchored above it are lifted to the bottom of the visible part of the map, so the required attribution is on screen whenever map
+  // imagery is, including on first load, without the visitor having to scroll to find it. The lift is a layout offset (no transform above
+  // Leaflet), never rises into the top controls row (tight) or the stacked Fit all / Legend room, and is zero once the whole map is on screen.
+  useEffect(() => {
+    const element = frameRef.current;
+    if (!element || !sheetMode) return;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const rect = element.getBoundingClientRect();
+      const height = rect.height;
+      const overrun = Math.max(0, Math.ceil(rect.bottom + window.scrollY - window.innerHeight));
+      setFoldOverrun((previous) => (previous === overrun ? previous : overrun));
+      const lift = rect.top < window.innerHeight ? Math.max(0, rect.bottom - window.innerHeight) : 0;
+      const limit = tightMapControls ? height - 3.75 * remPx - attributionHeight : height - 7 * remPx - bottomClearance;
+      const offset = Math.max(peekHeight, Math.min(Math.ceil(lift), Math.floor(limit)));
+      element.style.setProperty("--spatial-attribution-offset", `${offset}px`);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(apply); };
+    apply();
+    window.addEventListener("scroll", schedule, { passive: true, capture: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule, { capture: true });
+      window.removeEventListener("resize", schedule);
+      element.style.removeProperty("--spatial-attribution-offset");
+    };
+  }, [sheetMode, tightMapControls, peekHeight, attributionHeight, frameHeight, remPx, bottomClearance]);
+
   const renderDetail = (api: DetailApi) => (typeof detail === "function" ? detail(api) : detail);
   const hasDetail = Boolean(detail);
   const detailsButtonRef = useRef<HTMLButtonElement>(null);
@@ -163,7 +225,7 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
       <div
         ref={frameRef}
         data-expanded={expanded ? "" : undefined}
-        style={{ height: expanded ? undefined : height, ["--spatial-attribution-offset" as string]: `${peekHeight}px`, ["--spatial-peek" as string]: `${peekHeight}px` }}
+        style={{ height: expanded ? undefined : height, ...(sheetMode ? {} : { ["--spatial-attribution-offset" as string]: `${peekHeight}px` }), ["--spatial-peek" as string]: `${peekHeight}px`, ...(sheetMode && frameHeight > 0 ? { ["--spatial-map-h" as string]: `${frameHeight}px`, ["--spatial-attr-h" as string]: `${attributionHeight}px` } : {}) }}
         className={cn("relative isolate flex overflow-clip border border-line bg-surface", expanded ? "fixed inset-0 z-40 h-dvh flex-col overscroll-contain rounded-none border-0" : compact ? "min-h-[12rem] rounded-lg" : "min-h-[22rem] rounded-lg sm:min-h-[26rem]")}
       >
         {expanded && (
@@ -183,8 +245,18 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
         )}
         <div data-map-frame="" className="relative min-h-0 min-w-0 flex-1 overflow-clip">
           {map}
-          <div className="pointer-events-none absolute inset-0 z-[1000]">
-            {mapAction && (
+          <div className="pointer-events-none absolute inset-0 z-[1000]" data-map-tight={tightMapControls ? "" : undefined}>
+            {tightMapControls && (
+              /* one top row of two square icon buttons: the Legend, then Fit all. They never shrink; with very large text they may sit over the
+                 north arrow, which is decorative (it takes no taps). An open legend takes the row's whole width (Fit all, to its right, steps aside
+                 until it is closed again, so the entries are never cut off and the Legend button never moves under the finger), stops above the
+                 map credit (never over it, never over the sheet), and the page folds the half sheet away while it is open. */
+              <div className="group/tight pointer-events-none absolute bottom-[calc(var(--spatial-attribution-offset,var(--spatial-peek))+var(--spatial-attr-h,0px)+0.5rem)] left-3 right-3 top-3 flex items-start gap-2">
+                <div data-map-obstacle="" className="pointer-events-auto flex max-h-full min-h-0 min-w-11 flex-col [&>*]:max-w-full">{legend}</div>
+                <div data-map-obstacle="" className="pointer-events-auto shrink-0 group-has-[[aria-expanded=true]]/tight:hidden">{mapAction}</div>
+              </div>
+            )}
+            {mapAction && !tightMapControls && (
               <div data-map-obstacle="" className={cn("pointer-events-auto absolute left-3 top-[5.875rem] pointer-coarse:top-[6.8rem]", sheetMode && "top-3 pointer-coarse:top-3")}>{mapAction}</div>
             )}
             {!expanded && !compact && (
@@ -203,7 +275,7 @@ export function SpatialWorkspace(props: SpatialWorkspaceProps) {
             )}
             {/* the phone map has no Street/Satellite switch (the chosen or default basemap stays); tablet and desktop keep it */}
             {!sheetMode && <BasemapToggle value={basemap} onChange={onBasemapChange} className="pointer-events-auto absolute right-3 top-3" />}
-            <div data-map-obstacle="" className={cn("pointer-events-auto absolute bottom-[calc(var(--spatial-peek)+0.75rem)] left-3 flex flex-col xl:bottom-3 xl:max-h-[calc(100%-11.5rem)]", "max-h-[calc(100%-var(--spatial-peek)-11.5rem)]", compact && "bottom-[calc(var(--spatial-peek)+1.25rem)] [@media(max-height:500px)]:max-h-[calc(100%-var(--spatial-peek)-0.75rem)]")}>{legend}</div>
+            {!tightMapControls && <div data-map-obstacle="" className={cn("pointer-events-auto absolute bottom-[calc(var(--spatial-peek)+0.75rem)] left-3 flex flex-col xl:bottom-3 xl:max-h-[calc(100%-11.5rem)]", "max-h-[calc(100%-var(--spatial-peek)-11.5rem)]", compact && "bottom-[calc(var(--spatial-peek)+1.25rem)] [@media(max-height:500px)]:max-h-[calc(100%-var(--spatial-peek)-0.75rem)]", sheetMode && "bottom-[calc(var(--spatial-attribution-offset,var(--spatial-peek))+max(1.25rem,var(--spatial-attr-h,0px)+0.25rem))] max-h-[max(2.75rem,calc(100%-var(--spatial-attribution-offset,var(--spatial-peek))-4.25rem-max(1.25rem,var(--spatial-attr-h,0px)+0.25rem)))] [@media(max-height:500px)]:max-h-[max(2.75rem,calc(100%-var(--spatial-attribution-offset,var(--spatial-peek))-0.75rem))]")}>{legend}</div>}
             {mapStatus && <div data-map-obstacle="" className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2">{mapStatus}</div>}
           </div>
 

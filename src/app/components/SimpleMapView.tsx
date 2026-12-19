@@ -110,6 +110,11 @@ interface SimpleMapViewProps {
   /** Overrides the compass position (the default keeps the public map's placement). */
   compassClassName?: string;
   /**
+   * MOBILE-01 (D): show Leaflet's own "Leaflet |" prefix in the map credit (default). It is optional (not a provider requirement), so a
+   * constrained phone screen may drop it; the providers' credits (OpenStreetMap, Esri) are never removed or shortened.
+   */
+  attributionPrefix?: boolean;
+  /**
    * Draw real MPA and component names on the map (adaptive: zoom, collisions, controls and panels are respected) and show a name tooltip on
    * hover. Off by default; the public and authenticated View Map turn it on.
    */
@@ -238,6 +243,7 @@ function SimpleMapViewComponent({
   externalComponentLabels = false,
   componentLabelMode = "all",
   compassClassName,
+  attributionPrefix = true,
   nameLabels = false,
   mapLabel = "Map",
 }: SimpleMapViewProps = {}) {
@@ -260,6 +266,8 @@ function SimpleMapViewComponent({
   const settings = useSystemSettings(publicSettings);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  // Leaflet's default prefix, kept so a constrained phone screen can drop it and a larger one can restore it (see `attributionPrefix`).
+  const defaultAttributionPrefixRef = useRef<string | false | undefined>(undefined);
   const polygonLayerRef = useRef<L.LayerGroup | null>(null);
   const componentLabelLayerRef = useRef<L.LayerGroup | null>(null);
   const labelMarkersByMpaRef = useRef<Map<string, L.Marker[]>>(new Map());
@@ -1158,6 +1166,16 @@ function SimpleMapViewComponent({
   }, [onCoordinateClick]);
 
   const hintId = `${useId()}-map-hint`;
+  useEffect(() => {
+    const control = mapRef.current?.attributionControl;
+    if (!control) return;
+    if (defaultAttributionPrefixRef.current === undefined) {
+      const prefix = control.options.prefix;
+      defaultAttributionPrefixRef.current = typeof prefix === "string" ? prefix : false;
+    }
+    control.setPrefix(attributionPrefix ? defaultAttributionPrefixRef.current ?? false : false);
+  }, [attributionPrefix]);
+
   return (
     <div className="absolute inset-0" role="region" aria-label={mapLabel} aria-describedby={hintId}>
       <p id={hintId} className="sr-only">

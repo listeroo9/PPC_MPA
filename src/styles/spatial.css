@@ -47,7 +47,9 @@
 }
 
 @media (pointer: coarse) {
-  .spatial-workspace .leaflet-control-zoom a {
+  /* MOBILE-01: Leaflet's own ".leaflet-touch .leaflet-bar a { 30px }" (its stylesheet is loaded again by later chunks) has the same specificity
+     and won by order, so touch screens got 30px buttons. The container class lifts this touch-only rule above it; a fine pointer (desktop) is untouched. */
+  .spatial-workspace .leaflet-container .leaflet-control-zoom a {
     width: 2.75rem;
     height: 2.75rem;
     line-height: 2.75rem;

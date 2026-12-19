@@ -43,6 +43,7 @@ import { getPublicMeatEffectivenessFromProjections } from '../lib/publicMeatEffe
 import { usePublicOrdinance, type PublicLegal } from '../hooks/usePublicOrdinance';
 import { PublicLegalBasis, PublicOrdinanceRules, publicOrdinanceLabel } from '../components/public/PublicOrdinancePanel';
 import { formatArea } from '../lib/formatArea';
+import { resolveDisplayedArea } from '../lib/displayedArea';
 import { PublicMeatEffectivenessSummary } from '../components/PublicMeatEffectivenessSummary';
 import { MpaBoundaryComponentsSection } from '../components/MpaBoundaryComponentsSection';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet';
@@ -481,6 +482,52 @@ export default function PublicMapViewer() {
   const phone = useMediaQuery(PHONE_MAP_QUERY);
   // Phase 2F-I-D: presentation state of the phone bottom sheet (position and list/summary view). Selection itself stays in the controller.
   const sheet = usePhoneSheet();
+  // MOBILE-01 (D): a SHORT portrait phone screen, measured in the page's own rem (so the visitor's text size counts): under 34rem of height there
+  // is no room for the full controls strip, the map with its controls and credit, and a useful half sheet. Then the strip condenses to one row
+  // and the sheet puts the selected component's figures first. Normal phone sizes and text are unaffected (390x844 at 100% is 52rem).
+  const [shortScreen, setShortScreen] = useState(false);
+  useEffect(() => {
+    if (!phone) { setShortScreen(false); return; }
+    const update = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // the layout viewport: an on-screen keyboard shrinks only the visual viewport, so typing a search never switches the layout
+      const height = window.innerHeight;
+      setShortScreen(height >= window.innerWidth && height < 34 * rem);
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [phone]);
+  // The Legend's open state lives here so it survives the map's switch between its stacked and one-row control layouts. On a very short map
+  // (one-row controls) opening it folds the half sheet away so the entries fit between the controls and the map credit; closing it brings the
+  // sheet back to where it was.
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [legendFoldedSheet, setLegendFoldedSheet] = useState(false);
+  // The open Legend needs room for at least one entry (2rem) between its button and the map credit; the one-row layout always folds the sheet.
+  const legendNeedsRoom = () => {
+    if (document.querySelector('[data-map-tight]')) return true;
+    const frame = document.querySelector<HTMLElement>('[data-map-frame]');
+    const sheetRect = document.querySelector('[data-phone-sheet]')?.getBoundingClientRect();
+    if (!frame || !sheetRect) return false;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const credit = parseFloat(getComputedStyle(frame).getPropertyValue('--spatial-attr-h')) || 0;
+    // stacked: Fit all (0.75 + 2.75rem) + 0.75rem gap + the Legend button (2.75rem) + the clearance above the sheet (as in SpatialWorkspace)
+    const room = sheetRect.top - frame.getBoundingClientRect().top - 7 * rem - Math.max(1.25 * rem, credit + 0.25 * rem);
+    return room < 2 * rem;
+  };
+  const onLegendOpenChange = (open: boolean) => {
+    setLegendOpen(open);
+    if (!phone) return;
+    if (open && sheet.position !== 'collapsed' && legendNeedsRoom()) {
+      setLegendFoldedSheet(true);
+      sheet.setPosition('collapsed');
+    } else if (!open && legendFoldedSheet) {
+      setLegendFoldedSheet(false);
+      if (sheet.position === 'collapsed') sheet.setPosition('half');
+    }
+  };
+  // the visitor reopening the sheet themselves (or leaving the phone layout) ends the fold: closing the Legend later leaves the sheet alone
+  useEffect(() => { if (legendFoldedSheet && (sheet.position !== 'collapsed' || !phone)) setLegendFoldedSheet(false); }, [legendFoldedSheet, sheet.position, phone]);
   // Leaving the phone layout while the modal full details are open closes them (the tablet layout has its own details sheet); coming back lands on the half sheet, never on a surprise dialog.
   const { position: sheetPosition, setPosition: setSheetPosition } = sheet;
   // After a MEANINGFUL sheet transition (reaching half by the visitor's own action) or a settled resize, the map checks that the selection is still
@@ -568,36 +615,71 @@ export default function PublicMapViewer() {
   const selectPhoneMpaFromList = (mpa: MPA) => { selectMpa(mpa); focusMpa(mpa); sheet.showSummary(); };
   const selectedComponentName = selectedMpa && selectedComponentId ? getExplicitMpaSpatialComponent(selectedMpa, selectedComponentId)?.name : undefined;
 
+  // MOBILE-01: a component chosen on the map (or in the list) brings its row into view inside the summary, only if it is not already visible.
+  // On a short screen its figures are drawn first instead (the lead): a row the visitor can already see stays put; otherwise the summary returns
+  // to its top, where the lead is. Only the sheet's own body scrolls, never the page.
+  useEffect(() => {
+    if (!phone || !selectedComponentId) return;
+    const frame = window.requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-phone-component-row="${CSS.escape(selectedComponentId)}"]`);
+      if (!shortScreen) { row?.scrollIntoView({ block: 'nearest' }); return; }
+      const body = document.querySelector<HTMLElement>('[data-phone-sheet] [data-phone-lead]')?.parentElement;
+      if (!body) return;
+      const box = body.getBoundingClientRect();
+      const rowBox = row?.getBoundingClientRect();
+      if (!rowBox || rowBox.top < box.top - 1 || rowBox.bottom > box.bottom + 1) body.scrollTop = 0;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [phone, shortScreen, selectedComponentId, selectionPulseToken]);
+
   // The letters on the map (a component whose name has no room keeps its letter) are explained right here, at the same zoom: letter, full official
   // name, tap to select and frame that component. Same letters as the details list.
   const phoneComponents = selectedMpa
     ? getMpaSpatialComponents(selectedMpa).filter((component) => !component.compatibility && component.status !== "retired")
     : [];
+  // MOBILE-01: each component's OWN figures, as on the desktop cards: the server's PostGIS value for exactly the geometry drawn (never an
+  // estimate, never the whole-MPA total) and its recorded declared value, omitted when none is recorded.
+  const componentAreaText = (component: (typeof phoneComponents)[number]) => {
+    const displayed = resolveDisplayedArea(component.geometry, component.gisArea, "saved");
+    const calculated = displayed.kind === "calculated" ? `Calculated ${formatArea(displayed.areaHa)} ha` : "Calculated area not available";
+    return component.declaredAreaHa !== undefined ? `${calculated} · Declared ${formatArea(component.declaredAreaHa)} ha` : calculated;
+  };
+  const componentTitle = (component: (typeof phoneComponents)[number]) =>
+    component.name?.trim() || (component.componentType ? spatialComponentTypeLabel(component.componentType) : "") || "Unnamed boundary area";
+  const selectedPhoneComponent = phoneComponents.find((component) => component.id === selectedComponentId);
+  // MOBILE-01 (D): short screen only. The selected component's name and its OWN figures (same text as its row), above the action buttons.
+  const phoneSummaryLead = shortScreen && selectedMpa && selectedPhoneComponent ? (
+    <section aria-label="Selected component" data-phone-lead="" className="mx-3 mt-1 rounded-md border border-brand bg-selected px-2 py-1 text-sm">
+      <p className="break-words text-fg"><span className="text-xs font-medium text-fg-secondary">Selected component: </span>{componentTitle(selectedPhoneComponent)}</p>
+      <p className="break-words text-xs text-fg-secondary" data-phone-component-area="">{componentAreaText(selectedPhoneComponent)}</p>
+    </section>
+  ) : undefined;
   const phoneSummary = selectedMpa ? (
     <div className="space-y-2 p-3 text-sm">
       <p className="break-words text-base font-semibold leading-snug text-fg">{selectedMpa.name}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="max-w-full whitespace-normal text-left" data-mpa-classification={selectedMpa.type}><span className="sr-only">Whole-MPA classification: </span>{mpaClassificationDisplayLabel(selectedMpa.type)}</Badge>
-        <span className="text-fg-secondary">{mpaLocationLabel(selectedMpa)}</span>
-      </div>
+      {selectedComponentName && !phoneSummaryLead && <p className="break-words text-fg"><span className="text-xs font-medium text-fg-secondary">Selected component: </span>{selectedComponentName}</p>}
       {phoneComponents.length >= 2 && (
         <div>
-          <h3 className="mb-1 mt-1 text-xs font-medium text-fg-secondary">Boundary components ({phoneComponents.length})</h3>
+          <h3 className="mb-1 mt-1 text-xs font-medium text-fg-secondary">Boundary components ({phoneComponents.length}) · each component&apos;s own area</h3>
           <ul aria-label="Boundary components" className="divide-y divide-line rounded-md border border-line">
             {phoneComponents.map((component) => {
               const letter = componentLabelFromDisplayOrder(component.displayOrder);
-              const name = component.name?.trim() || (component.componentType ? spatialComponentTypeLabel(component.componentType) : "") || "Unnamed boundary area";
+              const name = componentTitle(component);
               const selected = selectedComponentId === component.id;
               return (
                 <li key={component.id}>
                   <button
                     type="button"
                     aria-pressed={selected}
+                    data-phone-component-row={component.id}
                     onClick={() => selectComponent(selectedMpa, component.id)}
                     className={`flex min-h-11 w-full items-start gap-2 px-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${selected ? 'bg-selected' : 'hover:bg-hover'}`}
                   >
                     <span aria-hidden="true" className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-xs font-semibold text-fg">{letter}</span>
-                    <span className="min-w-0 flex-1 break-words text-sm text-fg">{letter && <span className="sr-only">{`Component ${letter}: `}</span>}{name}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-sm text-fg">{letter && <span className="sr-only">{`Component ${letter}: `}</span>}{name}</span>
+                      <span className="block break-words text-xs text-fg-secondary" data-phone-component-area="">{componentAreaText(component)}</span>
+                    </span>
                     <ComponentTypeMarker componentType={component.componentType} showSwatch={effectiveMode === 'component-type'} className="mt-1" />
                   </button>
                 </li>
@@ -606,9 +688,28 @@ export default function PublicMapViewer() {
           </ul>
         </div>
       )}
-      {selectedComponentName && <p className="break-words text-fg"><span className="text-xs font-medium text-fg-secondary">Selected component: </span>{selectedComponentName}</p>}
-      <p className="text-fg"><span className="text-xs font-medium text-fg-secondary">Calculated GIS area: </span>{Number.isFinite(selectedMpa.area) ? `${formatArea(selectedMpa.area)} ha` : "Not available"}</p>
-      <Button type="button" variant="secondary" size="sm" className="min-h-11" onClick={refocusSelection}>
+      {phoneComponents.length === 1 && (
+        <section aria-label="Boundary component" className="rounded-md border border-line px-2 py-1.5">
+          <h3 className="text-xs font-medium text-fg-secondary">Boundary component</h3>
+          <p className="flex items-start gap-2 text-fg">
+            <span className="min-w-0 flex-1 break-words">{componentTitle(phoneComponents[0])}</span>
+            <ComponentTypeMarker componentType={phoneComponents[0].componentType} showSwatch={effectiveMode === 'component-type'} className="mt-1" />
+          </p>
+          <p className="break-words text-xs text-fg-secondary" data-phone-component-area="">{componentAreaText(phoneComponents[0])}</p>
+        </section>
+      )}
+      {/* MOBILE-01: the whole-MPA figures follow the components, in their own labelled block with the whole-MPA classification and location */}
+      <section aria-label="Whole-MPA areas" data-phone-mpa-areas="" className="space-y-1 rounded-md border border-line px-2 py-1.5">
+        <h3 className="text-xs font-medium text-fg-secondary">Whole MPA</h3>
+        <p className="text-fg"><span className="text-xs font-medium text-fg-secondary">Calculated GIS area: </span>{Number.isFinite(selectedMpa.area) ? `${formatArea(selectedMpa.area)} ha` : "Not available"}</p>
+        {selectedMpa.declaredAreaHa !== undefined && <p className="text-fg"><span className="text-xs font-medium text-fg-secondary">Declared legal area: </span>{formatArea(selectedMpa.declaredAreaHa)} ha</p>}
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <Badge variant="outline" className="max-w-full whitespace-normal text-left" data-mpa-classification={selectedMpa.type}><span className="sr-only">Whole-MPA classification: </span>{mpaClassificationDisplayLabel(selectedMpa.type)}</Badge>
+          <span className="text-fg-secondary">{mpaLocationLabel(selectedMpa)}</span>
+        </div>
+      </section>
+      {/* large text: the label wraps instead of running past the sheet's edge */}
+      <Button type="button" variant="secondary" size="sm" className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-left leading-tight" onClick={refocusSelection}>
         <LocateFixed aria-hidden="true" />{selectedComponentId ? "Zoom to component" : "Zoom to MPA"}
       </Button>
     </div>
@@ -678,10 +779,12 @@ export default function PublicMapViewer() {
         about="link"
         links={["home", "researchers"]}
         wide
+        // MOBILE-01 D: on a constrained phone screen the header scrolls away with the page (Public Map only; every other page keeps it pinned)
+        sticky={!shortScreen}
         signedIn={isAuthenticated}
         trailing={(
           <>
-            <Button type="button" variant="secondary" size="sm" className="gap-2" aria-expanded={contactOpen} onClick={() => setContactOpen(true)}>
+            <Button type="button" variant="secondary" size="sm" className="gap-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-expanded={contactOpen} onClick={() => setContactOpen(true)}>
               <Phone aria-hidden="true" />
               <span className="hidden sm:inline">Reporting Info</span>
               <span className="sr-only sm:hidden">Reporting Info</span>
@@ -704,6 +807,7 @@ export default function PublicMapViewer() {
               onColorModeChange={setColorMode}
               showIncidents={showIncidents}
               onToggleIncidents={toggleIncidents}
+              condensed={shortScreen}
             />
           ) : (
             <>
@@ -714,8 +818,8 @@ export default function PublicMapViewer() {
             </>
           )}
           mapAction={(
-            <Button type="button" variant="secondary" aria-label="Fit all public MPAs" disabled={publishedMpas.length === 0} data-glass-map-control={phone ? "" : undefined} className={phone ? "min-h-11 text-fg shadow-none" : "shadow-[var(--shadow-2)]"} onClick={requestFitAll}>
-              <LocateFixed aria-hidden="true" />Fit all
+            <Button type="button" variant="secondary" aria-label="Fit all public MPAs" disabled={publishedMpas.length === 0} data-glass-map-control={phone ? "" : undefined} className={phone ? "min-h-11 min-w-11 text-fg shadow-none" : "shadow-[var(--shadow-2)]"} onClick={requestFitAll}>
+              <LocateFixed aria-hidden="true" /><span className="in-data-[map-tight]:sr-only">Fit all</span>
             </Button>
           )}
           alerts={(publicMpaError || effectiveness.error) ? (
@@ -742,6 +846,7 @@ export default function PublicMapViewer() {
               onComponentSelect={phone ? selectPhoneComponentFromMap : selectComponentFromMap}
               nameLabels
               mapLabel="Map of published marine protected areas"
+              attributionPrefix={!shortScreen}
               selectedMpaId={selectedMpa?.id}
               selectedComponentId={selectedComponentId}
               selectionPulseToken={selectionPulseToken}
@@ -770,7 +875,7 @@ export default function PublicMapViewer() {
           basemap={basemap}
           onBasemapChange={setBasemap}
           legend={(
-            <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes legendData={legendData} glassWhenClosed={phone} />
+            <MapLegend showRecorded={false} showClassification colorMode={effectiveMode} showComponentTypes legendData={legendData} glassWhenClosed={phone} open={legendOpen} onOpenChange={onLegendOpenChange} className={phone ? 'max-w-[min(15rem,calc(100vw-2.75rem))]' : undefined} />
           )}
           listTitle="Protected areas"
           listCount={matches.length}
@@ -787,10 +892,13 @@ export default function PublicMapViewer() {
               selectedName={selectedMpa?.name}
               list={renderMpaList("sheet")}
               summary={phoneSummary}
+              summaryLead={phoneSummaryLead}
+              summaryKey={selectedMpa?.id}
               details={detailPanel}
               detailsTitle="Selected MPA"
             />
           ) : undefined}
+          holdTightMapControls={phone && legendOpen && legendFoldedSheet}
           selectedLabel={selectedMpa?.name}
           detailTitle="Selected MPA"
           detail={detailPanel}

@@ -430,3 +430,35 @@ test("guards: saved-geometry display paths read server values through the resolv
   assert.match(panel, /selectedVersion\?\.id === version\.boundary_version_id/);
   assert.match(panel, /loadedDetail \? calculatedAreaText\(loadedDetail\) : "open version details to load"/);
 });
+
+test("MOBILE-01 guards: the phone summary shows each component's own server value and recorded declared area, never the whole-MPA total", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const page = read("../pages/PublicMapViewer.tsx");
+  const helper = page.slice(page.indexOf("const componentAreaText"), page.indexOf("const componentTitle"));
+  assert.ok(helper.length > 0, "the phone component-area helper exists");
+  assert.match(helper, /resolveDisplayedArea\(component\.geometry, component\.gisArea, "saved"\)/);
+  assert.match(helper, /"Calculated area not available"/);
+  assert.match(helper, /component\.declaredAreaHa !== undefined \?/, "declared shown only when recorded");
+  assert.doesNotMatch(helper, /selectedMpa|\.area\b|"unsaved"|estimate/i, "never the whole-MPA figure or a client estimate");
+  // the whole-MPA figures are labelled as such, in their own block
+  assert.match(page, /<h3 className="text-xs font-medium text-fg-secondary">Whole MPA<\/h3>/);
+  // a touch-only zoom size that outranks Leaflet's own ".leaflet-touch .leaflet-bar a"; the fine-pointer (desktop) rule is unchanged
+  const css = read("../../styles/spatial.css");
+  assert.match(css, /@media \(pointer: coarse\) \{[\s\S]*?\.spatial-workspace \.leaflet-container \.leaflet-control-zoom a \{\s*width: 2\.75rem;/);
+  assert.match(css, /\.spatial-workspace \.leaflet-control-zoom a \{\s*width: 2\.25rem;/);
+});
+
+test("MOBILE-01 (D) guards: the phone layout keeps controls and the half sheet clear of the measured map credit; the lead reuses the component's own figures", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const workspace = read("../components/spatial/SpatialWorkspace.tsx");
+  assert.match(workspace, /querySelector<HTMLElement>\("\.leaflet-control-attribution"\)/, "the credit is measured");
+  assert.match(workspace, /\["--spatial-attr-h" as string\]: `\$\{attributionHeight\}px`/, "and exposed to the layout");
+  assert.match(workspace, /bottom-\[calc\(var\(--spatial-attribution-offset,var\(--spatial-peek\)\)\+var\(--spatial-attr-h,0px\)\+0\.5rem\)\]/, "one-row controls (and an open Legend) end above the credit");
+  assert.match(workspace, /Math\.max\(0, rect\.bottom - window\.innerHeight\)/, "the credit is lifted to the bottom of the visible map when the map runs past the screen");
+  assert.match(workspace, /addEventListener\("scroll", schedule, \{ passive: true, capture: true \}\)/, "the lift follows scrolling without blocking map gestures");
+  assert.match(read("../components/public/PublicPhoneSheet.tsx"), /calc\(var\(--spatial-map-h,100dvh\)-max\(4\.75rem,3\.75rem\+var\(--spatial-attr-h,0px\)\)\)/, "the half sheet leaves room for the credit");
+  const page = read("../pages/PublicMapViewer.tsx");
+  const lead = page.slice(page.indexOf("const phoneSummaryLead"), page.indexOf("const phoneSummary = "));
+  assert.match(lead, /componentAreaText\(selectedPhoneComponent\)/, "the lead shows exactly the row's figures (server value + recorded declared)");
+  assert.doesNotMatch(lead, /selectedMpa\.area|declaredAreaHa|unsaved|estimate/i, "never the whole-MPA total or an estimate");
+});

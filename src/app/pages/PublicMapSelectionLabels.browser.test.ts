@@ -1377,6 +1377,8 @@ test("Phase 2F-I-G phone controls: Fit all top-left, compass top-right, legend b
             fit: { left: r(fit).left - map.left, top: r(fit).top - map.top, h: r(fit).height, w: r(fit).width },
             compass: { right: map.right - r(compass).right, top: r(compass).top - map.top },
             legend: { left: r(legend).left - map.left, bottom: sheet.top - r(legend).bottom },
+            // MOBILE-01 (D): where the sheet's top is below the screen (the page is taller than it), the credit and the Legend are lifted by that much
+            creditLift: Math.max(0, sheet.top - innerHeight),
             overlap, pairs,
             basemapGroups: document.querySelectorAll("[role=group][aria-label=Basemap]").length,
             zoomButtons: document.querySelectorAll(".leaflet-control-zoom").length,
@@ -1386,7 +1388,7 @@ test("Phase 2F-I-G phone controls: Fit all top-left, compass top-right, legend b
         assert.ok(geo.fit.left <= 20 && geo.fit.top <= 20, `${tag}: Fit all is top-left (${Math.round(geo.fit.left)}, ${Math.round(geo.fit.top)})`);
         assert.ok(geo.fit.h >= 40, `${tag}: Fit all is a usable touch target (${Math.round(geo.fit.h)}px)`);
         assert.ok(geo.compass.right <= 20 && geo.compass.top <= 20, `${tag}: the compass is top-right (${Math.round(geo.compass.right)}, ${Math.round(geo.compass.top)})`);
-        assert.ok(geo.legend.left <= 20 && geo.legend.bottom >= 0 && geo.legend.bottom <= 24, `${tag}: the legend is bottom-left just above the sheet (${Math.round(geo.legend.left)}, gap ${Math.round(geo.legend.bottom)})`);
+        assert.ok(geo.legend.left <= 20 && geo.legend.bottom >= 0 && geo.legend.bottom <= 24 + Math.ceil(geo.creditLift), `${tag}: the legend is bottom-left just above the sheet (${Math.round(geo.legend.left)}, gap ${Math.round(geo.legend.bottom)}, lift ${Math.round(geo.creditLift)})`);
         assert.equal(geo.overlap, 0, `${tag}: Fit all, compass, legend and attribution do not overlap ${geo.pairs.join(' ')}`);
         assert.equal(geo.basemapGroups, 0, `${tag}: no Street/Satellite selector on phones`);
         assert.equal(geo.zoomButtons, 0, `${tag}: no zoom buttons on phones`);

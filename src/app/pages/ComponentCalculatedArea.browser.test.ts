@@ -5,6 +5,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
+import { scanAccessibility } from "../test-utils/axe.ts";
 
 /**
  * The Boundary Components cards on the Public Map and the authenticated View Map show the calculated GIS area of the boundary each map
@@ -393,5 +394,209 @@ test("Public Map: calculated and declared areas side by side (card, header, Over
     const otherHeader = (await page.locator("[data-selected-mpa-header]").first().innerText()).replace(/\s+/g, " ");
     assert.doesNotMatch(otherHeader, /Declared|Not recorded|0\.000/, "nothing fabricated and no 'Not recorded' line");
     await context.close();
+  });
+});
+
+
+// ---- MOBILE-01: the phone summary shows each component's own areas, without opening Full details ------------------------------------------
+const phoneRect = (lng: number, lat: number, w: number, h: number) => ({ type: "Polygon", coordinates: [[[lng, lat], [lng + w, lat], [lng + w, lat + h], [lng, lat + h], [lng, lat]]] });
+const PHONE_MPAS = [
+  {
+    id: MPA_ID, name: MPA_NAME, mpa_type: "marine sanctuary", barangay: "Binduyan", status: "active", date_established: null, public_description: null, public_history: null,
+    area_ha: 31.2931, declared_area_ha: "91.5000", geometry: SITE_4,
+    spatial_components: [
+      { id: "00000000-0000-4000-8000-0000000000a1", name: "Site 1", component_type: "sanctuary", parent_component_id: null, display_order: 0, geometry: phoneRect(118.7275, 9.6515, 0.004, 0.003), calculated_area_ha: 14.2551, declared_area_ha: "14.0000" },
+      // no recorded declared value (as for legacy geometry, or a version without one): no "Declared" text at all
+      { id: "00000000-0000-4000-8000-0000000000a2", name: "Site 2", component_type: "sanctuary", parent_component_id: null, display_order: 1, geometry: phoneRect(118.7195, 9.6525, 0.003, 0.0025), calculated_area_ha: 8.1934, declared_area_ha: null },
+      // an older payload without a server value: "not available", never an estimate
+      { id: MISSING_ID, name: "Older payload", component_type: "zone", parent_component_id: null, display_order: 2, geometry: phoneRect(118.7225, 9.6475, 0.0025, 0.002) },
+      { id: SITE_4_ID, name: "Site 4", component_type: "sanctuary", parent_component_id: null, display_order: 3, geometry: SITE_4, calculated_area_ha: SITE_4_POSTGIS_HA, declared_area_ha: "6.4000" },
+    ],
+  },
+  {
+    id: "00000000-0000-4000-8000-0000000000b2", name: "Lacson Reef Fish Sanctuary", mpa_type: "marine sanctuary", barangay: "Lucbuan", status: "active", date_established: null, public_description: null, public_history: null,
+    area_ha: 21.829, declared_area_ha: null, geometry: phoneRect(118.76, 9.70, 0.0045, 0.0045),
+    spatial_components: [{ id: "00000000-0000-4000-8000-0000000000b3", name: "Lacson Reef", component_type: "sanctuary", parent_component_id: null, display_order: 0, geometry: phoneRect(118.76, 9.70, 0.0045, 0.0045), calculated_area_ha: 21.829, declared_area_ha: null }],
+  },
+];
+
+for (const [width, height, theme] of [[320, 568, "dark"], [390, 844, "light"]] as const) {
+  test(`MOBILE-01 phone ${width}x${height} ${theme}: summary rows carry each component's own areas; whole-MPA figures labelled; legend, scroll and touch targets`, { timeout: 180_000 }, async () => {
+    await withServer(async (browser, base) => {
+      const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+      await context.addInitScript((value) => { try { localStorage.setItem("mpa-theme", value); } catch { /* ignore */ } }, theme);
+      await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+      await context.route("**/api/v1/**", async (route) => {
+        const p = new URL(route.request().url()).pathname;
+        let body: unknown = [];
+        if (p.endsWith("/public/mpas/")) body = PHONE_MPAS;
+        else if (p.endsWith("/incidents/")) body = { mpa_id: p.split("/").at(-3), mpa_name: "x", active_count: 0, resolved_count: 0, total_approved_count: 0, incidents: [] };
+        else if (p.endsWith("/system-settings/public/")) body = { publicMap: { showMpaInformation: true, defaultBasemap: "street" } };
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/view-map`);
+      await page.locator(".leaflet-overlay-pane path").first().waitFor({ state: "attached", timeout: 60_000 });
+      const sheet = page.locator("[data-phone-sheet]");
+      const choose = async (name: string) => {
+        const back = page.getByRole("button", { name: "Back to list" });
+        if (await back.count()) await back.click();
+        const strip = sheet.locator("button[aria-expanded]").last();
+        if ((await strip.getAttribute("aria-expanded")) === "false") await strip.click();
+        await sheet.locator("ul[aria-label='Marine protected areas'] button", { hasText: name }).first().click();
+        await sheet.getByText("Whole MPA", { exact: true }).waitFor();
+      };
+      const body = sheet.locator("[id]").filter({ has: page.locator("[data-phone-actions]") }).first();
+
+      await choose("Turtle Bay");
+      const rows = sheet.locator("ul[aria-label='Boundary components'] button");
+      const rowText = async (name: string) => ((await rows.filter({ hasText: name }).innerText()).replace(/\s+/g, " "));
+      assert.match(await rowText("Site 4"), /Calculated 6\.238 ha · Declared 6\.400 ha/, "Site 4's own figures, no Full details needed");
+      assert.match(await rowText("Site 1"), /Calculated 14\.255 ha · Declared 14\.000 ha/);
+      assert.match(await rowText("Site 2"), /Calculated 8\.193 ha$/, "no declared value recorded: none shown");
+      assert.doesNotMatch(await rowText("Site 2"), /Declared|0\.000/);
+      assert.match(await rowText("Older payload"), /Calculated area not available/);
+      for (const name of ["Site 1", "Site 2", "Older payload", "Site 4"]) assert.doesNotMatch(await rowText(name), /31\.293|91\.500/, `${name}: never the whole-MPA figure`);
+      const whole = (await sheet.locator("[data-phone-mpa-areas]").innerText()).replace(/\s+/g, " ");
+      assert.match(whole, /Whole MPA Calculated GIS area: 31\.293 ha Declared legal area: 91\.500 ha/);
+
+      // selecting a component: its row is highlighted and on screen; the summary is not scrolled back to the top
+      await rows.filter({ hasText: "Site 4" }).click();
+      await page.waitForTimeout(400);
+      assert.equal(await rows.filter({ hasText: "Site 4" }).getAttribute("aria-pressed"), "true");
+      assert.equal(await sheet.getByText("Selected component: Site 4").count(), 1);
+      const rowVisible = () => page.evaluate(() => {
+        const row = document.querySelector("[data-phone-component-row][aria-pressed=true]")!.getBoundingClientRect();
+        const box = document.querySelector("[data-phone-sheet] [data-phone-actions]")!.parentElement!.getBoundingClientRect();
+        return row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+      });
+      assert.equal(await rowVisible(), true, "the selected row is visible");
+      const scrolledTo = await body.evaluate((el) => el.scrollTop);
+      await rows.filter({ hasText: "Site 4" }).click();
+      await page.waitForTimeout(300);
+      assert.equal(await body.evaluate((el) => el.scrollTop), scrolledTo, "re-selecting a visible component does not scroll");
+
+      // touch targets, overflow and the legend while the summary is open
+      const small = await page.evaluate(() => [...document.querySelectorAll("[data-phone-sheet] button, [data-phone-chrome] button, [data-phone-chrome] input, header button, [data-map-obstacle] button")]
+        .filter((el) => (el as HTMLElement).checkVisibility() && getComputedStyle(el).clipPath === "none")
+        .map((el) => { const r = el.getBoundingClientRect(); return { name: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30), w: Math.round(r.width), h: Math.round(r.height), top: r.top }; })
+        .filter((t) => t.top < innerHeight && (t.w < 44 || t.h < 44)));
+      assert.deepEqual(small, [], "every visible phone control is at least 44x44");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "no horizontal overflow");
+      const legend = page.getByRole("button", { name: /^Legend/ }).first();
+      const [legendBox, sheetBox] = [await legend.boundingBox(), await sheet.boundingBox()];
+      assert.ok(legendBox && sheetBox && legendBox.y + legendBox.height <= sheetBox.y, "the Legend button sits above the open summary");
+      await legend.click({ timeout: 5_000 });
+      assert.equal(await legend.getAttribute("aria-expanded"), "true", "the Legend opens while the summary is open");
+      await legend.click();
+      assert.deepEqual(await scanAccessibility(page, { include: "[data-phone-sheet]" }), [], "axe: no serious or critical issues in the summary");
+
+      // a different MPA starts at the top; a single-component MPA shows its component's own figures
+      await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await choose("Lacson");
+      assert.equal(await body.evaluate((el) => el.scrollTop), 0, "a different MPA's summary starts at the top");
+      const single = (await sheet.locator("section[aria-label='Boundary component']").innerText()).replace(/\s+/g, " ");
+      assert.match(single, /Boundary component Lacson Reef Calculated 21\.829 ha$/, "single component: its own calculated area, no declared value recorded");
+      assert.doesNotMatch((await sheet.locator("[data-phone-mpa-areas]").innerText()), /Declared/, "no whole-MPA declared value recorded: none shown");
+      await context.close();
+    });
+  });
+}
+
+test("MOBILE-01 phone 320x568 at 150% text: Fit all and the Legend share one top row, never overlap, stay above the sheet; the open Legend is readable", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const context = await browser.newContext({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+    await context.addInitScript(() => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = "150%"; }));
+    await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+    await context.route("**/api/v1/**", async (route) => {
+      const p = new URL(route.request().url()).pathname;
+      let body: unknown = [];
+      if (p.endsWith("/public/mpas/")) body = PHONE_MPAS;
+      else if (p.endsWith("/incidents/")) body = { mpa_id: p.split("/").at(-3), mpa_name: "x", active_count: 0, resolved_count: 0, total_approved_count: 0, incidents: [] };
+      else if (p.endsWith("/system-settings/public/")) body = { publicMap: { showMpaInformation: true, defaultBasemap: "street" } };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/view-map`);
+    await page.locator(".leaflet-overlay-pane path").first().waitFor({ state: "attached", timeout: 60_000 });
+    const sheet = page.locator("[data-phone-sheet]");
+    await sheet.locator("button[aria-expanded]").last().click();
+    await sheet.locator("ul[aria-label='Marine protected areas'] button", { hasText: "Turtle Bay" }).first().click();
+    await sheet.getByText("Whole MPA", { exact: true }).waitFor();
+    await page.waitForTimeout(600);
+    const fit = page.getByRole("button", { name: "Fit all public MPAs" });
+    const legend = page.getByRole("button", { name: /^Legend/ });
+    const [f, l, s] = [await fit.boundingBox(), await legend.boundingBox(), await sheet.boundingBox()];
+    assert.ok(f && l && s);
+    assert.ok(f.width >= 44 && f.height >= 44 && l.width >= 44 && l.height >= 44, "both stay 44x44 targets");
+    assert.ok(f.x + f.width <= l.x || l.x + l.width <= f.x || f.y + f.height <= l.y || l.y + l.height <= f.y, "Fit all and the Legend do not overlap");
+    assert.ok(f.y + f.height <= s.y && l.y + l.height <= s.y, "both sit above the open sheet");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "no horizontal overflow");
+    await legend.click();
+    assert.equal(await legend.getAttribute("aria-expanded"), "true");
+    const entries = page.getByRole("region", { name: "Legend entries" });
+    const e = await entries.boundingBox();
+    assert.ok(e && e.height >= 44, "the open Legend shows its entries");
+    const onTop = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("[aria-label='Legend entries']"), [e.x + e.width / 2, e.y + Math.min(e.height - 4, 30)] as const);
+    assert.equal(onTop, true, "the open Legend is drawn above the sheet, not hidden under it");
+    await context.close();
+  });
+});
+
+test("MOBILE-01 (D) short phone screen (320x568, 150% text): one-row strip with a colour menu; the selected component's figures come first; normal text keeps the tabs", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    for (const text of [1.5, 1]) {
+      const context = await browser.newContext({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+      if (text !== 1) await context.addInitScript((scale) => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${scale * 100}%`; }), text);
+      await context.route(tilesOff, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+      await context.route("**/api/v1/**", async (route) => {
+        const p = new URL(route.request().url()).pathname;
+        let body: unknown = [];
+        if (p.endsWith("/public/mpas/")) body = PHONE_MPAS;
+        else if (p.endsWith("/incidents/")) body = { mpa_id: p.split("/").at(-3), mpa_name: "x", active_count: 0, resolved_count: 0, total_approved_count: 0, incidents: [] };
+        else if (p.endsWith("/system-settings/public/")) body = { publicMap: { showMpaInformation: true, defaultBasemap: "street" } };
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/view-map`);
+      await page.locator(".leaflet-overlay-pane path").first().waitFor({ state: "attached", timeout: 60_000 });
+      const chrome = page.locator("[data-phone-chrome]");
+      if (text === 1) {
+        assert.equal(await chrome.getByRole("group", { name: "Map colours" }).count(), 1, "100% text: the three colour tabs stay");
+        assert.equal(await chrome.getByRole("button", { name: /^Map colours:/ }).count(), 0);
+        await context.close();
+        continue;
+      }
+      const colours = chrome.getByRole("button", { name: "Map colours: Component Type" });
+      assert.equal(await chrome.getByRole("group", { name: "Map colours" }).count(), 0, "short screen: no two-row tab group");
+      const rows = await chrome.evaluate((el) => new Set([...el.querySelectorAll("button, input")].filter((c) => (c as HTMLElement).checkVisibility()).map((c) => Math.round(c.getBoundingClientRect().top))).size);
+      assert.equal(rows, 1, "search, Incidents and colours share one row");
+      await colours.click();
+      await page.getByRole("menuitemradio", { name: "MPA Classification" }).click();
+      await chrome.getByRole("button", { name: "Map colours: MPA Classification" }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 12), true, "the page does not need scrolling (the existing 12px bottom gutter aside)");
+      const sheet = page.locator("[data-phone-sheet]");
+      await sheet.locator("button[aria-expanded]").last().click();
+      await sheet.locator("ul[aria-label='Marine protected areas'] button", { hasText: "Turtle Bay" }).first().click();
+      await sheet.getByText("Whole MPA", { exact: true }).waitFor();
+      const body = sheet.locator("[id]").filter({ has: page.locator("[data-phone-actions]") }).first();
+      await sheet.locator("ul[aria-label='Boundary components'] button", { hasText: "Site 4" }).click();
+      await page.waitForTimeout(300);
+      const lead = sheet.locator("[data-phone-lead]");
+      assert.match((await lead.innerText()).replace(/\s+/g, " "), /^Selected component: Site 4 Calculated 6\.238 ha · Declared 6\.400 ha$/, "the lead names the selected component with its own figures");
+      // a component chosen while its row is out of sight (as from the map): the summary returns to its top, where the lead is
+      await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await sheet.locator("ul[aria-label='Boundary components'] button", { hasText: "Site 1" }).evaluate((el) => (el as HTMLElement).click());
+      await page.waitForTimeout(400);
+      assert.equal(await body.evaluate((el) => el.scrollTop), 0, "back to the top of the summary");
+      assert.match((await lead.innerText()).replace(/\s+/g, " "), /^Selected component: Site 1 Calculated 14\.255 ha · Declared 14\.000 ha$/);
+      const leadShown = await lead.evaluate((el) => { const a = el.getBoundingClientRect(), b = el.parentElement!.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; });
+      assert.equal(leadShown, true, "the lead is fully visible");
+      assert.equal(await page.evaluate(() => scrollY), 0, "only the sheet scrolled, never the page");
+      const order = await sheet.evaluate((el) => { const lead = el.querySelector("[data-phone-lead]")!; const actions = el.querySelector("[data-phone-actions]")!; return lead.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING; });
+      assert.ok(order, "the selected component's figures come before the action buttons");
+      assert.equal(await sheet.getByText(/^Selected component:/).count(), 1, "named once (the lead replaces the summary's own line)");
+      await context.close();
+    }
   });
 });

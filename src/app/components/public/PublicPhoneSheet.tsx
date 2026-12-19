@@ -12,6 +12,8 @@ import { cn } from "../ui/utils";
  *   moves the sheet       search focus / typing -> list, at least half; choosing an MPA (list OR map) -> summary, half;
  *                         the visitor's own buttons (strip, collapse, Full details, Back to list, close)
  *   only updates content  a second selection while open, component taps, colour mode, basemap, incidents, Fit all, panning, zooming
+ *   folds for the Legend  opening the Legend when the map has no room for its entries collapses the sheet; closing it reopens it
+ *                         (MOBILE-01 D; the page decides, see PublicMapViewer)
  *   never clears the selection  collapsing, half <-> full, Back to list (the selected boundary stays highlighted); only "Exit selection"
  *                         and the details panel's own dismiss button clear it
  */
@@ -27,7 +29,7 @@ export function usePhoneSheet() {
   return { ...state, showList, showSummary, backToList, setPosition };
 }
 
-export function PublicPhoneSheet({ position, view, onPosition, onBackToList, onClearSelection, listTitle, listCount, selectedName, list, summary, details, detailsTitle }: {
+export function PublicPhoneSheet({ position, view, onPosition, onBackToList, onClearSelection, listTitle, listCount, selectedName, list, summary, summaryLead, summaryKey, details, detailsTitle }: {
   position: PhoneSheetPosition;
   view: PhoneSheetView;
   onPosition: (position: PhoneSheetPosition) => void;
@@ -40,6 +42,10 @@ export function PublicPhoneSheet({ position, view, onPosition, onBackToList, onC
   list: ReactNode;
   /** Concise summary of the selection (shown in the half state). */
   summary: ReactNode;
+  /** MOBILE-01 (D): on a short screen, the selected component's own figures, drawn first (above the action buttons). */
+  summaryLead?: ReactNode;
+  /** Identity of the selected MPA: a different MPA starts its summary at the top (a component change within the same MPA never scrolls it). */
+  summaryKey?: string;
   /** The full existing details (`PublicMpaDetails` panel), shown only in the full state. Undefined when nothing is selected. */
   details?: ReactNode;
   detailsTitle: string;
@@ -48,10 +54,21 @@ export function PublicPhoneSheet({ position, view, onPosition, onBackToList, onC
   const bodyId = useId();
   const regionRef = useRef<HTMLElement>(null);
   const fullButtonRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const summaryActive = view === "summary" && Boolean(selectedName);
   const open = position !== "collapsed";
   // the collapsed strip always names the selection; an open sheet names what it shows (the summary or the list)
   const title = summaryActive || (!open && selectedName) ? (selectedName as string) : `${listTitle} (${listCount})`;
+
+  // MOBILE-01: a different MPA (or returning from the list to a summary) starts at the top, so its name and actions are never scrolled away.
+  useEffect(() => {
+    if (summaryActive && bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [summaryKey, summaryActive]);
+  // Folding the sheet (the visitor, or the page while the Legend is open) and opening it again on the same summary returns to where it was.
+  const lastScrollRef = useRef<{ key?: string; top: number }>({ top: 0 });
+  useEffect(() => {
+    if (open && summaryActive && bodyRef.current && lastScrollRef.current.key === summaryKey) bodyRef.current.scrollTop = lastScrollRef.current.top;
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A selection that is cleared while the full details are open (the panel's dismiss button) returns to the list.
   useEffect(() => {
@@ -76,7 +93,9 @@ export function PublicPhoneSheet({ position, view, onPosition, onBackToList, onC
         tabIndex={-1}
         onKeyDown={onKeyDown}
         // Half: 38% of the viewport height (7rem to 20rem). A short landscape phone gets a smaller sheet (30%, 5.5rem to 9rem) so the map keeps its height.
-        className={cn("pointer-events-auto flex flex-col rounded-t-xl border-t border-line bg-surface shadow-[var(--shadow-2)] outline-none", open && "h-[clamp(7rem,38dvh,20rem)] [@media(max-height:500px)]:h-[clamp(5.5rem,30dvh,9rem)]")}
+        // MOBILE-01: never so tall that it covers the map's top control row (0.75rem + 2.75rem + 1.25rem), nor that the map credit (measured by the
+        // workspace as --spatial-attr-h, drawn just above the sheet) reaches that row: the strip keeps 3.75rem + the credit. Binds only on a very short map.
+        className={cn("pointer-events-auto flex flex-col rounded-t-xl border-t border-line bg-surface shadow-[var(--shadow-2)] outline-none", open && "h-[max(5.5rem,min(clamp(7rem,38dvh,20rem),calc(var(--spatial-map-h,100dvh)-max(4.75rem,3.75rem+var(--spatial-attr-h,0px)))))] [@media(max-height:500px)]:h-[max(5.5rem,min(clamp(5.5rem,30dvh,9rem),calc(var(--spatial-map-h,100dvh)-max(4.75rem,3.75rem+var(--spatial-attr-h,0px)))))]")}
       >
         <h2 id={headingId} className="sr-only">{summaryActive ? `Selected MPA: ${selectedName}` : `${listTitle}, ${listCount} shown`}</h2>
         <div className="flex shrink-0 items-center gap-1 px-2 pt-1.5">
@@ -103,7 +122,8 @@ export function PublicPhoneSheet({ position, view, onPosition, onBackToList, onC
         </div>
         {open && (
           <>
-            <div id={bodyId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line pb-[var(--safe-bottom)]">
+            <div id={bodyId} ref={bodyRef} onScroll={(event) => { if (summaryActive) lastScrollRef.current = { key: summaryKey, top: event.currentTarget.scrollTop }; }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line pb-[var(--safe-bottom)]">
+              {summaryActive && summaryLead}
               {summaryActive && (
                 /* Two equal columns, one row: Full details on the left, a boxed Exit selection on the right. The buttons may wrap their label onto a second
                    line (large text sizes) instead of clipping or pushing a button onto its own row. The row scrolls with the summary, so a short

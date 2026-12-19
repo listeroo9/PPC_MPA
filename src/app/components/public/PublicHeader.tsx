@@ -29,7 +29,7 @@ const linkClass = (active: boolean) => cn(
  * Compact public navigation. Only routes that exist are linked. Below 768px the links move into a menu sheet (modal, so focus
  * is trapped while it is open); every target is at least 44px tall on touch.
  */
-export function PublicHeader({ systemName, current, about, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true, accountLabel = "Log in", accountVariant = "default", navPlacement = "center" }: {
+export function PublicHeader({ systemName, current, about, trailing, signedIn = false, wide = false, links = ALL_LINKS, showAccount = true, accountLabel = "Log in", accountVariant = "default", navPlacement = "center", sticky = true }: {
   systemName: string;
   current?: PublicNavKey;
   /** "page": the Landing itself (scrolls to its #about section); "link": any other public page (goes to /#about on the Landing). */
@@ -50,6 +50,9 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
   accountVariant?: "default" | "secondary";
   /** `end`: the desktop links join the controls on the right (the Landing, whose only link is About, would leave it alone in the middle). */
   navPlacement?: "center" | "end";
+  /** Stays at the top while the page scrolls (default). The public map turns this off on a constrained phone screen only (MOBILE-01 D),
+   *  so the header scrolls away with the page and the map and its sheet get the screen; it comes back with normal scrolling. */
+  sticky?: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // About chosen in the menu, on the Landing itself: the open sheet traps focus and gives it back to its button when it closes, so the move waits for that.
@@ -72,7 +75,7 @@ export function PublicHeader({ systemName, current, about, trailing, signedIn = 
     </nav>
   );
   return (
-    <header data-shell="canvas" className="sticky top-0 z-40 border-b border-line pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
+    <header data-shell="canvas" className={cn(sticky ? "sticky top-0" : "relative", "z-40 border-b border-line pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]")}>
       <div className={cn("mx-auto flex min-h-14 items-center justify-between gap-3 px-4 sm:px-6", wide ? "max-w-[1600px]" : "max-w-7xl")}>
         <Link to="/" className="flex min-h-9 min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11">
           <img src={logo} alt="" className="size-9 shrink-0 object-contain" />

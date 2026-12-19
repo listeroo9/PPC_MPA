@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, ListTree } from "lucide-react";
 import { useId, useState } from "react";
 
 import { getMpaClassificationLegendEntries } from "../../lib/mpaClassificationStyle";
@@ -49,7 +49,7 @@ function FillSwatch({ color }: { color: string }) {
  * - Management Effectiveness: the existing MEAT states and note, unchanged.
  * Every row's colour comes from the same table the polygons use.
  */
-export function MapLegend({ showRecorded, showClassification = false, colorMode = "classification", showComponentTypes = false, legendData = EMPTY_MAP_LEGEND_DATA, effectivenessNote = PUBLIC_EFFECTIVENESS_LEGEND_NOTE, defaultOpen = false, className, glassWhenClosed = false }: {
+export function MapLegend({ showRecorded, showClassification = false, colorMode = "classification", showComponentTypes = false, legendData = EMPTY_MAP_LEGEND_DATA, effectivenessNote = PUBLIC_EFFECTIVENESS_LEGEND_NOTE, defaultOpen = false, open: openProp, onOpenChange, className, glassWhenClosed = false }: {
   glassWhenClosed?: boolean;
   showRecorded: boolean;
   /** Show the fill-colour key of the active colouring. */
@@ -62,9 +62,14 @@ export function MapLegend({ showRecorded, showClassification = false, colorMode 
   /** The Management Effectiveness note; signed-in maps say that the published results cover publicly listed MPAs only. */
   effectivenessNote?: string;
   defaultOpen?: boolean;
+  /** MOBILE-01 (D): optional controlled state, so the open legend survives a move between the phone map's control layouts. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   className?: string;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  const open = openProp ?? ownOpen;
+  const toggle = () => { const next = !open; if (openProp === undefined) setOwnOpen(next); onOpenChange?.(next); };
   const panelId = useId();
   const entries = ENTRIES.filter((entry) => showRecorded || entry.key === "current" || entry.key === "selected");
   const classificationEntries = getMpaClassificationLegendEntries(legendData.classificationValues);
@@ -79,16 +84,18 @@ export function MapLegend({ showRecorded, showClassification = false, colorMode 
         type="button"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((value) => !value)}
-        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-3 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11"
+        onClick={toggle}
+        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-3 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:min-h-11 in-data-[map-tight]:min-w-11 in-data-[map-tight]:justify-center"
       >
-        <span>
+        {/* MOBILE-01: on a very short phone map the toggle is an icon button beside "Fit all"; its name stays "Legend". */}
+        <ListTree className="hidden size-5 shrink-0 in-data-[map-tight]:block" aria-hidden="true" />
+        <span className="in-data-[map-tight]:sr-only">
           Legend
           {/* The closed legend names a non-default colouring only, so the default view keeps its compact legend (and the map room the
               automatic names are placed in); the open legend always names each section explicitly. */}
           {showClassification && (colorMode === "effectiveness" || (showComponentTypes && colorMode !== DEFAULT_MAP_COLOR_MODE)) && <span className="block text-xs font-normal text-fg-muted" data-legend-mode={colorMode}>{MODE_NAMES[colorMode]}</span>}
         </span>
-        {open ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronUp className="size-4" aria-hidden="true" />}
+        {open ? <ChevronDown className="size-4 in-data-[map-tight]:hidden" aria-hidden="true" /> : <ChevronUp className="size-4 in-data-[map-tight]:hidden" aria-hidden="true" />}
       </button>
       {open && (
         // The entries scroll when the map is short (a phone), so the region is focusable and named: keyboard users can scroll it.
