@@ -52,6 +52,7 @@
     "fflate": "0.8.3",
     "input-otp": "1.4.2",
     "jspdf": "^4.2.1",
+    "jspdf-autotable": "5.0.9",
     "leaflet": "^1.9.4",
     "lucide-react": "0.487.0",
     "proj4": "^2.20.8",

@@ -22,7 +22,6 @@ import { getApiErrorMessage } from "../api/errors.ts";
 import { listReviewedMeatResults, MEAT_MANAGEMENT_LEVELS, MEAT_OVERALL_RATINGS, type ReviewedMeatResult } from "../api/meat.ts";
 import type { LegalResolution, OrdinanceSummary } from "../api/ordinances.ts";
 import { toast } from "sonner";
-import { jsPDF } from "jspdf";
 import { formatArea } from "../lib/formatArea";
 import {
   filterMpasByLifecycle,
@@ -48,12 +47,10 @@ import {
   baselineCoverageText,
   documentFigure,
   ECOSYSTEM_CSV_HEADERS,
-  ECOSYSTEM_PDF_HEADERS,
   ecosystemCsvRows,
   ecosystemPdfRows,
   EMPTY_SECTION_MESSAGES,
   INCIDENT_CSV_HEADERS,
-  INCIDENT_PDF_HEADERS,
   incidentCsvRows,
   incidentPdfRows,
   ANALYTICS_EXPORT_DATASETS,
@@ -62,7 +59,6 @@ import {
   LEGAL_HISTORY_HEADERS,
   legalRecordEffect,
   REQUIRED_DATASETS,
-  rowsOrEmpty,
   screenFigure,
   type DatasetStatus,
   type ReportDataset,
@@ -81,6 +77,7 @@ import {
   type AssessmentYear,
 } from "../lib/meatReporting";
 import { ordinanceNumberLabel } from "../lib/ordinanceNumber";
+import type { ReportPdfModel } from "../lib/reportPdfDocument";
 
 const reportLabels: Record<ReportType, string> = {
   management: "MPA Management Summary", effectiveness: "Management Effectiveness Report", field: "Field Operations Report",
@@ -104,24 +101,9 @@ function safeFilename(value: string) {
   return value.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "").slice(0, 72);
 }
 
-function addPdfTable(doc: jsPDF, startY: number, headers: string[], rows: unknown[][]) {
-  const left = 42;
-  const width = 528;
-  const columnWidth = width / headers.length;
-  let y = startY;
-  const drawRow = (values: unknown[], bold = false) => {
-    const wrapped = values.map((value) => doc.splitTextToSize(String(value ?? ""), columnWidth - 8));
-    const height = Math.max(...wrapped.map((lines) => lines.length), 1) * 12 + 8;
-    if (y + height > 760) { doc.addPage(); y = 42; }
-    doc.setFillColor(bold ? 226 : 255, bold ? 232 : 255, bold ? 240 : 255);
-    doc.rect(left, y, width, height, "FD");
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    wrapped.forEach((lines, index) => doc.text(lines, left + index * columnWidth + 4, y + 14));
-    y += height;
-  };
-  drawRow(headers, true);
-  rows.forEach((row) => drawRow(row));
-  return y + 14;
+/** First letter of every word in upper case, as CSS text-transform: capitalize shows it on screen (display only). */
+function capitalizeWords(value: string) {
+  return value.replace(/(^|\s)(\p{Ll})/gu, (_, space: string, letter: string) => `${space}${letter.toUpperCase()}`);
 }
 
 /** "Ordinance No. … — title" without repeating a prefix the stored number already carries (the stored number is unchanged). */
@@ -188,6 +170,9 @@ interface MonitoringRow {
   effectiveness: { kind: "calculable" | "notCalculable" | "none" | "loading" | "unavailable"; text: string };
   legal: {
     status: "loading" | "unavailable" | "ready";
+    /** The backend resolution state (ready only), for the concise PDF reference. */
+    state?: LegalResolution["state"];
+    candidateCount?: number;
     standing: string;
     /** The governing (or first candidate) ordinance, compact. */
     ordinanceLabel: string | null;
@@ -224,6 +209,7 @@ export function Reports() {
   const generated = generatedVersion !== null;
   const previewOutdated = generated && generatedVersion !== dataVersion;
   const [reportError, setReportError] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [detailsMpaId, setDetailsMpaId] = useState<string | null>(null);
   const [monitoringPage, setMonitoringPage] = useState(1);
   const [monitoringDirection, setMonitoringDirection] = useState<PagedDirection>("none");
@@ -409,6 +395,8 @@ export function Reports() {
       legal: legal
         ? {
           status: "ready",
+          state: legal.resolution.state,
+          candidateCount: legal.resolution.candidateOrdinanceIds.length,
           standing: standingLabels[legal.resolution.state],
           ordinanceLabel: governing ? ordinanceNumberLabel(governing.number) : null,
           title: governing?.title ?? null,
@@ -568,85 +556,111 @@ export function Reports() {
       setReportError("Unable to create the report export.");
     }
   };
-  const downloadPdf = () => {
+  /**
+   * The PDF document model (lib/reportPdfDocument): finished values from the same helpers as the screen and the CSV exports.
+   * Presentation only: no figure is recalculated here, and the REPORT-02 dataset guards run before it is built.
+   */
+  const pdfModel = (conciseLegalReference: typeof import("../lib/reportPdfDocument").conciseLegalReference): ReportPdfModel => {
+    const type = reportType;
+    const selectedMpa = mpaId === "all" ? "All MPAs in the lifecycle filter" : `Selected MPA: ${filteredMpas[0]?.name || "Selected MPA"}`;
+    const overview: ReportPdfModel["overview"] = [
+      { label: "MPAs in scope", value: String(filteredMpas.length), scope: `${mpaStatusFilter} lifecycle filter` },
+      { label: "Calculated area", value: documentFigure(spatialStatus, areaTotalText), scope: spatialStatus === "ready" ? `Known for ${knownAreas.length} of ${filteredMpas.length} MPAs.` : "Spatial data is optional for this report." },
+      { label: "Reviewed assessments", value: documentFigure(meatStatus, scopedAssessments.length), scope: `Reviewed MEAT assessments, ${periodLabel(year)}` },
+      { label: "Open incidents", value: documentFigure(incidentStatus, openIncidents.length), scope: "Approved field incidents that are open or investigating" },
+    ];
+    if (type === "management" || type === "ordinance" || type === "comprehensive") {
+      overview.push({ label: "Current legal associations", value: String(currentLegalAssociationCount), scope: "Backend current legal resolutions" });
+    }
+    const model: ReportPdfModel = {
+      reportType: type,
+      title: reportLabels[type],
+      systemName: systemSettings.systemInformation.name,
+      generatedAt: new Date(),
+      scopeLines: [`${lifecycleLabel} / ${selectedMpa}`, assessmentYearScope(year)],
+      overview,
+      areaNote: {
+        title: "About the calculated GIS area",
+        body: spatialStatus === "ready" ? areaDefinition : [CALCULATED_AREA_SHORT, areaTotalNote, "Spatial data is optional for this report."].filter(Boolean).join(" "),
+      },
+    };
+    if (type === "ecosystem" || type === "comprehensive") {
+      model.baseline = {
+        rows: [["Mangrove", "mangrove"], ["Seagrass", "seagrass"], ["Coral reef", "coral-reef"]].map(([ecosystem, key]) => ({ ecosystem, coverage: baselineCoverageText(ecosystemTotals, key as "mangrove") })),
+        note: baselineCoverageDefinition(ecosystemTotals),
+      };
+      model.ecosystems = { rows: ecosystemPdfRows(scopedEcosystemRecords), emptyMessage: EMPTY_SECTION_MESSAGES.ecosystems };
+    }
+    if (type === "management" || type === "comprehensive") {
+      model.monitoring = {
+        subtitle: `${filteredMpas.length} MPA${filteredMpas.length === 1 ? "" : "s"} in scope / Areas in hectares / Latest reviewed, active MEAT result per MPA (${periodLabel(year)})`,
+        rows: mpaRows.map((row) => ({
+          name: row.name,
+          // capitalised like the on-screen table (CSS capitalize); the CSV keeps the stored values
+          details: [row.barangay, capitalizeWords(`${row.status} · ${row.type.replace("-", " ")}`)].filter(Boolean),
+          calculatedArea: row.areaText,
+          declaredArea: row.declaredArea === undefined ? "Not recorded" : `${formatArea(row.declaredArea)} ha`,
+          components: row.componentLabel,
+          latestAssessment: row.effectiveness.text,
+          ordinance: conciseLegalReference(row.legal),
+        })),
+        components: mpaRows.flatMap((row) => row.spatial.components.length
+          ? row.spatial.components.map((component) => ({ mpa: row.name, component: `${component.name} (${component.hierarchy})`, established: component.established, boundarySource: component.currentBoundary }))
+          : [{ mpa: row.name, component: row.componentLabel, established: "Not applicable", boundarySource: "Not applicable" }]),
+        emptyMessage: EMPTY_SECTION_MESSAGES.monitoring,
+        componentsEmptyMessage: EMPTY_SECTION_MESSAGES.spatial,
+      };
+    }
+    if (type === "effectiveness" || type === "comprehensive") {
+      const assessed = scopedAssessments.length;
+      const withoutAssessment = Math.max(0, filteredMpas.length - latestByMpa.size);
+      model.effectiveness = {
+        subtitle: `MPA Management Effectiveness Assessment Tool (MEAT) / Reviewed, active assessments / ${periodLabel(year)}`,
+        summaryTitle: assessed ? `${assessed} reviewed assessment${assessed === 1 ? "" : "s"} across ${latestByMpa.size} MPA${latestByMpa.size === 1 ? "" : "s"}` : EMPTY_SECTION_MESSAGES.assessments,
+        summaryBody: `The distribution counts the latest reviewed result of each MPA (${periodLabel(year)}). The register lists every reviewed, active assessment in scope, including earlier results.`,
+        levels: MEAT_MANAGEMENT_LEVELS.map((level) => [level, distribution.levels[level]]),
+        ratings: MEAT_OVERALL_RATINGS.map((rating) => [rating, distribution.ratings[rating]]),
+        distributionNote: `Latest results not calculable: ${distribution.notCalculable}. MPAs in scope without a reviewed assessment in ${periodLabel(year)}: ${withoutAssessment}.`,
+        // a result the backend could not calculate shows its reason in place of the level and rating (as the CSV's Result column)
+        register: scopedAssessments.map((item, index) => {
+          const row = assessmentRecordRows[index];
+          return { mpa: String(row[0]), assessed: String(row[1]), reviewed: String(row[3]), evaluator: String(row[2]), result: item.result ? `${row[4]}\n${row[5]}` : String(row[7]), score: String(row[6]) };
+        }),
+        emptyMessage: EMPTY_SECTION_MESSAGES.assessments,
+      };
+    }
+    if (type === "field" || type === "comprehensive") {
+      model.incidents = { rows: incidentPdfRows(scopedIncidents), emptyMessage: EMPTY_SECTION_MESSAGES.incidents };
+    }
+    if (type === "ordinance" || type === "comprehensive" || type === "management") {
+      const count = ordinanceReportRows.length;
+      model.legal = {
+        heading: type === "management" ? "Linked legal history" : "Ordinance register",
+        subtitle: `${count} ordinance link${count === 1 ? "" : "s"} to the MPAs in scope / Recorded legal status, administrative lifecycle and Current Legal Effect`,
+        records: ordinanceReportRows.map(({ mpaName, ordinance, status }) => ({
+          mpa: mpaName, number: ordinanceNumberLabel(ordinance.number), title: ordinance.title, legalStatus: ordinance.legalStatus, lifecycle: ordinance.lifecycleStatus, effect: status,
+        })),
+        emptyMessage: EMPTY_SECTION_MESSAGES.ordinances,
+        note: "Current Legal Effect is the system's determination from the recorded ordinances and their relationships; it is not a legal ruling. Titles and numbers are shown in full as recorded.",
+      };
+    }
+    return model;
+  };
+  const downloadPdf = async () => {
     setReportError(null);
     if (!generated) { setReportError("Generate a report before downloading the PDF."); return; }
     if (previewOutdated) { setReportError(OUTDATED_PREVIEW_MESSAGE); return; }
     if (!requireReportData()) return;
+    setPdfBusy(true);
     try {
-      const doc = new jsPDF({ unit: "pt", format: "a4" });
-      const selectedMpa = mpaId === "all" ? lifecycleLabel : filteredMpas[0]?.name || "Selected MPA";
-      const title = reportLabels[reportType];
-      doc.setProperties({ title: `${systemSettings.systemInformation.name} Management Report - ${title}`, author: systemSettings.systemInformation.name, subject: title });
-      doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text(title, 42, 52);
-      doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(75, 85, 99);
-      doc.text(`${selectedMpa} • Generated from persisted records`, 42, 72);
-      // Which data the assessment year filters (MEAT assessments only), wrapped to the page width.
-      const scopeLines: string[] = doc.splitTextToSize(assessmentYearScope(year), 528);
-      doc.text(scopeLines, 42, 88);
-      doc.text(`Generated: ${new Date().toLocaleDateString()}`, 42, 88 + scopeLines.length * 12);
-      doc.setTextColor(15, 23, 42); doc.setFontSize(11);
-      let y = 122 + scopeLines.length * 12;
-      doc.setFont("helvetica", "bold"); doc.text("Summary metrics", 42, y); y += 18;
-      const summaryMetrics: unknown[][] = [
-        ["MPAs in scope", filteredMpas.length, `${mpaStatusFilter} lifecycle filter`],
-        ["Calculated area", documentFigure(spatialStatus, areaTotalText), spatialStatus === "ready" ? areaDefinition : `${areaTotalNote} Spatial data is optional for this report.`],
-        ["Reviewed assessments", documentFigure(meatStatus, scopedAssessments.length), `Reviewed MEAT assessments, ${periodLabel(year)}`],
-        ["Open incidents", documentFigure(incidentStatus, openIncidents.length), "Approved field incidents that are open or investigating"],
-      ];
-      if (["management", "ordinance", "comprehensive"].includes(reportType)) {
-        summaryMetrics.push([
-          "Current legal associations",
-          currentLegalAssociationCount,
-          "Backend current legal resolutions",
-        ]);
-      }
-      if (reportType === "ecosystem" || reportType === "comprehensive") {
-        summaryMetrics.push(
-          ["Baseline mangrove coverage", baselineCoverageText(ecosystemTotals, "mangrove"), baselineCoverageDefinition(ecosystemTotals)],
-          ["Baseline seagrass coverage", baselineCoverageText(ecosystemTotals, "seagrass"), baselineCoverageDefinition(ecosystemTotals)],
-          ["Baseline coral reef coverage", baselineCoverageText(ecosystemTotals, "coral-reef"), baselineCoverageDefinition(ecosystemTotals)],
-        );
-      }
-      y = addPdfTable(doc, y, ["Metric", "Value", "Definition"], summaryMetrics);
-      if (reportType === "effectiveness" || reportType === "comprehensive") {
-        doc.setFont("helvetica", "bold"); doc.text("Management effectiveness: latest reviewed assessment per MPA", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["Measure", "Value", "MPAs"], distributionRows());
-        doc.setFont("helvetica", "bold"); doc.text("Reviewed MEAT assessment records", 42, y); y += 18;
-        // A result the backend could not calculate shows its reason in the level cell (as the CSV's Result column).
-        y = addPdfTable(doc, y, ["MPA", "Assessment date", "Evaluator", "Reviewed on", "Level (or result)", "Rating", "Total score"], rowsOrEmpty(
-          scopedAssessments.map((item, index) => {
-            const row = assessmentRecordRows[index];
-            return [row[0], row[1], row[2], row[3], item.result ? row[4] : row[7], row[5], row[6]];
-          }), 7, EMPTY_SECTION_MESSAGES.assessments));
-      }
-      if (reportType !== "effectiveness" && reportType !== "ecosystem" && reportType !== "ordinance" && reportType !== "field") {
-        doc.setFont("helvetica", "bold"); doc.text("MPA monitoring", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Status", "Type", "Calculated ha", "Declared ha", "Components", "Latest reviewed MEAT result", "Resolved legal basis"], rowsOrEmpty(mpaRows.map((row) => [row.barangay ? `${row.name}\n${row.barangay}` : row.name, row.status, row.type.replace("-", " "), row.areaText, row.declaredArea === undefined ? "Not recorded" : `${formatArea(row.declaredArea)} ha`, row.componentLabel, row.effectiveness.text, row.legal.basis]), 8, EMPTY_SECTION_MESSAGES.monitoring));
-        doc.setFont("helvetica", "bold"); doc.text("Spatial components and provenance", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Component (hierarchy)", "Established by", "Current boundary source"], rowsOrEmpty(mpaRows.flatMap((row) => row.spatial.components.length
-          ? row.spatial.components.map((component) => [row.name, `${component.name} (${component.hierarchy})`, component.established, component.currentBoundary])
-          : [[row.name, row.componentLabel, "", ""]]), 4, EMPTY_SECTION_MESSAGES.spatial));
-      }
-      if (reportType === "ecosystem" || reportType === "comprehensive") {
-        doc.setFont("helvetica", "bold"); doc.text("Ecosystem records (baseline, monitoring, and legacy unknown)", 42, y); y += 18;
-        y = addPdfTable(doc, y, ECOSYSTEM_PDF_HEADERS, rowsOrEmpty(ecosystemPdfRows(scopedEcosystemRecords), ECOSYSTEM_PDF_HEADERS.length, EMPTY_SECTION_MESSAGES.ecosystems));
-      }
-      if (reportType === "field" || reportType === "comprehensive") {
-        doc.setFont("helvetica", "bold"); doc.text("Field operations", 42, y); y += 18;
-        y = addPdfTable(doc, y, INCIDENT_PDF_HEADERS, rowsOrEmpty(incidentPdfRows(scopedIncidents), INCIDENT_PDF_HEADERS.length, EMPTY_SECTION_MESSAGES.incidents));
-      }
-      if (reportType === "ordinance" || reportType === "comprehensive" || reportType === "management") {
-        // The management summary carries every linked ordinance as its legal history (the monitoring table has only the resolved basis).
-        doc.setFont("helvetica", "bold"); doc.text(reportType === "management" ? "Linked legal history" : "Ordinance summary", 42, y); y += 18;
-        y = addPdfTable(doc, y, LEGAL_HISTORY_HEADERS, rowsOrEmpty(legalHistoryRows(), LEGAL_HISTORY_HEADERS.length, EMPTY_SECTION_MESSAGES.ordinances));
-      }
-      const pageCount = doc.getNumberOfPages();
-      for (let page = 1; page <= pageCount; page += 1) { doc.setPage(page); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(100, 116, 139); doc.text(`${systemSettings.systemInformation.name} • Page ${page} of ${pageCount}`, 42, 810); }
-      const filename = `PPC_MPA_${safeFilename(title)}_${safeFilename(year === "all" ? new Date().getFullYear().toString() : year)}.pdf`;
+      // PDF code and fonts load on first use only (jsPDF, jspdf-autotable, Noto Sans Report): no cost to opening the page
+      const [{ renderReportPdf, conciseLegalReference }, { loadPdfToolkit }] = await Promise.all([import("../lib/reportPdfDocument"), import("../lib/reportPdfToolkit")]);
+      const doc = renderReportPdf(pdfModel(conciseLegalReference), await loadPdfToolkit());
+      const filename = `PPC_MPA_${safeFilename(reportLabels[reportType])}_${safeFilename(year === "all" ? new Date().getFullYear().toString() : year)}.pdf`;
       doc.save(filename);
       toast.success("PDF report generated successfully.");
     } catch (error) { console.error("Unable to generate PDF report", error); setReportError("Unable to generate the PDF report."); }
+    finally { setPdfBusy(false); }
   };
 
   const detailsRow = detailsMpaId ? mpaRows.find((row) => row.id === detailsMpaId) ?? null : null;
@@ -684,7 +698,7 @@ export function Reports() {
         <Button variant="secondary" onClick={() => void refreshAll()} disabled={refreshing}><RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden="true" />Refresh</Button>
         <Button variant="secondary" onClick={exportAnalytics}><Download className="mr-2 h-4 w-4" />Export MPA monitoring CSV</Button>
         <Button variant="secondary" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button>
-        <Button variant="secondary" onClick={downloadPdf} disabled={!generated || previewOutdated}><Download className="mr-2 h-4 w-4" />Download PDF</Button>
+        <Button variant="secondary" onClick={() => void downloadPdf()} disabled={!generated || previewOutdated || pdfBusy} aria-busy={pdfBusy || undefined}><Download className="mr-2 h-4 w-4" />Download PDF</Button>
       </div>}
       summary={(
         <StatStrip label="Report figures" className="xl:grid-cols-5" embedded>

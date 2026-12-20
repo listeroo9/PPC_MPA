@@ -7,6 +7,7 @@ import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { scanAccessibility } from "../test-utils/axe.ts";
 import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
+import { extractPdfText } from "../test-utils/pdfExtract.ts";
 
 /**
  * Analytics & Reports with a mocked API: reviewed MEAT results come from the authenticated assessment list (every page, the
@@ -192,8 +193,6 @@ async function settledRowCount(page: Page, expected: number) {
   await page.waitForFunction((count) => [...document.querySelectorAll('[data-testid="monitoring-row"]')].filter((element) => getComputedStyle(element).display !== "none").length === count, expected, { timeout: 10_000 }).catch(() => undefined);
   return visibleRowCount(page);
 }
-/** A word of each MPA name that no other name has (PDF table cells wrap names onto several lines). */
-const PDF_TOKENS = ["Chicken", "Two", "Three", "Bay", "Cove", "Isle", "Point", "Shoal"];
 async function waitForResults(page: Page) {
   await page.waitForFunction(() => document.querySelector('[data-testid="effectiveness-section"]')?.textContent?.includes("Management level achieved") ?? false, null, { timeout: 30_000 });
   await page.waitForFunction(() => !document.body.innerText.includes("Backend legal data loading"), null, { timeout: 30_000 });
@@ -382,9 +381,10 @@ test("CSV and PDF include every MPA and real MEAT results; the restored effectiv
     download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download PDF" }).click();
     file = await download;
-    let pdf = (await saved(file)).toString("latin1");
+    // the PDF text is read through the embedded font's ToUnicode map (REPORT-03B); wrapped lines are joined with spaces
+    let pdf = extractPdfText(await saved(file)).replace(/\s+/g, " ");
     assert.match(file.suggestedFilename(), /^PPC_MPA_Management_Effectiveness_Report_/);
-    assert.match(pdf, /Reviewed MEAT assessment records/);
+    assert.match(pdf, /Reviewed assessment register/);
     assert.match(pdf, /Chicken/);
     assert.doesNotMatch(pdf, /\d%\)/);
 
@@ -394,8 +394,8 @@ test("CSV and PDF include every MPA and real MEAT results; the restored effectiv
     await page.getByRole("heading", { name: "Comprehensive MPA Report" }).waitFor();
     download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download PDF" }).click();
-    pdf = (await saved(await download)).toString("latin1");
-    for (const token of PDF_TOKENS) assert.match(pdf, new RegExp("\\(" + token + "\\b"), `${token} is in the PDF`);
+    pdf = extractPdfText(await saved(await download)).replace(/\s+/g, " ");
+    for (const name of NAMES) assert.ok(pdf.includes(name), `${name} is in the PDF`);
     assert.doesNotMatch(pdf, /Ordinance No\. Ordinance No\./);
     await context.close();
   });
@@ -546,13 +546,13 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     await page.getByRole("heading", { name: "Comprehensive MPA Report" }).waitFor();
     download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download PDF" }).click();
-    const pdf = (await saved(await download)).toString("latin1");
-    assert.match(pdf, /Spatial components and provenance/);
-    assert.match(pdf, /\(Isle Six/, "a page-2 MPA's components are in the PDF");
-    assert.match(pdf, /\(1,005\.123\)/, "the PDF shows the server's calculated extent");
-    assert.match(pdf, /\(1,007\.123\) Tj[\s\S]{0,120}?\(ha\) Tj[\s\S]{0,120}?\(Not\) Tj[\s\S]{0,120}?\(recorded\) Tj/, "the PDF declared cell for Shoal Eight is Not recorded");
-    assert.doesNotMatch(pdf, /\(4\.000\b/, "no component sum presented as a declared MPA area");
-    assert.match(pdf, /\(Chicken Reef Nested/);
+    const pdf = extractPdfText(await saved(await download)).replace(/\s+/g, " ");
+    assert.match(pdf, /Spatial components and sources/);
+    assert.match(pdf, /Isle Six Reserve/, "a page-2 MPA's components are in the PDF");
+    assert.match(pdf, /1,005\.123 ha/, "the PDF shows the server's calculated extent");
+    assert.match(pdf, /Shoal Eight Sanctuary Barangay 8 [^|]{0,60}?1,007\.123 ha Not recorded /, "the PDF declared cell for Shoal Eight is Not recorded");
+    assert.doesNotMatch(pdf, /(^|[\s(])4\.000 ha/, "no component sum presented as a declared MPA area");
+    assert.match(pdf, /Chicken Reef Nested/);
     assert.match(pdf, /no establishing source/);
     await page.getByRole("tab", { name: "Analytics" }).click();
 

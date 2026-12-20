@@ -125,6 +125,6 @@ test("ecosystem rows: the CSV keeps the stored value at full precision; the PDF 
   const [csv] = ecosystemCsvRows([record]);
   assert.deepEqual(csv, ["Turtle Bay", "Mangrove", "Baseline coverage", "12345.6789", "hectares", "Not recorded", "", "Unreviewed", "", "Line one\n\nLine two"]);
   const [pdf] = ecosystemPdfRows([record]);
-  assert.deepEqual(pdf, ["Turtle Bay", "Mangrove", "Baseline coverage", "12,345.679 hectares", "Not recorded", "Not recorded", "Unreviewed", "Not recorded"]);
+  assert.deepEqual(pdf, ["Turtle Bay", "Mangrove", "Baseline coverage", "12,345.679 ha", "Not recorded", "Not recorded", "Unreviewed", "Not recorded"]);
   assert.equal(ecosystemCsvRows([{ ...record, areaValue: null }])[0][3], "Not recorded");
 });

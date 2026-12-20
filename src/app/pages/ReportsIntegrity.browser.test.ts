@@ -7,6 +7,7 @@ import { chromium, type Browser, type Download, type Page } from "playwright";
 import "../test-utils/publicWelcomeOff.ts";
 import { createServer, type ViteDevServer } from "vite";
 import { seedAuthenticatedSession } from "../test-utils/authSession.ts";
+import { extractPdfText } from "../test-utils/pdfExtract.ts";
 
 /**
  * REPORT-02: Analytics & Reports data integrity and export correctness, for all six report types under normal, empty, loading,
@@ -182,19 +183,20 @@ async function saved(download: Download) {
   assert.ok(path);
   return readFileSync(path);
 }
-/** The text jsPDF draws, one string per drawn line, joined with spaces (wrapped cells read as their words). */
+/** The text jsPDF draws (decoded through the embedded font's ToUnicode map), one string per drawn line, joined with spaces. */
 function pdfText(bytes: Buffer) {
-  const raw = bytes.toString("latin1");
-  return [...raw.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map((match) => match[1].replace(/\\([()\\])/g, "$1")).join(" ").replace(/\s+/g, " ");
+  return extractPdfText(bytes).replace(/\s+/g, " ");
 }
+/** Demonstration labels of the approved REPORT-03A reference that must never appear in a real report. */
+const DEMO_LABELS = /NORMAL SAMPLE|LONG-TITLE SAMPLE|REPORT-03A|Fictitious data/;
 const reportAlert = (page: Page) => page.getByTestId("report-error");
 /**
- * A phrase is present in the PDF text whatever the cell wrapping: the current equal-width table layout (REPORT-01 L2, a later
- * phase) breaks words mid-word ("e stablishmen t"), so long phrases are compared without whitespace. The content is still checked.
+ * A phrase is present in the PDF text: wrapped lines read as their words (REPORT-03B wraps at spaces only, so the phrase is
+ * compared word for word with the whitespace normalized, not squashed).
  */
 function assertPdfHas(pdf: string, phrase: string, message?: string) {
-  const squash = (value: string) => value.replace(/\s+/g, "");
-  assert.ok(squash(pdf).includes(squash(phrase)), message ?? `PDF contains: ${phrase}`);
+  const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+  assert.ok(normalize(pdf).includes(normalize(phrase)), message ?? `PDF contains: ${phrase}`);
 }
 
 /** Generates a report; returns its PDF text, or the refusal message when generation is refused. */
@@ -261,12 +263,18 @@ test("normal data: all six reports and their CSVs carry the right content; real 
       assert.match(pdf, /Open incidents (Approved field incidents|2)/, `${type}: open incidents`);
       assert.match(pdf, /Open incidents 2 /, `${type}: a loaded count is printed`);
       assert.doesNotMatch(pdf, SECRETS, `${type}: no personal, investigative or unapproved incident data`);
-      assert.doesNotMatch(pdf, /\b99\b|2026-03-01/, `${type}: the inactive assessment never appears`);
+      assert.doesNotMatch(pdf, /\b99\b|2026-03-01|01 Mar 2026/, `${type}: the inactive assessment never appears`);
       assert.doesNotMatch(pdf, /summed/, `${type}: area never described as summed components`);
+      assert.doesNotMatch(pdf, DEMO_LABELS, `${type}: no demonstration labels of the design reference`);
+      assert.match(pdf, /PUERTO PRINCESA/, `${type}: place identification in the header`);
+      assert.match(pdf, /Page 1 of \d+/, `${type}: page numbering`);
+      assert.match(pdf, /Generated \d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}, Philippine time \(Asia\/Manila, UTC\+8\)/, `${type}: generation time in Asia/Manila`);
     }
     // management: barangay under the MPA name, linked legal history
     assertPdfHas(pdfs.management!, "Turtle Bay Marine Sanctuary Barangay Binduyan");
     assert.match(pdfs.management!, /Linked legal history/);
+    assertPdfHas(pdfs.management!, "Active · Marine Sanctuary"); // capitalised like the screen; the CSV keeps "active","marine sanctuary"
+    assert.doesNotMatch(pdfs.management!, /active · marine sanctuary/);
     assertPdfHas(pdfs.management!, "Sum of per-MPA extents; each is the PostGIS union of the MPA's active top-level components (overlaps counted once). Known for 2 of 3 MPAs.");
     assertPdfHas(pdfs.management!, "Calculated area 27.341 ha (partial: 2 of 3 MPAs)");
     assertPdfHas(pdfs.management!, "Partial: not a complete total. Not included: 1 MPA without a complete set of current boundaries.");
@@ -277,26 +285,33 @@ test("normal data: all six reports and their CSVs carry the right content; real 
       assertPdfHas(pdfs[type]!, "Historical: recorded as repealed; not the current legal basis", type);
     }
     // effectiveness: review date and the not-calculable reason
-    assertPdfHas(pdfs.effectiveness!, "Reviewed on");
-    assert.match(pdfs.effectiveness!, /2026-02-01/);
+    assertPdfHas(pdfs.effectiveness!, "Reviewed assessment register");
+    assertPdfHas(pdfs.effectiveness!, "Evaluator", "the evaluator is kept");
+    assert.match(pdfs.effectiveness!, /01 Feb 2026/);
     assertPdfHas(pdfs.effectiveness!, "not calculable: establishment date not recorded");
     // field: MPA and Manila occurrence date; no incident identifiers; the date is not replaced by the report date
-    assertPdfHas(pdfs.field!, "Occurred (date)");
-    assertPdfHas(pdfs.field!, "Turtle Bay Marine Sanctuary 2025-07-01 Illegal fishing Open HIGH North marker buoy");
+    assertPdfHas(pdfs.field!, "Occurred");
+    assertPdfHas(pdfs.field!, "Turtle Bay Marine Sanctuary 01 Jul 2025 Illegal fishing Open HIGH North marker buoy");
     assertPdfHas(pdfs.field!, "Santo Niño Reserve Not recorded Illegal fishing Investigating Not assessed");
-    assertPdfHas(pdfs.field!, "No MPA recorded 2026-01-10");
+    assertPdfHas(pdfs.field!, "No MPA recorded 10 Jan 2026");
     assert.doesNotMatch(pdfs.field!, UUID);
-    assert.doesNotMatch(pdfs.field!, /2026-01-20/);
+    assert.doesNotMatch(pdfs.field!, /2026-01-20|20 Jan 2026/);
     // ecosystem: status, verification, source; baseline coverage wording
     assertPdfHas(pdfs.ecosystem!, "Verification");
     assertPdfHas(pdfs.ecosystem!, "Unreviewed");
     assertPdfHas(pdfs.ecosystem!, "CENRO survey");
-    assertPdfHas(pdfs.ecosystem!, "Baseline seagrass coverage 0.000 ha (1 record)");
-    assertPdfHas(pdfs.ecosystem!, "Baseline coral reef coverage No qualifying baseline record");
+    assertPdfHas(pdfs.ecosystem!, "Baseline ecosystem coverage");
+    assertPdfHas(pdfs.ecosystem!, "Seagrass 0.000 ha (1 record)");
+    assertPdfHas(pdfs.ecosystem!, "Coral reef No qualifying baseline record");
     assert.match(pdfs.ecosystem!, /1 baseline record is not|Sum of baseline records/);
-    assert.match(pdfs.ordinance!, /Ordinance summary/);
-    assert.match(pdfs.comprehensive!, /Ordinance summary/);
-    assert.match(pdfs.comprehensive!, /Field operations/);
+    assert.match(pdfs.ordinance!, /Ordinance register/);
+    assert.match(pdfs.comprehensive!, /Ordinance register/);
+    assert.match(pdfs.comprehensive!, /Field operations and ecosystem records/);
+    assert.match(pdfs.comprehensive!, /Report contents MPA monitoring Page \d+ Management effectiveness Page \d+ Field operations and ecosystem records Page \d+ Ordinance register Page \d+/, "the contents list carries page numbers");
+    for (const type of ["management", "comprehensive"] as const) {
+      // the monitoring table's concise ordinance reference states its standing; full legal detail is in the legal section
+      assert.match(pdfs[type]!, /Ordinance No\. [^ ]+ (Current|Current, as amended|Ambiguous)/, `${type}: concise legal reference with standing`);
+    }
 
     // CSV: one file per report type
     assert.equal(csvs.field!.name, "field-incident-report.csv");
@@ -375,7 +390,7 @@ test("normal data: all six reports and their CSVs carry the right content; real 
     assert.match(await page.getByTestId("calculated-area-guidance").innerText(), /combined by geometric union within the MPA[\s\S]*headline total is the sum/);
     const filtered = await generate(page, "field", "2025");
     assert.match(filtered.pdf!, /Assessment year: 2025 \(evaluation date\), applied to MEAT assessments only; field incidents, ecosystem records and ordinances are not filtered by date/);
-    assertPdfHas(filtered.pdf!, "No MPA recorded 2026-01-10", "incidents are not filtered by the assessment year");
+    assertPdfHas(filtered.pdf!, "No MPA recorded 10 Jan 2026", "incidents are not filtered by the assessment year");
     await context.close();
   });
 });
@@ -394,7 +409,7 @@ test("empty data: every report is generated with explicit empty-section messages
       if (type === "field" || type === "comprehensive") assertPdfHas(pdf, "No approved field incidents for the MPAs in scope.", `${type}: incident empty message`);
       if (type === "ecosystem" || type === "comprehensive") {
         assertPdfHas(pdf, "No ecosystem records for the MPAs in scope.", `${type}: ecosystem empty message`);
-        assertPdfHas(pdf, "Baseline mangrove coverage No qualifying baseline record", `${type}: no qualifying record, not 0.000 ha`);
+        assertPdfHas(pdf, "Mangrove No qualifying baseline record", `${type}: no qualifying record, not 0.000 ha`);
         assert.doesNotMatch(pdf, /0\.000 ha/);
       }
       if (type === "effectiveness" || type === "comprehensive") assertPdfHas(pdf, "No reviewed assessments in scope.", `${type}: assessment empty message`);
@@ -535,6 +550,27 @@ test("each required dataset failing alone blocks exactly the reports (and export
       }
       await context.close();
     }
+  });
+});
+
+test("PDF resources that fail to load give a visible error, re-enable the button and succeed on the next attempt", { timeout: 180_000 }, async () => {
+  await withServer(async (browser, base) => {
+    const { page, context } = await open(browser, base, { empty: true });
+    // the font download fails (e.g. offline); only the fetch, not the dev server's ?url module, which a production build inlines
+    await page.route("**/NotoSansReport-*", (route) => route.request().resourceType() === "fetch" ? route.abort() : route.continue());
+    await page.getByRole("tab", { name: "Report Builder" }).click();
+    await selectOption(page, "Report type", LABELS.field);
+    await page.getByRole("button", { name: "Generate report" }).first().click();
+    const pdfButton = page.getByRole("button", { name: "Download PDF" });
+    await page.waitForFunction(() => [...document.querySelectorAll("button")].some((element) => element.textContent?.includes("Download PDF") && !element.hasAttribute("disabled")), null, { timeout: 15_000 });
+    await pdfButton.click();
+    await page.getByTestId("report-error").filter({ hasText: "Unable to generate the PDF report." }).waitFor({ timeout: 15_000 });
+    await page.waitForFunction(() => [...document.querySelectorAll("button")].some((element) => element.textContent?.includes("Download PDF") && !element.hasAttribute("disabled")), null, { timeout: 15_000 });
+    await page.unroute("**/NotoSansReport-*");
+    const download = page.waitForEvent("download");
+    await pdfButton.click();
+    assertPdfHas(pdfText(await saved(await download)), "Field Operations Report");
+    await context.close();
   });
 });
 

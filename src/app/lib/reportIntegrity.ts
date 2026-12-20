@@ -253,12 +253,17 @@ type ReportEcosystemRecord = Pick<EcosystemRecord, "mpaName" | "ecosystemType" |
 /** PDF columns: the area value and its unit in one cell; notes are left to the CSV (free text of any length). */
 export const ECOSYSTEM_PDF_HEADERS = ["MPA", "Ecosystem", "Record kind", "Area", "Observation date", "Status", "Verification", "Source"];
 
+/** PDF display only: a recorded hectare unit is shown as "ha", like every other area in the report; other units are shown as recorded. The CSV keeps the stored unit. */
+function pdfAreaUnit(unit: string): string {
+  return /^\s*(ha|hectares?)\s*$/i.test(unit) ? "ha" : unit;
+}
+
 export function ecosystemPdfRows(records: ReportEcosystemRecord[]): unknown[][] {
   return records.map((record) => [
     record.mpaName,
     ECOSYSTEM_LABELS[record.ecosystemType],
     ecosystemRecordKindLabel(record.recordKind),
-    record.areaValue === null ? "Not recorded" : `${formatArea(Number(record.areaValue))} ${record.areaUnit}`,
+    record.areaValue === null ? "Not recorded" : `${formatArea(Number(record.areaValue))} ${pdfAreaUnit(record.areaUnit)}`,
     record.observationDate || "Not recorded",
     record.status || "Not recorded",
     ecosystemVerificationLabel(record.verificationStatus),

@@ -172,7 +172,9 @@ Not part of the system, and verified absent from the code:
 | Turf | ^7.3.5 | Client-side geometry checks (overlap, duplicate and containment diagnostics); not used for any displayed area |
 | proj4 | ^2.20.8 | UTM Zone 51N (EPSG:32651) to WGS84 conversion of entered coordinates; ellipsoidal (LAEA on WGS84) area **estimates** for unsaved or hypothetical geometry (`lib/gisArea.ts`) |
 | Recharts | 2.15.2 | Charts (Ecosystem, Reports) |
-| jsPDF | ^4.2.1 | PDF report generation in the browser |
+| jsPDF | ^4.2.1 | PDF report generation in the browser; loaded only when a PDF is generated (REPORT-03B) |
+| jspdf-autotable | 5.0.9 (exact; REPORT-03B, not deployed) | Report PDF tables: measured row heights, page breaks, repeated headers. MIT, no dependencies, loaded with jsPDF |
+| Noto Sans Report (`src/assets/fonts/`) | built from Noto Sans, Noto Sans Math, Noto Sans Symbols 2 | Embedded report PDF font (Regular, Bold). SIL OFL 1.1; provenance and hashes in `src/assets/fonts/README.md` |
 | fflate | 0.8.3 | In-browser `.xlsx` and ZIP creation for researcher downloads |
 | sonner | 2.0.3 | Toast notifications |
 | lucide-react | 0.487.0 | Icons |
@@ -1332,7 +1334,7 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
 - **Analytics & Reports** (`pages/Reports.tsx`, Admin only):
   - Report types: Comprehensive, Management, Effectiveness, Field, Ecosystem, Ordinance.
   - Filters: MPA, MPA status, assessment year (by evaluation date).
-  - "Generate report" shows a preview; "Download PDF" uses jsPDF. Exports (REPORT-02): the Analytics tab's **"Export MPA monitoring CSV"** and the Report Builder's **"Export report CSV"** (or **"Export report ZIP (CSV files)"** for Comprehensive); see the REPORT-02 entry below.
+  - "Generate report" shows a preview; "Download PDF" uses the shared PDF layout (REPORT-03B entry below). Exports (REPORT-02): the Analytics tab's **"Export MPA monitoring CSV"** and the Report Builder's **"Export report CSV"** (or **"Export report ZIP (CSV files)"** for Comprehensive); see the REPORT-02 entry below.
   - **MEAT results (`1aae6b3`; deployed; developer-confirmed):** Reviewed assessments only, read from every page of the authenticated MEAT list with the backend-calculated result (`calculate_meat_result` is the only scoring authority). An incomplete or changing page set is reported as an error, never as partial data. A Reviewed assessment without a result is shown as not calculable. The monitoring table shows the latest Reviewed assessment per MPA in the selected year, in the public map's order. The Management effectiveness section shows counts by management level and by rating, plus not calculable. There are **no percentages, averages or completion-based scores**. The Management Effectiveness Report lists every Reviewed assessment.
   - **Spatial data:** component hierarchy and current boundaries come from the shared spatial data, so calculated areas and component counts are real. Loading, failed (with retry) and empty states are distinct.
   - **Layout:** full-width effectiveness and monitoring sections; a compact seven-column monitoring table with a Details dialog; five MPAs per page. Figures, CSV, PDF and print cover every MPA in scope. A page-wide Refresh reloads all data and marks an existing preview as outdated.
@@ -1401,6 +1403,57 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
       - `npm run typecheck` is clean and the production build succeeds.
       - Evidence: `screenshot/REPORT-02/final/` (untracked).
     - **Not changed by REPORT-02; later phases:** the PDF layout engine and the remaining REPORT-01 layout defects (row heights, equal column widths, rows taller than a page, no repeated table headers, orphan headings, unwrapped subtitle and footer, Helvetica/WinAnsi without ₱ ≥ → ✓, the browser-local generation date in the PDF header) and browser printing (clipped to one page, dark theme, chrome printed, Builder print without tables). Professional formatting is also later. Browser tests compare PDF text without whitespace because of the current mid-word wrapping.
+  - **REPORT-03B: PDF layout and professional formatting (implemented and locally verified 2026-12-20; manually reviewed and accepted by the developer 2026-12-20 (normal, empty and stress PDFs); frontend-only; committed and pushed 2026-12-20 as "feat: standardize PDF report generation with Unicode support and reliable multipage layouts"; **not deployed**: production deployment pending, planned for the combined deployment after REPORT-04).** It changes only how the downloaded PDFs are laid out. Report figures, dataset guards, CSV and ZIP exports, MEAT eligibility and scoring, PostGIS areas, declared areas and the assessment-year filter are unchanged. No backend, API, SQL, migration or record change.
+    - **Architecture:**
+      - `lib/pdfLayout.ts` is the shared engine (class `ReportPdf`): A4 pages with per-section orientation (each section sets portrait or landscape, and continuation pages keep it), and the design tokens.
+      - Tables use `jspdf-autotable`: row heights come from the actual font, rows that fit a page are not split, larger rows continue on the next page, headers repeat on every page, column widths follow the content and never go below the widest word, and empty tables show a full-width message.
+      - A heading is drawn together with the start of what follows it (a note, a table's header and first row, or a record's first lines), so no page ends with a heading or a table header. A first row taller than a page starts under its heading and continues on the next page.
+      - Paragraphs, notes and legal record blocks split across pages, with "(continued)" on record blocks.
+      - The engine also writes the contents page numbers, and the header and footer on every page.
+      - `lib/reportPdfDocument.ts` lays out the six report types from a plain model (`ReportPdfModel`). `Reports.tsx` builds that model from the same helpers that produce the on-screen preview and CSVs.
+      - `lib/pdfText.ts` normalises text (NFC), formats dates and gives the generation time in Asia/Manila.
+      - `lib/reportPdfToolkit.ts` loads jsPDF, jspdf-autotable and the fonts only when the first PDF is generated, so they are not in the initial page load or the Reports page chunk.
+    - **Font:** "Noto Sans Report" Regular and Bold, embedded as subsets (about 55 KB per PDF).
+      - Built by `scripts/report-font/build_report_font.py` from Noto Sans plus the arrows, operators and symbols it lacks (Noto Sans Math, Noto Sans Symbols 2).
+      - Draws Filipino and other Latin text (ñ Ñ), and ₱ ≥ ≤ ° → ✓ and similar symbols.
+      - Any character the font cannot draw appears as a visible `[U+XXXX]` label, never as a silent wrong glyph, and page 1 then carries a notice. Invisible format characters it cannot draw are removed.
+    - **Formatting standards:**
+      - 43 pt (about 15 mm) margins.
+      - Header: "PUERTO PRINCESA", the configured system name (wrapped to two lines and shrunk if long) and the report title. A name too long even then is shortened with "…" in the header only, and page 1 then states it in full ("System: …").
+      - Footer: the report title, the generation time (Asia/Manila) and "Page X of Y".
+      - Navy headings and table headers, restrained teal accents, light zebra rows and rules.
+      - Type sizes: title 21 pt, headings 13 pt, table headers 8.6 pt, body 9.5 pt, footer 8 pt.
+      - Numbers are right-aligned. Areas are shown in ha to 3 decimals; an ecosystem record's stored hectare unit is shown as "ha" and other units as recorded. Dates appear as "01 Feb 2026". An MPA's status and type are capitalised as on screen ("Active · Marine Sanctuary"). These are PDF display rules only: CSVs keep the stored values, units and ISO dates.
+    - **Layout per report type:**
+      - Comprehensive: a portrait overview with a contents list (page numbers are calculated), then chapters for MPA monitoring (landscape), management effectiveness (portrait), field operations and ecosystem records (landscape) and the ordinance register (portrait).
+      - Management: landscape monitoring, then a portrait "Linked legal history".
+      - Effectiveness and Ordinance: portrait. Field and Ecosystem: landscape.
+      - Monitoring tables show a short legal reference. The full title, recorded legal status, administrative lifecycle and Current Legal Effect are in the legal section's record blocks, with the full title and no ellipsis.
+      - Current Legal Effect remains the system's determination from the recorded ordinances and their relationships, not a legal ruling.
+    - **Verification (local):**
+      - Unit tests: `lib/pdfText.test.ts` 5/5; `lib/reportPdfDocument.test.ts` 14/14. They check margins, header and footer bands, A4 sizes, no blank pages, numbering, repeated headers, headings kept with content, page-tall rows, long system names, identical wrapping in every row, unbroken words, full titles, Unicode and the absence of demo labels.
+      - The REPORT-02 unit suites still pass.
+      - Browser tests: `ReportsIntegrity.browser.test.ts` 8/8 (one new: a failed font download gives a visible error, re-enables the button and the next attempt succeeds) and `Reports.browser.test.ts` 11/11. Both now read PDF text through its embedded-font mapping (`test-utils/pdfExtract.ts`).
+      - `npm run typecheck` is clean and the production build succeeds.
+      - Rendered pages were inspected visually. Evidence: `screenshot/REPORT-03/after/` (untracked; see its `INDEX.md`).
+      - The REPORT-01 layout defects, each with the check that shows it is fixed:
+        - L1 (text crossing row borders) and L2 (equal columns, mid-word breaks, overflow into the next row): no overlapping text spans in any downloaded evidence PDF; unit tests for unbroken words and margins.
+        - L3 (rows taller than a page drawn through the footer): footer-band unit test; the page-tall-row unit test.
+        - L4 (no repeated table headers): unit test for repeated headers.
+        - L5 (orphaned headings): unit test checking that no page ends with a heading or table header; scan of every evidence PDF.
+        - L6 (long system name and subtitle off the page, hidden page number): long-system-name, margin and page-numbering unit tests.
+        - L7 (₱ ≥ → ✓ garbled): Unicode unit test.
+        - L8 (the same name wrapping differently in different rows): unit test for identical wrapping.
+        - L9 (raw lowercase stored values): browser assertion "Active · Marine Sanctuary"; scan of the normal-data PDFs.
+    - **Remaining limitations:**
+      - Browser printing (P1–P4: clipped to one page, dark theme, chrome printed, Builder print without tables) is unchanged and belongs to REPORT-04.
+      - jsPDF reads only Basic Multilingual Plane characters from the font, and the font has Latin, Greek and Cyrillic but no other scripts; other characters appear as `[U+XXXX]`.
+      - No text shaping, kerning or right-to-left text.
+      - Symbols taken from the donor fonts are regular weight inside bold text.
+      - The first PDF needs the font files to be downloaded (about 370 KB per weight), so offline generation needs them cached. A failed font download shows "Unable to generate the PDF report." and the next attempt loads again. If the PDF code itself (a JavaScript chunk) cannot be loaded, for example after a deployment replaced it, the browser keeps that failure until the page is reloaded.
+      - Small reports are larger (about 55 to 85 KB) because of the embedded font.
+      - Keeping a heading with its first content can leave up to about 110 pt (roughly 4 cm) blank at the foot of a page.
+      - The footer note (report title and generation time) is shortened with "…" if it cannot fit beside the page number. It repeats information that page 1 states in full, and with the six fixed report titles it fits.
   - **Corrected (historical):** before `1aae6b3` the effectiveness dataset was always empty (a hard-coded empty list since the 2026-11-01 move away from browser storage), so no MEAT result appeared in reports or exports.
 - **Dashboard indicators:** for example Active MPAs, Pending Approvals, Reviewed MEAT Assessments, Open Incidents, plus staff work queues. Charts use Recharts.
 - **Research exports:** Section 13.6.
