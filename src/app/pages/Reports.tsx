@@ -1,4 +1,5 @@
-﻿﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿﻿import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { PageHeader } from "../components/ds/PageHeader";
 import { Stat, StatStrip } from "../components/ds/Stat";
 import { useLoadReveal } from "../components/ds/useLoadReveal";
@@ -23,6 +24,9 @@ import { listReviewedMeatResults, MEAT_MANAGEMENT_LEVELS, MEAT_OVERALL_RATINGS, 
 import type { LegalResolution, OrdinanceSummary } from "../api/ordinances.ts";
 import { toast } from "sonner";
 import { formatArea } from "../lib/formatArea";
+import { manilaGeneratedAt } from "../lib/pdfText";
+import { PRINT_MONITORING_NOTE, printComponentLines, printDetailFlows, printLegalSummary, type PrintLegalSummary } from "../lib/printMonitoring";
+import { closeQuietly, openPendingPdfTab, PdfTabRegistry, PRINT_MESSAGES, showPdfInTab } from "../lib/reportPrint";
 import {
   filterMpasByLifecycle,
   declaredMpaAreaHa,
@@ -141,7 +145,9 @@ const standingLabels: Record<LegalResolution["state"], string> = {
 /** A figure that may still be loading: a placeholder while it loads, then the value fades in (as the old metric card did). */
 function ReportFigure({ value }: { value: string | number }) {
   const reveal = useLoadReveal(value === "Loading");
-  return value === "Loading" ? <Skeleton className="h-8 w-20" role="status" aria-label="Loading" /> : <span className={reveal}>{value}</span>;
+  return value === "Loading"
+    ? <><Skeleton className="h-8 w-20 print:hidden" role="status" aria-label="Loading" /><span className="hidden print:inline">Loading</span></>
+    : <span className={reveal}>{value}</span>;
 }
 
 /** Approved field incidents: loading, loaded (possibly none), or failed (no stale records are kept after a failure). */
@@ -179,6 +185,8 @@ interface MonitoringRow {
     title: string | null;
     basis: string;
     history: string[];
+    /** The concise legal reference of the printed Analytics monitoring summary (REPORT-04C). */
+    print: PrintLegalSummary;
   };
 }
 
@@ -210,6 +218,26 @@ export function Reports() {
   const previewOutdated = generated && generatedVersion !== dataVersion;
   const [reportError, setReportError] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  // REPORT-04B printing: the tab shown (it names the printout), the guidance after Print report (PDF), and the time printing was
+  // initiated (set by the Print analytics button and by every browser print, Ctrl+P included, through "beforeprint").
+  const [tab, setTab] = useState<"analytics" | "builder">("analytics");
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
+  const [printPreparedAt, setPrintPreparedAt] = useState(() => new Date());
+  const pdfTabs = useRef<PdfTabRegistry | null>(null);
+  if (!pdfTabs.current) pdfTabs.current = new PdfTabRegistry((url) => URL.revokeObjectURL(url));
+  useEffect(() => {
+    // styles/print.css applies to this page only, through this marker on <html> (removed when the page unmounts)
+    const root = document.documentElement;
+    root.dataset.printScope = "reports";
+    const stamp = () => flushSync(() => setPrintPreparedAt(new Date()));
+    window.addEventListener("beforeprint", stamp);
+    const registry = pdfTabs.current;
+    return () => {
+      window.removeEventListener("beforeprint", stamp);
+      delete root.dataset.printScope;
+      registry?.sweep(); // PDF tabs still open keep their document
+    };
+  }, []);
   const [detailsMpaId, setDetailsMpaId] = useState<string | null>(null);
   const [monitoringPage, setMonitoringPage] = useState(1);
   const [monitoringDirection, setMonitoringDirection] = useState<PagedDirection>("none");
@@ -404,6 +432,15 @@ export function Reports() {
           // each entry states its current effect (backend resolver), so a historical record never reads as in effect
           history: legal.ordinances.map((ordinance) =>
             `${ordinanceTitleLabel(ordinance)}: ${legalRecordEffect(ordinance, legal.resolution)} (recorded status: ${ordinance.legalStatus}; lifecycle: ${ordinance.lifecycleStatus})`),
+          print: printLegalSummary({
+            status: "ready",
+            state: legal.resolution.state,
+            currentOrdinanceId: legal.resolution.currentOrdinanceId,
+            amendmentOrdinanceId: legal.resolution.latestAmendmentContext?.ordinanceId ?? null,
+            candidateCount: legal.resolution.candidateOrdinanceIds.length,
+            ordinances: legal.ordinances,
+            basis: describeBackendLegalResolution(legal.resolution, legal.ordinances),
+          }),
         }
         : {
           status: resolutionErrors[mpa.id] ? "unavailable" : "loading",
@@ -412,6 +449,7 @@ export function Reports() {
           title: null,
           basis: resolutionErrors[mpa.id] ? "Backend legal data unavailable" : "Backend legal data loading",
           history: [],
+          print: printLegalSummary({ status: resolutionErrors[mpa.id] ? "unavailable" : "loading", basis: resolutionErrors[mpa.id] ? "Backend legal data unavailable" : "Backend legal data loading" }),
         },
     };
   });
@@ -646,22 +684,74 @@ export function Reports() {
     }
     return model;
   };
-  const downloadPdf = async () => {
+  /** Download PDF and Print report (PDF) refuse alike: no generated preview, an outdated preview, or a required dataset missing. */
+  const pdfAllowed = (action: string) => {
     setReportError(null);
-    if (!generated) { setReportError("Generate a report before downloading the PDF."); return; }
-    if (previewOutdated) { setReportError(OUTDATED_PREVIEW_MESSAGE); return; }
-    if (!requireReportData()) return;
+    setPrintNotice(null);
+    if (!generated) { setReportError(`Generate a report before ${action}.`); return false; }
+    if (previewOutdated) { setReportError(OUTDATED_PREVIEW_MESSAGE); return false; }
+    return requireReportData();
+  };
+  /** The one PDF of both actions (the approved REPORT-03B document): same model, same renderer, same file name. */
+  const buildPdf = async () => {
+    // PDF code and fonts load on first use only (jsPDF, jspdf-autotable, Noto Sans Report): no cost to opening the page
+    const [{ renderReportPdf, conciseLegalReference }, { loadPdfToolkit }] = await Promise.all([import("../lib/reportPdfDocument"), import("../lib/reportPdfToolkit")]);
+    const doc = renderReportPdf(pdfModel(conciseLegalReference), await loadPdfToolkit());
+    const filename = `PPC_MPA_${safeFilename(reportLabels[reportType])}_${safeFilename(year === "all" ? new Date().getFullYear().toString() : year)}.pdf`;
+    return { doc, filename };
+  };
+  const downloadPdf = async () => {
+    if (pdfBusy || !pdfAllowed("downloading the PDF")) return;
     setPdfBusy(true);
     try {
-      // PDF code and fonts load on first use only (jsPDF, jspdf-autotable, Noto Sans Report): no cost to opening the page
-      const [{ renderReportPdf, conciseLegalReference }, { loadPdfToolkit }] = await Promise.all([import("../lib/reportPdfDocument"), import("../lib/reportPdfToolkit")]);
-      const doc = renderReportPdf(pdfModel(conciseLegalReference), await loadPdfToolkit());
-      const filename = `PPC_MPA_${safeFilename(reportLabels[reportType])}_${safeFilename(year === "all" ? new Date().getFullYear().toString() : year)}.pdf`;
+      const { doc, filename } = await buildPdf();
       doc.save(filename);
       toast.success("PDF report generated successfully.");
     } catch (error) { console.error("Unable to generate PDF report", error); setReportError("Unable to generate the PDF report."); }
     finally { setPdfBusy(false); }
   };
+  /**
+   * Print report (PDF): the same document as Download PDF, opened in a new tab to print from the browser's PDF viewer
+   * (lib/reportPrint). The tab opens before any await (popup blockers); a blocked tab falls back to the download.
+   */
+  const printReportPdf = async () => {
+    if (pdfBusy || !pdfAllowed("printing the PDF")) return;
+    pdfTabs.current?.sweep();
+    const pdfTab = openPendingPdfTab((url, target) => window.open(url, target));
+    setPdfBusy(true);
+    try {
+      const { doc, filename } = await buildPdf();
+      if (!pdfTab) {
+        doc.save(filename);
+        setPrintNotice(PRINT_MESSAGES.blocked);
+        return;
+      }
+      const url = URL.createObjectURL(doc.output("blob"));
+      if (showPdfInTab(pdfTab, url).kind === "opened") {
+        pdfTabs.current?.add(url, pdfTab);
+        setPrintNotice(PRINT_MESSAGES.opened);
+      } else {
+        URL.revokeObjectURL(url);
+        setPrintNotice(PRINT_MESSAGES.cancelled);
+      }
+    } catch (error) {
+      closeQuietly(pdfTab); // no blank tab is left behind
+      console.error("Unable to generate PDF report for printing", error);
+      setReportError(PRINT_MESSAGES.failed);
+    } finally { setPdfBusy(false); }
+  };
+  /** Print analytics: the Analytics tab as displayed, every MPA in the filters (all table pages). Refused without the MPA list. */
+  const printAnalytics = () => {
+    setReportError(null);
+    setPrintNotice(null);
+    if (scopeStatus === "loading") { setReportError("MPA records are still loading. Print the analytics once they have loaded."); return; }
+    if (scopeStatus === "error") { setReportError("MPA records are unavailable, so the analytics cannot be printed. Refresh and try again."); return; }
+    flushSync(() => setPrintPreparedAt(new Date()));
+    window.print();
+  };
+  const printMpaLabel = mpaId === "all" ? "All MPAs in the lifecycle filter" : filteredMpas[0]?.name || "Selected MPA";
+  const printTitle = tab === "analytics" ? "Analytics" : generated ? `Report Builder preview: ${reportLabels[reportType]}` : "Report Builder";
+  const notReady = (["scope", "spatial", "meat", "legal", "ecosystems", "incidents"] as const).filter((dataset) => datasetStatus(dataset) !== "ready");
 
   const detailsRow = detailsMpaId ? mpaRows.find((row) => row.id === detailsMpaId) ?? null : null;
   const yearSelect = (allLabel: string) => (
@@ -687,6 +777,32 @@ export function Reports() {
   );
 
   return <div data-print-report="" className="space-y-6 print:bg-surface">
+    {/* Print only (REPORT-04B): what this printout is, its scope, and when printing was initiated (Asia/Manila). */}
+    <section className="hidden space-y-2 text-sm text-fg print:block" aria-label="Print scope" data-testid="print-scope">
+      <p className="font-semibold">{systemSettings.systemInformation.name}</p>
+      <p className="text-lg font-semibold">{printTitle}</p>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-xs">
+        <dt className="text-fg-muted">Selected MPA</dt><dd className="[overflow-wrap:anywhere]">{printMpaLabel}</dd>
+        <dt className="text-fg-muted">Lifecycle filter</dt><dd>{lifecycleLabel}</dd>
+        <dt className="text-fg-muted">Assessment year</dt><dd>{assessmentYearScope(year)}</dd>
+        <dt className="text-fg-muted">Prepared for printing</dt><dd data-testid="print-prepared-at">{manilaGeneratedAt(printPreparedAt)} (Asia/Manila)</dd>
+        {notReady.length > 0 && <><dt className="text-fg-muted">Data not available</dt><dd data-testid="print-data-status">{notReady.map((dataset) => `${DATASET_LABELS[dataset]}: ${datasetStatus(dataset) === "loading" ? "still loading" : "unavailable"}`).join("; ")}. Affected figures are marked as loading or unavailable, never as zero.</dd></>}
+      </dl>
+      {scopeStatus !== "ready" && (
+        <p className="rounded-md border border-danger-line p-2 font-semibold text-danger" data-testid="print-scope-notice">
+          {scopeStatus === "loading"
+            ? "MPA records were still loading when this page was printed, so the report scope is not yet known and this printout contains no MPA figures. Print again once the records have loaded."
+            : "MPA records were unavailable when this page was printed, so the report scope could not be established and this printout contains no MPA figures."}
+        </p>
+      )}
+      {tab === "builder" && (
+        <div className="space-y-1 rounded-md border border-line p-2" data-testid="print-builder-notice">
+          <p className="font-semibold">Report preview. For the complete formatted report, use Print report (PDF) in the Report Builder.</p>
+          {!generated && <p>No report has been generated, so this printout contains no report preview.</p>}
+          {previewOutdated && <p>This preview is outdated: the data was refreshed after it was generated. Generate the report again before relying on it.</p>}
+        </div>
+      )}
+    </section>
     {/* The integrated header (as every page with figures): title, actions, and the five figures under a divider. Print keeps the plain, borderless
         heading it had (no glass, no actions); the figures print with it. */}
     <PageHeader
@@ -697,7 +813,7 @@ export function Reports() {
       actions={<div className="flex flex-wrap gap-2 print:hidden">
         <Button variant="secondary" onClick={() => void refreshAll()} disabled={refreshing}><RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden="true" />Refresh</Button>
         <Button variant="secondary" onClick={exportAnalytics}><Download className="mr-2 h-4 w-4" />Export MPA monitoring CSV</Button>
-        <Button variant="secondary" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button>
+        {tab === "analytics" && <Button variant="secondary" onClick={printAnalytics}><Printer className="mr-2 h-4 w-4" />Print analytics</Button>}
         <Button variant="secondary" onClick={() => void downloadPdf()} disabled={!generated || previewOutdated || pdfBusy} aria-busy={pdfBusy || undefined}><Download className="mr-2 h-4 w-4" />Download PDF</Button>
       </div>}
       summary={(
@@ -715,6 +831,7 @@ export function Reports() {
       )}
     />
     {reportError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger print:hidden" role="alert" data-testid="report-error">{reportError}</div>}
+    {printNotice && <div className="rounded-md border border-info-line bg-info-bg p-3 text-sm text-info print:hidden" role="status" data-testid="print-notice">{printNotice}</div>}
     {mpaError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert" data-testid="scope-error">MPA records are unavailable, so the report scope cannot be established: {mpaError}</div>}
     {incidentError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Backend incident report data unavailable: {incidentError}</div>}
     {meatError && (
@@ -723,7 +840,7 @@ export function Reports() {
         <Button size="sm" variant="secondary" className="print:hidden" onClick={() => void retryMeat()}>Retry</Button>
       </div>
     )}
-    {spatialLoading && <div className="rounded-md border border-info-line bg-info-bg p-3 text-sm text-info print:hidden" role="status" data-testid="spatial-loading">Loading spatial components and boundaries for MPAs in scope…</div>}
+    {spatialLoading && <div className="rounded-md border border-info-line bg-info-bg p-3 text-sm text-info" role="status" data-testid="spatial-loading">Loading spatial components and boundaries for MPAs in scope…</div>}
     {spatialFailedMpas.length > 0 && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert" data-testid="spatial-error">
         <span>Spatial data is unavailable for {spatialFailedMpas.map((mpa) => mpa.name).join(", ")}. Their area, components and provenance are shown as unavailable, and no area total is given. The MPA Management Summary, the Comprehensive MPA Report and the MPA monitoring CSV need this data; other reports mark it as unavailable.</span>
@@ -732,7 +849,7 @@ export function Reports() {
     )}
     {ordinanceReadLoading && <div className="rounded-md border border-info-line bg-info-bg p-3 text-sm text-info" role="status">Loading backend ordinance associations and legal resolutions for MPAs in scope…</div>}
     {ordinanceReadErrors.length > 0 && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert"><p className="font-semibold">Backend ordinance data is unavailable for some MPAs.</p><ul className="mt-1 list-inside list-disc">{ordinanceReadErrors.map((mpa) => <li key={mpa.id}>{mpa.name}: {resolutionErrors[mpa.id]}</li>)}</ul></div>}
-    <Tabs defaultValue="analytics" className="space-y-5"><TabsList className="print:hidden"><TabsTrigger value="analytics">Analytics</TabsTrigger><TabsTrigger value="builder">Report Builder</TabsTrigger></TabsList>
+    <Tabs value={tab} onValueChange={(value) => setTab(value === "builder" ? "builder" : "analytics")} className="space-y-5"><TabsList className="print:hidden"><TabsTrigger value="analytics">Analytics</TabsTrigger><TabsTrigger value="builder">Report Builder</TabsTrigger></TabsList>
       <TabsContent value="analytics" className="space-y-5">
         <Card className="print:hidden">
           <CardHeader><CardTitle>Shared filters</CardTitle><CardDescription>These filters drive comparison tables and report generation. The assessment year is the year of each MEAT assessment's evaluation date; it filters MEAT assessments only (field incidents, ecosystem records and ordinances are not filtered by date).</CardDescription></CardHeader>
@@ -744,18 +861,18 @@ export function Reports() {
           </CardContent>
         </Card>
 
-        <Card data-testid="effectiveness-section">
+        <Card data-testid="effectiveness-section" className="print:break-inside-avoid">
           <CardHeader>
             <CardTitle>Management effectiveness</CardTitle>
             <CardDescription>Each MPA's latest reviewed MEAT assessment in {periodLabel(year)}, as calculated by the backend (MEAT 2011). Draft, submitted and returned assessments are excluded; no average or trend is calculated.</CardDescription>
           </CardHeader>
           <CardContent>
             {scopeStatus === "loading" ? (
-              <div className="space-y-2" role="status" aria-label="Loading MPA records"><Skeleton className="h-5 w-64" /><Skeleton className="h-5 w-48" /></div>
+              <div className="space-y-2" role="status" aria-label="Loading MPA records"><Skeleton className="h-5 w-64 print:hidden" /><Skeleton className="h-5 w-48 print:hidden" /><p className="hidden text-sm print:block">Loading MPA records…</p></div>
             ) : scopeStatus === "error" ? (
               <p className="py-4 text-sm text-fg-muted">Management effectiveness is unavailable until the MPA records load.</p>
             ) : meatLoading && !meat.results.length ? (
-              <div className="space-y-2" role="status" aria-label="Loading reviewed MEAT assessments"><Skeleton className="h-5 w-64" /><Skeleton className="h-5 w-48" /></div>
+              <div className="space-y-2" role="status" aria-label="Loading reviewed MEAT assessments"><Skeleton className="h-5 w-64 print:hidden" /><Skeleton className="h-5 w-48 print:hidden" /><p className="hidden text-sm print:block">Loading reviewed MEAT assessments…</p></div>
             ) : meatError ? (
               <p className="py-4 text-sm text-fg-muted">Management effectiveness is unavailable until the reviewed MEAT assessments load.</p>
             ) : distribution.total === 0 ? (
@@ -811,26 +928,28 @@ export function Reports() {
                   <div className="overflow-x-auto print:overflow-visible">
                     <table className="w-full min-w-[880px] table-fixed text-sm print:min-w-0" data-testid="monitoring-table">
                       <colgroup>
-                        <col className="w-[22%]" /><col className="w-[11%]" /><col className="w-[13%]" /><col className="w-[12%]" /><col className="w-[18%]" /><col className="w-[17%]" /><col className="w-[7rem] print:hidden" />
+                        <col className="w-[22%] print:w-[24%]" /><col className="w-[11%] print:w-[10%]" /><col className="w-[13%] print:w-[13%]" /><col className="w-[12%] print:w-[14%]" /><col className="w-[18%] print:w-[17%]" /><col className="w-[17%] print:w-[22%]" /><col className="w-[7rem] print:hidden" />
                       </colgroup>
                       <thead><tr className="border-b text-left text-xs uppercase text-fg-muted">
                         <th scope="col" className="p-3">MPA</th><th scope="col" className="p-3">Type</th><th scope="col" className="p-3">Area</th><th scope="col" className="p-3">Components</th><th scope="col" className="p-3">Effectiveness</th><th scope="col" className="p-3">Legal basis</th><th scope="col" className="p-3 print:hidden"><span className="sr-only">Details</span></th>
                       </tr></thead>
                       <tbody>
                         {mpaRows.map((row, index) => (
-                          <tr key={row.id} data-testid="monitoring-row" className={`border-b align-top last:border-0 print:table-row print:break-inside-avoid ${onMonitoringPage(index) ? "" : "hidden"}`}>
+                          <Fragment key={row.id}>
+                          <tr data-testid="monitoring-row" className={`border-b align-top last:border-0 print:table-row ${row.legal.print.details.length ? `print:border-b-0${index === mpaRows.length - 1 ? " border-b-0" : ""}` : ""} ${onMonitoringPage(index) ? "" : "hidden"}`}>
                             <td className="p-3">
                               <p className="font-medium text-fg [overflow-wrap:anywhere]">{row.name}</p>
                               <p className="text-xs text-fg-muted [overflow-wrap:anywhere]"><span className="capitalize">{row.status}</span>{row.barangay ? ` · ${row.barangay}` : ""}</p>
                             </td>
-                            <td className="p-3 capitalize">{row.type.replace("-", " ")}</td>
+                            <td className="p-3 capitalize print:text-xs">{row.type.replace("-", " ")}</td>
                             <td className="p-3 text-xs">
                               <p><span className="text-fg-muted">Calculated </span>{row.areaText}</p>
                               <p><span className="text-fg-muted">Declared </span>{row.declaredArea === undefined ? "Not recorded" : `${formatArea(row.declaredArea)} ha`}</p>
                             </td>
                             <td className="p-3 text-xs">
-                              {row.componentLabel}
-                              {row.provenance && <p className="mt-1 hidden text-fg-muted print:block">{row.provenance}</p>}
+                              <span className="print:hidden">{row.componentLabel}</span>
+                              {/* print: counts only (component names and provenance are in Details and the Management/Comprehensive PDFs) */}
+                              <span className="hidden print:block" data-testid="print-components">{printComponentLines(row.spatial).map((line) => <span key={line} className="block">{line}</span>)}</span>
                             </td>
                             <td className="p-3 text-xs" data-testid="effectiveness-cell">
                               {row.effectiveness.kind === "calculable" && latestByMpa.get(row.id)?.result ? (
@@ -847,20 +966,37 @@ export function Reports() {
                               <p className="font-semibold text-fg">{row.legal.standing}</p>
                               {row.legal.ordinanceLabel && <p className="[overflow-wrap:anywhere] print:hidden">{row.legal.ordinanceLabel}</p>}
                               {row.legal.title && <p className="line-clamp-2 text-fg-muted print:hidden" title={row.legal.title}>{row.legal.title}</p>}
-                              <div className="hidden print:block">
-                                <p>{row.legal.basis}</p>
-                                <p className="mt-1 text-fg-muted">Legal history: {historyText(row)}</p>
+                              {/* print: the current legal reference by number and a plain count of linked records (no titles, no history) */}
+                              <div className="hidden print:block" data-testid="print-legal">
+                                {row.legal.print.lines.map((line, index) => <p key={index} className="[overflow-wrap:anywhere]">{line}</p>)}
+                                {row.legal.print.linkedRecords !== null && <p className="mt-1 text-fg-muted">Linked legal records: {row.legal.print.linkedRecords}</p>}
                               </div>
                             </td>
                             <td className="p-3 text-right print:hidden">
                               <Button type="button" size="sm" variant="secondary" aria-label={`Details: ${row.name}`} onClick={() => setDetailsMpaId(row.id)}>Details</Button>
                             </td>
                           </tr>
+                          {/* print only: the complete recorded title of an unnumbered ordinance, once, across the full width under its MPA
+                              (the Legal basis cell says "Unnumbered ordinance"); the role is the legal resolver's own wording */}
+                          {row.legal.print.details.length > 0 && (
+                            <tr className={`hidden border-b align-top last:border-0 print:table-row ${printDetailFlows(row.legal.print.details) ? "" : "print:break-before-avoid"}`} data-testid="print-legal-detail-row" data-print-flow={printDetailFlows(row.legal.print.details) ? "continuous" : undefined}>
+                              <td colSpan={6} className="px-3 pb-3 pt-0 text-xs">
+                                {row.legal.print.details.map((detail) => (
+                                  <div key={detail.role} className="mt-1 border-l-2 border-line pl-2">
+                                    <p className="font-semibold text-fg [overflow-wrap:anywhere]">{row.name} — Unnumbered ordinance ({detail.role.charAt(0).toLowerCase()}{detail.role.slice(1)})</p>
+                                    <p className="text-fg-secondary [overflow-wrap:anywhere]">{detail.title}</p>
+                                  </div>
+                                ))}
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 </PagedRegion>
+                <p className="mt-3 hidden text-xs text-fg-secondary print:block" data-testid="print-monitoring-note">{PRINT_MONITORING_NOTE}</p>
                 <div className="print:hidden">
                   <ListPagination
                     count={mpaRows.length}
@@ -876,7 +1012,7 @@ export function Reports() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-5 md:grid-cols-3"><Card><CardHeader><CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-warning" />Field operations</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold" data-testid="field-operations-count"><ReportFigure value={screenFigure(inScope(incidentStatus), scopedIncidents.length)} /></div><p className="text-sm text-fg-muted">Approved incidents for MPAs in scope</p>{inScope(incidentStatus) === "ready" && <div className="mt-4 flex flex-wrap gap-2">{["Open", "Investigating", "Resolved"].map((status) => <Badge key={status} variant="secondary">{status}: {scopedIncidents.filter((incident) => incident.status === status).length}</Badge>)}</div>}<Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/field-incidents">View field incidents</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><Sprout className="h-4 w-4 text-success" />Recorded ecosystems</CardTitle><CardDescription>Backend baseline coverage values, not spatial layers.</CardDescription></CardHeader><CardContent><div className="space-y-2 text-sm">{([["Mangrove", "mangrove"], ["Seagrass", "seagrass"], ["Coral reef", "coral-reef"]] as const).map(([label, type]) => <div key={label} className="flex justify-between gap-3" data-testid={`baseline-${type}`}><span>{label}</span><b className="text-right">{screenFigure(inScope(ecosystemStatus), baselineCoverageText(ecosystemTotals, type))}</b></div>)}</div><p className="mt-4 text-xs text-fg-muted">{inScope(ecosystemStatus) === "ready" ? baselineCoverageDefinition(ecosystemTotals) : "Only unique baseline records explicitly measured in hectares are included. Monitoring records are excluded."}</p><Link className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/ecosystem">View ecosystem inventory</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><FileText className="h-4 w-4 text-info" />Ordinances</CardTitle></CardHeader><CardContent><p className="text-2xl font-semibold">{screenFigure(inScope(legalReadStatus), scopedOrdinances.length)}</p><p className="text-sm text-fg-muted">Linked backend legal history records</p><p className="mt-4 text-xs text-fg-muted">{ordinanceMetricValue} current legal associations; legal status and administrative retirement are reported separately.</p><Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/ordinances">View ordinances</Link></CardContent></Card></div>
+        <div className="grid gap-5 md:grid-cols-3 print:break-inside-avoid"><Card><CardHeader><CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-warning" />Field operations</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold" data-testid="field-operations-count"><ReportFigure value={screenFigure(inScope(incidentStatus), scopedIncidents.length)} /></div><p className="text-sm text-fg-muted">Approved incidents for MPAs in scope</p>{inScope(incidentStatus) === "ready" && <div className="mt-4 flex flex-wrap gap-2">{["Open", "Investigating", "Resolved"].map((status) => <Badge key={status} variant="secondary">{status}: {scopedIncidents.filter((incident) => incident.status === status).length}</Badge>)}</div>}<Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11 print:hidden" to="/dashboard/field-incidents">View field incidents</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><Sprout className="h-4 w-4 text-success" />Recorded ecosystems</CardTitle><CardDescription>Backend baseline coverage values, not spatial layers.</CardDescription></CardHeader><CardContent><div className="space-y-2 text-sm">{([["Mangrove", "mangrove"], ["Seagrass", "seagrass"], ["Coral reef", "coral-reef"]] as const).map(([label, type]) => <div key={label} className="flex justify-between gap-3" data-testid={`baseline-${type}`}><span>{label}</span><b className="text-right">{screenFigure(inScope(ecosystemStatus), baselineCoverageText(ecosystemTotals, type))}</b></div>)}</div><p className="mt-4 text-xs text-fg-muted">{inScope(ecosystemStatus) === "ready" ? baselineCoverageDefinition(ecosystemTotals) : "Only unique baseline records explicitly measured in hectares are included. Monitoring records are excluded."}</p><Link className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11 print:hidden" to="/dashboard/ecosystem">View ecosystem inventory</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><FileText className="h-4 w-4 text-info" />Ordinances</CardTitle></CardHeader><CardContent><p className="text-2xl font-semibold">{screenFigure(inScope(legalReadStatus), scopedOrdinances.length)}</p><p className="text-sm text-fg-muted">Linked backend legal history records</p><p className="mt-4 text-xs text-fg-muted">{ordinanceMetricValue} current legal associations; legal status and administrative retirement are reported separately.</p><Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11 print:hidden" to="/dashboard/ordinances">View ordinances</Link></CardContent></Card></div>
       </TabsContent>
       <TabsContent value="builder" className="space-y-5">
         <Card className="print:hidden">
@@ -911,7 +1047,7 @@ export function Reports() {
             <div className="rounded-md border border-warning-line bg-warning-bg p-3 text-warning" data-testid="calculated-area-guidance">{CALCULATED_AREA_GUIDANCE} Imported boundaries marked for spatial verification are not presented as legally verified.</div>
           )}
           <h3 className="font-semibold">Included sections</h3><ul className="list-disc space-y-1 pl-5">{reportType === "comprehensive" ? ["MPA overview", "Current spatial summary", "Resolved ordinance/legal basis and linked history", "Recorded ecosystem summary", "Reviewed management effectiveness (latest per MPA and every reviewed assessment)", "Field operations"].map((section) => <li key={section}>{section}</li>) : reportType === "effectiveness" ? ["Latest reviewed assessment per MPA: management level and rating counts", "Every reviewed assessment record in scope"].map((section) => <li key={section}>{section}</li>) : <li>{reportLabels[reportType]}</li>}</ul>
-          <div className="flex gap-2 print:hidden"><Button variant="secondary" onClick={() => void exportReport()}><Download className="mr-2 h-4 w-4" />{reportType === "comprehensive" ? "Export report ZIP (CSV files)" : "Export report CSV"}</Button><Button variant="secondary" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button></div>
+          <div className="space-y-2 print:hidden"><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => void exportReport()}><Download className="mr-2 h-4 w-4" />{reportType === "comprehensive" ? "Export report ZIP (CSV files)" : "Export report CSV"}</Button><Button variant="secondary" onClick={() => void printReportPdf()} disabled={pdfBusy} aria-busy={pdfBusy || undefined}><Printer className="mr-2 h-4 w-4" />Print report (PDF)</Button></div><p className="text-xs text-fg-muted" data-testid="print-pdf-guidance">{PRINT_MESSAGES.guidance}</p></div>
           </>)}
         </CardContent></Card>}
       </TabsContent>

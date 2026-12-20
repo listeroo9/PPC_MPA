@@ -1,0 +1,178 @@
+/*
+ * Browser printing of Analytics & Reports (REPORT-04B), Ctrl+P and the "Print analytics" button. Every rule is scoped to
+ * `:root[data-print-scope="reports"]`, which pages/Reports.tsx sets on <html> while it is mounted and removes when it unmounts, so
+ * no other page prints differently and the on-screen interface is untouched (all rules are inside `@media print`).
+ * - Paper is light in either theme: the Light theme tokens are copied below (lib/printStyles.test.ts keeps them identical to the
+ *   light block of theme.css), with white surfaces, so text keeps its Light-theme contrast even with background graphics off.
+ * - The shell's fixed viewport height and scroll containers are released so the whole page prints over as many sheets as it needs.
+ * - The app header, sidebar, tabs, buttons, notifications and dialogs are not printed.
+ * - Table headers repeat on every sheet (where the browser supports it); wide content wraps instead of being clipped.
+ * The formal document is the REPORT-03B PDF ("Print report (PDF)"); this is the page as displayed, for reference.
+ */
+@media print {
+  :root[data-print-scope="reports"] {
+    /* BEGIN light tokens (copied from theme.css) */
+    color-scheme: light;
+    /* Surfaces */
+    --bg-canvas: #e4eff5; /* coastal mist: a light marine blue, clearly not white */
+    --bg-surface: #f8fbfd; /* cards and tables: a pale blue-white, lighter than the canvas */
+    --bg-surface-raised: #edf5f9; /* table headers, secondary controls, wells */
+    --bg-overlay: #fbfdfe; /* dialogs and sheets: the most opaque, whitest layer */
+    --bg-hover-solid: #d9e8f0;
+    /* Borders */
+    --border-subtle: rgba(26, 70, 98, 0.16); /* cool navy-tinted divider and card edge */
+    --border-control: #6f8aa0;
+    /* Text */
+    --text-primary: #14232d;
+    --text-secondary: #3a5262;
+    --text-muted: #4f6778;
+    /* Brand / interaction */
+    --brand: #0f7f90;
+    --brand-fg: #ffffff;
+    --brand-text: #0b6677;
+    --hover-bg: rgba(15, 127, 144, 0.08);
+    --selected-bg: rgba(15, 127, 144, 0.15);
+    --focus-ring: #0b6677;
+    /* Controls (Option B: solid + 1px top highlight) */
+    --button-primary-hover: #0c6c7b;
+    --button-highlight: rgba(255, 255, 255, 0.3);
+    --button-border: #5f7b93;
+    --button-border-hover: #46627a;
+    --button-shadow: 0 1px 2px rgba(19, 52, 74, 0.16);
+    --button-danger-hover: #9f3631;
+    --field-border: #6a869c;
+    --input-background: #f0f6fa; /* a pale blue-white well: distinct from the card it sits on */
+    --input-bg: #f0f6fa;
+    /* Status */
+    --success: #17703f;
+    --success-bg: rgba(23, 112, 63, 0.1);
+    --success-line: rgba(23, 112, 63, 0.4);
+    --warning: #7f5000;
+    --warning-bg: rgba(176, 112, 0, 0.12);
+    --warning-line: rgba(138, 90, 0, 0.42);
+    --danger: #b42318;
+    --danger-bg: rgba(180, 35, 24, 0.08);
+    --danger-line: rgba(180, 35, 24, 0.4);
+    --info: #1e5fa8;
+    --info-bg: rgba(30, 95, 168, 0.08);
+    --info-line: rgba(30, 95, 168, 0.4);
+    --danger-solid: #b83f3a;
+    --danger-solid-fg: #ffffff;
+    --disabled-fg: #6f838f;
+    --disabled-bg: #eaf0f3;
+    /* Map overlays and charts */
+    --map-panel-bg: rgba(255, 255, 255, 0.96);
+    --chart-1: #0f7f90;
+    --chart-2: #b36b00;
+    --chart-3: #2f6fb8;
+    --chart-4: #7452c8;
+    --chart-5: #c2417b;
+    /* Depth and scrim */
+    --scrim: rgba(12, 32, 46, 0.45);
+    --shadow-1: 0 1px 2px rgba(19, 52, 74, 0.12);
+    --shadow-2: 0 8px 20px rgba(19, 52, 74, 0.12);
+    --shadow-3: 0 16px 40px -8px rgba(19, 52, 74, 0.24);
+    --scheme: light;
+    --shell-side-top: #dceff7;
+    --shell-side-mid: #c9e2ef;
+    --shell-side-bot: #b8d4e7;
+    --shell-side-top-a: rgba(220, 239, 247, 0.9);
+    --shell-side-mid-a: rgba(201, 226, 239, 0.88);
+    --shell-side-bot-a: rgba(184, 212, 231, 0.9);
+    --shell-side-top-g: rgba(220, 239, 247, 0.6);
+    --shell-side-mid-g: rgba(201, 226, 239, 0.56);
+    --shell-side-bot-g: rgba(184, 212, 231, 0.6);
+    /* Light has almost no contrast headroom (--text-muted is only 5.07:1 on the flat canvas) and its ribbon is DARK, so washing it toward the canvas
+    would need ~93% canvas (0.90 left muted text at 4.28:1) and erase the waves. Instead the Light wallpaper is blended with `background-blend-mode:
+    color` over the canvas (wallpaper.css): the waves keep their teal/blue hue and saturation but take the canvas's own luminance, so every text token
+    keeps exactly its flat-canvas contrast and no tint or wash is needed (both are transparent). */
+    --wallpaper-clip: #e4eff5; /* Light does not clip its picture (it is a colour + soft-light blend over the canvas); the token exists only so every Dark colour has a Light value */
+    --wallpaper-tint: rgba(228, 239, 245, 0);
+    --wallpaper-main-wash: rgba(228, 239, 245, 0);
+    --shell-side-edge: rgba(26, 70, 98, 0.22);
+    --shell-side-sheen: rgba(255, 255, 255, 0.7);
+    --shell-side-label: #2a4658;
+    --shell-side-shadow: 6px 0 18px -10px rgba(19, 52, 74, 0.35);
+    --nav-hover: rgba(15, 127, 144, 0.12);
+    --nav-selected: rgba(255, 255, 255, 0.62);
+    --nav-selected-solid: #f4fafc;
+    --nav-selected-edge: rgba(15, 127, 144, 0.42);
+    --nav-selected-sheen: rgba(255, 255, 255, 0.9);
+    --shadow-card: 0 6px 18px -8px rgba(19, 52, 74, 0.2); /* one cool navy layer */
+    --shadow-surface: 0 1px 3px rgba(19, 52, 74, 0.1); /* tables, KPI panels */
+    --shadow-chrome: 0 1px 0 rgba(26, 70, 98, 0.14);
+    --shadow-panel: 0 6px 16px -6px rgba(19, 52, 74, 0.26);
+    /* Scrollbars */
+    --scrollbar-thumb: #667f93;
+    --scrollbar-thumb-hover: #4f6a7f;
+    --scrollbar-thumb-active: #3d566a;
+    /* Names that are values, not aliases, in the dark block */
+    --secondary-foreground: #1d3442;
+    --accent-foreground: #0b4b58;
+    --destructive: #b42318;
+    --switch-background: #9fb2bd;
+    --sidebar: #eef5f9;
+    --sidebar-foreground: #1d3442;
+    --sidebar-accent: #d9e8f0;
+    --sidebar-border: rgba(26, 70, 98, 0.16);
+    /* END light tokens */
+  }
+  /* paper: white surfaces (the light tints are for screens), kept after the copied tokens */
+  :root[data-print-scope="reports"] {
+    --bg-canvas: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-surface-raised: #ffffff;
+    --bg-overlay: #ffffff;
+  }
+
+  /* the whole page prints: no viewport-height shell, no scroll containers */
+  :root[data-print-scope="reports"],
+  :root[data-print-scope="reports"] body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+  :root[data-print-scope="reports"] .mpa-shell,
+  :root[data-print-scope="reports"] .mpa-shell > div,
+  :root[data-print-scope="reports"] #app-main {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  :root[data-print-scope="reports"] .mpa-shell { padding: 0 !important; }
+  :root[data-print-scope="reports"] #app-main { background: #ffffff !important; }
+
+  /* not printed: the shell around the page, tabs, actions, notifications, dialogs and menus */
+  :root[data-print-scope="reports"] :is(
+    [data-shell="app-header"],
+    [data-shell="app-sidebar"],
+    [data-sonner-toaster],
+    [data-slot="dialog-overlay"],
+    [data-slot="dialog-content"],
+    [data-slot="sheet-overlay"],
+    [data-slot="sheet-content"],
+    [data-radix-popper-content-wrapper],
+    [data-print-report] [role="tablist"],
+    [data-print-report] button
+  ) {
+    display: none !important;
+  }
+
+  /* text and tables: dark text, headers repeated on each sheet, rows kept whole where they fit, nothing clipped */
+  :root[data-print-scope="reports"] [data-print-report] { color: var(--text-primary); background: #ffffff; }
+  /* printed colours are the final ones (no colour transition from the screen theme is caught mid-way) */
+  :root[data-print-scope="reports"] [data-print-report] * { transition: none !important; animation: none !important; }
+  :root[data-print-scope="reports"] [data-print-report] :is(.overflow-x-auto, .overflow-auto, .overflow-hidden) { overflow: visible !important; }
+  :root[data-print-scope="reports"] [data-print-report] table { width: 100% !important; min-width: 0 !important; table-layout: fixed; }
+  :root[data-print-scope="reports"] [data-print-report] thead { display: table-header-group; }
+  /* a row is kept on one sheet when it fits (the Analytics monitoring summary has short rows, REPORT-04C); a row taller than a
+     sheet still continues on the next one under the repeated header, without clipping */
+  :root[data-print-scope="reports"] [data-print-report] tr { break-inside: avoid; }
+  /* an unnumbered-ordinance detail row with a title longer than about a third of a sheet flows on from where the table is */
+  :root[data-print-scope="reports"] [data-print-report] tr[data-print-flow="continuous"] { break-inside: auto; }
+  :root[data-print-scope="reports"] [data-print-report] :is(td, th) { padding: 4px 6px !important; }
+  :root[data-print-scope="reports"] [data-print-report] :is(td, th, p, li, dd, dt, h1, h2, h3) { overflow-wrap: break-word; }
+  :root[data-print-scope="reports"] [data-print-report] :is(h1, h2, h3, [data-slot="card-header"]) { break-after: avoid; }
+}

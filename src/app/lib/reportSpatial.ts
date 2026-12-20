@@ -27,6 +27,8 @@ export interface ReportSpatial {
   areaHa?: number;
   areaState: "value" | "notAvailable" | "loading" | "unavailable" | "noComponents";
   componentLabel: string;
+  /** The counts behind componentLabel (ready with active components only); the printed monitoring summary shows them per line. */
+  counts?: { active: number; topLevel: number; nested: number };
   components: ReportComponent[];
   /** One line for print and CSV; empty until components are loaded. */
   provenance: string;
@@ -83,6 +85,7 @@ export function reportSpatialFor(
     areaHa: areaState === "value" ? summary.currentAreaHa : undefined,
     areaState,
     componentLabel: `${summary.activeComponents} active (${summary.topLevelComponents} top-level, ${summary.nestedComponents} nested)`,
+    counts: { active: summary.activeComponents, topLevel: summary.topLevelComponents, nested: summary.nestedComponents },
     components,
     provenance: components
       .map((component) => `${component.name} (${component.hierarchy}): established by ${component.established}; current boundary source: ${component.currentBoundary}`)

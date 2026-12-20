@@ -1334,7 +1334,7 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
 - **Analytics & Reports** (`pages/Reports.tsx`, Admin only):
   - Report types: Comprehensive, Management, Effectiveness, Field, Ecosystem, Ordinance.
   - Filters: MPA, MPA status, assessment year (by evaluation date).
-  - "Generate report" shows a preview; "Download PDF" uses the shared PDF layout (REPORT-03B entry below). Exports (REPORT-02): the Analytics tab's **"Export MPA monitoring CSV"** and the Report Builder's **"Export report CSV"** (or **"Export report ZIP (CSV files)"** for Comprehensive); see the REPORT-02 entry below.
+  - "Generate report" shows a preview; "Download PDF" uses the shared PDF layout (REPORT-03B entry below). Printing (REPORT-04B entry below): **"Print analytics"** on the Analytics tab, **"Print report (PDF)"** in the Report Builder, and the browser's own Ctrl+P. Exports (REPORT-02): the Analytics tab's **"Export MPA monitoring CSV"** and the Report Builder's **"Export report CSV"** (or **"Export report ZIP (CSV files)"** for Comprehensive); see the REPORT-02 entry below.
   - **MEAT results (`1aae6b3`; deployed; developer-confirmed):** Reviewed assessments only, read from every page of the authenticated MEAT list with the backend-calculated result (`calculate_meat_result` is the only scoring authority). An incomplete or changing page set is reported as an error, never as partial data. A Reviewed assessment without a result is shown as not calculable. The monitoring table shows the latest Reviewed assessment per MPA in the selected year, in the public map's order. The Management effectiveness section shows counts by management level and by rating, plus not calculable. There are **no percentages, averages or completion-based scores**. The Management Effectiveness Report lists every Reviewed assessment.
   - **Spatial data:** component hierarchy and current boundaries come from the shared spatial data, so calculated areas and component counts are real. Loading, failed (with retry) and empty states are distinct.
   - **Layout:** full-width effectiveness and monitoring sections; a compact seven-column monitoring table with a Details dialog; five MPAs per page. Figures, CSV, PDF and print cover every MPA in scope. A page-wide Refresh reloads all data and marks an existing preview as outdated.
@@ -1446,7 +1446,7 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
         - L8 (the same name wrapping differently in different rows): unit test for identical wrapping.
         - L9 (raw lowercase stored values): browser assertion "Active · Marine Sanctuary"; scan of the normal-data PDFs.
     - **Remaining limitations:**
-      - Browser printing (P1–P4: clipped to one page, dark theme, chrome printed, Builder print without tables) is unchanged and belongs to REPORT-04.
+      - Browser printing (P1–P4: clipped to one page, dark theme, chrome printed, Builder print without tables) was not part of REPORT-03B; corrected locally by REPORT-04B (entry below).
       - jsPDF reads only Basic Multilingual Plane characters from the font, and the font has Latin, Greek and Cyrillic but no other scripts; other characters appear as `[U+XXXX]`.
       - No text shaping, kerning or right-to-left text.
       - Symbols taken from the donor fonts are regular weight inside bold text.
@@ -1454,6 +1454,83 @@ A failed request shows "Legal information is temporarily unavailable" with Retry
       - Small reports are larger (about 55 to 85 KB) because of the embedded font.
       - Keeping a heading with its first content can leave up to about 110 pt (roughly 4 cm) blank at the foot of a page.
       - The footer note (report title and generation time) is shortened with "…" if it cannot fit beside the page number. It repeats information that page 1 states in full, and with the six fixed report titles it fits.
+  - **REPORT-04B: browser printing (implemented and locally verified 2026-12-20; generated print documents manually reviewed and accepted; committed and pushed together with REPORT-04C; frontend-only; production deployment pending).** The hybrid approach approved after the REPORT-04A investigation:
+    - **Print analytics** (Analytics tab only): the browser prints the Analytics tab as displayed. That means every MPA matching the filters, across all table pages, and the same figures and tables as on screen. It is independent of the Report Builder's report type. It is refused, with a message, while the MPA list is loading or unavailable. No new formal PDF design.
+    - **Print report (PDF)** (Report Builder, beside the CSV/ZIP export of a current preview): builds the approved REPORT-03B PDF through the same function and guards as Download PDF (generated, not outdated, required datasets loaded). The document is identical apart from its generation time.
+      - It opens the PDF in a new tab (opened inside the click, before any wait, so popup blockers allow it), and the user prints from the browser's PDF viewer. There is no hidden frame and no automatic print dialog.
+      - Popup blocked: the PDF is downloaded instead, with a notice.
+      - Tab closed while the PDF is prepared: printing is cancelled.
+      - Generation failure: the pending tab is closed, so no blank tab is left.
+      - Object URLs are revoked only once their tab is closed, checked at the next print and when the page unmounts.
+      - The tab first says "Preparing the PDF report". Just before the PDF is loaded it says the PDF may have been downloaded instead, for browsers set to download PDFs.
+      - Helper: `src/app/lib/reportPrint.ts`.
+    - **Ctrl+P (not intercepted) and the print stylesheet** `src/styles/print.css`: every rule sits inside `@media print` and under `:root[data-print-scope="reports"]`. Reports sets that marker on `<html>` while it is mounted, so other pages print exactly as before.
+      - The page prints on light paper in either theme. The Light theme tokens are copied into `print.css`, with white surfaces; `src/app/lib/printStyles.test.ts` keeps the copy identical to `theme.css`.
+      - The shell's viewport height and scroll containers are released, so the page runs over as many A4 sheets as it needs.
+      - The app header, sidebar, tabs, buttons, page links, notifications and dialogs are not printed.
+      - Table headers repeat on each sheet. A row is kept on one sheet when it fits; a row taller than a sheet continues on the next one. Text wraps instead of being clipped.
+    - **Print identification** (print only, both tabs): the configured system name; the tab or report title; the selected MPA or all MPAs; the lifecycle filter; the assessment year, stated as applying to MEAT assessments only; and "Prepared for printing" with the Asia/Manila time.
+      - That time is set when printing starts: by Print analytics, and by the browser's `beforeprint` event for Ctrl+P.
+      - Datasets still loading or unavailable are listed by name; their figures read "Loading" or "Unavailable", never zero.
+      - A browser print without the MPA list carries a notice that no MPA figures could be printed.
+      - On the Report Builder tab a notice reads: "Report preview. For the complete formatted report, use Print report (PDF) in the Report Builder." It also says when no report has been generated or the preview is outdated.
+    - **Unchanged:** the REPORT-02 data guards, the REPORT-03B PDF design, CSV and ZIP exports, MEAT eligibility, declared and calculated areas, partial-area disclosures, role restrictions and incident privacy exclusions. No new dependency; no backend, API or database change. On screen only the button labels and the Print report (PDF) guidance changed.
+    - **Verification (local, Chromium headless):** `ReportsPrint.browser.test.ts` (7 tests), the `reportPrint` and `printStyles` unit tests, both earlier Reports browser suites, typecheck and production build. Evidence: `screenshot/REPORT-04/after/` (untracked; see its `INDEX.md`).
+    - **Needs manual confirmation:**
+      - the real Ctrl+P dialog and its timestamp;
+      - the PDF tab showing the PDF, and its viewer's Print, in Chrome, Edge, Firefox and Safari;
+      - Chrome set to download PDFs;
+      - a real popup blocker;
+      - repeated table headers in Firefox and Safari;
+      - physical A4 output.
+    - **Limitations:**
+      - On iOS and Android the PDF tab depends on the device's viewer.
+      - Browsers may add their own headers and footers (URL, date), and users can change the scale.
+      - Very long stored legal titles made the Analytics HTML print long (the stress fixture printed about 50 sheets); REPORT-04C reduced this to 9 sheets. The formatted PDF remains the formal document.
+      - HTML printouts are not tagged PDFs.
+  - **REPORT-04C: concise Analytics monitoring printout (implemented and locally verified 2026-12-20; generated print documents, including the unnumbered-ordinance and oversized-title cases, manually reviewed and accepted; committed and pushed together with REPORT-04B; frontend-only; production deployment pending).** The printed Analytics tab (Print analytics and Ctrl+P on the Analytics tab) is a monitoring summary. The formal PDF reports are the detailed documents.
+    - **Printed monitoring table:**
+      - MPA name, lifecycle status and barangay; type.
+      - Calculated GIS area and declared legal area, labelled separately.
+      - **Components:** "14 active / 10 top-level / 4 nested" on three lines. Loading, unavailable and "No active components recorded" keep their own wording, never zero.
+      - Latest reviewed MEAT result: level, rating, score and assessment date.
+      - **Legal basis:** the resolved standing, then the reference by number:
+        - Current: "Ordinance No. …".
+        - Amended: "Ordinance No. …, as amended by Ordinance No. …" (the resolver's latest amendment).
+        - Ambiguous: "N candidate ordinances / Current legal basis undetermined." No candidate is named as the basis.
+        - Repealed, replaced and none: the resolver's own wording.
+        - Loading and unavailable: "Backend legal data loading" and "unavailable".
+        - A missing number: the cell says "Unnumbered ordinance" (the governing ordinance, or "as amended by Unnumbered ordinance").
+          - Its complete recorded title prints once, in a print-only full-width row under that MPA's row: "<MPA> — Unnumbered ordinance (<role>)".
+          - The role is the resolver-derived wording the formal reports use: current governing ordinance; current governing ordinance (as amended); latest amendment of the current governing ordinance.
+          - No truncation and no smaller font.
+          - The detail row is kept on the same sheet as its MPA row while its titles total 2,500 characters or fewer (`PRINT_DETAIL_KEEP_LIMIT`). A longer title flows on from where the table already is, because keeping a row taller than a sheet together only pushed the table to a new sheet and left the previous one half empty (seen in testing).
+          - With neither number nor title: "Unnumbered ordinance (no number or title recorded)", with no detail row.
+          - Ambiguous candidates never get a detail row.
+          - Missing details: "Ordinance details unavailable".
+      - A plain "Linked legal records: N" count. No effect is inferred from it.
+      - Helper: `src/app/lib/printMonitoring.ts`; spatial counts come from `ReportSpatial.counts`.
+    - **Not repeated in the printout:** component names, spatial provenance (establishing ordinance and current boundary source), full ordinance titles and the legal history. They remain in:
+      - the on-screen Details dialog;
+      - the MPA Management Summary and Comprehensive MPA Report PDFs (components table with "Established by" and "Current boundary source"; legal register with full titles and "Current Legal Effect");
+      - the Ordinance Summary PDF;
+      - the monitoring CSV and the Comprehensive ZIP.
+
+      A print-only note under the table says so.
+    - **Pagination:** the effectiveness card and the three summary cards are kept whole. Ordinary rows are kept on one sheet; taller rows continue under the repeated header.
+    - **Unchanged:** the on-screen Analytics view, the Report Builder preview and printing, Print report (PDF), formal PDF contents, CSV and ZIP exports, legal resolution, MEAT eligibility and scoring, areas, permissions and privacy.
+      - Formal PDFs had the same text as REPORT-04B (12 of 12, generation time masked).
+      - CSV and ZIP were byte-identical to the REPORT-03 evidence for the same fixtures.
+    - **Measured (Chromium, A4):**
+      - Normal Analytics: 4 → 3 sheets.
+      - 62-MPA stress Analytics: 50 → 9 sheets. Continuation sheets with an empty MPA column: 24 → 0.
+      - Evidence: `screenshot/REPORT-04/after-04c/` (untracked; see its `INDEX.md`).
+    - **Unnumbered titles (final refinement):** a 1,451-character unnumbered title used to fill the narrow Legal basis column for about 1.3 sheets. It now takes about 16 full-width lines under its MPA. The legal-states print holds 12 MPAs on 4 sheets, with no unlabelled continuation.
+      - The continuation check (`screenshot/REPORT-04/tools/report04c-compare.py`) flags any sheet whose first table line is not a record start or a named detail row, even when named records share that sheet.
+    - **Over-a-sheet title (tested):** a 10,600-character unnumbered title (`Lx` fixture) prints once, in full, unclipped, on 4 sheets. It starts under its labelled heading and continues under the repeated table header.
+    - **Limitation (accepted at manual review):** that continued part has no MPA name beside it, because browsers cannot repeat a row's label on the next sheet. The heading at the start of the row names the MPA.
+    - `break-before: avoid` on a table row is not guaranteed in every browser. If a detail row is separated from its MPA row, its heading still names the MPA.
+    - **Review status (REPORT-04B and REPORT-04C):** the generated print documents (Chromium headless PDFs and their page images) were manually reviewed and accepted, including the print layout and paper-efficiency improvements. **Not yet verified:** the real browser print dialogs and PDF viewers (Chrome, Edge, Firefox, Safari), a real popup blocker, mobile devices and physical printer output. **Production deployment pending** (frontend-only; no backend dependency).
   - **Corrected (historical):** before `1aae6b3` the effectiveness dataset was always empty (a hard-coded empty list since the 2026-11-01 move away from browser storage), so no MEAT result appeared in reports or exports.
 - **Dashboard indicators:** for example Active MPAs, Pending Approvals, Reviewed MEAT Assessments, Open Incidents, plus staff work queues. Charts use Recharts.
 - **Research exports:** Section 13.6.

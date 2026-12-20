@@ -42,6 +42,7 @@ test("loaded components: actual counts and hierarchy, the server extent, and eac
   const record = { ...mpa([core, reef, retired]), gisExtent: { areaHa: 125.61502686304152, complete: true, boundaryVersionIds: ["Core Zone-bv"] } };
   const result = reportSpatialFor(record, { kind: "loaded", count: 3 }, loaded());
   assert.equal(result.componentLabel, "2 active (1 top-level, 1 nested)");
+  assert.deepEqual(result.counts, { active: 2, topLevel: 1, nested: 1 }, "the counts behind the label");
   assert.equal(result.areaState, "value");
   assert.equal(result.areaHa, 125.61502686304152, "the server-calculated extent, never a client calculation");
   assert.equal(calculatedAreaText(result, (value) => value.toFixed(3)), "125.615 ha");

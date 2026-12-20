@@ -401,7 +401,7 @@ test("CSV and PDF include every MPA and real MEAT results; the restored effectiv
   });
 });
 
-test("print shows every MPA with complete legal text and hides the screen-only controls", { timeout: 180_000 }, async () => {
+test("print shows every MPA as a concise monitoring summary (legal reference by number, linked record count) and hides the screen-only controls", { timeout: 180_000 }, async () => {
   await withServer(async (browser, base) => {
     const { page, context } = await open(browser, base);
     await waitForResults(page);
@@ -410,9 +410,12 @@ test("print shows every MPA with complete legal text and hides the screen-only c
     for (const name of NAMES) assert.equal(await rowFor(page, name).isVisible(), true, `${name} prints`);
     assert.equal(await page.getByRole("navigation", { name: "Pagination" }).isVisible(), false);
     assert.equal(await page.getByRole("button", { name: `Details: ${NAMES[0]}` }).isVisible(), false);
+    // REPORT-04C: the printed Analytics table is a monitoring summary; full titles and the legal history stay in Details and the PDFs
     const printed = await rowFor(page, NAMES[0]).getByTestId("legal-cell").innerText();
-    assert.match(printed, new RegExp(LONG_TITLE.slice(-40)), "the complete legal title prints");
-    assert.match(printed, /Legal history: Ordinance No\. 340/);
+    assert.match(printed, /^Current\s+Ordinance No\. 340\s+Linked legal records: 1$/, "standing, the governing ordinance by number, and the linked record count");
+    assert.doesNotMatch(printed, new RegExp(LONG_TITLE.slice(-40)), "the full title is not repeated in the printed summary");
+    assert.doesNotMatch(printed, /Legal history:/);
+    assert.equal(await page.getByTestId("print-monitoring-note").isVisible(), true, "the note says where the details are");
     const pdf = await page.pdf({ format: "A4", printBackground: true });
     assert.ok(pdf.byteLength > 10_000, "a print PDF is produced");
     await page.emulateMedia({ media: "screen" });
@@ -556,12 +559,13 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     assert.match(pdf, /no establishing source/);
     await page.getByRole("tab", { name: "Analytics" }).click();
 
-    // print: the provenance of every MPA, including those beyond the visible page
+    // print (REPORT-04C): component counts for every MPA, including those beyond the visible page; provenance stays in Details and the PDFs
     await page.emulateMedia({ media: "print" });
-    const printed = await rowFor(page, NAMES[5]).getByTestId("monitoring-row").or(rowFor(page, NAMES[5])).first().innerText();
-    assert.match(printed, /Isle Six Reserve Area \(top-level\): established by Ordinance No\. 17/);
-    assert.match(await rowFor(page, NAMES[5]).innerText(), /Calculated\s*1,005\.123 ha/, "print shows the server's calculated extent");
-    assert.match(await rowFor(page, NAMES[0]).innerText(), /Chicken Reef Nested Zone \(nested in Chicken Island Core Zone\): established by no establishing source recorded/);
+    const printed = await rowFor(page, NAMES[5]).innerText();
+    assert.match(printed, /1 active\s+1 top-level\s+0 nested/);
+    assert.doesNotMatch(printed, /established by/, "no component provenance in the printed summary");
+    assert.match(printed, /Calculated\s*1,005\.123 ha/, "print shows the server's calculated extent");
+    assert.match(await rowFor(page, NAMES[0]).getByTestId("print-components").innerText(), /^2 active\s+1 top-level\s+1 nested$/);
     await page.emulateMedia({ media: "screen" });
 
     // a refresh reloads the spatial records (Reef Three Park now has a component)
