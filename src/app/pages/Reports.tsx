@@ -29,14 +29,47 @@ import {
   declaredMpaAreaHa,
   type MpaStatusFilter,
 } from "../lib/dashboardReportSelectors";
-import { calculatedAreaText, reportSpatialFor, type BoundaryLoadState, type ComponentLoadState, type ReportSpatial } from "../lib/reportSpatial";
-import { getCalculatedAreaDefinition } from "../lib/reportCopy";
-import { useSystemSettings } from "../lib/systemSettings";
 import {
-  aggregateBaselineHectares,
-  ECOSYSTEM_LABELS,
-  ecosystemRecordKindLabel,
-} from "../lib/ecosystemRecords";
+  calculatedAreaText,
+  calculatedAreaTotal,
+  calculatedAreaTotalNote,
+  calculatedAreaTotalText,
+  reportSpatialFor,
+  type BoundaryLoadState,
+  type ComponentLoadState,
+  type ReportSpatial,
+} from "../lib/reportSpatial";
+import { csvFileText } from "../lib/csv";
+import { comprehensiveCsvFiles, comprehensiveZipName, zipExportFiles, type CsvSection } from "../lib/reportExport";
+import { CALCULATED_AREA_GUIDANCE, CALCULATED_AREA_SHORT, getCalculatedAreaDefinition } from "../lib/reportCopy";
+import {
+  assessmentYearScope,
+  baselineCoverageDefinition,
+  baselineCoverageText,
+  documentFigure,
+  ECOSYSTEM_CSV_HEADERS,
+  ECOSYSTEM_PDF_HEADERS,
+  ecosystemCsvRows,
+  ecosystemPdfRows,
+  EMPTY_SECTION_MESSAGES,
+  INCIDENT_CSV_HEADERS,
+  INCIDENT_PDF_HEADERS,
+  incidentCsvRows,
+  incidentPdfRows,
+  ANALYTICS_EXPORT_DATASETS,
+  DATASET_LABELS,
+  firstRefusal,
+  LEGAL_HISTORY_HEADERS,
+  legalRecordEffect,
+  REQUIRED_DATASETS,
+  rowsOrEmpty,
+  screenFigure,
+  type DatasetStatus,
+  type ReportDataset,
+  type ReportType,
+} from "../lib/reportIntegrity";
+import { useSystemSettings } from "../lib/systemSettings";
+import { aggregateBaselineHectares } from "../lib/ecosystemRecords";
 import {
   assessmentYears,
   compareLatestFirst,
@@ -49,7 +82,6 @@ import {
 } from "../lib/meatReporting";
 import { ordinanceNumberLabel } from "../lib/ordinanceNumber";
 
-type ReportType = "management" | "effectiveness" | "field" | "ecosystem" | "ordinance" | "comprehensive";
 const reportLabels: Record<ReportType, string> = {
   management: "MPA Management Summary", effectiveness: "Management Effectiveness Report", field: "Field Operations Report",
   ecosystem: "Ecosystem Inventory Report", ordinance: "Ordinance Summary", comprehensive: "Comprehensive MPA Report",
@@ -58,11 +90,14 @@ const reportLabels: Record<ReportType, string> = {
 const OUTDATED_PREVIEW_MESSAGE = "The report data has been refreshed. Generate the report again to view the latest information.";
 const MONITORING_PAGE_SIZE = 5;
 
-function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
-  const cell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  const csv = [headers, ...rows].map((row) => row.map(cell).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" }));
+function downloadBlob(filename: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url);
+}
+
+/** Every CSV goes through the shared serializer (lib/csv.ts): quoting, a UTF-8 byte-order mark and formula-injection protection. */
+function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
+  downloadBlob(filename, new Blob([csvFileText(headers, rows)], { type: "text/csv;charset=utf-8" }));
 }
 
 function safeFilename(value: string) {
@@ -121,28 +156,17 @@ const standingLabels: Record<LegalResolution["state"], string> = {
   current: "Current", amended: "Amended", ambiguous: "Ambiguous", repealed: "Repealed", replaced: "Replaced", none: "No current ordinance",
 };
 
-function backendLegalRecordStatus(
-  ordinance: OrdinanceSummary,
-  resolution: LegalResolution,
-): string {
-  if (ordinance.lifecycleStatus === "retired") return "Retired — administrative";
-  if (resolution.state === "ambiguous" && resolution.candidateOrdinanceIds.includes(ordinance.id)) {
-    return "Ambiguous current candidate";
-  }
-  if (resolution.currentOrdinanceId === ordinance.id) {
-    return resolution.state === "amended" ? "Current governing ordinance; amendment context" : "Current governing ordinance";
-  }
-  // Only the RECORDED status is known here; it is not derived from relationships (see the Ordinances page for the legal effect).
-  if (ordinance.legalStatus === "repealed") return "Recorded as repealed";
-  if (ordinance.legalStatus === "replaced") return "Recorded as replaced";
-  return "Associated historical/legal record";
-}
-
 /** A figure that may still be loading: a placeholder while it loads, then the value fades in (as the old metric card did). */
 function ReportFigure({ value }: { value: string | number }) {
   const reveal = useLoadReveal(value === "Loading");
   return value === "Loading" ? <Skeleton className="h-8 w-20" role="status" aria-label="Loading" /> : <span className={reveal}>{value}</span>;
 }
+
+/** Approved field incidents: loading, loaded (possibly none), or failed (no stale records are kept after a failure). */
+type IncidentState =
+  | { status: "loading"; records: FieldIncident[] }
+  | { status: "ready"; records: FieldIncident[] }
+  | { status: "error"; records: FieldIncident[]; error: string };
 
 type MeatState =
   | { status: "loading"; results: ReviewedMeatResult[] }
@@ -175,7 +199,7 @@ interface MonitoringRow {
 
 export function Reports() {
   const systemSettings = useSystemSettings(true);
-  const { allMpas, isLoadingMpas, refreshMpas } = useMpa();
+  const { allMpas, isLoadingMpas, mpaError, refreshMpas } = useMpa();
   const { records: ecosystemRecords, loading: ecosystemLoading, error: ecosystemError, refreshEcosystemRecords } = useEcosystems();
   const { mpaLegalData, resolutionLoading, resolutionErrors, refreshMpaLegalData } = useOrdinances();
   // Components and current boundaries come from the shared spatial context (loaded once per login for every MPA, four boundary
@@ -185,8 +209,10 @@ export function Reports() {
   const mpaLegalDataRef = useRef(mpaLegalData);
   mpaLegalDataRef.current = mpaLegalData;
   const [meat, setMeat] = useState<MeatState>({ status: "loading", results: [] });
-  const [incidents, setIncidents] = useState<FieldIncident[]>([]);
-  const [incidentError, setIncidentError] = useState<string | null>(null);
+  const [incidentState, setIncidentState] = useState<IncidentState>({ status: "loading", records: [] });
+  const incidents = incidentState.records;
+  const incidentStatus: DatasetStatus = incidentState.status;
+  const incidentError = incidentState.status === "error" ? incidentState.error : null;
   const [mpaStatusFilter, setMpaStatusFilter] = useState<MpaStatusFilter>("active");
   const [reportType, setReportType] = useState<ReportType>("comprehensive");
   const [mpaId, setMpaId] = useState("all");
@@ -226,14 +252,14 @@ export function Reports() {
     const controller = new AbortController();
     const sequence = incidentRequest.current.sequence + 1;
     incidentRequest.current = { sequence, controller };
+    setIncidentState((current) => ({ status: "loading", records: current.records }));
     try {
       const records = await listAllFieldIncidents({ signal: controller.signal });
       if (incidentRequest.current.sequence !== sequence) return;
-      setIncidents(records.filter((incident) => incident.reviewStatus === "approved"));
-      setIncidentError(null);
+      setIncidentState({ status: "ready", records: records.filter((incident) => incident.reviewStatus === "approved") });
     } catch (error) {
       if (controller.signal.aborted || incidentRequest.current.sequence !== sequence) return;
-      setIncidentError(getApiErrorMessage(error));
+      setIncidentState({ status: "error", records: [], error: getApiErrorMessage(error) });
     }
   }, []);
   useEffect(() => {
@@ -292,6 +318,10 @@ export function Reports() {
 
   const meatLoading = meat.status === "loading";
   const meatError = meat.status === "error" ? meat.error : null;
+  /** The report scope (the MPA list): while it loads or after it failed, "0 MPAs in scope" would be a fabricated figure. */
+  const scopeStatus: DatasetStatus = isLoadingMpas ? "loading" : mpaError ? "error" : "ready";
+  /** A figure counted over the MPAs in scope is only known when the scope itself is known (otherwise loading/unavailable, never 0). */
+  const inScope = (status: DatasetStatus): DatasetStatus => scopeStatus === "ready" ? status : scopeStatus;
   const years = useMemo(() => {
     const known = assessmentYears(meat.results);
     // a selected year stays selectable (and shows an empty period) if a refresh no longer has assessments for it
@@ -305,7 +335,7 @@ export function Reports() {
   );
   const latestByMpa = useMemo(() => latestReviewedByMpa(scopedAssessments), [scopedAssessments]);
   const distribution = useMemo(() => meatDistribution(latestByMpa.values()), [latestByMpa]);
-  const reviewedFigure: string | number = meatLoading ? "Loading" : meatError ? "Unavailable" : scopedAssessments.length;
+  const reviewedFigure: string | number = screenFigure(inScope(meat.status), scopedAssessments.length);
   const scopedIncidents = useMemo(() => incidents.filter((incident) => incident.mpaId ? includedMpaIds.has(incident.mpaId) && (mpaId === "all" || incident.mpaId === mpaId) : mpaId === "all"), [incidents, includedMpaIds, mpaId]);
   const scopedOrdinances = useMemo(() => filteredMpas.flatMap((mpa) => {
     const legalData = mpaLegalData[mpa.id];
@@ -325,11 +355,8 @@ export function Reports() {
     ordinance.lifecycleStatus === "active"
     && (ordinance.legalStatus === "active" || ordinance.legalStatus === "amended")
     && resolution.currentOrdinanceId === ordinance.id).length;
-  const ordinanceMetricValue = ordinanceReadLoading
-    ? "Loading"
-    : ordinanceReadErrors.length > 0
-      ? "Unavailable"
-      : currentLegalAssociationCount;
+  const legalReadStatus: DatasetStatus = ordinanceReadLoading ? "loading" : ordinanceReadErrors.length > 0 ? "error" : "ready";
+  const ordinanceMetricValue = screenFigure(inScope(legalReadStatus), currentLegalAssociationCount);
   const openIncidents = scopedIncidents.filter((incident) => incident.status === "Open" || incident.status === "Investigating");
   const spatialById = useMemo(() => new Map(spatialMpas.map((mpa) => [mpa.id, mpa])), [spatialMpas]);
   const spatialByMpa = useMemo(() => {
@@ -386,8 +413,9 @@ export function Reports() {
           ordinanceLabel: governing ? ordinanceNumberLabel(governing.number) : null,
           title: governing?.title ?? null,
           basis: describeBackendLegalResolution(legal.resolution, legal.ordinances),
+          // each entry states its current effect (backend resolver), so a historical record never reads as in effect
           history: legal.ordinances.map((ordinance) =>
-            `${ordinanceTitleLabel(ordinance)} (recorded status: ${ordinance.legalStatus}; lifecycle: ${ordinance.lifecycleStatus})`),
+            `${ordinanceTitleLabel(ordinance)}: ${legalRecordEffect(ordinance, legal.resolution)} (recorded status: ${ordinance.legalStatus}; lifecycle: ${ordinance.lifecycleStatus})`),
         }
         : {
           status: resolutionErrors[mpa.id] ? "unavailable" : "loading",
@@ -422,23 +450,25 @@ export function Reports() {
   };
   const onMonitoringPage = (index: number) => Math.floor(index / MONITORING_PAGE_SIZE) + 1 === shownMonitoringPage;
 
-  const ecosystemRows = ecosystemRecords.filter((record) => includedMpaIds.has(record.mpaId)).map((record) => [
-    record.mpaName,
-    ECOSYSTEM_LABELS[record.ecosystemType],
-    ecosystemRecordKindLabel(record.recordKind),
-    record.areaValue === null ? "Not recorded" : formatArea(Number(record.areaValue)),
-    record.areaUnit,
-    record.observationDate || "Not recorded",
-    record.status || "",
-    record.sourceReference || "",
-    record.notes || "",
-  ]);
+  const scopedEcosystemRecords = ecosystemRecords.filter((record) => includedMpaIds.has(record.mpaId));
+  const ecosystemStatus: DatasetStatus = ecosystemLoading ? "loading" : ecosystemError ? "error" : "ready";
+  const meatStatus: DatasetStatus = meat.status;
+  /** Spatial data of the MPAs in scope: a technical load failure (not an MPA that has no recorded boundary). */
+  const spatialStatus: DatasetStatus = spatialLoading ? "loading" : spatialFailedMpas.length ? "error" : "ready";
+  const legalStatus = legalReadStatus;
+  const datasetStatus = (dataset: ReportDataset): DatasetStatus => ({
+    scope: scopeStatus, spatial: spatialStatus, meat: meatStatus, legal: legalStatus, ecosystems: ecosystemStatus, incidents: incidentStatus,
+  })[dataset];
   const knownAreas = mpaRows.map((row) => row.currentArea).filter((value): value is number => value !== undefined);
-  const totalArea = knownAreas.length ? knownAreas.reduce((sum, value) => sum + value, 0) : undefined;
+  /** The headline calculated area: complete, labelled partial, or no total at all (never a sum around a technical failure). */
+  const areaTotal = calculatedAreaTotal(mpaRows.map((row) => row.spatial));
+  const areaTotalText = calculatedAreaTotalText(areaTotal, formatArea);
+  const areaTotalNote = calculatedAreaTotalNote(areaTotal);
+  const areaDefinition = [getCalculatedAreaDefinition(knownAreas.length, filteredMpas.length), areaTotalNote].filter(Boolean).join(" ");
   const ecosystemTotals = aggregateBaselineHectares(ecosystemRecords, includedMpaIds);
   const ordinanceReportRows = scopedOrdinances.map((item) => ({
     ...item,
-    status: backendLegalRecordStatus(item.ordinance, item.resolution),
+    status: legalRecordEffect(item.ordinance, item.resolution),
   }));
   const establishmentKnown = useMemo(() => new Map(allMpas.map((mpa) => [mpa.id, Boolean(mpa.dateEstablished)])), [allMpas]);
   /** One row per reviewed assessment in scope (several per MPA are kept), for the detailed effectiveness report. */
@@ -458,72 +488,85 @@ export function Reports() {
     ...MEAT_OVERALL_RATINGS.map((rating) => ["Overall rating", rating, distribution.ratings[rating]]),
     ["Result", "Not calculable", distribution.notCalculable],
   ];
-  const requireLegalData = () => {
-    if (ordinanceReadLoading) {
-      setReportError("Wait for backend ordinance data to finish loading before generating this report.");
-      return false;
-    }
-    if (ordinanceReadErrors.length > 0) {
-      setReportError("Backend ordinance data is unavailable for one or more MPAs in scope.");
-      return false;
-    }
-    return true;
+  // The MPA monitoring table as exported (Analytics export, management CSV and the Comprehensive ZIP): every MPA in scope across
+  // pagination; calculated and declared areas at full precision, each in its own column (no component sum as a declared area).
+  const monitoringHeaders = ["MPA", "Lifecycle status", "Location / Area Covered", "Type", "Calculated area ha", "Declared area ha", "Boundary components", `Latest reviewed MEAT result (${periodLabel(year)})`, "Resolved legal basis", "Linked legal history", "Spatial provenance"];
+  const monitoringCsvRows = () => mpaRows.map((row) => [row.name, row.status, row.barangay, row.type, row.currentArea ?? row.areaText, row.declaredArea ?? "Not recorded", row.componentLabel, row.effectiveness.text, row.legal.basis, historyText(row), row.provenance]);
+  const legalHistoryRows = () => ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number || "Unnumbered", ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]);
+  /** Refuses (with the first missing dataset's message) unless every listed dataset is loaded. */
+  const requireDatasets = (datasets: readonly ReportDataset[]) => {
+    const message = firstRefusal(datasets, datasetStatus, (dataset) => dataset === "spatial" ? spatialFailedMpas.map((mpa) => mpa.name).join(", ") : "");
+    if (message) setReportError(message);
+    return !message;
   };
-  const requireEcosystemData = () => {
-    if (ecosystemLoading) {
-      setReportError("Wait for backend ecosystem records to finish loading before generating this report.");
-      return false;
-    }
-    if (ecosystemError) {
-      setReportError("Backend ecosystem records are unavailable.");
-      return false;
-    }
-    return true;
-  };
-  /** Reports that present MEAT results never go out while those results are loading or unavailable (no misleading zero counts). */
-  const requireMeatData = () => {
-    if (!["management", "effectiveness", "comprehensive"].includes(reportType)) return true;
-    if (meatLoading) {
-      setReportError("Wait for reviewed MEAT assessments to finish loading before generating this report.");
-      return false;
-    }
-    if (meatError) {
-      setReportError("Reviewed MEAT assessments are unavailable. Refresh to try again before generating this report.");
-      return false;
-    }
-    return true;
-  };
-  const requireSpatialData = () => {
-    if (spatialLoading) {
-      setReportError("Wait for the spatial components and boundaries of the MPAs in scope to finish loading before generating this report.");
-      return false;
-    }
-    return true;
-  };
-  const requireReportData = () =>
-    requireSpatialData()
-    && requireMeatData()
-    && (!["management", "ordinance", "comprehensive"].includes(reportType) || requireLegalData())
-    && (!["ecosystem", "comprehensive"].includes(reportType) || requireEcosystemData());
+  /** Each report requires its own datasets (lib/reportIntegrity REQUIRED_DATASETS); any other figure it shows is optional and labelled. */
+  const requireReportData = () => requireDatasets(REQUIRED_DATASETS[reportType]);
   const generate = () => {
     setReportError(null);
     if (!requireReportData()) return;
     setGeneratedVersion(dataVersion);
     toast.success(`${reportLabels[reportType]} generated from current records.`);
   };
-  const exportCurrent = () => {
+  const lifecycleLabel = mpaStatusFilter === "all" ? "All MPAs" : mpaStatusFilter === "archived" ? "Archived MPAs" : "Active MPAs";
+  const selectedMpaLabel = mpaId === "all" ? "All in lifecycle filter" : filteredMpas[0]?.name || "Selected MPA";
+  /** The Analytics tab's export: the MPA monitoring table, whatever report type the Builder has selected. */
+  const exportAnalytics = () => {
+    setReportError(null);
+    if (!requireDatasets(ANALYTICS_EXPORT_DATASETS)) return;
+    downloadCsv("mpa-monitoring.csv", monitoringHeaders, monitoringCsvRows());
+    toast.success("MPA monitoring CSV created from current filters.");
+  };
+  /** The Comprehensive export: a ZIP of one CSV per section plus a summary (lib/reportExport). */
+  const exportComprehensiveZip = async () => {
+    const generatedAt = new Date();
+    const sections: CsvSection[] = [
+      { path: "01-mpa-monitoring.csv", title: "MPA monitoring, one row per MPA in scope", headers: monitoringHeaders, rows: monitoringCsvRows() },
+      { path: "02-spatial-components.csv", title: "Active spatial components of the MPAs in scope", headers: ["MPA", "Component", "Hierarchy", "Established by", "Current boundary source"],
+        rows: mpaRows.flatMap((row) => row.spatial.components.map((component) => [row.name, component.name, component.hierarchy, component.established, component.currentBoundary])) },
+      { path: "03-meat-latest-per-mpa.csv", title: "Latest reviewed MEAT assessment per MPA: level and rating counts", headers: ["Measure", "Value", "MPAs"], rows: distributionRows() },
+      { path: "04-meat-reviewed-assessments.csv", title: "Every reviewed, active MEAT assessment in scope", headers: assessmentRecordHeaders, rows: assessmentRecordRows },
+      { path: "05-ecosystem-records.csv", title: "Ecosystem records of the MPAs in scope", headers: ECOSYSTEM_CSV_HEADERS, rows: ecosystemCsvRows(scopedEcosystemRecords) },
+      { path: "06-field-incidents.csv", title: "Approved field incidents of the MPAs in scope", headers: INCIDENT_CSV_HEADERS, rows: incidentCsvRows(scopedIncidents) },
+      { path: "07-ordinances-legal-history.csv", title: "Ordinances linked to the MPAs in scope", headers: LEGAL_HISTORY_HEADERS, rows: legalHistoryRows() },
+    ];
+    const files = comprehensiveCsvFiles({
+      reportLabel: reportLabels.comprehensive,
+      systemName: systemSettings.systemInformation.name,
+      generatedAt,
+      filters: [["MPA lifecycle", lifecycleLabel], ["Selected MPA", selectedMpaLabel], ["Assessment year", assessmentYearScope(year)]],
+      datasets: REQUIRED_DATASETS.comprehensive.map((dataset) => ({ label: DATASET_LABELS[dataset], status: datasetStatus(dataset) })),
+      figures: [
+        ["MPAs in scope", filteredMpas.length, `${lifecycleLabel}; ${selectedMpaLabel}`],
+        ["Calculated area (ha)", areaTotal.kind === "complete" || areaTotal.kind === "partial" ? areaTotal.areaHa : areaTotalText,
+          `${areaTotal.kind === "partial" ? `Partial sum (${areaTotal.measured} of ${areaTotal.total} MPAs).` : areaTotal.kind === "complete" ? `Complete (${areaTotal.measured} of ${areaTotal.total} MPAs).` : ""} ${areaDefinition}`.trim()],
+        ["Declared area", "Not summed", "Official declared (legal) areas are listed per MPA in 01-mpa-monitoring.csv; they are never added up or replaced by component values."],
+        ["Reviewed assessments", scopedAssessments.length, `Reviewed, active MEAT assessments, ${periodLabel(year)}`],
+        ["Open incidents", openIncidents.length, "Approved field incidents that are open or investigating"],
+        ["Current legal associations", currentLegalAssociationCount, "Backend current legal resolutions"],
+      ],
+    }, sections);
+    downloadBlob(comprehensiveZipName(year, generatedAt), new Blob([await zipExportFiles(files)], { type: "application/zip" }));
+  };
+  /** The Report Builder's export: the selected report type only (Comprehensive is a ZIP of per-section CSV files). */
+  const exportReport = async () => {
     setReportError(null);
     if (!requireReportData()) return;
-    if (reportType === "effectiveness") {
-      downloadCsv("effectiveness-report.csv", assessmentRecordHeaders, assessmentRecordRows);
-    } else if (reportType === "ecosystem") {
-      downloadCsv("ecosystem-report.csv", ["MPA", "Ecosystem", "Record kind", "Area value", "Area unit", "Observation date", "Status", "Source reference", "Notes"], ecosystemRows);
-    } else if (reportType === "ordinance") {
-      downloadCsv("ordinance-report.csv", ["MPA", "Ordinance", "Title", "Recorded legal status", "Administrative lifecycle", "Backend resolver status"], ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number, ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]));
-    } else {
-      downloadCsv("mpa-management-report.csv", ["MPA", "Lifecycle status", "Location / Area Covered", "Type", "Calculated area ha", "Declared area ha", "Boundary components", `Latest reviewed MEAT result (${periodLabel(year)})`, "Resolved legal basis", "Linked legal history", "Spatial provenance"], mpaRows.map((row) => [row.name, row.status, row.barangay, row.type, row.currentArea ?? row.areaText, row.declaredArea ?? "Not recorded", row.componentLabel, row.effectiveness.text, row.legal.basis, historyText(row), row.provenance]));
+    try {
+      if (reportType === "comprehensive") {
+        await exportComprehensiveZip();
+        toast.success("Comprehensive report ZIP (CSV files) created from current filters.");
+        return;
+      }
+      if (reportType === "effectiveness") downloadCsv("effectiveness-report.csv", assessmentRecordHeaders, assessmentRecordRows);
+      else if (reportType === "ecosystem") downloadCsv("ecosystem-report.csv", ECOSYSTEM_CSV_HEADERS, ecosystemCsvRows(scopedEcosystemRecords));
+      else if (reportType === "field") downloadCsv("field-incident-report.csv", INCIDENT_CSV_HEADERS, incidentCsvRows(scopedIncidents));
+      else if (reportType === "ordinance") downloadCsv("ordinance-report.csv", LEGAL_HISTORY_HEADERS, legalHistoryRows());
+      else downloadCsv("mpa-management-report.csv", monitoringHeaders, monitoringCsvRows());
+      toast.success("Report CSV created from current filters.");
+    } catch (error) {
+      console.error("Unable to create the report export", error);
+      setReportError("Unable to create the report export.");
     }
-    toast.success("CSV export created from current filters.");
   };
   const downloadPdf = () => {
     setReportError(null);
@@ -532,22 +575,24 @@ export function Reports() {
     if (!requireReportData()) return;
     try {
       const doc = new jsPDF({ unit: "pt", format: "a4" });
-      const selectedMpa = mpaId === "all" ? `${mpaStatusFilter === "all" ? "All" : mpaStatusFilter === "archived" ? "Archived" : "Active"} MPAs` : filteredMpas[0]?.name || "Selected MPA";
-      const period = year === "all" ? "All assessment years (evaluation date)" : `Assessment year ${year} (evaluation date)`;
+      const selectedMpa = mpaId === "all" ? lifecycleLabel : filteredMpas[0]?.name || "Selected MPA";
       const title = reportLabels[reportType];
       doc.setProperties({ title: `${systemSettings.systemInformation.name} Management Report - ${title}`, author: systemSettings.systemInformation.name, subject: title });
       doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text(title, 42, 52);
       doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(75, 85, 99);
       doc.text(`${selectedMpa} • Generated from persisted records`, 42, 72);
-      doc.text(`Reporting period: ${period}    Generated: ${new Date().toLocaleDateString()}`, 42, 88);
+      // Which data the assessment year filters (MEAT assessments only), wrapped to the page width.
+      const scopeLines: string[] = doc.splitTextToSize(assessmentYearScope(year), 528);
+      doc.text(scopeLines, 42, 88);
+      doc.text(`Generated: ${new Date().toLocaleDateString()}`, 42, 88 + scopeLines.length * 12);
       doc.setTextColor(15, 23, 42); doc.setFontSize(11);
-      let y = 122;
+      let y = 122 + scopeLines.length * 12;
       doc.setFont("helvetica", "bold"); doc.text("Summary metrics", 42, y); y += 18;
       const summaryMetrics: unknown[][] = [
         ["MPAs in scope", filteredMpas.length, `${mpaStatusFilter} lifecycle filter`],
-        ["Calculated area", totalArea === undefined ? "Not available" : `${formatArea(totalArea)} ha`, getCalculatedAreaDefinition(knownAreas.length, filteredMpas.length)],
-        ["Reviewed assessments", scopedAssessments.length, `Reviewed MEAT assessments, ${periodLabel(year)}`],
-        ["Open incidents", openIncidents.length, "Open or investigating"],
+        ["Calculated area", documentFigure(spatialStatus, areaTotalText), spatialStatus === "ready" ? areaDefinition : `${areaTotalNote} Spatial data is optional for this report.`],
+        ["Reviewed assessments", documentFigure(meatStatus, scopedAssessments.length), `Reviewed MEAT assessments, ${periodLabel(year)}`],
+        ["Open incidents", documentFigure(incidentStatus, openIncidents.length), "Approved field incidents that are open or investigating"],
       ];
       if (["management", "ordinance", "comprehensive"].includes(reportType)) {
         summaryMetrics.push([
@@ -558,9 +603,9 @@ export function Reports() {
       }
       if (reportType === "ecosystem" || reportType === "comprehensive") {
         summaryMetrics.push(
-          ["Baseline mangrove coverage", `${formatArea(ecosystemTotals.totalsByType.mangrove)} ha`, "Backend baseline records with a unique MPA/ecosystem entry; monitoring excluded"],
-          ["Baseline seagrass coverage", `${formatArea(ecosystemTotals.totalsByType.seagrass)} ha`, "Backend baseline records with a unique MPA/ecosystem entry; monitoring excluded"],
-          ["Baseline coral reef coverage", `${formatArea(ecosystemTotals.totalsByType["coral-reef"])} ha`, "Backend baseline records with a unique MPA/ecosystem entry; monitoring excluded"],
+          ["Baseline mangrove coverage", baselineCoverageText(ecosystemTotals, "mangrove"), baselineCoverageDefinition(ecosystemTotals)],
+          ["Baseline seagrass coverage", baselineCoverageText(ecosystemTotals, "seagrass"), baselineCoverageDefinition(ecosystemTotals)],
+          ["Baseline coral reef coverage", baselineCoverageText(ecosystemTotals, "coral-reef"), baselineCoverageDefinition(ecosystemTotals)],
         );
       }
       y = addPdfTable(doc, y, ["Metric", "Value", "Definition"], summaryMetrics);
@@ -568,29 +613,33 @@ export function Reports() {
         doc.setFont("helvetica", "bold"); doc.text("Management effectiveness: latest reviewed assessment per MPA", 42, y); y += 18;
         y = addPdfTable(doc, y, ["Measure", "Value", "MPAs"], distributionRows());
         doc.setFont("helvetica", "bold"); doc.text("Reviewed MEAT assessment records", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Date", "Evaluator", "Level", "Rating", "Total score"], scopedAssessments.length
-          ? assessmentRecordRows.map((row) => [row[0], row[1], row[2], row[4], row[5], row[6]])
-          : [["No reviewed assessments in scope", "", "", "", "", ""]]);
+        // A result the backend could not calculate shows its reason in the level cell (as the CSV's Result column).
+        y = addPdfTable(doc, y, ["MPA", "Assessment date", "Evaluator", "Reviewed on", "Level (or result)", "Rating", "Total score"], rowsOrEmpty(
+          scopedAssessments.map((item, index) => {
+            const row = assessmentRecordRows[index];
+            return [row[0], row[1], row[2], row[3], item.result ? row[4] : row[7], row[5], row[6]];
+          }), 7, EMPTY_SECTION_MESSAGES.assessments));
       }
       if (reportType !== "effectiveness" && reportType !== "ecosystem" && reportType !== "ordinance" && reportType !== "field") {
         doc.setFont("helvetica", "bold"); doc.text("MPA monitoring", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Status", "Type", "Calculated ha", "Declared ha", "Components", "Latest reviewed MEAT result", "Resolved legal basis"], mpaRows.map((row) => [row.name, row.status, row.type.replace("-", " "), row.areaText, row.declaredArea === undefined ? "Not recorded" : `${formatArea(row.declaredArea)} ha`, row.componentLabel, row.effectiveness.text, row.legal.basis]));
+        y = addPdfTable(doc, y, ["MPA", "Status", "Type", "Calculated ha", "Declared ha", "Components", "Latest reviewed MEAT result", "Resolved legal basis"], rowsOrEmpty(mpaRows.map((row) => [row.barangay ? `${row.name}\n${row.barangay}` : row.name, row.status, row.type.replace("-", " "), row.areaText, row.declaredArea === undefined ? "Not recorded" : `${formatArea(row.declaredArea)} ha`, row.componentLabel, row.effectiveness.text, row.legal.basis]), 8, EMPTY_SECTION_MESSAGES.monitoring));
         doc.setFont("helvetica", "bold"); doc.text("Spatial components and provenance", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Component (hierarchy)", "Established by", "Current boundary source"], mpaRows.flatMap((row) => row.spatial.components.length
+        y = addPdfTable(doc, y, ["MPA", "Component (hierarchy)", "Established by", "Current boundary source"], rowsOrEmpty(mpaRows.flatMap((row) => row.spatial.components.length
           ? row.spatial.components.map((component) => [row.name, `${component.name} (${component.hierarchy})`, component.established, component.currentBoundary])
-          : [[row.name, row.componentLabel, "", ""]]));
+          : [[row.name, row.componentLabel, "", ""]]), 4, EMPTY_SECTION_MESSAGES.spatial));
       }
       if (reportType === "ecosystem" || reportType === "comprehensive") {
         doc.setFont("helvetica", "bold"); doc.text("Ecosystem records (baseline, monitoring, and legacy unknown)", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Ecosystem", "Record kind", "Area", "Unit", "Observation date"], ecosystemRows.map((row) => row.slice(0, 6)));
+        y = addPdfTable(doc, y, ECOSYSTEM_PDF_HEADERS, rowsOrEmpty(ecosystemPdfRows(scopedEcosystemRecords), ECOSYSTEM_PDF_HEADERS.length, EMPTY_SECTION_MESSAGES.ecosystems));
       }
       if (reportType === "field" || reportType === "comprehensive") {
         doc.setFont("helvetica", "bold"); doc.text("Field operations", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["ID", "Violation", "Status", "Priority", "Location"], scopedIncidents.map((incident) => [incident.id, incident.violationType || "Not recorded", incident.status, incident.priority || "Not assessed", incident.locationDescription || "Not recorded"]));
+        y = addPdfTable(doc, y, INCIDENT_PDF_HEADERS, rowsOrEmpty(incidentPdfRows(scopedIncidents), INCIDENT_PDF_HEADERS.length, EMPTY_SECTION_MESSAGES.incidents));
       }
-      if (reportType === "ordinance" || reportType === "comprehensive") {
-        doc.setFont("helvetica", "bold"); doc.text("Ordinance summary", 42, y); y += 18;
-        y = addPdfTable(doc, y, ["MPA", "Ordinance", "Title", "Recorded legal status", "Administrative lifecycle", "Backend resolver"], ordinanceReportRows.map(({ mpaName, ordinance, status }) => [mpaName, ordinance.number || "Unnumbered", ordinance.title, ordinance.legalStatus, ordinance.lifecycleStatus, status]));
+      if (reportType === "ordinance" || reportType === "comprehensive" || reportType === "management") {
+        // The management summary carries every linked ordinance as its legal history (the monitoring table has only the resolved basis).
+        doc.setFont("helvetica", "bold"); doc.text(reportType === "management" ? "Linked legal history" : "Ordinance summary", 42, y); y += 18;
+        y = addPdfTable(doc, y, LEGAL_HISTORY_HEADERS, rowsOrEmpty(legalHistoryRows(), LEGAL_HISTORY_HEADERS.length, EMPTY_SECTION_MESSAGES.ordinances));
       }
       const pageCount = doc.getNumberOfPages();
       for (let page = 1; page <= pageCount; page += 1) { doc.setPage(page); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(100, 116, 139); doc.text(`${systemSettings.systemInformation.name} • Page ${page} of ${pageCount}`, 42, 810); }
@@ -633,21 +682,26 @@ export function Reports() {
       className="print:border-0 print:bg-transparent print:shadow-none"
       actions={<div className="flex flex-wrap gap-2 print:hidden">
         <Button variant="secondary" onClick={() => void refreshAll()} disabled={refreshing}><RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden="true" />Refresh</Button>
-        <Button variant="secondary" onClick={exportCurrent}><Download className="mr-2 h-4 w-4" />Export CSV</Button>
+        <Button variant="secondary" onClick={exportAnalytics}><Download className="mr-2 h-4 w-4" />Export MPA monitoring CSV</Button>
         <Button variant="secondary" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button>
         <Button variant="secondary" onClick={downloadPdf} disabled={!generated || previewOutdated}><Download className="mr-2 h-4 w-4" />Download PDF</Button>
       </div>}
       summary={(
         <StatStrip label="Report figures" className="xl:grid-cols-5" embedded>
-          <Stat label="MPAs in scope" value={filteredMpas.length} description={`${mpaStatusFilter} lifecycle filter`} icon={Waves} iconTone="brand" />
-          <Stat label="Calculated area" value={<ReportFigure value={spatialLoading ? "Loading" : totalArea === undefined ? "Not available" : `${formatArea(totalArea)} ha`} />} description={`Union of active top-level components; overlaps counted once. Known for ${knownAreas.length} of ${filteredMpas.length} MPAs.`} icon={MapPin} iconTone="success" />
+          <Stat label="MPAs in scope" value={<ReportFigure value={screenFigure(scopeStatus, filteredMpas.length)} />} description={`${mpaStatusFilter} lifecycle filter`} icon={Waves} iconTone="brand" />
+          <Stat label="Calculated area" value={<>
+            <ReportFigure value={scopeStatus !== "ready" ? screenFigure(scopeStatus, "") : areaTotal.kind === "partial" ? `${formatArea(areaTotal.areaHa)} ha` : areaTotalText} />
+            {/* a partial sum always says so beside its value (never presented as a complete total) */}
+            {areaTotal.kind === "partial" && <span className="mt-1 block text-sm font-medium leading-snug text-fg-secondary" data-testid="calculated-area-partial">(partial: {areaTotal.measured} of {areaTotal.total} MPAs)</span>}
+          </>} description={scopeStatus === "ready" ? [`${CALCULATED_AREA_SHORT} Known for ${knownAreas.length} of ${filteredMpas.length} MPAs.`, areaTotalNote].filter(Boolean).join(" ") : CALCULATED_AREA_SHORT} icon={MapPin} iconTone="success" />
           <Stat label="Reviewed assessments" value={<ReportFigure value={reviewedFigure} />} description={`Reviewed MEAT assessments, ${periodLabel(year)}`} icon={BarChart3} iconTone="info" />
-          <Stat label="Open incidents" value={openIncidents.length} description="Open or investigating" icon={ShieldAlert} iconTone="warning" />
+          <Stat label="Open incidents" value={<ReportFigure value={screenFigure(inScope(incidentStatus), openIncidents.length)} />} description="Approved, open or investigating" icon={ShieldAlert} iconTone="warning" />
           <Stat label="Current legal associations" value={<ReportFigure value={ordinanceMetricValue} />} description="Backend current legal resolutions" icon={FileText} iconTone="info" />
         </StatStrip>
       )}
     />
-    {reportError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger print:hidden" role="alert">{reportError}</div>}
+    {reportError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger print:hidden" role="alert" data-testid="report-error">{reportError}</div>}
+    {mpaError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert" data-testid="scope-error">MPA records are unavailable, so the report scope cannot be established: {mpaError}</div>}
     {incidentError && <div className="rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert">Backend incident report data unavailable: {incidentError}</div>}
     {meatError && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert" data-testid="meat-error">
@@ -658,7 +712,7 @@ export function Reports() {
     {spatialLoading && <div className="rounded-md border border-info-line bg-info-bg p-3 text-sm text-info print:hidden" role="status" data-testid="spatial-loading">Loading spatial components and boundaries for MPAs in scope…</div>}
     {spatialFailedMpas.length > 0 && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-line bg-danger-bg p-3 text-sm text-danger" role="alert" data-testid="spatial-error">
-        <span>Spatial data is unavailable for {spatialFailedMpas.map((mpa) => mpa.name).join(", ")}. Their area, components and provenance are shown as unavailable.</span>
+        <span>Spatial data is unavailable for {spatialFailedMpas.map((mpa) => mpa.name).join(", ")}. Their area, components and provenance are shown as unavailable, and no area total is given. The MPA Management Summary, the Comprehensive MPA Report and the MPA monitoring CSV need this data; other reports mark it as unavailable.</span>
         <Button size="sm" variant="secondary" className="print:hidden" onClick={() => void retrySpatial()}>Retry</Button>
       </div>
     )}
@@ -667,12 +721,12 @@ export function Reports() {
     <Tabs defaultValue="analytics" className="space-y-5"><TabsList className="print:hidden"><TabsTrigger value="analytics">Analytics</TabsTrigger><TabsTrigger value="builder">Report Builder</TabsTrigger></TabsList>
       <TabsContent value="analytics" className="space-y-5">
         <Card className="print:hidden">
-          <CardHeader><CardTitle>Shared filters</CardTitle><CardDescription>These filters drive comparison tables and report generation. The assessment year is the year of each MEAT assessment's evaluation date.</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Shared filters</CardTitle><CardDescription>These filters drive comparison tables and report generation. The assessment year is the year of each MEAT assessment's evaluation date; it filters MEAT assessments only (field incidents, ecosystem records and ordinances are not filtered by date).</CardDescription></CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-3">
             {lifecycleSelect}
             {mpaSelect}
             {yearSelect("All assessment years")}
-            <p className="self-center text-xs text-fg-muted">{filteredMpas.length} MPA record{filteredMpas.length === 1 ? "" : "s"} in scope</p>
+            <p className="self-center text-xs text-fg-muted">{scopeStatus === "ready" ? `${filteredMpas.length} MPA record${filteredMpas.length === 1 ? "" : "s"} in scope` : scopeStatus === "loading" ? "Loading MPA records…" : "MPA records unavailable"}</p>
           </CardContent>
         </Card>
 
@@ -682,7 +736,11 @@ export function Reports() {
             <CardDescription>Each MPA's latest reviewed MEAT assessment in {periodLabel(year)}, as calculated by the backend (MEAT 2011). Draft, submitted and returned assessments are excluded; no average or trend is calculated.</CardDescription>
           </CardHeader>
           <CardContent>
-            {meatLoading && !meat.results.length ? (
+            {scopeStatus === "loading" ? (
+              <div className="space-y-2" role="status" aria-label="Loading MPA records"><Skeleton className="h-5 w-64" /><Skeleton className="h-5 w-48" /></div>
+            ) : scopeStatus === "error" ? (
+              <p className="py-4 text-sm text-fg-muted">Management effectiveness is unavailable until the MPA records load.</p>
+            ) : meatLoading && !meat.results.length ? (
               <div className="space-y-2" role="status" aria-label="Loading reviewed MEAT assessments"><Skeleton className="h-5 w-64" /><Skeleton className="h-5 w-48" /></div>
             ) : meatError ? (
               <p className="py-4 text-sm text-fg-muted">Management effectiveness is unavailable until the reviewed MEAT assessments load.</p>
@@ -723,7 +781,7 @@ export function Reports() {
           </CardHeader>
           <CardContent>
             {!mpaRows.length ? (
-              <p className="py-8 text-center text-sm text-fg-muted">No MPAs match the selected lifecycle filter.</p>
+              <p className="py-8 text-center text-sm text-fg-muted">{scopeStatus === "error" ? "MPA records are unavailable, so no MPA can be listed." : scopeStatus === "loading" ? "Loading MPA records…" : "No MPAs match the selected lifecycle filter."}</p>
             ) : (
               <div ref={monitoringRef} className="scroll-mt-4">
                 <PagedRegion
@@ -804,7 +862,7 @@ export function Reports() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-5 md:grid-cols-3"><Card><CardHeader><CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-warning" />Field operations</CardTitle></CardHeader><CardContent><p className="text-2xl font-semibold">{scopedIncidents.length}</p><p className="text-sm text-fg-muted">Historical incidents for MPAs in scope</p><div className="mt-4 flex flex-wrap gap-2">{["Open", "Investigating", "Resolved"].map((status) => <Badge key={status} variant="secondary">{status}: {scopedIncidents.filter((incident) => incident.status === status).length}</Badge>)}</div><Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/field-incidents">View field incidents</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><Sprout className="h-4 w-4 text-success" />Recorded ecosystems</CardTitle><CardDescription>Backend baseline coverage values, not spatial layers.</CardDescription></CardHeader><CardContent><div className="space-y-2 text-sm">{[["Mangrove", ecosystemTotals.totalsByType.mangrove], ["Seagrass", ecosystemTotals.totalsByType.seagrass], ["Coral reef", ecosystemTotals.totalsByType["coral-reef"]]].map(([label, value]) => <div key={String(label)} className="flex justify-between"><span>{label}</span><b>{ecosystemLoading ? "Loading" : ecosystemError ? "Unavailable" : `${formatArea(Number(value))} ha`}</b></div>)}</div><p className="mt-4 text-xs text-fg-muted">Only unique baseline records explicitly measured in hectares are included. Monitoring records are excluded.</p><Link className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/ecosystem">View ecosystem inventory</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><FileText className="h-4 w-4 text-info" />Ordinances</CardTitle></CardHeader><CardContent><p className="text-2xl font-semibold">{ordinanceReadLoading ? "Loading" : ordinanceReadErrors.length ? "Unavailable" : scopedOrdinances.length}</p><p className="text-sm text-fg-muted">Linked backend legal history records</p><p className="mt-4 text-xs text-fg-muted">{ordinanceMetricValue} current legal associations; legal status and administrative retirement are reported separately.</p><Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/ordinances">View ordinances</Link></CardContent></Card></div>
+        <div className="grid gap-5 md:grid-cols-3"><Card><CardHeader><CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-warning" />Field operations</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold" data-testid="field-operations-count"><ReportFigure value={screenFigure(inScope(incidentStatus), scopedIncidents.length)} /></div><p className="text-sm text-fg-muted">Approved incidents for MPAs in scope</p>{inScope(incidentStatus) === "ready" && <div className="mt-4 flex flex-wrap gap-2">{["Open", "Investigating", "Resolved"].map((status) => <Badge key={status} variant="secondary">{status}: {scopedIncidents.filter((incident) => incident.status === status).length}</Badge>)}</div>}<Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/field-incidents">View field incidents</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><Sprout className="h-4 w-4 text-success" />Recorded ecosystems</CardTitle><CardDescription>Backend baseline coverage values, not spatial layers.</CardDescription></CardHeader><CardContent><div className="space-y-2 text-sm">{([["Mangrove", "mangrove"], ["Seagrass", "seagrass"], ["Coral reef", "coral-reef"]] as const).map(([label, type]) => <div key={label} className="flex justify-between gap-3" data-testid={`baseline-${type}`}><span>{label}</span><b className="text-right">{screenFigure(inScope(ecosystemStatus), baselineCoverageText(ecosystemTotals, type))}</b></div>)}</div><p className="mt-4 text-xs text-fg-muted">{inScope(ecosystemStatus) === "ready" ? baselineCoverageDefinition(ecosystemTotals) : "Only unique baseline records explicitly measured in hectares are included. Monitoring records are excluded."}</p><Link className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/ecosystem">View ecosystem inventory</Link></CardContent></Card><Card><CardHeader><CardTitle className="flex items-center gap-2"><FileText className="h-4 w-4 text-info" />Ordinances</CardTitle></CardHeader><CardContent><p className="text-2xl font-semibold">{screenFigure(inScope(legalReadStatus), scopedOrdinances.length)}</p><p className="text-sm text-fg-muted">Linked backend legal history records</p><p className="mt-4 text-xs text-fg-muted">{ordinanceMetricValue} current legal associations; legal status and administrative retirement are reported separately.</p><Link className="mt-4 inline-flex min-h-9 items-center text-sm font-medium text-link hover:underline pointer-coarse:min-h-11" to="/dashboard/ordinances">View ordinances</Link></CardContent></Card></div>
       </TabsContent>
       <TabsContent value="builder" className="space-y-5">
         <Card className="print:hidden">
@@ -817,14 +875,14 @@ export function Reports() {
             <Button onClick={generate}>Generate report</Button>
           </CardContent>
         </Card>
-        {generated && <Card id="report-preview"><CardHeader><CardTitle>{reportLabels[reportType]}</CardTitle><CardDescription>{mpaId === "all" ? `${mpaStatusFilter === "all" ? "All" : mpaStatusFilter === "archived" ? "Archived" : "Active"} MPAs` : filteredMpas[0]?.name} • {periodLabel(year)} • Generated from persisted records</CardDescription></CardHeader><CardContent className="space-y-5 text-sm">
+        {generated && <Card id="report-preview"><CardHeader><CardTitle>{reportLabels[reportType]}</CardTitle><CardDescription>{mpaId === "all" ? `${mpaStatusFilter === "all" ? "All" : mpaStatusFilter === "archived" ? "Archived" : "Active"} MPAs` : filteredMpas[0]?.name} • {assessmentYearScope(year)} • Generated from persisted records</CardDescription></CardHeader><CardContent className="space-y-5 text-sm">
           {previewOutdated ? (
             <div className="space-y-3" data-testid="preview-outdated">
               <p className="rounded-md border border-warning-line bg-warning-bg p-3 text-warning" role="status">{OUTDATED_PREVIEW_MESSAGE}</p>
               <Button className="print:hidden" onClick={generate}>Generate report</Button>
             </div>
           ) : (<>
-          <div className="grid gap-3 sm:grid-cols-3"><div><span className="text-fg-muted">MPAs in scope</span><p className="font-semibold">{filteredMpas.length}</p></div><div><span className="text-fg-muted">Calculated area</span><p className="font-semibold">{spatialLoading ? "Loading" : totalArea === undefined ? "Not available" : `${formatArea(totalArea)} ha`}</p></div><div><span className="text-fg-muted">Reviewed assessments</span><p className="font-semibold">{reviewedFigure}</p></div></div>
+          <div className="grid gap-3 sm:grid-cols-3"><div><span className="text-fg-muted">MPAs in scope</span><p className="font-semibold">{filteredMpas.length}</p></div><div><span className="text-fg-muted">Calculated area</span><p className="font-semibold">{areaTotalText}</p></div><div><span className="text-fg-muted">Reviewed assessments</span><p className="font-semibold">{reviewedFigure}</p></div></div>
           {reportType === "effectiveness" ? (
             <div className="space-y-3" data-testid="effectiveness-report-preview">
               <p className="text-fg-secondary">Every reviewed MEAT assessment of the MPAs in scope in {periodLabel(year)} ({scopedAssessments.length}), including earlier assessments of the same MPA. Results are the backend's MEAT 2011 calculation.</p>
@@ -836,10 +894,10 @@ export function Reports() {
               </div>
             </div>
           ) : (
-            <div className="rounded-md border border-warning-line bg-warning-bg p-3 text-warning">Calculated GIS area is distinct from declared/legal area. Current top-level component areas are summed; overlaps are not geometrically unioned. Imported boundaries marked for spatial verification are not presented as legally verified.</div>
+            <div className="rounded-md border border-warning-line bg-warning-bg p-3 text-warning" data-testid="calculated-area-guidance">{CALCULATED_AREA_GUIDANCE} Imported boundaries marked for spatial verification are not presented as legally verified.</div>
           )}
           <h3 className="font-semibold">Included sections</h3><ul className="list-disc space-y-1 pl-5">{reportType === "comprehensive" ? ["MPA overview", "Current spatial summary", "Resolved ordinance/legal basis and linked history", "Recorded ecosystem summary", "Reviewed management effectiveness (latest per MPA and every reviewed assessment)", "Field operations"].map((section) => <li key={section}>{section}</li>) : reportType === "effectiveness" ? ["Latest reviewed assessment per MPA: management level and rating counts", "Every reviewed assessment record in scope"].map((section) => <li key={section}>{section}</li>) : <li>{reportLabels[reportType]}</li>}</ul>
-          <div className="flex gap-2 print:hidden"><Button variant="secondary" onClick={exportCurrent}><Download className="mr-2 h-4 w-4" />Export report CSV</Button><Button variant="secondary" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button></div>
+          <div className="flex gap-2 print:hidden"><Button variant="secondary" onClick={() => void exportReport()}><Download className="mr-2 h-4 w-4" />{reportType === "comprehensive" ? "Export report ZIP (CSV files)" : "Export report CSV"}</Button><Button variant="secondary" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button></div>
           </>)}
         </CardContent></Card>}
       </TabsContent>

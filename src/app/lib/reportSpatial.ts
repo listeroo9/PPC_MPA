@@ -100,3 +100,71 @@ export function calculatedAreaText(spatial: ReportSpatial, format: (value: numbe
     case "notAvailable": return "Not available";
   }
 }
+
+/**
+ * The headline calculated area of the MPAs in scope: the sum of the per-MPA server extents.
+ * - "loading" / "unavailable": a spatial load is pending or failed for at least one MPA (a technical state): no total at all,
+ *   never a sum of the MPAs that did load.
+ * - "complete": every MPA in scope has a calculated extent.
+ * - "partial": the spatial data loaded, but some MPAs legitimately have no calculated extent (no active components, or no
+ *   complete set of current boundaries); the sum covers only the measured MPAs and is always labelled partial.
+ * - "none": no MPA in scope has a calculated extent (or there is no MPA in scope).
+ * Nothing is ever substituted for a missing extent: no zero, no declared area, no component sum.
+ */
+export type CalculatedAreaTotal =
+  | { kind: "loading"; total: number }
+  | { kind: "unavailable"; total: number; failed: number }
+  | { kind: "complete"; total: number; measured: number; areaHa: number }
+  | { kind: "partial"; total: number; measured: number; areaHa: number; noComponents: number; incomplete: number }
+  | { kind: "none"; total: number; noComponents: number; incomplete: number };
+
+/** Decimal places of a number as JavaScript writes it, including exponent forms (1e-7 -> 7, 1.25e-5 -> 7). */
+function decimalPlaces(value: number): number {
+  const [mantissa, exponent = "0"] = String(value).toLowerCase().split("e");
+  return Math.max(0, (mantissa.split(".")[1] ?? "").length - Number(exponent));
+}
+
+export function calculatedAreaTotal(spatials: readonly Pick<ReportSpatial, "areaState" | "areaHa">[]): CalculatedAreaTotal {
+  const total = spatials.length;
+  const failed = spatials.filter((spatial) => spatial.areaState === "unavailable").length;
+  if (spatials.some((spatial) => spatial.areaState === "loading")) return { kind: "loading", total };
+  if (failed > 0) return { kind: "unavailable", total, failed };
+  const measured = spatials.filter((spatial) => spatial.areaState === "value" && spatial.areaHa !== undefined);
+  const noComponents = spatials.filter((spatial) => spatial.areaState === "noComponents").length;
+  const incomplete = total - measured.length - noComponents;
+  if (!measured.length) return { kind: "none", total, noComponents, incomplete };
+  // The sum is rounded to the largest number of decimal places among the server values it adds, which removes binary
+  // floating-point noise (59.19937999999999 -> 59.19938; 1237057.29859399 -> 1237057.298594) without dropping a real digit.
+  const places = Math.min(20, Math.max(...measured.map((spatial) => decimalPlaces(spatial.areaHa as number))));
+  const areaHa = Number(measured.reduce((sum, spatial) => sum + (spatial.areaHa as number), 0).toFixed(places));
+  return measured.length === total
+    ? { kind: "complete", total, measured: total, areaHa }
+    : { kind: "partial", total, measured: measured.length, areaHa, noComponents, incomplete };
+}
+
+/** The value of the headline figure; a partial sum always says so in the value itself. */
+export function calculatedAreaTotalText(summary: CalculatedAreaTotal, format: (value: number) => string): string {
+  switch (summary.kind) {
+    case "loading": return "Loading";
+    case "unavailable": return "Unavailable";
+    case "none": return "Not available";
+    case "complete": return `${format(summary.areaHa)} ha`;
+    case "partial": return `${format(summary.areaHa)} ha (partial: ${summary.measured} of ${summary.total} MPAs)`;
+  }
+}
+
+/** Why the headline figure is partial, unavailable or not available (empty for a complete total). */
+export function calculatedAreaTotalNote(summary: CalculatedAreaTotal): string {
+  const mpas = (count: number) => `${count} MPA${count === 1 ? "" : "s"}`;
+  const gaps = (noComponents: number, incomplete: number) => [
+    noComponents ? `${mpas(noComponents)} with no active components` : "",
+    incomplete ? `${mpas(incomplete)} without a complete set of current boundaries` : "",
+  ].filter(Boolean).join(", ");
+  switch (summary.kind) {
+    case "loading": return "Spatial data is still loading; no total is given.";
+    case "unavailable": return `Spatial data could not be loaded for ${mpas(summary.failed)}; no total is given.`;
+    case "complete": return "";
+    case "none": return summary.total ? `No MPA in scope has a calculated extent (${gaps(summary.noComponents, summary.incomplete)}).` : "";
+    case "partial": return `Partial: not a complete total. Not included: ${gaps(summary.noComponents, summary.incomplete)}.`;
+  }
+}

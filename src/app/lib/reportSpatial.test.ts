@@ -73,3 +73,40 @@ test("a recorded source without details is distinguished from no recorded source
   assert.equal(none.components[0].currentBoundary, "no current boundary");
   assert.equal(none.areaState, "notAvailable", "incomplete geometry gives no total, as the existing calculation defines");
 });
+
+test("the headline total: complete only when every MPA is measured, labelled partial for legitimate gaps, none on a technical failure", async () => {
+  const { calculatedAreaTotal, calculatedAreaTotalNote, calculatedAreaTotalText } = await import("./reportSpatial.ts");
+  const fmt = (value: number) => value.toFixed(3);
+  const value = (areaHa: number) => ({ areaState: "value" as const, areaHa });
+  const complete = calculatedAreaTotal([value(21.829012), value(5.512345)]);
+  assert.deepEqual(complete, { kind: "complete", total: 2, measured: 2, areaHa: 21.829012 + 5.512345 });
+  assert.equal(calculatedAreaTotalText(complete, fmt), "27.341 ha");
+  assert.equal(calculatedAreaTotalNote(complete), "");
+
+  const partial = calculatedAreaTotal([value(10), { areaState: "noComponents" }, { areaState: "notAvailable" }]);
+  assert.equal(partial.kind, "partial");
+  assert.equal(calculatedAreaTotalText(partial, fmt), "10.000 ha (partial: 1 of 3 MPAs)");
+  assert.equal(calculatedAreaTotalNote(partial), "Partial: not a complete total. Not included: 1 MPA with no active components, 1 MPA without a complete set of current boundaries.");
+
+  // a technical failure (or a pending load) gives no total at all, never the sum of the MPAs that loaded
+  const failed = calculatedAreaTotal([value(10), { areaState: "unavailable" }]);
+  assert.deepEqual(failed, { kind: "unavailable", total: 2, failed: 1 });
+  assert.equal(calculatedAreaTotalText(failed, fmt), "Unavailable");
+  assert.match(calculatedAreaTotalNote(failed), /could not be loaded for 1 MPA; no total is given/);
+  assert.equal(calculatedAreaTotal([value(10), { areaState: "loading" }, { areaState: "unavailable" }]).kind, "loading");
+
+  const none = calculatedAreaTotal([{ areaState: "noComponents" }, { areaState: "notAvailable" }]);
+  assert.equal(none.kind, "none");
+  assert.equal(calculatedAreaTotalText(none, fmt), "Not available");
+  assert.equal(calculatedAreaTotalText(calculatedAreaTotal([]), fmt), "Not available");
+  assert.equal(calculatedAreaTotalNote(calculatedAreaTotal([])), "");
+  // binary floating-point noise is removed from the sum, real digits are kept
+  const noisy = calculatedAreaTotal([value(21.829012), value(11.123456), value(12.123456), value(14.123456)]);
+  assert.equal(noisy.kind === "complete" ? noisy.areaHa : undefined, 59.19938);
+  assert.equal((calculatedAreaTotal([value(1234567.891234), value(0.000001)]) as { areaHa: number }).areaHa, 1234567.891235);
+  // large totals too (the stress fixture: one 1,234,567.891234 ha MPA plus 60 MPAs of 10 + i + 0.123456 ha)
+  const stress = [value(1234567.891234), ...Array.from({ length: 60 }, (_, i) => value(Number((10 + i + 0.123456).toFixed(6))))];
+  const exactMicro = stress.reduce((sum, item) => sum + BigInt(Math.round(item.areaHa * 1e6)), 0n);
+  assert.equal((calculatedAreaTotal(stress) as { areaHa: number }).areaHa, Number(exactMicro) / 1e6);
+  assert.equal((calculatedAreaTotal([value(1e-7), value(2e-7)]) as { areaHa: number }).areaHa, 3e-7, "exponent forms keep their digits");
+});

@@ -259,8 +259,11 @@ test("a failed MEAT load reads as unavailable (never as no assessment), blocks M
     assert.equal(await effectivenessOf(page, NAMES[0]), "Unavailable");
     assert.match(await page.locator("[aria-label='Report figures']").innerText(), /Reviewed assessments\s*Unavailable/);
     assert.doesNotMatch(await page.getByTestId("monitoring-table").innerText(), /No reviewed assessment/);
-    // a MEAT report is not generated from missing data; unrelated reports still are
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    // a MEAT report is not generated from missing data; unrelated reports still are (spatial and legal data settled first, so the
+    // refusal names MEAT, the dataset under test, rather than one still loading)
+    await page.waitForFunction(() => !document.body.innerText.includes("Backend legal data loading"), null, { timeout: 30_000 });
+    await waitForSpatial(page);
+    await page.getByRole("button", { name: "Export MPA monitoring CSV" }).click();
     await page.getByText(/Reviewed MEAT assessments are unavailable\. Refresh to try again/).waitFor();
     await page.getByRole("tab", { name: "Report Builder" }).click();
     await selectOption(page, "Report type", "Management Effectiveness Report");
@@ -345,11 +348,11 @@ test("CSV and PDF include every MPA and real MEAT results; the restored effectiv
   await withServer(async (browser, base) => {
     const { page, context } = await open(browser, base);
     await waitForResults(page);
-    // comprehensive (default) CSV from the Analytics tab: all 8 MPAs, although the table shows 5
+    // the Analytics tab's MPA monitoring CSV: all 8 MPAs, although the table shows 5
     let download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    await page.getByRole("button", { name: "Export MPA monitoring CSV" }).click();
     let file = (await download);
-    assert.equal(file.suggestedFilename(), "mpa-management-report.csv");
+    assert.equal(file.suggestedFilename(), "mpa-monitoring.csv");
     let csv = (await saved(file)).toString("utf8");
     const lines = csv.trim().split("\n");
     assert.equal(lines.length, 9, "header + 8 MPAs");
@@ -497,7 +500,8 @@ test("spatial data from the shared spatial context: calculated areas, actual com
     assert.match(await cellText(page, NAMES[3], 2), /^Calculated Not available Declared/);
     // header total from every MPA in scope (6 measured), not the visible page
     const figures = await page.locator("[aria-label='Report figures']").innerText();
-    assert.match(figures, /Calculated area\s*6,023\.741 ha/, "the sum of the six known server extents");
+    assert.match(figures, /Calculated area\s*6,023\.741 ha\s*\(partial: 6 of 8 MPAs\)/, "the sum of the six known server extents, labelled partial");
+    assert.match(figures, /Not included: 1 MPA with no active components, 1 MPA without a complete set of current boundaries\./);
     assert.match(figures, /Known for 6 of 8 MPAs/);
 
     // Details: each component, its hierarchy and its recorded sources, kept apart from the legal basis
@@ -525,7 +529,7 @@ test("spatial data from the shared spatial context: calculated areas, actual com
 
     // CSV and PDF: every MPA's spatial values and provenance, including MPAs not on the visible page
     let download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export CSV" }).click();
+    await page.getByRole("button", { name: "Export MPA monitoring CSV" }).click();
     const csv = (await saved(await download)).toString("utf8");
     const isleSix = csv.split("\n").find((line) => line.startsWith('"Isle Six Reserve"')) ?? "";
     assert.match(isleSix, /"1005\.123456","10\.25","1 active \(1 top-level, 0 nested\)"/, "the server's calculated extent (full precision) and the actual count");
@@ -578,15 +582,20 @@ test("a failed spatial load reads as unavailable (never as no components), keeps
     assert.doesNotMatch(await cellText(page, NAMES[1], 3), /No active components|1 active/);
     assert.match(await effectivenessOf(page, NAMES[1]), /^Sustained/, "MEAT is unaffected");
     assert.match(await page.getByTestId("spatial-error").innerText(), /Spatial data is unavailable for Reef Two Reserve/);
-    // a report still states it explicitly (never as zero components)
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export CSV" }).click();
-    const csv = (await saved(await download)).toString("utf8");
-    assert.match(csv, /"Reef Two Reserve",[^\n]*"Unavailable","10\.25","Unavailable"/);
+    // REPORT-02: a technical spatial failure blocks the exports whose content is spatial (the monitoring CSV, the management and
+    // comprehensive reports) and gives no area total; the per-MPA cells read as unavailable (never as zero components)
+    assert.match(await page.locator("[aria-label='Report figures']").innerText(), /Calculated area\s*Unavailable/);
+    await page.getByRole("button", { name: "Export MPA monitoring CSV" }).click();
+    await page.getByTestId("report-error").getByText(/Spatial data could not be loaded for Reef Two Reserve/).waitFor();
     state.spatialFailIndex = -1;
     await page.getByTestId("spatial-error").getByRole("button", { name: "Retry" }).click();
     await page.getByTestId("spatial-error").waitFor({ state: "detached", timeout: 30_000 });
     assert.equal(await cellText(page, NAMES[1], 3), "1 active (1 top-level, 0 nested)");
+    // after the retry the export is allowed again
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export MPA monitoring CSV" }).click();
+    const csv = (await saved(await download)).toString("utf8");
+    assert.match(csv, /"Reef Two Reserve",[^\n]*"1 active \(1 top-level, 0 nested\)"/);
     await context.close();
   });
 });
