@@ -182,6 +182,8 @@ interface MonitoringRow {
     standing: string;
     /** The governing (or first candidate) ordinance, compact. */
     ordinanceLabel: string | null;
+    /** That ordinance, for the formal PDF's citation (REPORT-05B: identified like the components table and the legal section). */
+    ordinance?: { id: string; number: string; title: string } | null;
     title: string | null;
     basis: string;
     history: string[];
@@ -427,6 +429,7 @@ export function Reports() {
           candidateCount: legal.resolution.candidateOrdinanceIds.length,
           standing: standingLabels[legal.resolution.state],
           ordinanceLabel: governing ? ordinanceNumberLabel(governing.number) : null,
+          ordinance: governing ? { id: governing.id, number: governing.number, title: governing.title } : null,
           title: governing?.title ?? null,
           basis: describeBackendLegalResolution(legal.resolution, legal.ordinances),
           // each entry states its current effect (backend resolver), so a historical record never reads as in effect
@@ -598,8 +601,20 @@ export function Reports() {
    * The PDF document model (lib/reportPdfDocument): finished values from the same helpers as the screen and the CSV exports.
    * Presentation only: no figure is recalculated here, and the REPORT-02 dataset guards run before it is built.
    */
-  const pdfModel = (conciseLegalReference: typeof import("../lib/reportPdfDocument").conciseLegalReference): ReportPdfModel => {
+  type PdfHelpers = Pick<typeof import("../lib/reportPdfDocument"), "conciseLegalReference" | "pdfComponentSources" | "pdfRegisterDetails" | "pdfRegisterNote" | "pdfReportReferences">;
+  const pdfModel = ({ conciseLegalReference, pdfComponentSources, pdfRegisterDetails, pdfRegisterNote, pdfReportReferences }: PdfHelpers): ReportPdfModel => {
     const type = reportType;
+    const legalHeading = type === "management" ? "Linked legal history" : "Ordinance register";
+    // REPORT-05B: each MPA's entries of the legal section (the same records it prints), matched by ordinance id. The Management
+    // Summary and Comprehensive PDFs cite them in their MPA tables; the Ordinance Report (REPORT-05C) identifies its entries alike.
+    const mpaTables = type === "management" || type === "comprehensive";
+    const registers = mpaTables || type === "ordinance"
+      ? new Map<string, { id: string; number: string; title: string; issuingBody: string; dateEnacted: string | null }[]>()
+      : undefined;
+    for (const { mpaId: owner, ordinance } of registers ? ordinanceReportRows : []) {
+      registers?.set(owner, [...(registers.get(owner) ?? []), { id: ordinance.id, number: ordinance.number, title: ordinance.title, issuingBody: ordinance.issuingBody, dateEnacted: ordinance.dateEnacted }]);
+    }
+    const references = registers ? pdfReportReferences(registers) : new Map<string, string>();
     const selectedMpa = mpaId === "all" ? "All MPAs in the lifecycle filter" : `Selected MPA: ${filteredMpas[0]?.name || "Selected MPA"}`;
     const overview: ReportPdfModel["overview"] = [
       { label: "MPAs in scope", value: String(filteredMpas.length), scope: `${mpaStatusFilter} lifecycle filter` },
@@ -629,10 +644,18 @@ export function Reports() {
       };
       model.ecosystems = { rows: ecosystemPdfRows(scopedEcosystemRecords), emptyMessage: EMPTY_SECTION_MESSAGES.ecosystems };
     }
-    if (type === "management" || type === "comprehensive") {
+    if (registers && mpaTables) {
+      const sources = pdfComponentSources(
+        mpaRows.map((row) => ({
+          mpaId: row.id, mpa: row.name, componentLabel: row.componentLabel, components: row.spatial.components,
+          governing: row.legal.status === "ready" && row.legal.ordinance ? { kind: "ordinance" as const, ordinance: row.legal.ordinance } : undefined,
+        })),
+        registers,
+        legalHeading,
+      );
       model.monitoring = {
         subtitle: `${filteredMpas.length} MPA${filteredMpas.length === 1 ? "" : "s"} in scope / Areas in hectares / Latest reviewed, active MEAT result per MPA (${periodLabel(year)})`,
-        rows: mpaRows.map((row) => ({
+        rows: mpaRows.map((row, index) => ({
           name: row.name,
           // capitalised like the on-screen table (CSS capitalize); the CSV keeps the stored values
           details: [row.barangay, capitalizeWords(`${row.status} · ${row.type.replace("-", " ")}`)].filter(Boolean),
@@ -640,11 +663,11 @@ export function Reports() {
           declaredArea: row.declaredArea === undefined ? "Not recorded" : `${formatArea(row.declaredArea)} ha`,
           components: row.componentLabel,
           latestAssessment: row.effectiveness.text,
-          ordinance: conciseLegalReference(row.legal),
+          // the governing ordinance is cited as in the components table: by number where the legal section identifies it
+          ordinance: conciseLegalReference(sources.governing[index] ? { ...row.legal, ordinanceLabel: sources.governing[index]! } : row.legal),
         })),
-        components: mpaRows.flatMap((row) => row.spatial.components.length
-          ? row.spatial.components.map((component) => ({ mpa: row.name, component: `${component.name} (${component.hierarchy})`, established: component.established, boundarySource: component.currentBoundary }))
-          : [{ mpa: row.name, component: row.componentLabel, established: "Not applicable", boundarySource: "Not applicable" }]),
+        components: sources.rows,
+        componentsNote: sources.note,
         emptyMessage: EMPTY_SECTION_MESSAGES.monitoring,
         componentsEmptyMessage: EMPTY_SECTION_MESSAGES.spatial,
       };
@@ -672,14 +695,21 @@ export function Reports() {
     }
     if (type === "ordinance" || type === "comprehensive" || type === "management") {
       const count = ordinanceReportRows.length;
+      const details = ordinanceReportRows.map(({ mpaId: owner, ordinance }) => {
+        const register = registers?.get(owner) ?? [];
+        const entry = register.find((item) => item.id === ordinance.id);
+        return entry ? pdfRegisterDetails(entry, register, references) : [];
+      });
+      const registerNote = pdfRegisterNote(details.some((item) => item.length > 0), details.some((item) => item.some((fact) => fact.label === "Report reference")), mpaTables);
       model.legal = {
-        heading: type === "management" ? "Linked legal history" : "Ordinance register",
+        heading: legalHeading,
         subtitle: `${count} ordinance link${count === 1 ? "" : "s"} to the MPAs in scope / Recorded legal status, administrative lifecycle and Current Legal Effect`,
-        records: ordinanceReportRows.map(({ mpaName, ordinance, status }) => ({
+        records: ordinanceReportRows.map(({ mpaName, ordinance, status }, index) => ({
           mpa: mpaName, number: ordinanceNumberLabel(ordinance.number), title: ordinance.title, legalStatus: ordinance.legalStatus, lifecycle: ordinance.lifecycleStatus, effect: status,
+          ...(details[index].length ? { details: details[index] } : {}),
         })),
         emptyMessage: EMPTY_SECTION_MESSAGES.ordinances,
-        note: "Current Legal Effect is the system's determination from the recorded ordinances and their relationships; it is not a legal ruling. Titles and numbers are shown in full as recorded.",
+        note: ["Current Legal Effect is the system's determination from the recorded ordinances and their relationships; it is not a legal ruling. Titles and numbers are shown in full as recorded.", registerNote].filter(Boolean).join(" "),
       };
     }
     return model;
@@ -695,8 +725,8 @@ export function Reports() {
   /** The one PDF of both actions (the approved REPORT-03B document): same model, same renderer, same file name. */
   const buildPdf = async () => {
     // PDF code and fonts load on first use only (jsPDF, jspdf-autotable, Noto Sans Report): no cost to opening the page
-    const [{ renderReportPdf, conciseLegalReference }, { loadPdfToolkit }] = await Promise.all([import("../lib/reportPdfDocument"), import("../lib/reportPdfToolkit")]);
-    const doc = renderReportPdf(pdfModel(conciseLegalReference), await loadPdfToolkit());
+    const [{ renderReportPdf, ...helpers }, { loadPdfToolkit }] = await Promise.all([import("../lib/reportPdfDocument"), import("../lib/reportPdfToolkit")]);
+    const doc = renderReportPdf(pdfModel(helpers), await loadPdfToolkit());
     const filename = `PPC_MPA_${safeFilename(reportLabels[reportType])}_${safeFilename(year === "all" ? new Date().getFullYear().toString() : year)}.pdf`;
     return { doc, filename };
   };

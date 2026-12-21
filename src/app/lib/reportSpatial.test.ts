@@ -111,3 +111,23 @@ test("the headline total: complete only when every MPA is measured, labelled par
   assert.equal((calculatedAreaTotal(stress) as { areaHa: number }).areaHa, Number(exactMicro) / 1e6);
   assert.equal((calculatedAreaTotal([value(1e-7), value(2e-7)]) as { areaHa: number }).areaHa, 3e-7, "exponent forms keep their digits");
 });
+
+test("REPORT-05B: each source is also given as data, matching the unchanged complete text; stated conditions are never swapped", () => {
+  const AMENDING = { id: "ord-2", number: "512", title: "An Ordinance Amending the Chicken Island Boundaries" };
+  const revised = component("Core Zone", { establishingOrdinance: ORD, sourceOrdinanceId: ORD.id, boundaryVersions: [{ id: "c-bv", componentId: "Core Zone", status: "current", verificationStatus: "verified", geometry: { type: "MultiPolygon", polygons: [] }, sourceOrdinance: AMENDING, sourceOrdinanceId: AMENDING.id } as never] });
+  const unsourced = component("Reef Zone", { displayOrder: 1, boundaryVersions: [{ id: "r-bv", componentId: "Reef Zone", status: "current", verificationStatus: "verified", geometry: { type: "MultiPolygon", polygons: [] } } as never] });
+  const result = reportSpatialFor(mpa([revised, unsourced]), { kind: "loaded", count: 2 }, loaded());
+  const [core, reef] = result.components;
+  assert.deepEqual(core.establishedSource, { kind: "ordinance", ordinance: ORD });
+  assert.deepEqual(core.currentBoundarySource, { kind: "ordinance", ordinance: AMENDING }, "the boundary version's own source, not the establishing ordinance");
+  assert.equal(core.established, "Ordinance No. 340 — Chicken Island Marine Sanctuary Ordinance");
+  assert.equal(core.currentBoundary, "Ordinance No. 512 — An Ordinance Amending the Chicken Island Boundaries");
+  assert.deepEqual(reef.establishedSource, { kind: "stated", text: "no establishing source recorded" });
+  assert.deepEqual(reef.currentBoundarySource, { kind: "stated", text: "no source recorded" });
+  for (const [state, text] of [["loading", "current boundary loading"], ["unavailable", "current boundary unavailable"], ["none", "no current boundary"]] as const) {
+    const other = reportSpatialFor(mpa([component("Zone", { establishingOrdinance: ORD, sourceOrdinanceId: ORD.id, boundaryVersions: [] })]), { kind: "loaded", count: 1 }, loaded(state));
+    assert.deepEqual(other.components[0].currentBoundarySource, { kind: "stated", text }, `${state}: never the establishing ordinance`);
+    assert.equal(other.components[0].currentBoundary, text);
+  }
+  assert.match(result.provenance, /established by Ordinance No\. 340 — Chicken Island Marine Sanctuary Ordinance; current boundary source: Ordinance No\. 512 — /, "print/CSV provenance keeps complete references");
+});

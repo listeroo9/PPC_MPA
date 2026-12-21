@@ -2,6 +2,9 @@ import { ReportPdf, type ColumnSpec, type Orientation, type PdfToolkit, type Tab
 import { formatReportDate, manilaGeneratedAt, preparePdfText } from "./pdfText.ts";
 import type { ReportType } from "./reportIntegrity.ts";
 
+// Loaded with this module (on first PDF use), so the PDF-only citation rules add nothing to the page bundle.
+export { pdfComponentSources, pdfRegisterDetails, pdfRegisterNote, pdfReportReferences } from "./reportPdfSources.ts";
+
 /**
  * What each Analytics & Reports PDF contains and in which order (REPORT-03B). The model holds finished values only: Reports.tsx
  * builds it from the same REPORT-02 helpers as the screen and the CSV exports (documentFigure, calculatedAreaTotalText,
@@ -23,6 +26,7 @@ export interface MonitoringPdfRow {
   ordinance: string;
 }
 
+/** Ordinances cited by number where the legal section of the same PDF identifies them, otherwise in full (lib/reportPdfSources). */
 export interface ComponentPdfRow { mpa: string; component: string; established: string; boundarySource: string }
 
 export interface AssessmentPdfRow {
@@ -42,6 +46,8 @@ export interface LegalPdfRecord {
   legalStatus: string;
   lifecycle: string;
   effect: string;
+  /** Issuing body, enactment date and report reference, only for an entry its number and title do not identify (REPORT-05B). */
+  details?: { label: string; value: string }[];
 }
 
 export interface ReportPdfModel {
@@ -55,7 +61,11 @@ export interface ReportPdfModel {
   /** The calculated-area explanation (definition, partial or unavailable note), shown once under the overview. */
   areaNote?: { title: string; body: string };
   baseline?: { rows: { ecosystem: string; coverage: string }[]; note: string };
-  monitoring?: { subtitle: string; rows: MonitoringPdfRow[]; components: ComponentPdfRow[]; emptyMessage: string; componentsEmptyMessage: string };
+  monitoring?: {
+    subtitle: string; rows: MonitoringPdfRow[]; components: ComponentPdfRow[]; emptyMessage: string; componentsEmptyMessage: string;
+    /** Where the cited ordinances are given in full (REPORT-05B); absent when the table cites none. */
+    componentsNote?: string;
+  };
   effectiveness?: {
     subtitle: string;
     summaryTitle: string;
@@ -114,13 +124,14 @@ function monitoringTable(pdf: ReportPdf, monitoring: NonNullable<ReportPdfModel[
     columns: [
       { header: "MPA", weight: 1.6, emphasis: true },
       { header: "Component and hierarchy", weight: 2.2 },
-      { header: "Established by", weight: 1.6 },
-      { header: "Current boundary source", weight: 1.6 },
+      { header: "Establishing ordinance", weight: 1.6 },
+      { header: "Current boundary source ordinance", weight: 1.6 },
     ],
     emptyMessage: monitoring.componentsEmptyMessage,
     rows: monitoring.components.map((row) => [row.mpa, row.component, row.established, row.boundarySource]),
     fontSize: 9,
   });
+  if (monitoring.componentsNote) pdf.paragraph(monitoring.componentsNote, { color: [68, 93, 107] });
 }
 
 function effectivenessSection(pdf: ReportPdf, effectiveness: NonNullable<ReportPdfModel["effectiveness"]>) {
@@ -193,23 +204,23 @@ function baselineTable(pdf: ReportPdf, baseline: NonNullable<ReportPdfModel["bas
 }
 
 function legalRegister(pdf: ReportPdf, legal: NonNullable<ReportPdfModel["legal"]>) {
-  if (!legal.records.length) {
-    pdf.table({ columns: [{ header: "Ordinance", weight: 1 }], rows: [], emptyMessage: legal.emptyMessage });
-  }
-  for (const record of legal.records) {
-    pdf.recordBlock({
-      kicker: record.number,
-      aside: record.mpa,
-      title: record.title,
-      facts: [
-        { label: "Recorded legal status", value: capitalize(record.legalStatus) },
-        { label: "Administrative lifecycle", value: capitalize(record.lifecycle) },
-      ],
-      effect: { label: "Current Legal Effect", value: record.effect },
-    });
-  }
-  if (legal.records.length) pdf.rule();
-  pdf.callout("Reading the register", legal.note);
+  const blocks = legal.records.map((record) => ({
+    kicker: record.number,
+    aside: record.mpa,
+    title: record.title,
+    facts: [
+      ...(record.details ?? []),
+      { label: "Recorded legal status", value: capitalize(record.legalStatus) },
+      { label: "Administrative lifecycle", value: capitalize(record.lifecycle) },
+    ],
+    effect: { label: "Current Legal Effect", value: record.effect },
+  }));
+  // REPORT-05C: the explanation opens the register, kept on one page with the section heading and the first record's start,
+  // instead of following the last record (where it could take a page of its own)
+  pdf.callout("Reading the register", legal.note, blocks.length ? pdf.recordBlockStart(blocks[0]) : 0);
+  if (!blocks.length) pdf.table({ columns: [{ header: "Ordinance", weight: 1 }], rows: [], emptyMessage: legal.emptyMessage });
+  for (const block of blocks) pdf.recordBlock(block);
+  if (blocks.length) pdf.rule();
 }
 
 function overview(pdf: ReportPdf, model: ReportPdfModel) {

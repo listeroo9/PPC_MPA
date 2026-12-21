@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { extractPdfPages, extractPdfText, pdfPageSizes } from "../test-utils/pdfExtract.ts";
 import { nodePdfToolkit } from "../test-utils/pdfToolkitNode.ts";
-import { LONG_MPA_NAME, LONG_ORDINANCE_TITLE, NARRATIVE, reportFixture, SYMBOLS, UNBROKEN, type FixtureScenario } from "../test-utils/reportPdfFixtures.ts";
+import { componentsNote, LONG_MPA_NAME, LONG_ORDINANCE_TITLE, NARRATIVE, reportFixture, SYMBOLS, UNBROKEN, type FixtureScenario } from "../test-utils/reportPdfFixtures.ts";
 import { fitColumnWidths, PDF_MARGIN, ReportPdf, type PdfToolkit } from "./pdfLayout.ts";
 import type { ReportType } from "./reportIntegrity.ts";
 import { conciseLegalReference, modelHasSubstitutions, renderReportPdf, SUBSTITUTION_NOTICE } from "./reportPdfDocument.ts";
@@ -225,6 +225,74 @@ test("missing and empty information is stated, never drawn as an empty table or 
   assert.match(normal, /Partial: not a complete total\./);
   assert.match(normal, /Arreceffi Island Brgy\. Binduyan Active · Marine Sanctuary Not available 10\.250 ha/, "calculated and declared areas stay in their own columns");
   assert.match(normal, /Santo Niño Marine Reserve Brgy\. Sta\. Lucía Active · Marine Sanctuary 14\.123 ha Not recorded/, "a missing declared area is Not recorded, never a component sum");
+});
+
+test("REPORT-05B components table: ordinance headings whole, concise citations, complete fallback references and the note", () => {
+  for (const type of ["management", "comprehensive"] as const) {
+    const section = type === "management" ? "Linked legal history" : "Ordinance register";
+    for (const scenario of SCENARIOS) {
+      const { bytes, lines } = render(type, scenario);
+      const text = normalize(extractPdfText(bytes));
+      const where = `${scenario}/${type}`;
+      assert.doesNotMatch(text, /Established by|Current boundary source(?! ordinance)/, `${where}: the former headings are gone`);
+      if (scenario === "empty") { assert.doesNotMatch(text, /Ordinance numbers refer to/, `${where}: no note without citations`); continue; }
+      // each heading is drawn whole or wrapped between words, never clipped or broken inside a word
+      const header = lines.filter((line) => /^(Establishing|ordinance|Current|boundary|source|Current boundary source ordinance|Establishing ordinance)( |$)/.test(line.text));
+      assert.ok(header.length, `${where}: headings drawn`);
+      assert.match(text, /MPA Component and hierarchy Establishing ordinance Current boundary source ordinance/, `${where}: both headings complete and in order`);
+      assert.match(text, /Site 1 and Site 4 \(top-level\) Ordinance No\. 2004-10 Ordinance No\. 2004-10/, `${where}: a concise citation, once per column`);
+      assert.ok(text.includes(normalize(componentsNote(section, scenario === "stress"))), `${where}: the note names the ${section}`);
+      const page = (needle: string) => extractPdfPages(bytes).findIndex((lines) => normalize(lines.join(" ")).includes(needle));
+      assert.ok(page("Ordinance numbers refer to") >= page("Spatial components and sources"), `${where}: the note follows the table`);
+    }
+  }
+  // fallbacks keep the complete reference: the exceptionally long title and the distinguishing metadata, across pages if needed
+  const stress = normalize(extractPdfText(render("management", "stress").bytes));
+  assert.ok(stress.includes(`Unnumbered ordinance — ${normalize(LONG_ORDINANCE_TITLE)}`), "an unnumbered ordinance keeps its full title");
+  assert.ok(stress.includes(`Ordinance No. 1990-01 — ${normalize(LONG_ORDINANCE_TITLE)}`), "an ordinance absent from the register keeps its full title");
+  assert.ok(stress.includes("Ordinance No. 2010-15 — An Ordinance Establishing the Sanctuary (Sangguniang Panlungsod, enacted 01 Mar 2010)"), "a duplicate number keeps title and recorded metadata");
+});
+
+test("REPORT-05B register entries sharing a number and title print their identifying details; others stay compact", () => {
+  for (const type of ["management", "comprehensive"] as const) {
+    const model = reportFixture(type, "normal");
+    const [first, second] = model.legal!.records;
+    second.number = first.number;
+    second.title = first.title;
+    first.details = [{ label: "Issuing body", value: "Sangguniang Panlungsod" }, { label: "Enacted", value: "02 May 2018" }, { label: "Report reference", value: "R1" }];
+    second.details = [{ label: "Issuing body", value: "Sangguniang Panlungsod" }, { label: "Report reference", value: "R2" }];
+    const text = normalize(extractPdfText(Buffer.from(renderReportPdf(model, nodePdfToolkit()).output("arraybuffer"))));
+    assert.ok(text.includes(`${normalize(first.title)} Issuing body: Sangguniang Panlungsod Enacted: 02 May 2018 Report reference: R1 Recorded legal status:`), `${type}: details precede the statuses`);
+    assert.ok(text.includes("Issuing body: Sangguniang Panlungsod Report reference: R2 Recorded legal status:"), `${type}: nothing invented for a missing date`);
+    assert.equal(text.match(/Issuing body:/g)?.length, 2, `${type}: only the two namesakes carry details`);
+  }
+  // the unchanged fixtures (no namesakes) print no identifying details at all
+  for (const scenario of SCENARIOS) assert.doesNotMatch(normalize(extractPdfText(render("management", scenario).bytes)), /Issuing body:|Report reference:/);
+});
+
+test("REPORT-05C: \"Reading the register\" opens the register, on the page of its heading and the first record", () => {
+  for (const type of ["management", "comprehensive", "ordinance"] as const) {
+    for (const scenario of SCENARIOS) {
+      const { lines } = render(type, scenario);
+      const where = `${scenario}/${type}`;
+      const model = reportFixture(type, scenario);
+      const note = lines.find((line) => line.text === "Reading the register");
+      assert.ok(note, `${where}: the note is drawn`);
+      // the register's own heading (or chapter title): the last page that shows it (the contents page is drawn last, so not by order)
+      const heading = lines.filter((line) => line.text === model.legal!.heading).sort((x, y) => x.page - y.page).pop()!;
+      assert.equal(note.page, heading.page, `${where}: the note is on the page of the register heading`);
+      assert.ok(note.baseline > heading.baseline, `${where}: below the heading`);
+      const first = model.legal!.records[0];
+      if (!first) continue;
+      const kicker = lines.find((line) => line.text === first.number.split("\n")[0] && line.page >= note.page && line.size === 11);
+      assert.ok(kicker, `${where}: first record drawn`);
+      assert.equal(kicker.page, note.page, `${where}: the first record starts on the page of the note`);
+      assert.ok(kicker.baseline > note.baseline, `${where}: the note precedes the first record`);
+      // nothing of the register follows the final record but its closing rule: no page holds only the note
+      const lastBody = lines.filter((line) => line.page === Math.max(...lines.map((item) => item.page)) && !isHeaderOrFooter(line));
+      assert.ok(!lastBody.length || !lastBody.every((line) => line.text === "Reading the register" || model.legal!.note.includes(line.text)), `${where}: the last page is not the note alone`);
+    }
+  }
 });
 
 test("legal records keep status, lifecycle and Current Legal Effect apart, without implying a ruling", () => {

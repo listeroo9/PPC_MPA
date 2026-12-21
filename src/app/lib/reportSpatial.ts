@@ -14,11 +14,20 @@ export type ComponentLoadState = { kind: "loading" } | { kind: "unavailable" } |
 /** The shared spatial context's state for one component's current boundary. */
 export type BoundaryLoadState = "loading" | "loaded" | "none" | "unavailable";
 
+/** A recorded source as data: the ordinance itself, or the stated condition (the same words as the text fields). */
+export type ReportSourceReference =
+  | { kind: "ordinance"; ordinance: MpaOrdinanceReference }
+  | { kind: "stated"; text: string };
+
 export interface ReportComponent {
   name: string;
   hierarchy: string;
+  /** Complete references for the screen, print and CSV exports. */
   established: string;
   currentBoundary: string;
+  /** The same sources as data, for the formal PDF's concise citations (lib/reportPdfSources, REPORT-05B). */
+  establishedSource: ReportSourceReference;
+  currentBoundarySource: ReportSourceReference;
 }
 
 export interface ReportSpatial {
@@ -34,9 +43,13 @@ export interface ReportSpatial {
   provenance: string;
 }
 
-function sourceLabel(reference: MpaOrdinanceReference | undefined, sourceId: string | null | undefined, missing: string) {
-  if (reference) return `${ordinanceNumberLabel(reference.number)} — ${reference.title}`;
-  return sourceId ? "a recorded ordinance whose details are unavailable" : missing;
+function sourceReference(reference: MpaOrdinanceReference | undefined, sourceId: string | null | undefined, missing: string): ReportSourceReference {
+  if (reference) return { kind: "ordinance", ordinance: reference };
+  return { kind: "stated", text: sourceId ? "a recorded ordinance whose details are unavailable" : missing };
+}
+
+function sourceLabel(source: ReportSourceReference) {
+  return source.kind === "ordinance" ? `${ordinanceNumberLabel(source.ordinance.number)} — ${source.ordinance.title}` : source.text;
 }
 
 export function reportSpatialFor(
@@ -67,17 +80,21 @@ export function reportSpatialFor(
     const parent = component.parentComponentId ? byId.get(component.parentComponentId) : undefined;
     const boundary = component.boundaryVersions?.find((version) => version.status === "current");
     const state = boundaryState(component.id);
+    const establishedSource = sourceReference(component.establishingOrdinance, component.sourceOrdinanceId, "no establishing source recorded");
+    const currentBoundarySource: ReportSourceReference = state === "loading"
+      ? { kind: "stated", text: "current boundary loading" }
+      : state === "unavailable"
+        ? { kind: "stated", text: "current boundary unavailable" }
+        : boundary
+          ? sourceReference(boundary.sourceOrdinance, boundary.sourceOrdinanceId, "no source recorded")
+          : { kind: "stated", text: "no current boundary" };
     return {
       name: component.name?.trim() || "Unnamed component",
       hierarchy: component.parentComponentId ? `nested in ${parent?.name?.trim() || "another component"}` : "top-level",
-      established: sourceLabel(component.establishingOrdinance, component.sourceOrdinanceId, "no establishing source recorded"),
-      currentBoundary: state === "loading"
-        ? "current boundary loading"
-        : state === "unavailable"
-          ? "current boundary unavailable"
-          : boundary
-            ? sourceLabel(boundary.sourceOrdinance, boundary.sourceOrdinanceId, "no source recorded")
-            : "no current boundary",
+      established: sourceLabel(establishedSource),
+      currentBoundary: sourceLabel(currentBoundarySource),
+      establishedSource,
+      currentBoundarySource,
     };
   });
   return {

@@ -282,7 +282,7 @@ export class ReportPdf {
   }
 
   /** A shaded note with a teal rule on its left; split across pages only if it is taller than a page. */
-  callout(title: string, body: string) {
+  callout(title: string, body: string, keepWith = 0) {
     const inner = this.contentWidth - 26;
     this.font(10, "bold", PDF_COLORS.teal);
     const titleLines = this.wrap(this.text(title), inner);
@@ -294,9 +294,12 @@ export class ReportPdf {
     ];
     const padding = 10;
     const total = items.reduce((sum, item) => sum + item.height, 0) + 2 * padding;
-    this.flushHeading(Math.min(total, 2 * padding + 3 * PDF_SIZES.body * LINE_FACTOR + 15));
+    // keepWith: room for what must follow on the same page (REPORT-05C: the start of the first register record), when it all fits
+    const together = keepWith > 0 && total + 10 + keepWith <= this.bottomLimit - CONTENT_TOP ? total + 10 + keepWith : 0;
+    this.flushHeading(together || Math.min(total, 2 * padding + 3 * PDF_SIZES.body * LINE_FACTOR + 15));
     this.gap(10);
-    if (total <= this.bottomLimit - CONTENT_TOP) this.ensureSpace(total);
+    if (together) this.ensureSpace(together);
+    else if (total <= this.bottomLimit - CONTENT_TOP) this.ensureSpace(total);
     let index = 0;
     while (index < items.length) {
       let end = index;
@@ -472,7 +475,12 @@ export class ReportPdf {
   }
 
   // --- structured records (ordinances)
-  recordBlock(spec: RecordBlockSpec) {
+  /** The room recordBlock reserves for a record's start (the whole record when it fits a page), for keeping a note with it. */
+  recordBlockStart(spec: RecordBlockSpec): number {
+    return this.measureRecordBlock(spec).reserve;
+  }
+
+  private measureRecordBlock(spec: RecordBlockSpec) {
     const width = this.contentWidth;
     const kicker = this.text(spec.kicker);
     const aside = spec.aside ? this.text(spec.aside) : "";
@@ -517,9 +525,14 @@ export class ReportPdf {
     };
     const total = heights.head + heights.titles + heights.facts + heights.effect + 10;
     const pageRoom = this.bottomLimit - CONTENT_TOP;
-    this.flushHeading(total <= pageRoom ? total : heights.head + 3 * titleLineHeight);
-    if (total <= pageRoom) this.ensureSpace(total);
-    else this.ensureSpace(heights.head + 3 * titleLineHeight);
+    const reserve = total <= pageRoom ? total : heights.head + 3 * titleLineHeight;
+    return { width, kicker, aside, kickerLines, asideInline, asideLines, titleLines, factRows, effectLabel, effectLabelWidth, effectLines, titleLineHeight, smallLineHeight, reserve };
+  }
+
+  recordBlock(spec: RecordBlockSpec) {
+    const { width, kicker, aside, kickerLines, asideInline, asideLines, titleLines, factRows, effectLabel, effectLabelWidth, effectLines, titleLineHeight, smallLineHeight, reserve } = this.measureRecordBlock(spec);
+    this.flushHeading(reserve);
+    this.ensureSpace(reserve);
 
     const drawHead = (continued: boolean) => {
       this.doc.setFillColor(...PDF_COLORS.rule);

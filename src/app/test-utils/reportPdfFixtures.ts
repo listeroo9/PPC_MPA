@@ -20,6 +20,14 @@ export const UNBROKEN = "REF-" + "0123456789ABCDEF".repeat(9);
 export const NARRATIVE = "Bantay Dagat team observed two unregistered motorized bancas inside the no-take core zone at dawn, near the northern marker buoy.\nThe crew were advised of the sanctuary rules and the incident was logged for follow-up with the barangay council.\nA second visit found the marker buoy line cut; a replacement was requested.";
 export const SYMBOLS = "Santo Niño · Ñ · ₱1,250.00 · ≥ 30% · ≤ 5 m · 28°C · A → B · ✓ verified · ✗ rejected";
 
+/** The note lib/reportPdfSources writes under the components table (REPORT-05B), with or without the fallback sentence. */
+export function componentsNote(section: string, fallbacks: boolean): string {
+  const base = `Ordinance numbers refer to the ${section} of this report, which gives each ordinance linked to the MPA with its full title, recorded legal status and Current Legal Effect.`;
+  return fallbacks
+    ? `${base} The complete reference is given where the ordinance is unnumbered, shares its number with another ordinance of the same MPA or is not listed for that MPA in the ${section}.`
+    : base;
+}
+
 const NORMAL_MPAS = ["Turtle Bay Marine Sanctuary", "Pambato Reef", "Santo Niño Marine Reserve", "Arreceffi Island", "Honda Bay Starfish Reef"];
 
 function monitoringRow(name: string, index: number, long = false): MonitoringPdfRow {
@@ -100,9 +108,15 @@ export function reportFixture(type: ReportType, scenario: FixtureScenario): Repo
       rows: names.map((name, index) => monitoringRow(name, index, stress)),
       components: names.flatMap((name, index) => index === 0
         ? [{ mpa: name, component: "Site 1 and Site 4 (top-level)", established: "Ordinance No. 2004-10", boundarySource: "Ordinance No. 2004-10" }, { mpa: name, component: "Core Zone (nested in Site 1)", established: "No establishing source recorded", boundarySource: "No current boundary" }]
-        : [{ mpa: name, component: `${name} Core Zone (top-level)`, established: `Ordinance No. 2004-${10 + index}`, boundarySource: index === 3 ? "No current boundary" : `Ordinance No. 2004-${10 + index}` }]),
+        : [{ mpa: name, component: `${name} Core Zone (top-level)`, established: `Ordinance No. 2004-${10 + index}`, boundarySource: index === 3 ? "No current boundary" : `Ordinance No. 2004-${10 + index}` }])
+        // REPORT-05B fallbacks: complete references (unnumbered, not in the register) with an exceptionally long title
+        .concat(stress ? [
+          { mpa: names[1], component: "Legacy Zone (top-level)", established: `Unnumbered ordinance — ${LONG_ORDINANCE_TITLE}`, boundarySource: `Ordinance No. 1990-01 — ${LONG_ORDINANCE_TITLE}` },
+          { mpa: names[1], component: "Barangay Zone (nested in Legacy Zone)", established: "Ordinance No. 2010-15 — An Ordinance Establishing the Sanctuary (Sangguniang Panlungsod, enacted 01 Mar 2010)", boundarySource: "no source recorded" },
+        ] : []),
       emptyMessage: "No MPAs match the selected filters.",
       componentsEmptyMessage: "No MPAs match the selected filters.",
+      componentsNote: empty ? undefined : componentsNote(type === "management" ? "Linked legal history" : "Ordinance register", stress),
     };
   }
   if (type === "effectiveness" || type === "comprehensive") {
